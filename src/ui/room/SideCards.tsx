@@ -1,5 +1,5 @@
 import { CHECK_ITEMS, CHECK_LABELS } from '@/contracts';
-import type { Checklist, InterviewerMove, SessionView } from '@/contracts';
+import type { CheckState, Checklist, InterviewerMove, SessionView } from '@/contracts';
 import { mmss } from '@/shared/format';
 
 /** Hint dots (used / max) and the last hint, so a hint that was hard to hear can be re-read. */
@@ -31,6 +31,15 @@ export interface ChecklistCardProps {
 // An item covered in the last few seconds gets the ring, so the demo audience sees what just changed.
 const FRESH_SEC = 8;
 
+/**
+ * An item is ticked only when the policy recorded a state for it. The detail is a caption for that
+ * state and never decides the tick: a note such as 'v1: failed "abba"' without a recorded pass
+ * must leave "Passes hidden tests" unticked.
+ */
+function recorded(state: CheckState | null | undefined): state is CheckState {
+  return typeof state === 'object' && state !== null && Number.isFinite(state.at);
+}
+
 /** Demo mode only. The caller renders this solely when `view.debug.enabled` is true. */
 export function ChecklistCard({ checklist, lastMove, elapsedSec }: ChecklistCardProps) {
   return (
@@ -39,17 +48,22 @@ export function ChecklistCard({ checklist, lastMove, elapsedSec }: ChecklistCard
       <ul className="checks">
         {CHECK_ITEMS.map((item) => {
           const state = checklist[item];
-          if (!state) {
-            return <li key={item}><span className="box" />{CHECK_LABELS[item]}</li>;
+          if (!recorded(state)) {
+            return (
+              <li key={item} data-item={item}>
+                <span className="box" /><span className="sr-only">Not covered: </span>{CHECK_LABELS[item]}
+              </li>
+            );
           }
           const fresh = elapsedSec - state.at >= 0 && elapsedSec - state.at <= FRESH_SEC;
+          const caption = [
+            state.detail.trim(), state.by === 'candidate' ? 'unprompted' : 'after being asked', mmss(state.at),
+          ].filter((part) => part !== '').join(' · ');
           return (
-            <li key={item} className={`on${fresh ? ' fresh' : ''}`}>
-              <span className="box">✓</span>
+            <li key={item} data-item={item} className={`on${fresh ? ' fresh' : ''}`}>
+              <span className="box" aria-hidden="true">✓</span><span className="sr-only">Covered: </span>
               {CHECK_LABELS[item]}
-              <small>
-                {state.detail} · {state.by === 'candidate' ? 'unprompted' : 'after being asked'} · {mmss(state.at)}
-              </small>
+              <small>{caption}</small>
             </li>
           );
         })}

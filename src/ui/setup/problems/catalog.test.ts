@@ -20,14 +20,22 @@ describe('catalog', () => {
     expect(catalog.byId.get('own-islands')).toBe(mine);
   });
 
-  it('filters by words in title or topic, difficulty and topic', () => {
+  it('filters by words in the title, by difficulty and by topic', () => {
     const row = toRow(windows);
     expect(matchesFilter(row, NO_FILTER)).toBe(true);
-    expect(matchesFilter(row, { ...NO_FILTER, query: 'sliding LONG' })).toBe(true);
-    expect(matchesFilter(row, { ...NO_FILTER, query: 'sliding graph' })).toBe(false);
+    expect(matchesFilter(row, { ...NO_FILTER, query: 'window LONG' })).toBe(true);
+    expect(matchesFilter(row, { ...NO_FILTER, query: 'window graph' })).toBe(false);
     expect(matchesFilter(row, { ...NO_FILTER, difficulty: 'easy' })).toBe(false);
     expect(matchesFilter(row, { ...NO_FILTER, difficulty: 'medium', topic: 'sliding window' })).toBe(true);
     expect(matchesFilter(row, { ...NO_FILTER, topic: 'graphs' })).toBe(false);
+  });
+
+  it('searches topics only when asked to, so a search cannot give a technique away by accident', () => {
+    const row = toRow(windows);
+    expect(matchesFilter(row, { ...NO_FILTER, query: 'sliding' })).toBe(false);
+    expect(matchesFilter(row, { ...NO_FILTER, query: 'sliding' }, false)).toBe(false);
+    expect(matchesFilter(row, { ...NO_FILTER, query: 'sliding LONG' }, true)).toBe(true);
+    expect(matchesFilter(row, { ...NO_FILTER, query: 'sliding graph' }, true)).toBe(false);
   });
 
   it('lists each topic once, alphabetically', () => {

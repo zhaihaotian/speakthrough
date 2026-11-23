@@ -46,9 +46,10 @@ function build(parts: Real) {
     onDevice: 'unsupported',
     persist: async (record) => { persisted.push(record); },
     now: clock.now, setInterval: clock.setInterval, clearInterval: clock.clearInterval,
+    // Rule-only mode sends nothing to the cloud, so the app does not declare cloud mode.
+    cloudMode: false,
   };
-  // Rule-only mode sends nothing to the cloud, so the session must not present itself as cloud mode.
-  const session = createController(deps, { createPolicy: parts.createPolicy, cloudMode: false });
+  const session = createController(deps, { createPolicy: parts.createPolicy });
   holder.session = session;
   const lines = (who: string) => session.getState().lines.filter((l) => l.who === who).map((l) => l.text);
   return { session, clock, speech, speaker, runner, meter, persisted, lines, view: () => session.getState() };

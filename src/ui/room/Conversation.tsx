@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { TranscriptLine } from '@/contracts';
 import { mmss } from '@/shared/format';
 import { SourceBadge } from '@/ui/components/SourceBadge';
@@ -19,7 +20,11 @@ function growthKey(lines: TranscriptLine[]): string {
   return last ? `${lines.length}|${last.id}|${last.text.length}|${last.askChip ? 1 : 0}` : '0';
 }
 
-export function Conversation({ lines, maxHints, live, onReplay, onAsk }: ConversationProps) {
+/**
+ * Memoised, like each line below: the room re-renders on every keystroke in the editor and every
+ * tick of the timer, and a long interview has hundreds of lines that did not change.
+ */
+export const Conversation = memo(function Conversation({ lines, maxHints, live, onReplay, onAsk }: ConversationProps) {
   const scroll = useStickToBottom<HTMLDivElement>(growthKey(lines));
   return (
     <section className="card convo" aria-labelledby="room-convo-h">
@@ -46,13 +51,13 @@ export function Conversation({ lines, maxHints, live, onReplay, onAsk }: Convers
       )}
     </section>
   );
-}
+});
 
 interface LineProps extends Omit<ConversationProps, 'lines'> {
   line: TranscriptLine;
 }
 
-function Line({ line, maxHints, live, onReplay, onAsk }: LineProps) {
+const Line = memo(function Line({ line, maxHints, live, onReplay, onAsk }: LineProps) {
   if (line.who === 'system') {
     return <div className="line sys enter">{line.text}</div>;
   }
@@ -97,4 +102,4 @@ function Line({ line, maxHints, live, onReplay, onAsk }: LineProps) {
       </div>
     </div>
   );
-}
+});

@@ -18,7 +18,7 @@ export const PROBLEM: PublicProblem = {
   statement: 'Given a string `s`, return the length of the longest contiguous substring in which no character appears more than once.',
   spoken: 'given a string, find the length of the longest substring with no repeating characters.',
   examples: [
-    { args: ['abcbdea'], expected: 5, input: '"abcbdea"', output: '5', explain: '"cbdea"' },
+    { args: ['abcbde'], expected: 4, input: '"abcbde"', output: '4', explain: '"cbde" has four different characters.' },
     { args: ['zzzz'], expected: 1, input: '"zzzz"', output: '1' },
   ],
   entry: 'def length_of_longest_substring(s: str) -> int',
@@ -107,6 +107,8 @@ export interface ViewOptions {
   payload?: ReportInput | null;
   report?: Report | null;
   error?: string | null;
+  /** Progress text while generating (the cloud may take several attempts). */
+  note?: string | null;
   lines?: TranscriptLine[];
   offline?: boolean;
 }
@@ -141,12 +143,15 @@ export function viewFor(options: ViewOptions): SessionView {
     offline: options.offline ?? false,
     onDevice: 'available',
     cloudMode: false,
+    headphones: false,
+    wrapUp: true,
     debug: { enabled: false, checklist: { hintsUsed: 0, stuckSec: 0 }, notes: null, lastJudge: null, lastMove: null },
     report: {
       state: options.state,
       payload: options.payload === undefined ? null : options.payload,
       report,
       error: options.error ?? null,
+      note: options.note ?? null,
     },
   };
 }

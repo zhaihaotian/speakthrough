@@ -15,6 +15,12 @@ interface ProblemListProps {
   own: Pick<OwnProblems, 'status' | 'error' | 'reload' | 'remove'>;
   filter: ProblemFilter;
   onFilterChange(filter: ProblemFilter): void;
+  /**
+   * Off by default: a problem's topics ("sliding window · hash map") name the technique, and
+   * finding it is the first thing the interview asks of the candidate.
+   */
+  showTopics: boolean;
+  onShowTopicsChange(show: boolean): void;
 }
 
 const DIFFICULTY_CHOICES: readonly Choice<Difficulty | 'all'>[] = [
@@ -36,7 +42,9 @@ function revealInList(list: HTMLElement, id: string): void {
   else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
 }
 
-export function ProblemList({ catalog, selectedId, onSelect, own, filter, onFilterChange }: ProblemListProps) {
+export function ProblemList({
+  catalog, selectedId, onSelect, own, filter, onFilterChange, showTopics, onShowTopicsChange,
+}: ProblemListProps) {
   const radioName = useId();
   const searchId = useId();
   const topicId = useId();
@@ -49,8 +57,8 @@ export function ProblemList({ catalog, selectedId, onSelect, own, filter, onFilt
   // A topic that left the menu (its last problem was removed) must not keep filtering unseen.
   const topicListed = topics.some((topic) => topic.toLowerCase() === filter.topic.toLowerCase());
   const applied: ProblemFilter = topicListed ? filter : { ...filter, topic: '' };
-  const ownVisible = catalog.own.filter((row) => matchesFilter(row, applied));
-  const bankVisible = catalog.bank.filter((row) => matchesFilter(row, applied));
+  const ownVisible = catalog.own.filter((row) => matchesFilter(row, applied, showTopics));
+  const bankVisible = catalog.bank.filter((row) => matchesFilter(row, applied, showTopics));
   const visible = [...ownVisible, ...bankVisible];
 
   // Read after an await in remove(): the selection may have moved while the delete was running.
@@ -87,7 +95,7 @@ export function ProblemList({ catalog, selectedId, onSelect, own, filter, onFilt
           <span className="problem-title">{row.title}</span>
           <span className="problem-meta">
             <span className={`difficulty ${row.difficulty}`}>{DIFFICULTY_LABEL[row.difficulty] ?? row.difficulty}</span>
-            {row.topics.length > 0 && <span className="problem-topics">{row.topics.join(' · ')}</span>}
+            {showTopics && row.topics.length > 0 && <span className="problem-topics">{row.topics.join(' · ')}</span>}
             {sourceLabel && <span className="badge plain">{sourceLabel}</span>}
           </span>
         </label>
@@ -128,12 +136,12 @@ export function ProblemList({ catalog, selectedId, onSelect, own, filter, onFilt
   return (
     <div className="problem-browser">
       <div className="problem-filters">
-        <label className="sr-only" htmlFor={searchId}>Search problems by title or topic</label>
+        <label className="sr-only" htmlFor={searchId}>{showTopics ? 'Search problems by title or topic' : 'Search problems by title'}</label>
         <input
           id={searchId}
           type="search"
           className="field grow"
-          placeholder="Search by title or topic"
+          placeholder={showTopics ? 'Search by title or topic' : 'Search by title'}
           value={filter.query}
           onChange={(event) => onFilterChange({ ...filter, query: event.currentTarget.value })}
         />
@@ -157,7 +165,6 @@ export function ProblemList({ catalog, selectedId, onSelect, own, filter, onFilt
           onChange={(difficulty) => onFilterChange({ ...filter, difficulty })}
         />
         <span className="grow" />
-        <span className="muted problem-count" aria-live="polite">{countText}</span>
         <button type="button" className="btn small" disabled={visible.length === 0} onClick={surprise}>Surprise me</button>
       </div>
 
@@ -181,6 +188,15 @@ export function ProblemList({ catalog, selectedId, onSelect, own, filter, onFilt
             )}
           </div>
         )}
+      </div>
+
+      <div className="problem-foot">
+        <span className="muted problem-count" aria-live="polite">{countText}</span>
+        <span className="grow" />
+        <label className="topic-switch" title="Topics name the technique. Leave this off to practice finding it yourself.">
+          <input type="checkbox" checked={showTopics} onChange={(event) => onShowTopicsChange(event.currentTarget.checked)} />
+          Show topics
+        </label>
       </div>
     </div>
   );

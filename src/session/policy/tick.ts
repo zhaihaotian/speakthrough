@@ -5,11 +5,13 @@ import { isHalfGone } from '../clock';
 import { scopeCutLine, timeWarningLine } from '../lines';
 import { giveHint, stuckTick } from './hints';
 import { pipelineTick } from './pipeline';
-import { QUESTIONS_WAIT_SEC, SELF_ASSESS_WAIT_SEC, left, quietFor } from './state';
+import {
+  FOLLOW_UP_TALK_WORDS, QUESTIONS_WAIT_SEC, SELF_ASSESS_WAIT_SEC, STALL_AFTER_REPLY_SEC, left, quietFor,
+} from './state';
 import type { State } from './state';
 import { isFresh, say, spoke } from './turn';
 import type { Turn } from './turn';
-import { afterFollowUp, askLastQuestions, finish, leaveFollowUp, startSelfAssess } from './wrap';
+import { afterFollowUp, answerFollowUp, askLastQuestions, finish, leaveFollowUp, startSelfAssess } from './wrap';
 
 /** Keeps `verbalOnly` true from the warning checkpoint on, whether or not a tick landed on it. */
 export function syncClock(s: State, at: number): void {
@@ -56,9 +58,17 @@ function followUpTick(s: State, t: Turn): void {
     if (t.at >= s.followUps.nextAt) afterFollowUp(s, t);
     return;
   }
-  // A follow-up nobody takes up is left after twice the stuck time, so the interview goes on.
   const open = s.pending === 'followUp' || s.followUps.awaitingAsk;
-  if (open && quietFor(s, t.at) >= 2 * s.cfg.stuckAfterSec) leaveFollowUp(s, t);
+  if (!open) return;
+  const quiet = quietFor(s, t.at);
+  // They talked it through and then stopped, but the classifier heard only thinking aloud: that
+  // was the answer. Waiting on would be minutes of silence and then "let's leave that one".
+  if (s.pending === 'followUp' && s.followUps.talked >= FOLLOW_UP_TALK_WORDS && quiet >= STALL_AFTER_REPLY_SEC) {
+    answerFollowUp(s, t);
+    return;
+  }
+  // A follow-up nobody takes up is left after twice the stuck time, so the interview goes on.
+  if (quiet >= 2 * s.cfg.stuckAfterSec) leaveFollowUp(s, t);
 }
 
 export function onTick(s: State, t: Turn): void {

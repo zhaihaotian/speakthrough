@@ -6,7 +6,9 @@ import type { SessionSummary } from '@/contracts';
 import { describeError } from './listeners';
 import type { Log } from './listeners';
 import type { StoredDoc, StorePort } from './port';
-import { summaryFromDoc, summaryToDoc } from './summary';
+import { isDocId, summaryFromDoc, summaryToDoc } from './summary';
+import { withTimeout } from './timeout';
+import type { Timers } from './timeout';
 
 /** History shows recent practice; a few hundred rows is far more than anyone scrolls. */
 export const MAX_SUMMARIES = 200;
@@ -16,15 +18,15 @@ export const LIST_TIMEOUT_MS = 6_000;
 export interface SummaryStore {
   save(summary: SessionSummary): Promise<void>;
   list(): Promise<SessionSummary[]>;
+  /** Removes the signed-in user's summary with this id. Never rejects. */
+  remove(id: string): Promise<void>;
 }
 
-export interface SummaryStoreDeps {
+export interface SummaryStoreDeps extends Timers {
   /** null until the backend has been initialised. */
   store(): StorePort | null;
   user(): { uid: string; anonymous: boolean } | null;
   online(): boolean;
-  setTimeout(cb: () => void, ms: number): unknown;
-  clearTimeout(handle: unknown): void;
   log: Log;
 }
 
@@ -46,16 +48,6 @@ export function createSummaryStore(deps: SummaryStoreDeps): SummaryStore {
     }
   }
 
-  function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
-    return new Promise<T>((resolve, reject) => {
-      const timer = deps.setTimeout(() => reject(new Error('timed out')), ms);
-      work.then(
-        (value) => { deps.clearTimeout(timer); resolve(value); },
-        (err: unknown) => { deps.clearTimeout(timer); reject(err); },
-      );
-    });
-  }
-
   async function fromCache(store: StorePort, uid: string): Promise<StoredDoc[]> {
     try {
       return await store.listSummaries(uid, MAX_SUMMARIES, 'cache');
@@ -68,7 +60,7 @@ export function createSummaryStore(deps: SummaryStoreDeps): SummaryStore {
     // Offline, a server read only waits for a connection that is not there.
     if (!deps.online()) return fromCache(store, uid);
     try {
-      return await withTimeout(store.listSummaries(uid, MAX_SUMMARIES, 'default'), LIST_TIMEOUT_MS);
+      return await withTimeout(deps, store.listSummaries(uid, MAX_SUMMARIES, 'default'), LIST_TIMEOUT_MS);
     } catch (err) {
       deps.log.warn(`[firebase] could not load synced history from the server; using this device's copy (${describeError(err)})`);
       return fromCache(store, uid);
@@ -114,6 +106,22 @@ export function createSummaryStore(deps: SummaryStoreDeps): SummaryStore {
       } catch (err) {
         deps.log.warn(`[firebase] could not load synced history (${describeError(err)})`);
         return [];
+      }
+    },
+
+    async remove(id: string): Promise<void> {
+      try {
+        const store = deps.store();
+        const user = deps.user();
+        if (!store || !user) return;
+        // Nothing was ever synced under a name like this (save refuses it), and the SDK would
+        // read an id with a slash in it as a path to some other document.
+        if (!isDocId(id)) return;
+        // Not awaited, for the same reason as a save: offline, the delete is queued on this
+        // device (History stops listing the summary at once) and confirmed whenever it can be.
+        send('a deleted session summary', () => store.deleteSummary(user.uid, id));
+      } catch (err) {
+        deps.log.warn(`[firebase] a deleted session summary was not synced (${describeError(err)})`);
       }
     },
   };

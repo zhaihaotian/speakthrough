@@ -115,16 +115,36 @@ describe('watchdog', () => {
 
   it('replaces the worker when the interpreter dies on a case', async () => {
     const rig = createRig(scripted({
-      runCase: (payload) => (payload.input === '"ab"' ? { error: 'RangeError: Maximum call stack size exceeded', crashed: true } : undefined),
+      runCase: (payload) => (payload.input === '"ab"' ? { error: 'RuntimeError: memory access out of bounds', crashed: true } : undefined),
     }));
     const result = await rig.runner.run('code', TINY_PROBLEM, []);
     expect(result.cases[0]).toMatchObject({
-      ok: false, output: null, error: 'Python stopped while running this input: RangeError: Maximum call stack size exceeded',
+      ok: false, output: null, error: 'Python stopped while running this input: RuntimeError: memory access out of bounds',
     });
     expect(result.cases[1]).toMatchObject({ ok: true });
     expect(result.timedOut).toBe(false);
     expect(rig.workers).toHaveLength(2);
     expect(rig.workers[0]?.terminated).toBe(true);
+  });
+
+  it('says that the recursion is too deep when the browser stack, not Python, ended it', async () => {
+    const overflow = { error: 'Maximum call stack size exceeded', crashed: true } as const;
+    const rig = createRig(scripted({
+      runCase: (payload) => (payload.input === '"ab"' ? overflow : undefined),
+      judgeTest: (payload) => (payload.index === 1 ? overflow : undefined),
+    }));
+    const ran = await rig.runner.run('code', TINY_PROBLEM, []);
+    expect(ran.cases[0]?.error).toMatch(/^RecursionError: the recursion is too deep for Python in the browser/);
+    expect(ran.cases[0]?.error).toContain('@lru_cache');
+    expect(ran.cases[0]).toMatchObject({ ok: false, output: null });
+    expect(ran.cases[1]).toMatchObject({ ok: true });
+    expect(ran.timedOut).toBe(false);
+
+    const judged = await rig.runner.judge('code', TINY_PROBLEM);
+    expect(judged.tests[1]?.error).toMatch(/^RecursionError: the recursion is too deep/);
+    // It is the code's failure, so it is a failing input like any other.
+    expect(judged.shortestFail?.index).toBe(1);
+    expect(judged.passed).toBe(3);
   });
 
   it('replaces the worker when it fires an error event during a case', async () => {
@@ -192,7 +212,7 @@ describe('watchdog', () => {
       'Not run: Python could not load: offline',
     ]);
     expect(rig.runner.status).toBe('error');
-    expect(rig.runner.loadError).toBe('Python could not load: offline');
+    expect(rig.runner.lastError).toBe('Python could not load: offline');
   });
 
   it('prepends what the code printed while loading to the first case', async () => {

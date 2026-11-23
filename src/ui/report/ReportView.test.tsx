@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Report, TranscriptLine } from '@/contracts';
+import { EMPTY_METER } from '@/contracts';
+import type { MeterSnapshot, Report, TranscriptLine } from '@/contracts';
 import { CLOUD_REPORT_A, CLOUD_REPORT_B, LINES_A, LINES_B, LOCAL_REPORT_A, at } from './fixtures';
 import { reportToMarkdown } from './markdown';
 import { ReportView } from './ReportView';
@@ -62,10 +63,13 @@ describe('ReportView: cloud report', () => {
     show(CLOUD_REPORT_B, LINES_B);
     const solutions = card('Your solutions');
     expect(within(solutions).getByText('Brute force · O(n²) time')).toBeTruthy();
-    expect(within(solutions).getByText(/11 \/ 12 hidden tests passed · too slow on the large input/)).toBeTruthy();
+    expect(within(solutions).getByText(/13 \/ 13 hidden tests passed · too slow on the large input/)).toBeTruthy();
     expect(within(solutions).getByText('Version 2')).toBeTruthy();
-    expect(within(solutions).getByText(/first failing case: "abba": expected 2, got 3/)).toBeTruthy();
-    expect(within(solutions).getByText(/12 \/ 12 hidden tests passed/)).toBeTruthy();
+    expect(within(solutions).getByText(/9 \/ 13 hidden tests passed · first failing case: "abba": expected 2, got 3/)).toBeTruthy();
+    // Only the version that passed everything in time gets the tick.
+    const results = Array.from(solutions.querySelectorAll('.solrow .meta')).slice(0, 3);
+    expect(results.map((el) => el.className.includes('rp-pass'))).toEqual([false, false, true]);
+    expect(results[2]!.textContent).toBe('✓ 13 / 13 hidden tests passed');
     expect(within(solutions).getByText('Follow-up: What if the string came in as a stream, too large to keep in memory?')).toBeTruthy();
 
     expect(within(solutions).queryByRole('region', { name: 'Code of version 2' })).toBeNull();
@@ -126,13 +130,54 @@ describe('ReportView: cloud report', () => {
     expect(within(row).getAllByRole('cell').map((c) => c.textContent)).toEqual(['13', '0', '2']);
   });
 
+  it('lists the voice apart, and computes the share over on-device and cloud inference only', () => {
+    show(CLOUD_REPORT_B, LINES_B);
+    const hybrid = card('Where the AI ran');
+    expect(within(hybrid).getByText('🔊 14 voice lines · avg 0.8s to first audio')).toBeTruthy();
+    // 23 of 25 inference calls. Counting the 14 spoken lines as cloud calls would make it 59%.
+    expect(hybrid.textContent).toContain('92% of the AI model calls ran on this device.');
+    expect(hybrid.textContent).toContain("A cloud voice read 14 of the interviewer's lines aloud; that is counted on its own, not as cloud inference.");
+    fireEvent.click(within(hybrid).getByRole('button', { name: /Show the count per task/ }));
+    // The cloud column is inference: the spoken lines are not a row in it.
+    expect(within(hybrid).queryByRole('row', { name: /Interviewer voice/ })).toBeNull();
+    const cloudColumn = within(hybrid).getAllByRole('row').slice(1).map((r) => Number(within(r).getAllByRole('cell')[1]!.textContent));
+    expect(cloudColumn.reduce((a, b) => a + b, 0)).toBe(2);
+  });
+
+  it('shows no voice badge when no line was spoken by the cloud voice', () => {
+    const hybrid: MeterSnapshot = { ...CLOUD_REPORT_A.hybrid, voice: 0, avgVoiceMs: null, byTask: { ...CLOUD_REPORT_A.hybrid.byTask, speak: undefined } };
+    show({ ...CLOUD_REPORT_A, hybrid }, LINES_A);
+    expect(card('Where the AI ran').textContent).not.toMatch(/🔊|voice line|cloud voice/);
+    expect(card('Where the AI ran').textContent).toContain('88% of the AI model calls ran on this device.');
+  });
+
+  it('reads a session saved before the voice was counted apart', () => {
+    const saved = {
+      onDevice: 21, cloud: 11, rule: 0, avgOnDeviceMs: 1600, avgCloudMs: 1400,
+      byTask: {
+        classifyUtterance: { onDevice: 21, cloud: 0, rule: 0 },
+        reviewCode: { onDevice: 0, cloud: 1, rule: 0 },
+        finalReport: { onDevice: 0, cloud: 1, rule: 0 },
+        speak: { onDevice: 0, cloud: 9, rule: 0 },
+      },
+    } as unknown as MeterSnapshot;
+    show({ ...CLOUD_REPORT_A, hybrid: saved }, LINES_A);
+    const hybrid = card('Where the AI ran');
+    expect(within(hybrid).getByText('⚡ 21 on-device · avg 1.6s')).toBeTruthy();
+    expect(within(hybrid).getByText('☁ 2 cloud')).toBeTruthy();
+    expect(within(hybrid).getByText('🔊 9 voice lines')).toBeTruthy();
+    expect(hybrid.textContent).toContain('91% of the AI model calls ran on this device.');
+    expect(hybrid.textContent).not.toMatch(/undefined|NaN/);
+  });
+
   it('follows whatever the meter recorded, including nothing at all', () => {
-    const report: Report = { ...CLOUD_REPORT_A, hybrid: { onDevice: 0, cloud: 0, rule: 0, avgOnDeviceMs: null, avgCloudMs: null, byTask: {} } };
+    const report: Report = { ...CLOUD_REPORT_A, hybrid: EMPTY_METER };
     show(report, LINES_A);
     const hybrid = card('Where the AI ran');
     expect(within(hybrid).getByText('⚡ 0 on-device')).toBeTruthy();
     expect(within(hybrid).getByText('☁ 0 cloud')).toBeTruthy();
-    expect(hybrid.textContent).toContain('No AI calls were recorded for this session.');
+    expect(hybrid.textContent).toContain('No AI model calls were recorded for this session.');
+    expect(hybrid.textContent).not.toMatch(/🔊|voice line|cloud voice/);
     expect(within(hybrid).queryByRole('button')).toBeNull();
   });
 
@@ -159,13 +204,19 @@ describe('ReportView: cloud report', () => {
 describe('ReportView: short on-device report', () => {
   it('hides the sections only the cloud writes instead of showing empty boxes', () => {
     show(LOCAL_REPORT_A, LINES_A);
+    // "Next time" stays: the on-device report takes it from a fixed rule.
     expect(headings()).toEqual([
       'Overall', 'Your solutions', 'Say it better · English coaching (not scored)', 'Phrases you asked for',
-      'Checklist · who covered it', 'Where the AI ran', 'Your self-assessment', `Full transcript · ${LINES_A.length} lines`,
+      'Checklist · who covered it', 'Where the AI ran', 'Next time', 'Your self-assessment', `Full transcript · ${LINES_A.length} lines`,
     ]);
     expect(screen.queryByText('How a fluent speaker would explain it')).toBeNull();
-    expect(screen.queryByText('Next time')).toBeNull();
     expect(screen.queryByRole('button', { name: /Listen/ })).toBeNull();
+    expect(within(card('Next time')).getByText(LOCAL_REPORT_A.nextTime)).toBeTruthy();
+  });
+
+  it('shows no empty "Next time" box when there is no advice', () => {
+    show({ ...LOCAL_REPORT_A, nextTime: '  ' }, LINES_A);
+    expect(screen.queryByText('Next time')).toBeNull();
   });
 
   it('says it is the on-device report and how it was scored', () => {
@@ -177,7 +228,7 @@ describe('ReportView: short on-device report', () => {
   });
 
   it('drops the coaching card too when no tip was collected', () => {
-    show({ ...LOCAL_REPORT_A, sayItBetter: [], howToSay: [], selfAssessment: null }, LINES_A);
+    show({ ...LOCAL_REPORT_A, sayItBetter: [], howToSay: [], selfAssessment: null, nextTime: '' }, LINES_A);
     expect(headings()).toEqual([
       'Overall', 'Your solutions', 'Checklist · who covered it', 'Where the AI ran', `Full transcript · ${LINES_A.length} lines`,
     ]);

@@ -82,6 +82,42 @@ describe('mic bar', () => {
     expect(screen.getByRole('button', { name: 'Skip to report' })).toBeTruthy();
   });
 
+  it('a double-click on End interview ends once: it does not also skip the wrap-up', () => {
+    const { actions } = renderRoom(fixture('thinkingAloud'));
+    const button = screen.getByRole('button', { name: 'End interview' });
+    // What the browser sends for a double-click: two clicks, the second with a click count of 2.
+    fireEvent.click(button, { detail: 1 });
+    fireEvent.click(screen.getByRole('button', { name: 'Skip to report' }), { detail: 2 });
+    fireEvent.click(screen.getByRole('button', { name: 'Skip to report' }), { detail: 3 });
+    expect(actions.end).toHaveBeenCalledTimes(1);
+
+    // A click of its own, later, does skip.
+    fireEvent.click(screen.getByRole('button', { name: 'Skip to report' }), { detail: 1 });
+    expect(actions.end).toHaveBeenCalledTimes(2);
+  });
+
+  it('a double-click on Skip to report skips (once the wrap-up is the interviewer\'s doing)', () => {
+    const { actions } = renderRoom(fixture('wrapUp'));
+    const button = screen.getByRole('button', { name: 'Skip to report' });
+    fireEvent.click(button, { detail: 1 });
+    expect(actions.end).toHaveBeenCalledTimes(1);
+  });
+
+  it('pressing End from the keyboard twice ends, then skips', () => {
+    const { actions } = renderRoom(fixture('thinkingAloud'));
+    fireEvent.click(screen.getByRole('button', { name: 'End interview' }), { detail: 0 });
+    fireEvent.click(screen.getByRole('button', { name: 'Skip to report' }), { detail: 0 });
+    expect(actions.end).toHaveBeenCalledTimes(2);
+  });
+
+  it('a new session starts with End interview again', () => {
+    const { show } = renderRoom(fixture('thinkingAloud'));
+    fireEvent.click(screen.getByRole('button', { name: 'End interview' }));
+    expect(screen.getByRole('button', { name: 'Skip to report' })).toBeTruthy();
+    show({ ...fixture('thinkingAloud'), id: 'another-session' });
+    expect(screen.getByRole('button', { name: 'End interview' })).toBeTruthy();
+  });
+
   it('shows the live caption only while there is one', () => {
     const { container, show } = renderRoom(fixture('thinkingAloud'));
     const caption = container.querySelector('.micbar .live');

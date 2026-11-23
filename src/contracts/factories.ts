@@ -35,8 +35,18 @@ export type CreateFakeAiClient = (deps: Pick<AiDeps, 'meter' | 'sessionClock'>) 
 
 /** src/speech/index.ts → export const createSpeechInput */
 export type CreateSpeechInput = () => SpeechInput;
-/** src/speech/index.ts → export const createSpeaker */
-export type CreateSpeaker = (deps: { ai: AiClient; online: () => boolean }) => Speaker;
+/**
+ * src/speech/index.ts → export const createSpeaker. When `meter` is given, the speaker records one
+ * CallRecord { task: 'speak', source: 'cloud', ok: true, latencyMs: time to first audio (about 0 for
+ * a cached line) } for every line it plays with the cloud voice, and nothing for the browser voice.
+ */
+export type CreateSpeaker = (deps: {
+  ai: AiClient;
+  online: () => boolean;
+  meter?: Meter;
+  /** Seconds since the interview started, for CallRecord.t. */
+  sessionClock?: () => number;
+}) => Speaker;
 /** src/speech/index.ts → export const createZhHelp */
 export type CreateZhHelp = () => ZhHelp;
 

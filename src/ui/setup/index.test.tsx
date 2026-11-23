@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { HIDDEN_MARK, makeProblem } from './fakeServices';
+import { ServicesProvider } from '@/app/context';
+import { deferred, fakeServices, HIDDEN_MARK, makeProblem } from './fakeServices';
+import { SetupScreen } from './index';
 import { flush, renderSetup } from './renderSetup';
 
 afterEach(cleanup);
@@ -127,6 +129,63 @@ describe('SetupScreen: cloud mode', () => {
     expect(startButton().disabled).toBe(false);
   });
 
+  it('does not start in cloud mode on an old agreement before it knows whether this laptop has the model', async () => {
+    // Agreed on an earlier visit, when the model was still downloading. Now it may well be there:
+    // until the probe has answered, Start stays off rather than sending words to the cloud.
+    const probe = deferred<'available'>();
+    const { onStart, services } = await renderSetup(
+      { lastKnownOnDevice: 'not_responding', onDevice: 'available', settings: { cloudModeAccepted: true, lastProblemId: 'two-sum' } },
+      (c) => { c.handlers.refreshOnDevice = () => probe.promise; },
+    );
+    const privacy = () => screen.getByRole('region', { name: 'Privacy in this mode' }).textContent ?? '';
+
+    expect(privacy()).toContain('Checking');
+    expect(privacy()).not.toContain('Cloud mode');
+    expect(startButton().disabled).toBe(true);
+    fireEvent.click(startButton());
+    expect(onStart).not.toHaveBeenCalled();
+
+    probe.resolve('available');
+    await flush();
+    expect(privacy()).toContain('On-device mode');
+    expect(services.settings().cloudModeAccepted).toBe(false);
+    expect(startButton().disabled).toBe(false);
+  });
+
+  it('still starts in cloud mode on an old agreement once the probe says there is no model', async () => {
+    const probe = deferred<'unavailable'>();
+    await renderSetup(
+      { lastKnownOnDevice: 'not_responding', onDevice: 'unavailable', settings: { cloudModeAccepted: true, lastProblemId: 'two-sum' } },
+      (c) => { c.handlers.refreshOnDevice = () => probe.promise; },
+    );
+    expect(startButton().disabled).toBe(true);
+    probe.resolve('unavailable');
+    await flush();
+    expect(screen.getByRole('region', { name: 'Privacy in this mode' }).textContent).toContain('Cloud mode');
+    expect(startButton().disabled).toBe(false);
+  });
+
+  it('does not make a returning visitor wait again for a model check that already answered', async () => {
+    const fake = fakeServices({ onDevice: 'not_responding', settings: { cloudModeAccepted: true, lastProblemId: 'two-sum' } });
+    const open = () => render(
+      <ServicesProvider services={fake.services}>
+        <SetupScreen onStart={vi.fn()} onHistory={vi.fn()} />
+      </ServicesProvider>,
+    );
+    const firstVisit = open();
+    await flush();
+    expect(startButton().disabled).toBe(false);
+    firstVisit.unmount();
+
+    // Back from an interview. The re-check hangs this time (the browser's own check can take
+    // seconds to give up), but what the app learned before still stands.
+    fake.controls.handlers.refreshOnDevice = () => new Promise(() => {});
+    open();
+    await flush();
+    expect(screen.getByRole('region', { name: 'Privacy in this mode' }).textContent).toContain('Cloud mode');
+    expect(startButton().disabled).toBe(false);
+  });
+
   it('offers cloud mode as a way to start now while the model is only downloadable', async () => {
     await renderSetup({ onDevice: 'downloadable', settings: { lastProblemId: 'two-sum' } });
     expect(startButton().disabled).toBe(true);
@@ -220,8 +279,33 @@ describe('SetupScreen: header', () => {
     controls.handlers.signInWithGoogle = async () => { throw new Error('The popup was closed'); };
     fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google to sync your history' }));
     await flush();
-    expect(screen.getByRole('alert').textContent).toContain('Sign-in did not finish (The popup was closed)');
+    expect(screen.getByRole('alert').textContent).toBe('Sign-in did not finish: The popup was closed. You can keep practicing as a guest and try again later.');
     expect(screen.getByText('Practicing as a guest')).toBeTruthy();
+  });
+
+  it('passes on the backend’s own plain sentence about sign-in without wrapping it in another one', async () => {
+    const { controls } = await renderSetup();
+    controls.handlers.signInWithGoogle = async () => { throw new Error('Google sign-in is not turned on for this app yet (auth/operation-not-allowed)'); };
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google to sync your history' }));
+    await flush();
+    expect(screen.getByRole('alert').textContent).toBe('Google sign-in is not turned on for this app yet (auth/operation-not-allowed). You can keep practicing as a guest and try again later.');
+  });
+
+  it('only says the interviewer lives on the laptop when that is true', async () => {
+    const claim = /lives on your laptop/;
+    const onDevice = await renderSetup({ onDevice: 'available' });
+    expect(screen.getByRole('banner').textContent).toMatch(claim);
+    onDevice.view.unmount();
+
+    // No model in this browser: the interviewer runs in the cloud, so the line must not say otherwise.
+    const cloudOnly = await renderSetup({ onDevice: 'unsupported' });
+    expect(screen.getByRole('banner').textContent).not.toMatch(claim);
+    expect(screen.getByRole('banner').textContent).toContain('Practice coding interviews out loud, in English, with an AI interviewer.');
+    cloudOnly.view.unmount();
+
+    // It can run here once downloaded, and the row below says so: the line stays.
+    await renderSetup({ onDevice: 'downloadable' });
+    expect(screen.getByRole('banner').textContent).toMatch(claim);
   });
 
   it('stays quiet when the user closes the sign-in window, and explains a blocked one', async () => {

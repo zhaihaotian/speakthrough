@@ -83,6 +83,7 @@ export function fakeSpeaker(options: { muted?: boolean; voice?: SpokenInfo['voic
     stop: vi.fn(() => end(true)),
     setMuted: vi.fn((value: boolean) => { muted = value; }),
     setVoice: vi.fn(),
+    prefetch: vi.fn(),
     on: vi.fn((_event: 'state', cb: (s: SpeakerState) => void) => {
       listeners.add(cb);
       return () => { listeners.delete(cb); };
@@ -111,7 +112,7 @@ export interface FakeServicesOptions {
 export interface FakeServices {
   services: Services;
   archive: Mocked<LocalArchive>;
-  backend: Mocked<Pick<Backend, 'user' | 'onUser' | 'listSummaries' | 'saveSummary'>>;
+  backend: Mocked<Pick<Backend, 'user' | 'onUser' | 'listSummaries' | 'saveSummary' | 'deleteSummary'>>;
   setOnline(online: boolean): void;
   /** Sign-in finishing later: the user and their synced scores appear. */
   signIn(user: BackendUser, summaries: SessionSummary[]): void;
@@ -145,6 +146,10 @@ export function fakeServices(options: FakeServicesOptions = {}): FakeServices {
     }),
     listSummaries: vi.fn(async () => summaries),
     saveSummary: vi.fn(async () => {}),
+    // As the contract says: never rejects, and does nothing without a user.
+    deleteSummary: vi.fn(async (id: string) => {
+      if (user) summaries = summaries.filter((s) => s.id !== id);
+    }),
   };
 
   const services: Services = {
@@ -174,6 +179,7 @@ export function fakeServices(options: FakeServicesOptions = {}): FakeServices {
     },
     onDevice: () => 'available',
     refreshOnDevice: async () => 'available',
+    onOnDevice: () => () => {},
     createSession: () => { throw new Error('services.createSession is not part of this fake'); },
   };
 

@@ -66,3 +66,17 @@ export async function onDeviceSpeechStatus(
     return 'unavailable';
   }
 }
+
+/**
+ * Downloads the on-device speech pack for `lang`. True when Chrome says it is installed. The
+ * download is started before this function first yields: Chrome only allows it inside a user gesture.
+ */
+export async function installSpeechPack(ctor: SpeechRecognitionStatic | null, lang: string): Promise<boolean> {
+  if (!ctor || typeof ctor.install !== 'function') return false;
+  try {
+    return (await ctor.install({ langs: [lang], processLocally: true })) === true;
+  } catch (err) {
+    console.warn(`[speech] installing the ${lang} speech pack failed`, err);
+    return false;
+  }
+}

@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { MeterSnapshot, PrivacyEntry } from '@/contracts';
 import { mmss } from '@/shared/format';
-import { meterText, taskRows } from './format';
+import { meterText, taskRows, voiceNote } from './format';
 
 export interface HybridMeterProps {
   meter: MeterSnapshot;
@@ -9,8 +9,9 @@ export interface HybridMeterProps {
 }
 
 /**
- * The ⚡ / ☁ counter in the app bar and its "Where the AI ran" panel. Every number and every
- * device / cloud label is read from telemetry (the snapshot and the privacy log).
+ * The ⚡ / ☁ / 🔊 counter in the app bar and its "Where the AI ran" panel. Every number and every
+ * device / cloud label is read from telemetry (the snapshot and the privacy log). The voice has a
+ * badge of its own: lines read aloud are not model inference and must not inflate the cloud count.
  */
 export function HybridMeter({ meter, privacyLog }: HybridMeterProps) {
   const [open, setOpen] = useState(false);
@@ -50,12 +51,19 @@ export function HybridMeter({ meter, privacyLog }: HybridMeterProps) {
         title="Where the AI ran"
         onClick={() => setOpen((v) => !v)}
       >
-        <span className="badge local">{text.local}</span>
-        <span className="badge cloud">{text.cloud}</span>
+        <span className="badge local">{text.local}<Average value={text.localAvg} /></span>
+        <span className="badge cloud">{text.cloud}<Average value={text.cloudAvg} /></span>
+        <span className="badge plain voice">{text.voice}</span>
       </button>
       {open && <MeterPanel id={panelId} meter={meter} privacyLog={privacyLog} onClose={() => setOpen(false)} />}
     </div>
   );
+}
+
+/** " · avg 0.6s". The word "avg" is its own element so a narrow app bar can drop it and keep the number. */
+function Average({ value }: { value: string | null }) {
+  if (value === null) return null;
+  return <>{' · '}<span className="avgword">avg </span>{value}</>;
 }
 
 function MeterPanel({ id, meter, privacyLog, onClose }: HybridMeterProps & { id: string; onClose(): void }) {
@@ -69,7 +77,7 @@ function MeterPanel({ id, meter, privacyLog, onClose }: HybridMeterProps & { id:
         <button type="button" className="aipanel-close" aria-label="Close" onClick={onClose}>×</button>
       </div>
       <p className="aipanel-sum">
-        {meter.onDevice} on this device · {meter.cloud} in the cloud · {meter.rule} by fixed rules, no model
+        AI inference: {meter.onDevice} on this device · {meter.cloud} in the cloud · {meter.rule} by fixed rules, no model
       </p>
       {rows.length === 0 ? (
         <p className="muted">No AI calls yet.</p>
@@ -95,6 +103,8 @@ function MeterPanel({ id, meter, privacyLog, onClose }: HybridMeterProps & { id:
           </tbody>
         </table>
       )}
+      <h3>Interviewer's voice</h3>
+      <p className="aipanel-voice">{voiceNote(meter)}</p>
       <h3>What happened to your data</h3>
       {log.length === 0 ? (
         <p className="muted">Nothing yet.</p>

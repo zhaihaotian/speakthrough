@@ -8,10 +8,10 @@ import { extractComplexity } from '../complexity';
 import { enumValue, extractObject, list, textList } from '../json';
 import { clipMiddle, packTurns, sections } from '../packer';
 import { arr, obj, oneOf, str } from '../schema';
-import { contentStems, hasPhrase, stems } from '../text';
+import { contentStems, hasPhrase, stems, words } from '../text';
 import {
-  asksForAMoment, asksForSlower, asksForTime, asksHowToSay, asksToRepeat, hasEdgeCue, isSmallTalk, plausible, probablyDone, questionCue,
-  saysDone, saysStartCoding, saysStuck, soundsLikeApproach, soundsLikeTracing,
+  asksForAMoment, asksForHint, asksForSlower, asksForTime, asksHowToSay, asksToRepeat, hasEdgeCue, isSmallTalk, opensAsQuestion, plausible,
+  probablyDone, questionCue, restatesProblem, saysDone, saysStartCoding, saysStuck, soundsLikeApproach, soundsLikeTracing,
 } from './cues';
 import type { TaskSpec } from './types';
 
@@ -37,37 +37,44 @@ const PENDING_TEXT: Record<PendingAsk, string> = {
 const SYSTEM = `You label what a candidate just said in a coding interview. They think out loud, and the text comes from speech recognition, so punctuation may be missing.
 
 Categories:
-question: asks the interviewer about the problem or its rules
-approach: proposes or explains how to solve it
+question: asks the interviewer something about the problem, its rules or its inputs
+approach: proposes a way to solve it: an algorithm, a data structure, the steps
 complexity: states time or space cost
 edgeCase: raises a special or tricky input
-tracing: walks an example through the idea or the code
+tracing: steps through an example and says the values along the way
 startCoding: says they will start writing code now, or asks to
-thinking: thinks aloud or narrates the code they are typing; not said to the interviewer
+thinking: thinks aloud, repeats the problem in their own words, or narrates the code they are typing; not said to the interviewer
 done: says the solution is finished
 stuck: is stuck or asks for a hint
 repeat, slower, timeAsk, howToSay: asks the interviewer to repeat, to slow down, how much time is left, or how to say something in English
 answer: gives what the interviewer is waiting for
 smallTalk: greeting, thanks, "okay"
-unsure: may be a question for the interviewer, may be thinking aloud
+unsure: a question they may be asking themself ("hmm what if", "I wonder")
 
 Rules:
 - If the interviewer is waiting for something and the utterance gives it: "answer". A new question is still "question".
-- A question to themself ("hmm what if", "I wonder") is "unsure". Torn between "question" and "thinking": "unsure".
+- Saying what the problem asks for is "thinking", not "approach". While coding, saying what the code does is "thinking".
+- A sentence that asks the interviewer for a fact is "question" even without a question mark.
 - "also": other categories the utterance covers, or []. "edgeIds": ids from the edge case list that it raises or asks about, or [].
 
 Reply with JSON only: {"category": "...", "also": [], "edgeIds": []}
 
 Examples:
 [waiting: nothing | coding: no] "do the numbers fit in a normal integer" -> {"category":"question","also":[],"edgeIds":[]}
+[waiting: nothing | coding: no] "okay I see and the negative numbers are they allowed" -> {"category":"question","also":[],"edgeIds":[]}
 [waiting: nothing | coding: no] "hmm what if the list has only one element" -> {"category":"unsure","also":[],"edgeIds":[]}
 [waiting: nothing | coding: no] "so basically I have to find two numbers that add up to the target" -> {"category":"thinking","also":[],"edgeIds":[]}
+[waiting: nothing | coding: no] "right so the output is the two positions not the values" -> {"category":"thinking","also":[],"edgeIds":[]}
 [waiting: nothing | coding: no] "I could sort the array first and then move two pointers from both ends that is O of n log n" -> {"category":"approach","also":["complexity"],"edgeIds":[]}
 [waiting: nothing | coding: yes] "now I loop over the array and put each value into the map" -> {"category":"thinking","also":[],"edgeIds":[]}
+[waiting: nothing | coding: yes] "here I use a dictionary so the lookup is fast" -> {"category":"thinking","also":[],"edgeIds":[]}
 [waiting: nothing | coding: yes] "alright that should be everything" -> {"category":"done","also":[],"edgeIds":[]}
 [waiting: nothing | coding: no] "is it fine if I start typing the code now" -> {"category":"startCoding","also":[],"edgeIds":[]}
 [waiting: nothing | coding: yes] "I really do not see how to continue from here" -> {"category":"stuck","also":[],"edgeIds":[]}
+[waiting: nothing | coding: no] "this would take n squared steps in the worst case" -> {"category":"complexity","also":[],"edgeIds":[]}
 [waiting: the time complexity | coding: no] "it is linear because we visit every node once" -> {"category":"answer","also":["complexity"],"edgeIds":[]}
+[waiting: how they think the interview went | coding: yes] "not bad I think but I forgot to test it" -> {"category":"answer","also":[],"edgeIds":[]}
+[waiting: an answer to a follow-up question | coding: yes] "then I would keep the numbers in a heap instead" -> {"category":"answer","also":[],"edgeIds":[]}
 [waiting: an answer to a follow-up question | coding: no] "can I assume the numbers fit in memory" -> {"category":"question","also":[],"edgeIds":[]}
 [waiting: nothing | coding: yes | edge cases: empty = empty array] "what about an empty array we should return minus one there" -> {"category":"edgeCase","also":[],"edgeIds":["empty"]}
 [waiting: nothing | coding: yes] "let me check with one two three the sum becomes six so it returns true" -> {"category":"tracing","also":[],"edgeIds":[]}`;
@@ -115,15 +122,34 @@ function assemble(category: UtteranceCategory, also: readonly UtteranceCategory[
   return { category, also: ordered(extra, category), time: stated.time, space: stated.space, edgeIds };
 }
 
+/** How long a "let me think" may be and still be nothing but a request for quiet. */
+const MOMENT_MAX_WORDS = 9;
+/** Longer than this, a stated complexity is part of something bigger that a model should read. */
+const SHORT_CLAIM_MAX_WORDS = 16;
+
+/** "Let me think for a second": says nothing yet, whatever the interviewer is waiting for. */
+function onlyBuyingTime(input: In): boolean {
+  const u = input.utterance;
+  if (!asksForAMoment(u) || words(u).length > MOMENT_MAX_WORDS) return false;
+  const stated = extractComplexity(u, input.pending);
+  return stated.time === null && stated.space === null;
+}
+
+/** The interviewer asked for an idea: an idea in reply is judged as one, not just noted as "answered". */
+const wantsAnIdea = (pending: PendingAsk | null): boolean => pending === 'approach' || pending === 'optimize';
+
 function ruleCategory(input: In): UtteranceCategory {
   const u = input.utterance;
   const cue = questionCue(u);
   // "Can I start coding?" is a request to start, not a clarifying question.
-  if (!input.coding && saysStartCoding(u) && (input.pending === null || input.pending === 'approach' || input.pending === 'optimize')) return 'startCoding';
-  if (asksForAMoment(u)) return 'thinking';
+  if (!input.coding && saysStartCoding(u) && (input.pending === null || wantsAnIdea(input.pending))) return 'startCoding';
+  if (onlyBuyingTime(input) || asksForAMoment(u)) return 'thinking';
   if (input.pending !== null) {
     if (cue === 'direct') return 'question';
     if (cue === 'self') return 'unsure';
+    // "Okay" is not the answer yet, except to "are you sure?".
+    if (isSmallTalk(u) && input.pending !== 'confirmComplexity' && input.pending !== 'questions' && input.pending !== 'selfAssess') return 'smallTalk';
+    if (wantsAnIdea(input.pending) && soundsLikeApproach(u)) return 'approach';
     return 'answer';
   }
   if (saysStuck(u)) return 'stuck';
@@ -147,7 +173,7 @@ function ruleAlso(category: UtteranceCategory, input: In): UtteranceCategory[] {
   if (category === 'answer') {
     if (saysStuck(u)) also.push('stuck');
     if (soundsLikeTracing(u)) also.push('tracing');
-    if (soundsLikeApproach(u)) also.push('approach');
+    if (wantsAnIdea(input.pending) && soundsLikeApproach(u)) also.push('approach');
   }
   if (category === 'startCoding' && soundsLikeApproach(u)) also.push('approach');
   return also;
@@ -163,19 +189,66 @@ function prefilter(input: In): Out | null {
   // After "How do you think it went?" or "Any questions for me?", "I'm done" answers that
   // question; it does not announce finished code.
   if (saysDone(u) && input.pending !== 'selfAssess' && input.pending !== 'questions') return assemble('done', [], [], input);
-  return null;
+  if (asksForHint(u)) return assemble('stuck', [], [], input);
+  if (onlyBuyingTime(input)) return assemble('thinking', [], [], input);
+  // "Can I start coding?" opens like a question too, and a model tells the two apart better.
+  if (opensAsQuestion(u) && !saysStartCoding(u) && !asksForAMoment(u)) return assemble('question', [], [], input);
+  return shortClaim(input);
 }
+
+/** "so this one runs in o of n log n time i think": a complexity and nothing else. */
+function shortClaim(input: In): Out | null {
+  const u = input.utterance;
+  if (words(u).length > SHORT_CLAIM_MAX_WORDS || questionCue(u) !== 'none') return null;
+  const stated = extractComplexity(u, input.pending);
+  if (stated.time === null && stated.space === null) return null;
+  // With an idea, an example or a finished solution in the same breath, the label is not ours to pick.
+  if (soundsLikeApproach(u) || soundsLikeTracing(u) || probablyDone(u) || saysStuck(u)) return null;
+  if (input.pending === null) return assemble('complexity', [], [], input);
+  return wantsAnIdea(input.pending) ? null : assemble('answer', [], [], input);
+}
+
+/** Labels a model gives to plain talk. Under a pending question, plain talk is the answer. */
+const PLAIN_TALK: readonly UtteranceCategory[] = ['thinking', 'unsure', 'approach', 'complexity'];
 
 /**
  * Keeps the model away from the costly mistakes: interrupting someone who was thinking aloud,
- * ignoring a direct question, and acting ("done", "stuck", "repeat") on nothing.
+ * ignoring a direct question, reacting to a restated problem as if it were an idea, missing the
+ * reply to its own question, and acting ("done", "stuck", "repeat", a traced example) on nothing.
  */
-function guard(category: UtteranceCategory, input: In): UtteranceCategory {
-  if (category === 'answer' && input.pending === null) return ruleCategory(input);
-  if (!plausible(category, input.utterance)) return ruleCategory(input);
-  const cue = questionCue(input.utterance);
-  if (category === 'question' && cue !== 'direct') return 'unsure';
-  if ((category === 'thinking' || category === 'smallTalk') && cue === 'direct') return 'unsure';
+function guard(model: UtteranceCategory, input: In): UtteranceCategory {
+  const u = input.utterance;
+  let category = model;
+  if (category === 'answer' && input.pending === null) category = ruleCategory(input);
+  if (!plausible(category, u)) category = ruleCategory(input);
+
+  const cue = questionCue(u);
+  // "unsure" means "might be a question". With nothing question-like in the words, it is not.
+  if (category === 'unsure' && cue === 'none') category = ruleCategory(input);
+  if (category === 'question' && cue !== 'direct') {
+    // Not phrased as a question: what the words clearly are wins; otherwise offer the chip.
+    const byRule = cue === 'self' ? 'unsure' : ruleCategory(input);
+    category = byRule === 'thinking' ? 'unsure' : byRule;
+  }
+  if ((category === 'thinking' || category === 'smallTalk') && cue === 'direct') category = 'unsure';
+  // A question to themself gets the chip, not an interruption and not a tick.
+  if (cue === 'self' && (category === 'edgeCase' || category === 'thinking')) category = 'unsure';
+
+  if (input.pending !== null && cue === 'none') {
+    if (onlyBuyingTime(input)) return 'thinking';
+    if (category === 'smallTalk' && input.pending === 'confirmComplexity') return 'answer';
+    if (PLAIN_TALK.includes(category) && !(category === 'approach' && wantsAnIdea(input.pending))) return 'answer';
+    return category;
+  }
+  if (category === 'approach') {
+    // While typing, "I'll use a map here" is narration, not a proposal to discuss.
+    if (input.coding) return 'thinking';
+    if (restatesProblem(u) && !soundsLikeApproach(u)) return 'thinking';
+  }
+  if (category === 'thinking' && cue === 'none') {
+    const stated = extractComplexity(u, input.pending);
+    if ((stated.time !== null || stated.space !== null) && !input.coding) return 'complexity';
+  }
   return category;
 }
 
@@ -204,7 +277,10 @@ export const classifyUtterance: TaskSpec<'classifyUtterance'> = {
     const also = list(out.also)
       .filter((c): c is UtteranceCategory => UTTERANCE_CATEGORIES.includes(c as UtteranceCategory))
       .filter((c) => plausible(c, input.utterance));
-    return assemble(guard(category, input), also, textList(out.edgeIds), input);
+    const settled = guard(category, input);
+    // What the reply also was still counts: a traced example under "walk me through it" earns its tick.
+    const kept = settled === 'answer' && (category === 'tracing' || category === 'edgeCase' || category === 'complexity') ? [category] : [];
+    return assemble(settled, [...also, ...kept], textList(out.edgeIds), input);
   },
 
   rule(input) {

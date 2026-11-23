@@ -82,6 +82,8 @@ export interface FakeOptions {
   speech?: SpeechAvailability;
   zh?: ZhHelpAvailability;
   runnerStatus?: RunnerStatus;
+  /** What runner.lastError says (the contract promises it only while the status is 'error'). */
+  runnerError?: string | null;
   cloud?: boolean;
   user?: BackendUser | null;
 }
@@ -130,7 +132,10 @@ export interface FakeControls {
   setOnline(online: boolean): void;
   /** Changes what the next probe reports (not what the screen already shows). */
   setOnDevice(state: OnDeviceState): void;
-  setRunnerStatus(status: RunnerStatus): void;
+  /** The app learned a new state by itself (its start-up probe returned): listeners are told at once. */
+  pushOnDevice(state: OnDeviceState): void;
+  /** `lastError` is what the runner reports as the reason; it is dropped when the status is not 'error'. */
+  setRunnerStatus(status: RunnerStatus, lastError?: string | null): void;
   setSpeech(availability: SpeechAvailability): void;
   setZh(availability: ZhHelpAvailability): void;
   setCloud(ok: boolean): void;
@@ -147,6 +152,7 @@ export function fakeServices(options: FakeOptions = {}): { services: Services; c
   let speech: SpeechAvailability = options.speech ?? { supported: true, onDevice: 'available' };
   let zh: ZhHelpAvailability = options.zh ?? { speech: 'available', translator: 'available' };
   let runnerStatus: RunnerStatus = options.runnerStatus ?? 'ready';
+  let runnerError: string | null = runnerStatus === 'error' ? options.runnerError ?? null : null;
   let cloudOk = options.cloud ?? true;
   let user: BackendUser | null = options.user === undefined ? { uid: 'guest-1', anonymous: true, name: null } : options.user;
 
@@ -155,10 +161,18 @@ export function fakeServices(options: FakeOptions = {}): { services: Services; c
   const onlineListeners = new Set<(online: boolean) => void>();
   const statusListeners = new Set<(status: RunnerStatus) => void>();
   const userListeners = new Set<(user: BackendUser | null) => void>();
+  const onDeviceListeners = new Set<(state: OnDeviceState) => void>();
 
-  const setRunnerStatus = (status: RunnerStatus) => {
+  const setRunnerStatus = (status: RunnerStatus, lastError: string | null = null) => {
     runnerStatus = status;
+    runnerError = status === 'error' ? lastError : null;
     for (const cb of [...statusListeners]) cb(status);
+  };
+  // Like the app: listeners hear about a change, not about every probe.
+  const setLastKnown = (state: OnDeviceState) => {
+    if (state === lastKnown) return;
+    lastKnown = state;
+    for (const cb of [...onDeviceListeners]) cb(state);
   };
   const setUser = (next: BackendUser | null) => {
     user = next;
@@ -224,6 +238,8 @@ export function fakeServices(options: FakeOptions = {}): { services: Services; c
       signOut: () => { calls.signOut += 1; return handlers.signOut(); },
       saveSummary: async () => {},
       listSummaries: async () => [],
+      deleteSummary: async () => {},
+      cloudReachable: () => handlers.cloud(),
     },
     archive: {
       saveSession: async () => {},
@@ -255,7 +271,7 @@ export function fakeServices(options: FakeOptions = {}): { services: Services; c
     speaker: {
       state: 'idle',
       speak: async () => ({ voice: 'none', interrupted: false }),
-      stop() {}, setMuted() {}, setVoice() {},
+      stop() {}, setMuted() {}, setVoice() {}, prefetch() {},
       on: () => () => {},
     },
     zh: {
@@ -269,6 +285,7 @@ export function fakeServices(options: FakeOptions = {}): { services: Services; c
     },
     runner: {
       get status() { return runnerStatus; },
+      get lastError() { return runnerError; },
       onStatus(cb) {
         statusListeners.add(cb);
         return () => { statusListeners.delete(cb); };
@@ -301,8 +318,12 @@ export function fakeServices(options: FakeOptions = {}): { services: Services; c
     onDevice: () => lastKnown,
     async refreshOnDevice() {
       calls.refreshOnDevice += 1;
-      lastKnown = await handlers.refreshOnDevice();
+      setLastKnown(await handlers.refreshOnDevice());
       return lastKnown;
+    },
+    onOnDevice(cb) {
+      onDeviceListeners.add(cb);
+      return () => { onDeviceListeners.delete(cb); };
     },
 
     createSession: unsupported('createSession') as () => SessionStore,
@@ -317,6 +338,10 @@ export function fakeServices(options: FakeOptions = {}): { services: Services; c
       for (const cb of [...onlineListeners]) cb(next);
     },
     setOnDevice(state) { probed = state; },
+    pushOnDevice(state) {
+      probed = state;
+      setLastKnown(state);
+    },
     setRunnerStatus,
     setSpeech(availability) { speech = availability; },
     setZh(availability) { zh = availability; },

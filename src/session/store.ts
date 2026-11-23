@@ -47,16 +47,10 @@ export function createStore<T extends object>(initial: T): Store<T> {
   };
 }
 
-export interface InitialViewOptions {
-  id: string;
-  cloudMode: boolean;
-  voiceMuted?: boolean;
-}
-
-export function initialView(deps: SessionDeps, opts: InitialViewOptions): SessionView {
+export function initialView(deps: SessionDeps, id: string): SessionView {
   const debug = deps.debug ?? false;
   return {
-    id: opts.id,
+    id,
     status: 'idle',
     problem: toPublic(deps.problem),
     style: deps.style,
@@ -66,7 +60,8 @@ export function initialView(deps: SessionDeps, opts: InitialViewOptions): Sessio
     mic: 'off',
     liveCaption: '',
     speechLocal: deps.speech.local,
-    voiceMuted: opts.voiceMuted ?? false,
+    // The Speaker is shared and has no getter: the app says how it was left.
+    voiceMuted: deps.voiceMuted ?? false,
 
     lines: [],
     tips: [],
@@ -84,7 +79,10 @@ export function initialView(deps: SessionDeps, opts: InitialViewOptions): Sessio
     privacyLog: [],
     offline: !deps.online(),
     onDevice: deps.onDevice,
-    cloudMode: opts.cloudMode,
+    // Declared by the app (no on-device model and the user agreed on Setup), never guessed here.
+    cloudMode: deps.cloudMode ?? false,
+    headphones: deps.headphones ?? false,
+    wrapUp: false,
 
     debug: {
       enabled: debug,
@@ -95,7 +93,7 @@ export function initialView(deps: SessionDeps, opts: InitialViewOptions): Sessio
       lastMove: null,
     },
 
-    report: { state: 'none', payload: null, report: null, error: null },
+    report: { state: 'none', payload: null, report: null, error: null, note: null },
   };
 }
 

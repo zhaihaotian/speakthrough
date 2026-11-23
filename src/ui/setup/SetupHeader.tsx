@@ -30,7 +30,9 @@ export function signInProblem(reason: string): string | null {
   if (/network/i.test(reason)) {
     return 'Sign-in needs a connection, and the network did not answer. You can keep practicing as a guest and try again later.';
   }
-  return `Sign-in did not finish (${reason}). You can keep practicing as a guest and try again later.`;
+  // The backend words its own failures as a sentence about sign-in; anything else gets a lead-in.
+  const said = /sign-in/i.test(reason) ? reason : `Sign-in did not finish: ${reason}`;
+  return `${said}. You can keep practicing as a guest and try again later.`;
 }
 
 const SYNC_NOTE = 'Syncs your scores and session details such as the problem title and date. Transcripts and code are not synced.';
@@ -71,12 +73,22 @@ function Account({ backend }: { backend: AuthBackend }) {
   );
 }
 
-export function SetupHeader({ backend, onHistory }: { backend: AuthBackend; onHistory(): void }) {
+interface SetupHeaderProps {
+  backend: AuthBackend;
+  onHistory(): void;
+  /**
+   * False once it is known that this browser or device cannot run the on-device model. The product
+   * line then drops "lives on your laptop": here the interviewer runs in the cloud.
+   */
+  onLaptop: boolean;
+}
+
+export function SetupHeader({ backend, onHistory, onLaptop }: SetupHeaderProps) {
   return (
     <header className="appbar setup-header">
       <h1 className="logo">Speak<span>through</span></h1>
       <p className="setup-tagline muted">
-        Practice coding interviews out loud, in English, with an AI interviewer that lives on your laptop.
+        Practice coding interviews out loud, in English, with an AI interviewer{onLaptop ? ' that lives on your laptop' : ''}.
       </p>
       <span className="spacer" />
       <button type="button" className="btn small ghost" onClick={onHistory}>History</button>

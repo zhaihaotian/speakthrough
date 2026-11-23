@@ -5,8 +5,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { DEFAULT_SETTINGS } from '@/contracts';
 import type {
-  BackendUser, Services, SessionActions, SessionRecord, SessionStore, SessionSummary, SessionView, Settings,
-  Speaker, SpeakerState, SpokenInfo,
+  BackendUser, PrivacyEntry, Services, SessionActions, SessionRecord, SessionStore, SessionSummary, SessionView,
+  Settings, Speaker, SpeakerState, SpokenInfo,
 } from '@/contracts';
 import { ServicesProvider } from '@/app/context';
 import { HistoryScreen } from '@/ui/history/HistoryScreen';
@@ -16,18 +16,30 @@ import {
 } from './fixtures';
 import { ReportScreen } from './ReportScreen';
 
-const SCENES = ['confirm', 'generating', 'error', 'offline', 'report A', 'report B', 'short report', 'history', 'empty history'] as const;
+const SCENES = [
+  'confirm', 'generating', 'busy cloud', 'error', 'offline', 'report A', 'report B', 'short report', 'history', 'empty history',
+] as const;
 type Scene = (typeof SCENES)[number];
+
+const BUSY_NOTE = 'The cloud model is busy. Trying again (2 of 3)…';
+
+/** What a real session has logged by the time it asks: speech on the device, one complexity check in the cloud. */
+const PRIVACY_LOG: PrivacyEntry[] = [
+  { t: 5, where: 'device', what: 'Speech → text', data: 'your voice (recognised on this computer)' },
+  { t: 460, where: 'device', what: 'Hidden tests', data: 'your code' },
+  { t: 461, where: 'cloud', what: 'Complexity check', data: 'your code + the problem' },
+];
 
 function firstView(scene: Scene): SessionView {
   switch (scene) {
     case 'generating': return viewFor({ state: 'generating', payload: PAYLOAD_A });
-    case 'error': return viewFor({ state: 'error', error: 'The cloud model did not answer within 60 seconds.', payload: PAYLOAD_A });
+    case 'busy cloud': return viewFor({ state: 'generating', payload: PAYLOAD_A, note: BUSY_NOTE });
+    case 'error': return viewFor({ state: 'error', error: 'The cloud model is not available right now.', payload: PAYLOAD_A });
     case 'offline': return viewFor({ state: 'deferred', report: LOCAL_REPORT_A, payload: PAYLOAD_A, offline: true });
     case 'report A': return viewFor({ state: 'ready', report: CLOUD_REPORT_A, lines: LINES_A });
     case 'report B': return viewFor({ state: 'ready', report: CLOUD_REPORT_B, lines: LINES_B });
     case 'short report': return viewFor({ state: 'ready', report: LOCAL_REPORT_A, lines: LINES_A });
-    default: return viewFor({ state: 'confirm', payload: PAYLOAD_A });
+    default: return { ...viewFor({ state: 'confirm', payload: PAYLOAD_A }), privacyLog: PRIVACY_LOG };
   }
 }
 
@@ -35,15 +47,23 @@ function firstView(scene: Scene): SessionView {
 function demoSession(scene: Scene): { store: SessionStore; dispose(): void } {
   let view = firstView(scene);
   const listeners = new Set<() => void>();
-  let timer: ReturnType<typeof setTimeout> | null = null;
+  let timers: ReturnType<typeof setTimeout>[] = [];
+  const stop = () => {
+    for (const id of timers) clearTimeout(id);
+    timers = [];
+  };
   const set = (next: SessionView) => {
     view = next;
     for (const cb of [...listeners]) cb();
   };
+  // One busy answer, then the report: the progress note comes and goes as it does in a real session.
   const generate = () => {
+    stop();
     set(viewFor({ state: 'generating', payload: PAYLOAD_A }));
-    if (timer !== null) clearTimeout(timer);
-    timer = setTimeout(() => set(viewFor({ state: 'ready', report: CLOUD_REPORT_A, lines: LINES_A })), 2500);
+    timers = [
+      setTimeout(() => set(viewFor({ state: 'generating', payload: PAYLOAD_A, note: BUSY_NOTE })), 1500),
+      setTimeout(() => set(viewFor({ state: 'ready', report: CLOUD_REPORT_A, lines: LINES_A })), 4000),
+    ];
   };
   const nothing = () => {};
   const actions: SessionActions = {
@@ -67,7 +87,7 @@ function demoSession(scene: Scene): { store: SessionStore; dispose(): void } {
       actions,
     },
     dispose() {
-      if (timer !== null) clearTimeout(timer);
+      stop();
       listeners.clear();
     },
   };
@@ -115,6 +135,7 @@ function demoSpeaker(): Speaker {
     stop,
     setMuted(value) { muted = value; },
     setVoice() {},
+    prefetch() {},
     on(_event, cb) {
       listeners.add(cb);
       return () => { listeners.delete(cb); };
@@ -147,6 +168,7 @@ function demoServices(): DemoServices {
       onUser: () => () => {},
       listSummaries: async () => synced,
       saveSummary: async () => {},
+      deleteSummary: async (id) => { synced = synced.filter((s) => s.id !== id); },
     },
     archive: {
       ...unused<Services['archive']>(),
@@ -175,6 +197,7 @@ function demoServices(): DemoServices {
     },
     onDevice: () => 'available',
     refreshOnDevice: async () => 'available',
+    onOnDevice: () => () => {},
     createSession: () => { throw new Error('The demo has no interview room.'); },
   };
 

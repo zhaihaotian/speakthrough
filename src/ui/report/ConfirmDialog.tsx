@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { ReportInput } from '@/contracts';
+import type { PrivacyEntry, ReportInput } from '@/contracts';
 import { mmss } from '@/shared/format';
 import { Dialog } from './Dialog';
 import { Disclosure } from './Disclosure';
 import { WHO_MATTERS, plural, styleLabel, whoLabel } from './format';
-import { formatBytes, summarisePayload } from './payload';
+import { alreadyInCloud, formatBytes, summarisePayload } from './payload';
 
 interface ConfirmDialogProps {
   /** Exactly what would be uploaded. Null means there is nothing to show, so nothing can be sent. */
@@ -12,6 +12,8 @@ interface ConfirmDialogProps {
   online: boolean;
   /** What the candidate said already went to the cloud during the interview (no on-device model). */
   cloudMode: boolean;
+  /** The session's privacy log: what it recorded as sent to the cloud before this question. */
+  privacyLog?: readonly PrivacyEntry[];
   /** 'first': right after the interview. 'later': a short report is already on screen. */
   when: 'first' | 'later';
   onSend: () => void;
@@ -25,8 +27,9 @@ const UNLOCK_MS = 4000;
  * The upload consent: shows the payload, then waits for one of two explicit clicks.
  * Escape and Enter choose nothing.
  */
-export function ConfirmDialog({ payload, online, cloudMode, when, onSend, onKeep }: ConfirmDialogProps) {
+export function ConfirmDialog({ payload, online, cloudMode, privacyLog, when, onSend, onKeep }: ConfirmDialogProps) {
   const summary = useMemo(() => (payload ? summarisePayload(payload) : null), [payload]);
+  const before = useMemo(() => alreadyInCloud(privacyLog ?? []), [privacyLog]);
   const [locked, setLocked] = useState(false);
   // The ref is what guards: two clicks can land before the first re-render, and one consent
   // must never become two uploads.
@@ -111,6 +114,15 @@ export function ConfirmDialog({ payload, online, cloudMode, when, onSend, onKeep
           This device has no on-device model, so what you said during the interview was already processed
           by Gemini in the cloud. This choice is only about the report.
         </p>
+      )}
+      {/* "Keep everything on this device" cannot take back what the interview itself already sent. */}
+      {before.length > 0 && (
+        <div className="muted rp-before">
+          <p>Already sent to the cloud in this session, whatever you choose here:</p>
+          <ul>
+            {before.map((item) => <li key={item}>{item}</li>)}
+          </ul>
+        </div>
       )}
       {!online && payload && (
         <p className="rp-warn">You're offline right now, so sending will not work until you reconnect.</p>

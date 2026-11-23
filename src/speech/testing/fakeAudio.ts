@@ -70,6 +70,8 @@ export class FakeAudioContext implements AudioContextLike {
   resumeCalls = 0;
   /** What resume() does while suspended: start running, stay suspended forever, or reject. */
   resumeBehaviour: 'run' | 'hang' | 'reject' = 'run';
+  /** With 'run': how long the context takes to start running after resume(). */
+  resumeDelayMs = 0;
   /** False simulates Chrome losing the `ended` events. */
   fireEnded = true;
   decodeCalls: ArrayBuffer[] = [];
@@ -96,6 +98,15 @@ export class FakeAudioContext implements AudioContextLike {
     if (this.state === 'running') return Promise.resolve();
     if (this.resumeBehaviour === 'hang') return new Promise<void>(() => {});
     if (this.resumeBehaviour === 'reject') return Promise.reject(new Error('NotAllowedError'));
+    if (this.resumeDelayMs > 0) {
+      // A real context needs a moment to open the audio device (long with a Bluetooth headset).
+      return new Promise<void>((resolve) => {
+        this.clock.setTimeout(() => {
+          if (this.state === 'suspended') this.state = 'running';
+          resolve();
+        }, this.resumeDelayMs);
+      });
+    }
     this.state = 'running';
     return Promise.resolve();
   }

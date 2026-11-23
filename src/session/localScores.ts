@@ -38,7 +38,15 @@ function unprompted(state: CheckState | undefined): boolean {
 }
 
 function failed(v: SolutionVersion): boolean {
-  return v.total === 0 || v.passed < v.total;
+  return v.passed < v.total;
+}
+
+/**
+ * Versions the hidden tests really ran on. A version saved while the runner itself was broken
+ * (total 0) says nothing about the candidate's code, so no rule may count it for or against them.
+ */
+export function testedVersions(versions: SolutionVersion[]): SolutionVersion[] {
+  return versions.filter((v) => v.total > 0);
 }
 
 function plural(n: number, one: string, many = `${one}s`): string {
@@ -68,7 +76,8 @@ function clarify(c: Checklist): DimensionScore {
   };
 }
 
-function solve(c: Checklist, versions: SolutionVersion[]): DimensionScore {
+function solve(c: Checklist, saved: SolutionVersion[]): DimensionScore {
+  const versions = testedVersions(saved);
   const approach = c.approach;
   if (!approach) {
     return { dimension: 'solve', score: 1, evidence: 'No approach was explained out loud.', atSec: null };
@@ -105,9 +114,18 @@ function solve(c: Checklist, versions: SolutionVersion[]): DimensionScore {
   };
 }
 
-function code(versions: SolutionVersion[]): DimensionScore {
+function code(saved: SolutionVersion[]): DimensionScore {
+  const versions = testedVersions(saved);
   const last = versions[versions.length - 1];
   if (!last) {
+    const untested = saved[saved.length - 1];
+    if (untested) {
+      // Not the candidate's fault and not evidence either way: the pass mark, with the reason.
+      return {
+        dimension: 'code', score: 2, atSec: untested.atSec,
+        evidence: 'The hidden tests could not run in this browser, so your code was saved but not tested.',
+      };
+    }
     return {
       dimension: 'code', score: 1, atSec: null,
       evidence: 'You never said the solution was finished, so no version was tested.',
@@ -136,7 +154,8 @@ function code(versions: SolutionVersion[]): DimensionScore {
   };
 }
 
-function verify(c: Checklist, versions: SolutionVersion[]): DimensionScore {
+function verify(c: Checklist, saved: SolutionVersion[]): DimensionScore {
+  const versions = testedVersions(saved);
   const state = c.verify;
   const anyFailed = versions.some(failed);
   const last = versions[versions.length - 1];

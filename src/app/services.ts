@@ -31,10 +31,13 @@ function loadSettings(): Settings {
 export function toSummary(report: Report): SessionSummary {
   const scores = { clarify: 0, solve: 0, code: 0, verify: 0, communicate: 0 };
   for (const s of report.scores) scores[s.dimension] = s.score;
+  // A pasted or generated problem's title was written by the user or for them: it stays on this
+  // device. Only built-in problems sync their real title.
+  const fromBank = PROBLEMS.some((p) => p.id === report.problemId);
   return {
     id: report.id,
-    problemId: report.problemId,
-    problemTitle: report.problemTitle,
+    problemId: fromBank ? report.problemId : 'own-problem',
+    problemTitle: fromBank ? report.problemTitle : 'Your own problem',
     startedAt: report.startedAt,
     durationSec: report.durationSec,
     scores,
@@ -134,7 +137,7 @@ export function createServices(options: CreateServicesOptions = {}): Services {
 
   // ---- devices ----------------------------------------------------------------------------
   const speech = createSpeechInput();
-  const speaker = createSpeaker({ ai, online });
+  const speaker = createSpeaker({ ai, online, meter, sessionClock: () => sessionClock() });
   const zh = createZhHelp();
   const runner = createRunner();
   speaker.setMuted(settings.voiceMuted);

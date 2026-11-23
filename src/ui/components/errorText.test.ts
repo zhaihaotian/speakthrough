@@ -14,6 +14,13 @@ describe('errorText', () => {
     expect(errorText(new Error(''))).toBe('something went wrong');
   });
 
+  it('reads the message of an error-like object that is not an Error', () => {
+    // What crosses a worker or an SDK boundary is often a plain object.
+    expect(errorText({ message: 'The worker script did not load.' })).toBe('The worker script did not load');
+    expect(errorText({ message: 42 }, 'unknown reason')).toBe('unknown reason');
+    expect(errorText(null, 'unknown reason')).toBe('unknown reason');
+  });
+
   it('keeps one short line of a long message', () => {
     const text = errorText(new Error(`${'x'.repeat(300)}\nstack line`));
     expect(text.length).toBe(198);

@@ -7,9 +7,16 @@
 import { openDB } from 'idb';
 import type { DBSchema, IDBPDatabase } from 'idb';
 import type { LocalArchive, Problem, SessionRecord } from '@/contracts';
+import { upgradeRecord } from './upgrade';
 
 export const DB_NAME = 'speakthrough';
 export const DB_VERSION = 1;
+/**
+ * Opening takes milliseconds. A browser profile in a bad state can leave the request unanswered
+ * for good; after this long the call fails like any other storage error instead of hanging the
+ * screen (or the end of an interview) that is waiting for it.
+ */
+export const OPEN_TIMEOUT_MS = 10_000;
 
 /** Problems are wrapped so "Your problems" can list the most recently saved first. */
 interface StoredProblem {
@@ -30,6 +37,9 @@ export interface ArchiveOptions {
   name?: string;
   /** Epoch ms clock, for the saved-at stamp on problems. */
   now?: () => number;
+  /** Timer for the open time limit; tests pass their own so they never sleep. */
+  setTimeout?: (cb: () => void, ms: number) => unknown;
+  clearTimeout?: (handle: unknown) => void;
 }
 
 function isDataCloneError(err: unknown): boolean {
@@ -43,15 +53,21 @@ function requireId(kind: string, id: unknown): asserts id is string {
 export function createLocalArchiveWith(options: ArchiveOptions = {}): LocalArchive {
   const name = options.name ?? DB_NAME;
   const now = options.now ?? Date.now;
+  const setTimer = options.setTimeout ?? ((cb: () => void, ms: number): unknown => globalThis.setTimeout(cb, ms));
+  const clearTimer = options.clearTimeout
+    ?? ((handle: unknown): void => globalThis.clearTimeout(handle as ReturnType<typeof setTimeout>));
   let opening: Promise<ArchiveDb> | null = null;
   let warned = false;
 
   function open(): Promise<ArchiveDb> {
     if (opening) return opening;
     let attempt: Promise<ArchiveDb>;
+    let connection: Promise<ArchiveDb>;
     const forget = () => { if (opening === attempt) opening = null; };
+    /** Closes the connection whenever it exists, now or later; nobody will use it again. */
+    const letGo = () => { void connection.then((db) => db.close(), () => {}); };
     try {
-      attempt = openDB<ArchiveSchema>(name, DB_VERSION, {
+      connection = openDB<ArchiveSchema>(name, DB_VERSION, {
         upgrade(db) {
           if (!db.objectStoreNames.contains('sessions')) {
             db.createObjectStore('sessions', { keyPath: 'id' }).createIndex('startedAt', 'startedAt');
@@ -59,9 +75,10 @@ export function createLocalArchiveWith(options: ArchiveOptions = {}): LocalArchi
           if (!db.objectStoreNames.contains('problems')) db.createObjectStore('problems', { keyPath: 'id' });
         },
         blocking() {
-          // A newer build in another tab wants to upgrade: let go so it is not stuck behind this tab.
+          // A newer build in another tab wants to upgrade (or the site data is being cleared):
+          // let go so it is not stuck behind this tab.
           forget();
-          void attempt.then((db) => db.close(), () => {});
+          letGo();
         },
         terminated: forget,
       });
@@ -69,6 +86,19 @@ export function createLocalArchiveWith(options: ArchiveOptions = {}): LocalArchi
       // No IndexedDB at all (the global is missing): same as a failed open.
       return Promise.reject(err);
     }
+    attempt = new Promise<ArchiveDb>((resolve, reject) => {
+      const timer = setTimer(() => {
+        // The next call starts over. Should this connection still arrive, it is closed at once,
+        // so it cannot sit in the way of an upgrade or of clearing the site data.
+        forget();
+        letGo();
+        reject(new Error('The browser\'s storage did not answer'));
+      }, OPEN_TIMEOUT_MS);
+      connection.then(
+        (db) => { clearTimer(timer); resolve(db); },
+        (err: unknown) => { clearTimer(timer); reject(err); },
+      );
+    });
     opening = attempt;
     // A failed open is not cached: the next call tries again.
     attempt.catch(forget);
@@ -111,11 +141,15 @@ export function createLocalArchiveWith(options: ArchiveOptions = {}): LocalArchi
       await put('sessions', record);
     },
 
-    getSession: (id: string) => read<SessionRecord | undefined>(undefined, (db) => db.get('sessions', id)),
+    // Both reads hand records out in the current shape, whichever build saved them.
+    getSession: (id: string) => read<SessionRecord | undefined>(undefined, async (db) => {
+      const record = await db.get('sessions', id);
+      return record === undefined ? undefined : upgradeRecord(record);
+    }),
 
     listSessions: () => read<SessionRecord[]>([], async (db) => {
       const oldestFirst = await db.getAllFromIndex('sessions', 'startedAt');
-      return oldestFirst.reverse();
+      return oldestFirst.reverse().map(upgradeRecord);
     }),
 
     async deleteSession(id: string): Promise<void> {

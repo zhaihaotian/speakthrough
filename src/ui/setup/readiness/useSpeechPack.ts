@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SpeechAvailability, SpeechInput } from '@/contracts';
+import { withDeadline } from '@/ui/components/deadline';
 import { errorText } from '@/ui/components/errorText';
 import { useMountedRef, usePolling } from '@/ui/components/hooks';
 
@@ -33,6 +34,9 @@ function toStatus(availability: SpeechAvailability): SpeechStatus {
 
 const INSTALL_FAILED = 'The speech pack did not install. Check your connection and try again, or type your answers instead.';
 
+/** The browser answers this in milliseconds when it answers at all. */
+export const SPEECH_CHECK_TIMEOUT_MS = 10000;
+
 export function useSpeechPack(speech: Pick<SpeechInput, 'availability' | 'install'>): SpeechPack {
   const mounted = useMountedRef();
   const [status, setStatus] = useState<SpeechStatus>('checking');
@@ -43,9 +47,10 @@ export function useSpeechPack(speech: Pick<SpeechInput, 'availability' | 'instal
   const check = useCallback(async (): Promise<SpeechStatus> => {
     let next: SpeechStatus;
     try {
-      next = toStatus(await speech.availability());
+      next = toStatus(await withDeadline(speech.availability(), SPEECH_CHECK_TIMEOUT_MS, 'The speech check'));
     } catch {
-      // The row says "could not be checked" and offers typing; the raw reason would not help the user.
+      // Failed or never answered. The row says "could not be checked" and offers typing; the raw
+      // reason would not help the user.
       next = 'unknown';
     }
     if (mounted.current) {

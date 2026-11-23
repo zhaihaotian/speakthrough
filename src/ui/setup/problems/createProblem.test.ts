@@ -16,6 +16,8 @@ function harness(options: {
   written?: unknown;
   writeError?: Error;
   validation?: ProblemValidation;
+  /** What the second check (the visible examples against the reference solution) answers. Default: all fine. */
+  exampleValidation?: ProblemValidation;
   validateError?: Error;
   saveError?: Error;
   online?: boolean;
@@ -37,6 +39,7 @@ function harness(options: {
       validate: async (problem) => {
         validated.push(problem);
         if (options.validateError) throw options.validateError;
+        if (validated.length > 1) return options.exampleValidation ?? { ok: true, badTests: [], error: null };
         return options.validation ?? { ok: true, badTests: [], error: null };
       },
     },
@@ -110,6 +113,63 @@ describe('createProblem', () => {
     const h = harness({ validation: { ok: false, badTests: [0, 1], error: null } });
     const err = await failure(createProblem(h.deps, { pasted: 'a pasted problem statement' }));
     expect(err.reason).toBe('reference');
+    expect(h.saved).toHaveLength(0);
+  });
+
+  it('runs the visible examples against the reference solution too, and drops one that disagrees', async () => {
+    // The hidden tests all hold, but the model worked out the second example's answer wrongly.
+    const h = harness({ exampleValidation: { ok: false, badTests: [1], error: null } });
+    const original = makeProblem();
+    const created = await createProblem(h.deps, { pasted: 'a pasted problem statement' });
+
+    expect(h.validated).toHaveLength(2);
+    expect(h.validated[1]?.hidden.tests).toEqual(original.examples.map((e) => ({ kind: 'example', args: e.args, expected: e.expected })));
+    expect(created.problem.examples.map((e) => e.input)).toEqual(['nums = [0, 1], target = 0']);
+    // The hidden tests are untouched by this second check.
+    expect(created).toMatchObject({ kept: 8, dropped: 0 });
+    expect(h.saved[0]?.examples).toHaveLength(1);
+  });
+
+  it('refuses when no visible example agrees with the reference solution', async () => {
+    const h = harness({ exampleValidation: { ok: false, badTests: [0, 1], error: null } });
+    const err = await failure(createProblem(h.deps, { pasted: 'a pasted problem statement' }));
+    expect(err.reason).toBe('reference');
+    expect(err.message).toContain('examples');
+    expect(h.saved).toHaveLength(0);
+  });
+
+  it('refuses a problem that came with too few tests before running anything, and says so', async () => {
+    const few = makeProblem();
+    const h = harness({ written: { ...few, hidden: { ...few.hidden, tests: few.hidden.tests.slice(0, 3) } } });
+    const err = await failure(createProblem(h.deps, { topic: 'graphs' }));
+    expect(err.reason).toBe('too_few_tests');
+    expect(err.message).toContain('wrote only 3 tests');
+    expect(h.validated).toHaveLength(0);
+
+    const none = harness({ written: { ...few, hidden: { ...few.hidden, tests: [] } } });
+    const empty = await failure(createProblem(none.deps, { topic: 'graphs' }));
+    expect(empty.reason).toBe('too_few_tests');
+    expect(empty.message).toContain('wrote no tests');
+    expect(none.validated).toHaveLength(0);
+  });
+
+  it('never repeats the runner’s own words about the examples', async () => {
+    const h = harness({ exampleValidation: { ok: false, badTests: [], error: `Traceback: ${HIDDEN_MARK}` } });
+    const err = await failure(createProblem(h.deps, { pasted: 'a pasted problem statement' }));
+    expect(err.reason).toBe('reference');
+    expect(err.message).not.toContain(HIDDEN_MARK);
+  });
+
+  it('can still be cancelled while the examples are being checked', async () => {
+    const controller = new AbortController();
+    const h = harness();
+    const realValidate = h.deps.runner.validate;
+    h.deps.runner.validate = async (problem) => {
+      const result = await realValidate(problem);
+      if (h.validated.length === 2) controller.abort();
+      return result;
+    };
+    await expect(createProblem(h.deps, { topic: 'graphs' }, { signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' });
     expect(h.saved).toHaveLength(0);
   });
 

@@ -55,6 +55,29 @@ describe('init', () => {
     expect(backend.ai()).toBe(port.ai);
   });
 
+  it('stays unstarted when the AI instance cannot be created, and a second init finishes the job once', async () => {
+    const { backend, port } = harness();
+    port.failures.startAi = new Error('ai module failed');
+    expect(() => backend.init()).toThrow('ai module failed');
+
+    // Half-started is not started: nothing may act as if Firebase were up.
+    expect(() => backend.ai()).toThrow();
+    expect(await backend.cloudReachable()).toBe(false);
+    await backend.signInAnonymously();
+    await backend.refreshRouting();
+    expect(port.calls.filter((c) => !c.startsWith('start'))).toEqual([]);
+    expect(port.userListenerCount()).toBe(0);
+
+    delete port.failures.startAi;
+    backend.init();
+    backend.init();
+    await settle();
+
+    expect(backend.ai()).toBe(port.ai);
+    expect(port.userListenerCount()).toBe(1);
+    expect(await backend.cloudReachable()).toBe(true);
+  });
+
   it('survives an auth SDK that cannot start', async () => {
     const { backend, port, log } = harness();
     port.failures.onUser = new Error('auth unavailable');

@@ -64,7 +64,8 @@ export function ModelRow({ model, cloudModeAccepted, onCloudModeChange }: ModelR
       action = (
         <BusyButton className="small" busy={model.refreshing} busyLabel="Retrying…" onClick={model.refresh}>Retry</BusyButton>
       );
-    } else if (state === 'downloading') {
+    } else if (state === 'downloading' || state === 'unavailable') {
+      // 'unavailable' too: Chrome can say it for a moment right after it starts, before it knows better.
       action = (
         <BusyButton className="small" busy={model.refreshing} busyLabel="Checking…" onClick={model.refresh}>Check again</BusyButton>
       );

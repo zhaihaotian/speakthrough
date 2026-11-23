@@ -2,9 +2,8 @@
 // Nothing here runs at import time, so importing this module is safe in tests and during SSR-less
 // tooling; the worker is created on the first preload() or job.
 
-import type { CodeRunner, CreateRunner } from '@/contracts';
+import type { CreateRunner } from '@/contracts';
 import { createRunnerClient } from './client';
-import type { RunnerClient } from './client';
 import type { WorkerLike } from './protocol';
 
 function spawnWorker(): WorkerLike {
@@ -32,17 +31,16 @@ function spawnWorker(): WorkerLike {
 
 /**
  * `run`, `judge` and `validate` resolve with what the code did, and reject with a RunnerError
- * only when Python itself is not available (it could not load, or the runner was disposed).
+ * only when the runner could not do the job at all (Python did not load or could not be started
+ * again, the runner was disposed, or the problem has nothing to judge with). `lastError` says why
+ * Python is not there while the status is 'error'.
+ *
+ * A spare worker is kept so that code killed by the watchdog costs no reload, also offline.
  */
-export const createRunner: CreateRunner = () => createRunnerClient({ createWorker: spawnWorker });
+export const createRunner: CreateRunner = () => createRunnerClient({
+  createWorker: spawnWorker,
+  spare: true,
+  online: () => typeof navigator === 'undefined' || navigator.onLine !== false,
+});
 
 export { RunnerError } from './protocol';
-
-/**
- * Why Python could not load, for the UI to show next to the 'error' status; null otherwise.
- * (The CodeRunner contract has no field for it.)
- */
-export function runnerLoadError(runner: CodeRunner): string | null {
-  const message = (runner as Partial<RunnerClient>).loadError;
-  return typeof message === 'string' ? message : null;
-}

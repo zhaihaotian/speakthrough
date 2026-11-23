@@ -7,7 +7,7 @@ export interface PythonState {
   status: RunnerStatus;
   /** Loading failed: the runner says so, or preload() rejected and Python is not usable. */
   failed: boolean;
-  /** Why loading failed, when the runner said why. */
+  /** Why loading failed, in plain words, when anyone said why. */
   error: string | null;
   retrying: boolean;
   retry(): void;
@@ -17,11 +17,11 @@ export interface PythonState {
  * Starts loading Python as soon as Setup opens, so the first Run in the room is instant.
  * The runner belongs to the app and outlives this screen: nothing is disposed here.
  */
-export function usePython(runner: Pick<CodeRunner, 'status' | 'onStatus' | 'preload'>): PythonState {
+export function usePython(runner: Pick<CodeRunner, 'status' | 'lastError' | 'onStatus' | 'preload'>): PythonState {
   const mounted = useMountedRef();
   const subscribe = useCallback((notify: () => void) => runner.onStatus(() => notify()), [runner]);
   const status = useSyncExternalStore(subscribe, () => runner.status, () => runner.status);
-  const [error, setError] = useState<string | null>(null);
+  const [rejection, setRejection] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
   const retryRunning = useRef(false);
 
@@ -29,9 +29,9 @@ export function usePython(runner: Pick<CodeRunner, 'status' | 'onStatus' | 'prel
   const load = useCallback(async (): Promise<void> => {
     try {
       await runner.preload();
-      if (mounted.current) setError(null);
+      if (mounted.current) setRejection(null);
     } catch (err) {
-      if (mounted.current) setError(errorText(err));
+      if (mounted.current) setRejection(errorText(err));
     }
   }, [runner, mounted]);
 
@@ -41,7 +41,7 @@ export function usePython(runner: Pick<CodeRunner, 'status' | 'onStatus' | 'prel
     if (retryRunning.current) return;
     retryRunning.current = true;
     setRetrying(true);
-    setError(null);
+    setRejection(null);
     void load().finally(() => {
       retryRunning.current = false;
       if (mounted.current) setRetrying(false);
@@ -49,6 +49,10 @@ export function usePython(runner: Pick<CodeRunner, 'status' | 'onStatus' | 'prel
   }, [load, mounted]);
 
   const usable = status === 'ready' || status === 'running';
-  const failed = status === 'error' || (error !== null && !usable && !retrying);
+  const failed = status === 'error' || (rejection !== null && !usable && !retrying);
+  // The runner's own reason is the current one (it changes together with the status, so this
+  // render sees it); the rejection text covers a runner that failed without reaching 'error'.
+  const reported = status === 'error' ? runner.lastError?.trim() || null : null;
+  const error = failed ? reported ?? rejection : null;
   return { status, failed, error, retrying, retry };
 }

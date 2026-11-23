@@ -192,7 +192,12 @@ describe('carrying out a decision: effects', () => {
       recent: [],
       statement: h.deps.problem.statement,
       examples: ['"abcbdea" → 5', '"zzzz" → 1'],
-      facts: ['The string can be empty. Return 0 for an empty string.', 'It is case-sensitive.'],
+      facts: [
+        { fact: 'The string can be empty. Return 0 for an empty string.', keywords: ['empty'] },
+        { fact: 'It is case-sensitive.', keywords: ['case'] },
+      ],
+      // The approach names and their technique keywords: never confirmed, denied or named.
+      avoid: ['brute force', 'every start', 'sliding window'],
       secLeft: 45 * 60 - 65,
     });
     expect(h.view().lines.at(-1)).toMatchObject({

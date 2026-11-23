@@ -15,8 +15,11 @@ const SPEAK_BASE_MS = 8000;
 const SPEAK_MS_PER_CHAR = 120;
 
 export interface Voice {
-  /** Speaks one line; resolves when playback ended, was interrupted, or failed. Never rejects. */
-  speak(text: string, opts?: { rate?: number }): Promise<void>;
+  /**
+   * Speaks one line; resolves when playback ended, was interrupted, or failed. Never rejects.
+   * `localOnly`: this line must not be given to the cloud voice.
+   */
+  speak(text: string, opts?: { rate?: number; localOnly?: boolean }): Promise<void>;
   stop(): void;
   readonly speaking: boolean;
   /** Voice activity from the recogniser: the candidate started, is mid-sentence, or finished. */
@@ -27,6 +30,8 @@ export interface Voice {
   waitForQuiet(minQuietMs: number): Promise<void>;
   /** Gives the microphone back if it is still held for playback (finish, dispose). */
   release(): void;
+  /** Asks the cloud voice for lines that will probably be spoken soon. Best effort; each line once. */
+  prefetch(texts: string[]): void;
 }
 
 export function createVoice(core: SessionCore): Voice {
@@ -36,6 +41,8 @@ export function createVoice(core: SessionCore): Voice {
   let heldForTts = false;
   let lastVoiceAt = Number.NEGATIVE_INFINITY;
   let interimOpen = false;
+  /** Lines already handed to the voice, prefetched or spoken: not worth asking for again. */
+  const requested = new Set<string>();
 
   function release(): void {
     if (!heldForTts) return;
@@ -78,19 +85,23 @@ export function createVoice(core: SessionCore): Voice {
     }
   }
 
-  async function speak(text: string, opts: { rate?: number } = {}): Promise<void> {
+  async function speak(text: string, opts: { rate?: number; localOnly?: boolean } = {}): Promise<void> {
     if (!core.alive()) return;
     const rate = opts.rate ?? 1;
+    requested.add(text.trim());
     begin();
     try {
       const capMs = SPEAK_BASE_MS + (text.length * SPEAK_MS_PER_CHAR) / Math.min(1, Math.max(0.5, rate));
       const playback = Promise.resolve().then(() => deps.speaker.speak(text, {
         ...(rate !== 1 ? { rate } : {}),
-        ...(deps.online() ? {} : { localOnly: true }),
+        ...(opts.localOnly === true || !deps.online() ? { localOnly: true } : {}),
       }));
       const result = await timers.withTimeout(playback, capMs);
       if (result.ok) {
-        if (result.value.voice === 'cloud') core.memory.cloudVoiceLines += 1;
+        if (result.value.voice === 'cloud') {
+          core.memory.cloudVoiceLines += 1;
+          core.noteCloudVoice();
+        }
       } else if (result.reason === 'timeout') {
         stop();
       } else if (result.reason === 'error') {
@@ -115,9 +126,30 @@ export function createVoice(core: SessionCore): Voice {
     }
   }
 
+  function prefetch(texts: string[]): void {
+    const status = core.store.get().status;
+    if (!core.alive() || (status !== 'preparing' && status !== 'live')) return;
+    // Muted or offline there is no cloud voice to fetch from.
+    if (core.store.get().voiceMuted || !deps.online()) return;
+    const fresh: string[] = [];
+    for (const raw of texts) {
+      const text = raw.trim();
+      if (text === '' || requested.has(text)) continue;
+      requested.add(text);
+      fresh.push(text);
+    }
+    if (fresh.length === 0) return;
+    try {
+      deps.speaker.prefetch(fresh);
+    } catch (err) {
+      console.warn('[session] could not prefetch the voice', err);
+    }
+  }
+
   return {
     speak,
     stop,
+    prefetch,
     get speaking() {
       return active > 0;
     },

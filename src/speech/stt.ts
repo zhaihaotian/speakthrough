@@ -1,15 +1,26 @@
 // Always-on speech input: keeps one English SpeechRecognition session alive, restarts it when
 // Chrome ends it (about every 60 seconds, and after silence), and feeds turn-taking.
 //
-// "Nothing leaks from a pause" is enforced by never letting a recogniser run across a pause: the
+// "Nothing leaks from a pause" is enforced by never letting a recogniser listen across a pause: the
 // session is aborted when the pause begins and a fresh one starts after the last resume. A session
 // that has been aborted is marked dead and everything it still reports is ignored.
+//
+// The one session that may live through a pause is one that has not heard anything yet because
+// the microphone prompt is still open: aborting it would make the next session ask again, once per
+// interviewer line. It is dropped the moment the prompt is answered during a pause.
 
 import type { MicState, SpeechAvailability, SpeechInput, SpeechInputEvents } from '@/contracts';
 import { Emitter } from '@/shared/emitter';
-import { getRecognitionCtor, onDeviceSpeechStatus, realTimers } from './env';
+import { getRecognitionCtor, installSpeechPack, onDeviceSpeechStatus, realTimers } from './env';
 import type { Timers } from './env';
-import { applyPhrases, cleanPhrases } from './phrases';
+import { queryMicPermission, watchMicPermission } from './micPermission';
+import type { MicPermission, PermissionStatusLike } from './micPermission';
+import { cleanPhrases } from './phrases';
+import {
+  END_WAIT_MS, GRANT_WAIT_MS, HEALTHY_MS, LANG, QUICK_END_MS, START_SETTLE_MS,
+  abortQuietly, clearSessionTimers, createSession, micState, readResults, releaseSession, restartDelay,
+} from './sttSession';
+import type { Session } from './sttSession';
 import { createTurnTaking } from './turnTaking';
 import type { TurnTakingConfig } from './turnTaking';
 
@@ -17,37 +28,13 @@ type PauseReason = 'tts' | 'zh' | 'user';
 
 export interface SttEnv extends Timers {
   recognition: () => SpeechRecognitionStatic | null;
+  /** The microphone's PermissionStatus; null when this browser has no answer. */
+  micPermission: () => Promise<PermissionStatusLike | null>;
   turn?: Partial<TurnTakingConfig>;
 }
 
-const LANG = 'en-US';
-/** A session that survives this long without an error proves the recogniser works again. */
-const HEALTHY_MS = 1500;
-/** How long to wait for `end` after abort() before letting go of the session. */
-const END_WAIT_MS = 400;
-const ERROR_AFTER_FAILURES = 3;
-const BACKOFF_MS = [300, 600, 1200, 2400, 5000] as const;
-/** A session that ends this soon is not restarted on the spot, so a recogniser that keeps giving up cannot spin. */
-const QUICK_END_MS = 300;
-const QUICK_RESTART_MS = 250;
-/** start() resolves by then even if the permission prompt is still open. */
-const START_SETTLE_MS = 8000;
-
-interface Session {
-  rec: SpeechRecognition;
-  /** Aborted by us (pause, stop, stall): whatever it reports from now on is ignored. */
-  dead: boolean;
-  startedAt: number | null;
-  gotResult: boolean;
-  /** Chrome ended the session because nobody spoke: it listened, so it works. */
-  noSpeech: boolean;
-  error: SpeechRecognitionErrorCode | null;
-  healthTimer: unknown;
-  endTimer: unknown;
-}
-
 export function createSpeechInputWith(overrides: Partial<SttEnv> = {}): SpeechInput {
-  const env: SttEnv = { ...realTimers, recognition: getRecognitionCtor, ...overrides };
+  const env: SttEnv = { ...realTimers, recognition: getRecognitionCtor, micPermission: queryMicPermission, ...overrides };
   const emitter = new Emitter<SpeechInputEvents>();
 
   let state: MicState = env.recognition() ? 'off' : 'unsupported';
@@ -81,22 +68,30 @@ export function createSpeechInputWith(overrides: Partial<SttEnv> = {}): SpeechIn
     env.turn,
   );
 
+  const permission = watchMicPermission(() => env.micPermission(), onPermission);
+
   const isPaused = (): boolean => pauses.size > 0;
 
+  /** The live session has not started because the user has not answered the permission prompt yet. */
+  const awaitingPrompt = (): boolean =>
+    !!session && !session.dead && session.startedAt === null && !session.gotResult && permission.state === 'prompt';
+
   function refreshState(): void {
-    const next: MicState =
-      !env.recognition() ? 'unsupported'
-      : blocked ? 'denied'
-      : !wanted ? 'off'
-      : isPaused() ? 'paused'
-      : failures >= ERROR_AFTER_FAILURES ? 'error'
-      : everStarted ? 'listening'
-      : 'starting';
+    const next = micState({ supported: !!env.recognition(), blocked, wanted, paused: isPaused(), failures, everStarted });
     if (next !== state) {
       state = next;
       emitter.emit('state', next);
     }
     if (state !== 'starting') onFirstOutcome?.();
+  }
+
+  /** Listening is wanted (again), with nothing held against the recogniser. */
+  function wantFresh(): void {
+    wanted = true;
+    blocked = false;
+    everStarted = false;
+    failures = 0;
+    endedQuickly = false;
   }
 
   function cancelRestart(): void {
@@ -105,41 +100,24 @@ export function createSpeechInputWith(overrides: Partial<SttEnv> = {}): SpeechIn
     restartTimer = null;
   }
 
-  function release(sess: Session): void {
-    if (sess.healthTimer !== null) { env.clearTimeout(sess.healthTimer); sess.healthTimer = null; }
-    if (sess.endTimer !== null) { env.clearTimeout(sess.endTimer); sess.endTimer = null; }
-    sess.rec.onstart = null;
-    sess.rec.onresult = null;
-    sess.rec.onerror = null;
-    sess.rec.onend = null;
-  }
-
   function openSession(): void {
     const Ctor = env.recognition();
     if (!Ctor || !wanted || probing || isPaused() || session || restartTimer !== null) return;
 
-    let rec: SpeechRecognition;
-    try {
-      rec = new Ctor();
-      rec.lang = LANG;
-      rec.continuous = true;
-      rec.interimResults = true;
-      rec.maxAlternatives = 1;
-      // Never set when Chrome did not confirm the pack: `false` keeps the browser's own default.
-      if (local) rec.processLocally = true;
-    } catch (err) {
-      console.warn('[speech] could not create a recogniser', err);
+    const openFailed = (what: string, err: unknown): void => {
+      console.warn(`[speech] ${what}`, err);
       failures += 1;
       refreshState();
       scheduleRestart();
+    };
+    let sess: Session;
+    try {
+      sess = createSession(Ctor, local, phrasesRejected ? [] : phrases);
+    } catch (err) {
+      openFailed('could not create a recogniser', err);
       return;
     }
-    // Contextual biasing only exists for on-device recognition.
-    if (local && !phrasesRejected) applyPhrases(rec, phrases);
-
-    const sess: Session = {
-      rec, dead: false, startedAt: null, gotResult: false, noSpeech: false, error: null, healthTimer: null, endTimer: null,
-    };
+    const { rec } = sess;
     rec.onstart = () => { onStart(sess); };
     rec.onresult = (ev) => { onResult(sess, ev); };
     rec.onerror = (ev) => { onError(sess, ev); };
@@ -148,23 +126,20 @@ export function createSpeechInputWith(overrides: Partial<SttEnv> = {}): SpeechIn
     try {
       rec.start();
     } catch (err) {
-      console.warn('[speech] recogniser did not start', err);
       if (session !== sess) return;
-      release(sess);
+      releaseSession(sess, env);
       session = null;
-      failures += 1;
-      refreshState();
-      scheduleRestart();
+      openFailed('recogniser did not start', err);
     }
   }
 
   function scheduleRestart(): void {
     if (!wanted || probing || isPaused() || session || restartTimer !== null) return;
-    if (failures === 0 && !endedQuickly) {
+    const delay = restartDelay(failures, endedQuickly);
+    if (delay === 0) {
       openSession();
       return;
     }
-    const delay = failures === 0 ? QUICK_RESTART_MS : BACKOFF_MS[Math.min(failures, BACKOFF_MS.length) - 1] ?? 5000;
     restartTimer = env.setTimeout(() => {
       restartTimer = null;
       openSession();
@@ -176,25 +151,27 @@ export function createSpeechInputWith(overrides: Partial<SttEnv> = {}): SpeechIn
     const sess = session;
     if (!sess || sess.dead) return;
     sess.dead = true;
-    if (sess.healthTimer !== null) { env.clearTimeout(sess.healthTimer); sess.healthTimer = null; }
+    clearSessionTimers(sess, env);
     sess.endTimer = env.setTimeout(() => {
       // Chrome sometimes never fires `end` after abort(). Let go so listening can recover.
       sess.endTimer = null;
-      release(sess);
+      releaseSession(sess, env);
       if (session !== sess) return;
       session = null;
       scheduleRestart();
     }, END_WAIT_MS);
-    try {
-      sess.rec.abort();
-    } catch {
-      // abort() on a recogniser that never started; `end` will not come and the wait handles it.
-    }
+    abortQuietly(sess.rec);
   }
 
   function onStart(sess: Session): void {
     if (sess.dead || session !== sess) return;
+    if (isPaused()) {
+      // It waited for the permission prompt through a pause and the answer came in the middle of it.
+      closeSession();
+      return;
+    }
     sess.startedAt = env.now();
+    if (sess.grantTimer !== null) { env.clearTimeout(sess.grantTimer); sess.grantTimer = null; }
     everStarted = true;
     sess.healthTimer = env.setTimeout(() => {
       sess.healthTimer = null;
@@ -207,6 +184,10 @@ export function createSpeechInputWith(overrides: Partial<SttEnv> = {}): SpeechIn
 
   function onResult(sess: Session, ev: SpeechRecognitionEvent): void {
     if (sess.dead || session !== sess) return;
+    if (isPaused()) {
+      closeSession();
+      return;
+    }
     sess.gotResult = true;
     if (!everStarted || failures > 0) {
       // Words are the best proof that the recogniser works, with or without a `start` event.
@@ -214,19 +195,13 @@ export function createSpeechInputWith(overrides: Partial<SttEnv> = {}): SpeechIn
       failures = 0;
       refreshState();
     }
-    let interim = '';
-    for (let i = ev.resultIndex; i < ev.results.length; i++) {
-      // A listener may pause or stop the input from inside an event; nothing more may get through.
-      if (sess.dead) return;
-      const result = ev.results[i];
-      const best = result?.[0];
-      if (!result || !best) continue;
-      if (result.isFinal) turn.segment(best.transcript, best.confidence);
-      // Chrome splits the unstable tail of a guess into a result of its own.
-      else interim += ` ${best.transcript}`;
-    }
+    // A listener may pause or stop the input from inside an event; nothing more may get through.
     if (sess.dead) return;
-    turn.interim(interim);
+    const interim = readResults(ev, (text, confidence) => {
+      turn.segment(text, confidence);
+      return !sess.dead;
+    });
+    if (interim !== null) turn.interim(interim);
   }
 
   function onError(sess: Session, ev: SpeechRecognitionErrorEvent): void {
@@ -235,12 +210,7 @@ export function createSpeechInputWith(overrides: Partial<SttEnv> = {}): SpeechIn
     if (code === 'no-speech') sess.noSpeech = true;
     if (code === 'no-speech' || code === 'aborted') return;
     if (code === 'not-allowed' || code === 'service-not-allowed') {
-      turn.flush();
-      blocked = true;
-      wanted = false;
-      cancelRestart();
-      closeSession();
-      refreshState();
+      refuse();
       return;
     }
     if (code === 'phrases-not-supported') phrasesRejected = true;
@@ -248,10 +218,52 @@ export function createSpeechInputWith(overrides: Partial<SttEnv> = {}): SpeechIn
     console.warn(`[speech] recogniser error: ${code}`);
   }
 
+  /** The microphone was refused: no more attempts until the user asks again or allows it after all. */
+  function refuse(): void {
+    const gen = startGen;
+    turn.flush();
+    // A listener stopped the input from inside that last final: it stays stopped.
+    if (gen !== startGen) return;
+    blocked = true;
+    wanted = false;
+    cancelRestart();
+    closeSession();
+    refreshState();
+  }
+
+  /** The user changed the microphone permission: in the prompt, the address bar or the site settings. */
+  function onPermission(next: MicPermission): void {
+    if (next === 'denied') {
+      if (wanted) refuse();
+      return;
+    }
+    if (next !== 'granted') return;
+    if (blocked) {
+      // Allowed after a refusal: listen without asking for another click on the microphone button.
+      wantFresh();
+      refreshState();
+      // Waits for the refused session's `end` when it is still closing.
+      scheduleRestart();
+      return;
+    }
+    const sess = session;
+    if (!wanted || !sess || sess.dead || sess.startedAt !== null || sess.grantTimer !== null) return;
+    if (isPaused()) {
+      // The session that waited for the prompt would start listening in the middle of the pause.
+      closeSession();
+      return;
+    }
+    // It should start by itself now. If Chrome lost it while the prompt was open, a new one will.
+    sess.grantTimer = env.setTimeout(() => {
+      sess.grantTimer = null;
+      if (session === sess && !sess.dead && sess.startedAt === null && !sess.gotResult) closeSession();
+    }, GRANT_WAIT_MS);
+  }
+
   function onEnd(sess: Session): void {
     const wasDead = sess.dead;
     const lived = sess.startedAt === null ? 0 : env.now() - sess.startedAt;
-    release(sess);
+    releaseSession(sess, env);
     if (session !== sess) return;
     session = null;
     endedQuickly = false;
@@ -280,13 +292,10 @@ export function createSpeechInputWith(overrides: Partial<SttEnv> = {}): SpeechIn
       return starting ?? undefined;
     }
 
-    wanted = true;
-    blocked = false;
-    everStarted = false;
-    failures = 0;
-    endedQuickly = false;
+    wantFresh();
     probing = true;
     const gen = ++startGen;
+    permission.watch();
     refreshState();
 
     const run = (async () => {
@@ -328,6 +337,7 @@ export function createSpeechInputWith(overrides: Partial<SttEnv> = {}): SpeechIn
     failures = 0;
     // A pause left behind by a caller that was interrupted must not mute the next start().
     pauses.clear();
+    permission.unwatch();
     cancelRestart();
     closeSession();
     refreshState();
@@ -337,12 +347,15 @@ export function createSpeechInputWith(overrides: Partial<SttEnv> = {}): SpeechIn
   function pause(reason: PauseReason): void {
     const wasPaused = isPaused();
     pauses.set(reason, (pauses.get(reason) ?? 0) + 1);
-    if (wasPaused) return;
-    // Words heard before the pause still count. Everything after it is dropped with the session.
-    if (wanted) turn.flush();
-    cancelRestart();
-    closeSession();
-    refreshState();
+    if (!wasPaused) {
+      // Words heard before the pause still count. Everything after it is dropped with the session.
+      if (wanted) turn.flush();
+      cancelRestart();
+    }
+    // A session that still waits for the permission prompt has heard nothing and may wait on.
+    // Not for Chinese help: that runs a recogniser of its own, and Chrome runs one at a time.
+    if (reason === 'zh' || !awaitingPrompt()) closeSession();
+    if (!wasPaused) refreshState();
   }
 
   function resume(reason: PauseReason): void {
@@ -352,6 +365,9 @@ export function createSpeechInputWith(overrides: Partial<SttEnv> = {}): SpeechIn
     else pauses.set(reason, count - 1);
     if (isPaused()) return;
     refreshState();
+    // A session that waited through the pause may only go on while the prompt is still open:
+    // once the microphone is allowed it may already have heard what was said during the pause.
+    if (!awaitingPrompt()) closeSession();
     // Waits for the aborted session's `end` when it is still closing.
     scheduleRestart();
   }
@@ -366,17 +382,10 @@ export function createSpeechInputWith(overrides: Partial<SttEnv> = {}): SpeechIn
   }
 
   async function install(): Promise<boolean> {
-    const Ctor = env.recognition();
-    if (!Ctor || typeof Ctor.install !== 'function') return false;
-    try {
-      // No await before this call: Chrome only starts the download inside the user gesture.
-      const installed = (await Ctor.install({ langs: [LANG], processLocally: true })) === true;
-      if (installed && !wanted) local = true;
-      return installed;
-    } catch (err) {
-      console.warn('[speech] installing the English speech pack failed', err);
-      return false;
-    }
+    // No await before this call: Chrome only starts the download inside the user gesture.
+    const installed = await installSpeechPack(env.recognition(), LANG);
+    if (installed && !wanted) local = true;
+    return installed;
   }
 
   function setPhrases(list: string[]): void {

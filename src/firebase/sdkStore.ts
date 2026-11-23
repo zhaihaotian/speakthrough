@@ -2,7 +2,7 @@
 
 import type { FirebaseApp } from 'firebase/app';
 import {
-  collection, doc, getDocs, getDocsFromCache, getFirestore, initializeFirestore, limit, orderBy,
+  collection, deleteDoc, doc, getDocs, getDocsFromCache, getFirestore, initializeFirestore, limit, orderBy,
   persistentLocalCache, persistentMultipleTabManager, query, serverTimestamp, setDoc,
 } from 'firebase/firestore';
 import type { Firestore } from 'firebase/firestore';
@@ -36,5 +36,7 @@ export function createStorePort(app: () => FirebaseApp): StorePort {
       const snapshot = source === 'cache' ? await getDocsFromCache(sessions) : await getDocs(sessions);
       return snapshot.docs.map((entry) => ({ id: entry.id, data: entry.data() }));
     },
+
+    deleteSummary: (uid, id) => deleteDoc(doc(db(), 'users', uid, 'sessions', id)),
   };
 }

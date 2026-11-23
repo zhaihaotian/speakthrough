@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AiAbortedError } from '@/contracts';
 import type { PcmAudio } from './pcm';
 import { pcmChunk } from './testing/audioFixtures';
 import { FakeClock, flushMicrotasks } from './testing/fakeClock';
@@ -55,6 +56,40 @@ describe('voice store', () => {
     expect(voice.calls).toHaveLength(1);
     // Nothing more will come: subscribing is a no-op.
     cached.subscribe({ part: () => { throw new Error('unexpected'); }, end: () => { throw new Error('unexpected'); } })();
+  });
+
+  it('peek says where a line is without fetching it or counting as a use', async () => {
+    expect(store.peek('hello')).toBeNull();
+    expect(voice.calls).toEqual([]);
+    store.get('hello');
+    expect(store.peek('hello')).toBe('loading');
+    await clock.advanceAsync(200);
+    expect(store.peek('hello')).toBe('cached');
+
+    // 'hello' stays the least recently used although it was peeked at.
+    for (const text of ['b', 'c']) store.get(text);
+    await clock.advanceAsync(200);
+    store.peek('hello');
+    store.get('d');
+    await clock.advanceAsync(200);
+    expect(store.peek('hello')).toBeNull();
+
+    voice.scripts.set('broken', [{ afterMs: 50, error: voiceDown() }]);
+    store.get('broken');
+    await clock.advanceAsync(50);
+    expect(store.peek('broken')).toBeNull();
+  });
+
+  it('keeps the error of a cancelled request, so the caller can tell a stop from a failure', async () => {
+    const cancelled = new AiAbortedError('speak');
+    voice.scripts.set('cancelled', [{ afterMs: 50, chunk: pcmChunk(50) }, { afterMs: 50, error: cancelled }]);
+    const job = store.get('cancelled');
+    const ends: unknown[] = [];
+    job.subscribe({ part: () => {}, end: (e) => { ends.push(e); } });
+    await clock.advanceAsync(100);
+    expect(ends).toEqual([cancelled]);
+    expect(job.status).toBe('failed');
+    expect(store.has('cancelled')).toBe(false);
   });
 
   it('an unsubscribed listener hears nothing more, and the fetch still completes', async () => {

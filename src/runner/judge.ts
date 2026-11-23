@@ -4,7 +4,7 @@
 import type { HiddenTest, JudgeResult, JudgeTestResult, Problem, ProblemValidation } from '@/contracts';
 import { RunnerError } from './protocol';
 import type { TestPayload } from './protocol';
-import { createSteps, seconds, timedOutMessage } from './steps';
+import { crashMessage, createSteps, seconds, timedOutMessage } from './steps';
 import type { JobContext, RunnerLimits, Steps } from './steps';
 
 /** What the reference-only pass learned about one test before the candidate's code touches it. */
@@ -22,6 +22,17 @@ interface RefInfo {
 const REFERENCE_FAULT = /^Reference solution /;
 
 const COULD_NOT_JUDGE = 'The hidden tests could not run';
+
+// Shown by Setup when a pasted or generated problem cannot be used; they quote nothing from the problem.
+const TRY_ANOTHER = 'Choose another problem or create this one again.';
+export const NO_TESTS = `This problem has no tests, so a solution cannot be checked. ${TRY_ANOTHER}`;
+export const NO_REFERENCE = `This problem has no reference solution, so its tests cannot be checked. ${TRY_ANOTHER}`;
+
+/** Pasted and generated problems come from a model: the list may be missing altogether. */
+function testsOf(problem: Problem): HiddenTest[] {
+  const tests: unknown = (problem.hidden as Partial<Problem['hidden']> | undefined)?.tests;
+  return Array.isArray(tests) ? (tests as HiddenTest[]) : [];
+}
 
 function clip(text: string, limit: number): string {
   return text.length <= limit ? text : `${text.slice(0, limit - 1)}…`;
@@ -51,7 +62,7 @@ async function describe(ctx: JobContext, steps: Steps, payload: TestPayload): Pr
     case 'ok': return { label: out.value.label, expected: out.value.expected, refMs: out.value.refMs, wallMs, unusable: null };
     case 'error': return { ...unknown, unusable: `This test could not be set up: ${out.message}` };
     case 'timeout': return { ...unknown, unusable: `The reference solution timed out after ${seconds(out.limitMs)} s` };
-    case 'crash': return { ...unknown, unusable: `Python stopped while running the reference solution: ${out.message}` };
+    case 'crash': return { ...unknown, unusable: crashMessage('running the reference solution', out.message) };
     case 'unavailable': return { ...unknown, unusable: `Not run: ${out.message}` };
   }
 }
@@ -101,7 +112,7 @@ async function judgeOne(steps: Steps, payload: TestPayload, ref: RefInfo, limits
       if (large) return { result: { ...blank, ok: true, ms: out.limitMs - allowance, tooSlow: true }, countsAgainstCandidate: true };
       return { result: { ...blank, error: timedOutMessage(out.limitMs), ms: out.limitMs }, countsAgainstCandidate: true };
     case 'crash':
-      return { result: { ...blank, error: `Python stopped while running this test: ${out.message}` }, countsAgainstCandidate: true };
+      return { result: { ...blank, error: crashMessage('running this test', out.message) }, countsAgainstCandidate: true };
     case 'error':
       return { result: { ...blank, error: `This test could not be run: ${out.message}` }, countsAgainstCandidate: false };
     case 'unavailable':
@@ -112,7 +123,10 @@ async function judgeOne(steps: Steps, payload: TestPayload, ref: RefInfo, limits
 export async function judgeJob(ctx: JobContext, code: string, problem: Problem): Promise<JudgeResult> {
   const started = ctx.now();
   const elapsed = (): number => Math.round(ctx.now() - started);
-  const tests = problem.hidden.tests;
+  const tests = testsOf(problem);
+  // With nothing to run, "0 of 0 passed" would read as "every hidden test passes". That is not a
+  // verdict on the code, so there is none: the caller hears that the tests could not run.
+  if (tests.length === 0) throw new RunnerError(`${COULD_NOT_JUDGE}: this problem has no tests.`);
   const steps = createSteps(
     ctx,
     { code, functionName: problem.functionName, reference: problem.hidden.referenceSolution },
@@ -173,13 +187,14 @@ export async function judgeJob(ctx: JobContext, code: string, problem: Problem):
 }
 
 export async function validateJob(ctx: JobContext, problem: Problem): Promise<ProblemValidation> {
-  const tests = problem.hidden.tests;
-  if (tests.length === 0) return { ok: false, badTests: [], error: 'The problem has no tests.' };
-  if (!problem.hidden.referenceSolution.trim()) return { ok: false, badTests: [], error: 'The problem has no reference solution.' };
+  const tests = testsOf(problem);
+  if (tests.length === 0) return { ok: false, badTests: [], error: NO_TESTS };
+  const reference: unknown = problem.hidden.referenceSolution;
+  if (typeof reference !== 'string' || !reference.trim()) return { ok: false, badTests: [], error: NO_REFERENCE };
 
   const steps = createSteps(
     ctx,
-    { functionName: problem.functionName, reference: problem.hidden.referenceSolution },
+    { functionName: problem.functionName, reference },
     'The reference solution',
   );
   const loaded = await steps.prepare();

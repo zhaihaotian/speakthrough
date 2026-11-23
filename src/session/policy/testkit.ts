@@ -28,12 +28,21 @@ export function strictPolicy(init: PolicyInit = SCENARIO_INIT): Policy {
   });
 }
 
+/** An utterance dispatched the moment it was heard. */
 export function said(
   at: number, category: UtteranceCategory, extra: Partial<Omit<UtteranceInfo, 'category'>> = {},
+): PolicyEvent {
+  return heard(at, at, category, extra);
+}
+
+/** An utterance the candidate finished at `heardAt` that reaches the policy later, at `at`. */
+export function heard(
+  heardAt: number, at: number, category: UtteranceCategory, extra: Partial<Omit<UtteranceInfo, 'category'>> = {},
 ): PolicyEvent {
   return {
     kind: 'utterance',
     at,
+    heardAt,
     info: { text: `(${category})`, category, also: [], approach: null, time: null, space: null, edgeIds: [], ...extra },
   };
 }
@@ -41,18 +50,29 @@ export function said(
 export const OPTIMAL: ApproachMatch = { id: 'window-last-seen', quality: 'optimal' };
 export const BRUTE: ApproachMatch = { id: 'brute', quality: 'brute' };
 
-export function judged(at: number, result: Partial<JudgeSummary> = {}): PolicyEvent {
+/** The hidden tests came back for code version `version`; every test passed unless `result` says otherwise. */
+export function judged(at: number, result: Partial<JudgeSummary> = {}, version = 1): PolicyEvent {
   return {
     kind: 'judged',
     at,
-    result: { passed: 12, total: 12, allPassed: true, tooSlow: false, error: null, shortestFail: null, ...result },
+    version,
+    result: { passed: 13, total: 13, allPassed: true, tooSlow: false, error: null, shortestFail: null, ...result },
   };
+}
+
+/** The runner itself failed: there is no result for this version. */
+export function unjudged(at: number, version = 1): PolicyEvent {
+  return { kind: 'judged', at, version, result: null };
 }
 
 export const ABBA = { input: '"abba"', expected: '2', got: '3', edgeId: 'left-backwards' };
 
-export function failing(at: number, shortestFail: JudgeSummary['shortestFail'] = ABBA): PolicyEvent {
-  return judged(at, { passed: 11, allPassed: false, shortestFail });
+export function failing(at: number, shortestFail: JudgeSummary['shortestFail'] = ABBA, version = 1): PolicyEvent {
+  return judged(at, { passed: 9, allPassed: false, shortestFail }, version);
+}
+
+export function reviewed(at: number, value: CodeReview | null = review(), version = 1): PolicyEvent {
+  return { kind: 'reviewed', at, version, review: value };
 }
 
 export function review(extra: Partial<CodeReview> = {}): CodeReview {

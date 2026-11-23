@@ -59,6 +59,7 @@ function toJudgeResult(summary: JudgeSummary) {
   const fail = summary.shortestFail;
   return judgeResult({
     total: summary.total,
+    passed: summary.passed,
     tooSlow: summary.tooSlow,
     ...(summary.error !== null ? { fatal: summary.error } : {}),
     ...(fail ? { fail: { label: fail.input, expected: fail.expected, got: fail.got, edgeId: fail.edgeId } } : {}),
@@ -89,7 +90,10 @@ async function replay(steps: Step[], problem: Problem, createPolicy: CreatePolic
   h.runner.judgeOutcomes = [];
   for (const { event } of steps) {
     if (event.kind === 'utterance') said.set(event.info.text, event.info);
-    else if (event.kind === 'judged') h.runner.judgeOutcomes.push(toJudgeResult(event.result));
+    else if (event.kind === 'judged') {
+      // A null result in a scenario means the runner itself failed.
+      h.runner.judgeOutcomes.push(event.result ? toJudgeResult(event.result) : new Error('the runner failed'));
+    }
     else if (event.kind === 'reviewed') reviews.push(event.review);
     else if (event.kind === 'followUpAsked') picks.push(event.index);
   }
@@ -205,9 +209,18 @@ describe.skipIf(real === null)('end-to-end replay with the real policy', () => {
       if (step.event.kind === 'utterance' && event.kind === 'utterance') {
         expect(event.info, step.label).toEqual(step.event.info);
         expect(event.at, step.label).toBe(step.event.at);
+        // When it was said is the transcript line's time, never after the dispatch.
+        expect(event.heardAt, step.label).toBe(step.event.heardAt);
+        expect(event.heardAt, step.label).toBeLessThanOrEqual(event.at);
       }
-      if (step.event.kind === 'judged' && event.kind === 'judged') expect(event.result, step.label).toEqual(step.event.result);
-      if (step.event.kind === 'reviewed' && event.kind === 'reviewed') expect(event.review, step.label).toEqual(step.event.review);
+      if (step.event.kind === 'judged' && event.kind === 'judged') {
+        expect({ version: event.version, result: event.result }, step.label)
+          .toEqual({ version: step.event.version, result: step.event.result });
+      }
+      if (step.event.kind === 'reviewed' && event.kind === 'reviewed') {
+        expect({ version: event.version, review: event.review }, step.label)
+          .toEqual({ version: step.event.version, review: step.event.review });
+      }
       if (step.event.kind === 'followUpAsked' && event.kind === 'followUpAsked') expect(event.index, step.label).toBe(step.event.index);
       if (step.event.kind === 'tick') expect(event.at, step.label).toBe(step.event.at);
     }
@@ -269,11 +282,18 @@ describe.skipIf(real === null)('end-to-end replay with the real policy', () => {
     h.actions.declineReport();
     await h.settle();
     const report = h.view().report.report;
-    expect(report?.solutions.map((v) => [v.version, v.passed, v.total, v.tooSlow, v.firstFail])).toEqual([
-      [1, 12, 12, true, null],
-      [2, 11, 12, false, '"abba": expected 2, got 3'],
-      [3, 12, 12, false, null],
-    ]);
+    // One saved version per hidden-test run of the scenario, with its counts and its failing case.
+    const versions = real.SCENARIO_B.flatMap(({ event }) => {
+      if (event.kind !== 'judged' || !event.result) return [];
+      const fail = event.result.shortestFail;
+      return [[
+        event.version, event.result.passed, event.result.total, event.result.tooSlow,
+        fail ? `${fail.input}: expected ${fail.expected}, got ${fail.got}` : null,
+      ]];
+    });
+    expect(versions.map((v) => v[0])).toEqual([1, 2, 3]);
+    expect(versions[1]?.[4]).toBe('"abba": expected 2, got 3');
+    expect(report?.solutions.map((v) => [v.version, v.passed, v.total, v.tooSlow, v.firstFail])).toEqual(versions);
     expect(report?.solutions[2]?.label).toBe('Sliding window with last-seen indexes · O(n) time, O(k) space');
     expect(report?.hintsUsed).toBe(1);
     expect(report?.followUps).toEqual([

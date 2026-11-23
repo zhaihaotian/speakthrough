@@ -4,7 +4,7 @@
 import type { ApproachMatch, CheckState, JudgeSummary } from '@/contracts';
 import { compareBigO } from '@/shared/bigO';
 import { prettyBigO } from '../lines';
-import { DIMS, approachKey, findApproach } from './state';
+import { DIMS, approachKey, findApproach, heardAfter } from './state';
 import type { Dim, EdgeHow, State } from './state';
 import { check } from './turn';
 import type { Turn } from './turn';
@@ -87,7 +87,10 @@ export function commitApproach(
   }
   s.approach = { id: match.id, quality: match.quality };
   if (!opts.cover && !s.checklist.approach) return;
-  if (!s.checklist.approach) s.approachBy = s.approachAsked ? 'interviewer' : 'candidate';
+  // "When asked" only if they described it after hearing the request, not while it was on its way.
+  if (!s.checklist.approach) {
+    s.approachBy = s.approachAsked && heardAfter(t.heard, s.approachAskedAt) ? 'interviewer' : 'candidate';
+  }
   if (!changed && s.checklist.approach) return;
   check(s, t, 'approach', { at: t.at, by: s.approachBy, detail: approachDetail(s) });
 }
@@ -125,12 +128,14 @@ export function recordClaims(s: State, t: Turn, stated: Record<Dim, string | nul
   const fresh: Dim[] = [];
   for (const dim of DIMS) {
     const value = stated[dim];
-    if (!value || s.claims[dim]?.value === value) continue;
-    // Prompted when the interviewer had to ask for it (or question it) first; otherwise the credit
-    // of the first statement stays, even if the value is refined later.
-    const by = s.owed[dim] ? 'interviewer' : (s.claims[dim]?.by ?? 'candidate');
-    s.claims[dim] = { value, by };
+    if (!value) continue;
+    // Prompted when the interviewer had to ask for it (or question it) first, and they said it
+    // after that. Something already said while the question was on its way was their own idea.
+    const prompted = s.owed[dim] && heardAfter(t.heard, s.owedAt[dim]);
     s.owed[dim] = false;
+    if (s.claims[dim]?.value === value) continue;
+    // Otherwise the credit of the first statement stays, even if the value is refined later.
+    s.claims[dim] = { value, by: prompted ? 'interviewer' : (s.claims[dim]?.by ?? 'candidate') };
     fresh.push(dim);
   }
   if (fresh.length > 0) refreshComplexity(s, t);
@@ -191,12 +196,11 @@ export function recordVerify(s: State, t: Turn, note: string, by: 'candidate' | 
 
 // ---- 6. Passes hidden tests ----
 
+/** Called only for a result where every hidden test passed (too slow still counts as passing). */
 export function recordHiddenTests(s: State, t: Turn, r: JudgeSummary): void {
   const v = `v${s.judge.version}`;
   let detail: string;
-  if (r.error !== null) detail = `${v}: did not run`;
-  else if (!r.allPassed) detail = r.shortestFail ? `${v}: failed ${r.shortestFail.input}` : `${v}: ${r.passed} / ${r.total} passed`;
-  else if (r.tooSlow) detail = `${v}: correct, but too slow on a large input`;
+  if (r.tooSlow) detail = `${v}: correct, but too slow on a large input`;
   else if (s.judge.version === 1) detail = `${r.passed} / ${r.total} on the first try`;
   else detail = `${v}: ${r.passed} / ${r.total}`;
   // Passing only after the interviewer pointed at a failing input is not the candidate's own catch.

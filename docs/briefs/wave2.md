@@ -219,3 +219,15 @@ Did not work or looked wrong:
   voice lines listed separately.
 - Show `report.note` while generating (the cloud may take several attempts).
 - Fixtures as in the room section.
+
+---
+
+## Addendum (after the first wave 2 attempt was cut off)
+
+- **Voice telemetry moved to the Speaker.** `AiClient.speakStream` records nothing. `createSpeaker`
+  takes optional `meter` and `sessionClock` and records one `speak` CallRecord per line actually
+  played with the cloud voice (see `src/contracts/factories.ts`). AI layer: remove any `speak`
+  recording from `speakStream` (keep it for the non-streaming `run('speak')` if that still exists).
+  Speech: record as described; prefetch records nothing.
+- `vite.config.ts` now writes hidden source maps (no `sourceMappingURL` comments in bundles).
+- Synced summaries of pasted or generated problems carry "Your own problem" instead of the title.

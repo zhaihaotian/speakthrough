@@ -3,7 +3,7 @@
 
 import { DEFAULT_ROUTING, EMPTY_METER } from '@/contracts';
 import type { AiDeps, CallRecord, InferenceModeName, Meter, RoutingPolicy, TaskIO, TaskName } from '@/contracts';
-import { APPROACHES, EXAMPLES, FACTS, FOLLOW_UPS, HINT_LEADING, STATEMENT } from './fixtures';
+import { APPROACHES, AVOID, EXAMPLES, FACTS, FOLLOW_UPS, HINT_LEADING, STATEMENT } from './fixtures';
 import { ModelError } from './port';
 import type { GenerateRequest, GenerateResult, ModelPort, Timers, TtsChunk, TtsRequest } from './port';
 
@@ -161,7 +161,7 @@ type PrivateTask = 'classifyUtterance' | 'classifyApproach' | 'answerClarificati
 export const PRIVATE_INPUTS: { [K in PrivateTask]: TaskIO[K]['in'] } = {
   classifyUtterance: { utterance: 'so the window keeps growing while the letters are new', recent: [], pending: null, coding: false, edgeCases: [] },
   classifyApproach: { utterance: 'I move two ends over the string', recent: [], approaches: APPROACHES },
-  answerClarification: { question: 'Can the string be empty?', recent: [], statement: STATEMENT, examples: EXAMPLES, facts: FACTS, secLeft: 600 },
+  answerClarification: { question: 'Can the string be empty?', recent: [], statement: STATEMENT, examples: EXAMPLES, facts: FACTS, avoid: AVOID, secLeft: 600 },
   interviewerReply: { move: 'askComplexity', canonical: "What's the time complexity?", recent: [{ who: 'you', text: 'then I return the best length' }], strictness: 'strict' },
   pickHint: { level: 2, rung: HINT_LEADING, recent: [{ who: 'you', text: 'I do not know what to do with the left side' }], code: '' },
   polishEnglish: { utterance: 'I will use a set to remember the chars I already see' },

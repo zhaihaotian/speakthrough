@@ -39,6 +39,14 @@ function wrap(sentence: string, maxLen: number): string[] {
   return out;
 }
 
+/**
+ * A line as it is spoken and cached: runs of spaces collapsed, blank lines dropped. Line breaks
+ * are kept, because they are sentence ends for the browser voice.
+ */
+export function cleanLine(text: string): string {
+  return text.split(/[\r\n]+/).map((part) => part.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n');
+}
+
 export function splitSentences(text: string, maxLen: number = MAX_SENTENCE_CHARS): string[] {
   const out: string[] = [];
   for (const rawLine of text.split(/[\r\n]+/)) {

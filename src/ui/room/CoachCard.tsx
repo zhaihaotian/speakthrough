@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { CoachTip } from '@/contracts';
 import { SourceBadge } from '@/ui/components/SourceBadge';
@@ -9,8 +9,11 @@ export interface CoachCardProps {
   onZhText(text: string): void;
 }
 
-/** The quiet side panel: phrasing tips while you talk, and "how to say it" cards you asked for. */
-export function CoachCard({ tips, live, onZhText }: CoachCardProps) {
+/**
+ * The quiet side panel: phrasing tips while you talk, and "how to say it" cards you asked for.
+ * Memoised: nothing here changes with the timer or the editor.
+ */
+export const CoachCard = memo(function CoachCard({ tips, live, onZhText }: CoachCardProps) {
   const [draft, setDraft] = useState('');
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -49,7 +52,7 @@ export function CoachCard({ tips, live, onZhText }: CoachCardProps) {
       </form>
     </section>
   );
-}
+});
 
 function Tip({ tip }: { tip: CoachTip }) {
   if (tip.kind === 'howto') {
@@ -66,13 +69,19 @@ function Tip({ tip }: { tip: CoachTip }) {
       </div>
     );
   }
+  // A tip can come without a quote (a suggestion for a silence, say): then there is no "You said".
+  const said = tip.said !== null && tip.said.trim() !== '' ? tip.said : null;
   return (
     <div className="tip enter">
-      <span className="lbl">You said <SourceBadge source={tip.source} /></span>
-      {tip.said !== null && <div className="said">{tip.said}</div>}
-      <span className="lbl">Try</span>
+      {said !== null && (
+        <>
+          <span className="lbl">You said <SourceBadge source={tip.source} /></span>
+          <div className="said">{said}</div>
+        </>
+      )}
+      <span className="lbl">Try {said === null && <SourceBadge source={tip.source} />}</span>
       <div className="better">{tip.better}</div>
-      {tip.why !== null && <div className="alt">{tip.why}</div>}
+      {tip.why !== null && tip.why.trim() !== '' && <div className="alt">{tip.why}</div>}
     </div>
   );
 }

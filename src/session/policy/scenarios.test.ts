@@ -136,7 +136,7 @@ describe('scenario B: brute force first', () => {
     expect(hintLevel).toBe(2);
     expect(checklist.stuckSec).toBeGreaterThanOrEqual(90);
     expect(checklist.complexity?.by).toBe('interviewer');
-    expect(checklist.hiddenTests).toMatchObject({ by: 'interviewer', detail: 'v3: 12 / 12' });
+    expect(checklist.hiddenTests).toMatchObject({ by: 'interviewer', detail: 'v3: 13 / 13' });
     expect(checklist.verify?.by).toBe('candidate');
     expect(checklist.edgeCases?.detail).toContain('"abba" · caught by a hidden test');
     expect(approach).toEqual({ id: 'window-last-seen', quality: 'optimal' });

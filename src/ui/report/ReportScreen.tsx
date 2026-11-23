@@ -13,22 +13,34 @@ const USUAL_SEC = 30;
 /** How long a passed-on consent may sit unanswered before the user is asked directly. */
 const STUCK_MS = 4000;
 
-function Generating({ label, promise }: { label: string; promise: boolean }) {
+interface GeneratingProps {
+  label: string;
+  /** Show the "usually under 30 seconds" line (only true of the cloud report). */
+  promise: boolean;
+  /** What the session says it is doing right now (a retry after a busy cloud model), if anything. */
+  note?: string | null;
+}
+
+function Generating({ label, promise, note }: GeneratingProps) {
   const [sec, setSec] = useState(0);
   useEffect(() => {
     const started = Date.now();
     const id = setInterval(() => setSec(Math.floor((Date.now() - started) / 1000)), 1000);
     return () => clearInterval(id);
   }, []);
+  const progress = note?.trim() ?? '';
+  const late = promise && sec > USUAL_SEC;
   return (
     <div className="rp-panel" role="status" aria-live="polite">
       <h2>{label}</h2>
       <div className="rp-progress" aria-hidden="true"><i /></div>
-      {promise && (
+      {progress !== '' && <p className="rp-gennote">{progress}</p>}
+      {/* The usual time is no promise once the session reports a retry. */}
+      {promise && !late && progress === '' && <p>Usually under 30 seconds.</p>}
+      {late && (
         <p>
-          {sec <= USUAL_SEC
-            ? 'Usually under 30 seconds.'
-            : 'This is taking longer than usual. The cloud model is still working on it.'}
+          This is taking longer than usual. If the cloud model does not answer, you can retry or use
+          the on-device report instead.
         </p>
       )}
       {/* The counter is not announced every second; it is there for the eyes. */}
@@ -72,7 +84,7 @@ export function ReportScreen({ session, onAgain, onHistory }: ReportScreenProps)
   const view = useSession(session);
   const online = useOnline();
   const { actions } = session;
-  const { state, payload, report, error } = view.report;
+  const { state, payload, report, error, note } = view.report;
   const main = useRef<HTMLElement>(null);
 
   // A deferred report is turned into the full one later. The upload still needs the same consent,
@@ -120,6 +132,8 @@ export function ReportScreen({ session, onAgain, onHistory }: ReportScreenProps)
   }, [state]);
 
   const generateLater = () => {
+    // A new question: an approval from an earlier round that the session never used is void.
+    setApproved(null);
     if (payload) setAskLater(true);
     else actions.retryReport(); // nothing to preview here: the session must ask before it sends
   };
@@ -135,9 +149,10 @@ export function ReportScreen({ session, onAgain, onHistory }: ReportScreenProps)
       </div>
     );
   } else if (state === 'generating' || passOn) {
-    body = <Generating label="Writing your report in the cloud…" promise />;
+    // Keyed so the clock starts at zero for each wait, whatever was on screen before.
+    body = <Generating key="cloud" label="Writing your report in the cloud…" promise note={state === 'generating' ? note : null} />;
   } else if (state === 'none') {
-    body = <Generating label="Wrapping up the interview…" promise={false} />;
+    body = <Generating key="wrap" label="Wrapping up the interview…" promise={false} />;
   } else if (state === 'error') {
     body = <Failed error={error} online={online} onRetry={() => actions.retryReport()} onLocal={() => actions.declineReport()} />;
   } else if (!report) {
@@ -197,6 +212,7 @@ export function ReportScreen({ session, onAgain, onHistory }: ReportScreenProps)
           payload={payload}
           online={online}
           cloudMode={view.cloudMode}
+          privacyLog={view.privacyLog}
           when="first"
           onSend={() => actions.confirmReport()}
           onKeep={() => actions.declineReport()}
@@ -207,13 +223,17 @@ export function ReportScreen({ session, onAgain, onHistory }: ReportScreenProps)
           payload={payload}
           online={online}
           cloudMode={view.cloudMode}
+          privacyLog={view.privacyLog}
           when="later"
           onSend={() => {
             setApproved(payloadText);
             setAskLater(false);
             actions.retryReport();
           }}
-          onKeep={() => setAskLater(false)}
+          onKeep={() => {
+            setApproved(null);
+            setAskLater(false);
+          }}
         />
       )}
     </div>

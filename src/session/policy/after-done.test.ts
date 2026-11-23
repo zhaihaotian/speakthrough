@@ -3,12 +3,12 @@
 import { describe, expect, it } from 'vitest';
 import type { Policy, PolicyEvent } from '@/contracts';
 import {
-  ABBA, BRUTE, OPTIMAL, begin, failing, initWith, judged, play, problemWith, review, said, spoken, typed,
+  ABBA, BRUTE, OPTIMAL, begin, failing, initWith, judged, play, problemWith, review, reviewed, said, spoken, typed,
+  unjudged,
 } from './testkit';
 
 const COLLABORATIVE = initWith({ strictness: 'collaborative' });
 const done = (at: number): PolicyEvent => ({ kind: 'doneButton', at });
-const reviewed = (at: number, r = review()): PolicyEvent => ({ kind: 'reviewed', at, review: r });
 
 /** Optimal approach with both complexities agreed, and the code written by t = 100. */
 function coded(p: Policy = begin()): Policy {
@@ -99,7 +99,7 @@ describe('step 3: a failing test', () => {
     p.dispatch(said(150, 'tracing'));
     const lines: string[] = [];
     for (let i = 0; i < 6; i += 1) {
-      const d = play(p, [done(200 + i * 20), failing(201 + i * 20)]).at(-1);
+      const d = play(p, [done(200 + i * 20), failing(201 + i * 20, ABBA, i + 1)]).at(-1);
       expect(d?.move).toBe(i === 0 ? 'askFailingInput' : 'pointAtBug');
       lines.push(d?.say ?? '');
     }
@@ -123,10 +123,12 @@ describe('step 3: a failing test', () => {
     const strict = coded();
     const s = play(strict, [done(200), judged(201, { passed: 0, allPassed: false, error })]).at(-1);
     expect(s).toMatchObject({ move: 'pointAtBug', say: "I don't think this runs as written. Can you check it?" });
-    expect(s?.checks[0]?.state.detail).toBe('v1: did not run');
+    // Code that does not run covers nothing.
+    expect(s?.checks).toEqual([]);
+    expect(strict.view().checklist.hiddenTests).toBeUndefined();
     expect(strict.view().phase).toBe('coding');
     // Second time the strict interviewer names the error too.
-    const again = play(strict, [done(230), judged(231, { passed: 0, allPassed: false, error })]).at(-1);
+    const again = play(strict, [done(230), judged(231, { passed: 0, allPassed: false, error }, 2)]).at(-1);
     expect(again?.say).toBe("It still doesn't run. The error says: SyntaxError: invalid syntax (line 5).");
 
     const collaborative = coded(begin(COLLABORATIVE));
@@ -148,8 +150,10 @@ describe('step 3: a failing test', () => {
     const p = coded();
     play(p, [said(150, 'tracing'), done(200), failing(201)]);
     expect(p.view().checklist.edgeCases).toMatchObject({ by: 'interviewer', detail: '"abba" · caught by a hidden test' });
-    play(p, [said(210, 'tracing'), typed(230, 9, 300), done(260), judged(261)]);
-    expect(p.view().checklist.hiddenTests).toMatchObject({ by: 'interviewer', detail: 'v2: 12 / 12' });
+    // The failed attempt is not a covered item, and it does not show up as one.
+    expect(p.view().checklist.hiddenTests).toBeUndefined();
+    play(p, [said(210, 'tracing'), typed(230, 9, 300), done(260), judged(261, {}, 2)]);
+    expect(p.view().checklist.hiddenTests).toMatchObject({ by: 'interviewer', detail: 'v2: 13 / 13' });
   });
 
   it('never repeats a test label or an error that would put "wrong" in the interviewer\'s mouth', () => {
@@ -174,12 +178,12 @@ describe('step 4: correct but not optimal', () => {
     const first = play(p, [done(200), judged(201, { tooSlow: true })]).at(-1);
     expect(first?.say).toBe("It's correct. With up to 100,000 characters, how long would this take? Can you do better?");
     expect(first?.effects).toEqual([]);
-    const second = play(p, [typed(300), { kind: 'run', at: 310, ok: true }, done(320), judged(321, { tooSlow: true })]).at(-1);
+    const second = play(p, [typed(300), { kind: 'run', at: 310, ok: true }, done(320), judged(321, { tooSlow: true }, 2)]).at(-1);
     expect(second).toMatchObject({
       move: 'pushOptimize',
       say: "It's still slow on a large input. You look at the same characters again for every starting point. Can you avoid that?",
     });
-    const third = play(p, [typed(400), { kind: 'run', at: 410, ok: true }, done(420), judged(421, { tooSlow: true })]).at(-1);
+    const third = play(p, [typed(400), { kind: 'run', at: 410, ok: true }, done(420), judged(421, { tooSlow: true }, 3)]).at(-1);
     expect(third).toMatchObject({ move: 'silent', effects: ['review'] });
     expect(p.view().checklist.hiddenTests?.detail).toBe('v3: correct, but too slow on a large input');
   });
@@ -229,7 +233,7 @@ describe('step 4: correct but not optimal', () => {
 describe('steps 5 and 6: review, complexity, what comes next', () => {
   it('offline: a null review still leads to the follow-up, with a neutral lead-in', () => {
     const p = coded();
-    const d = play(p, [said(150, 'tracing'), done(200), judged(201), reviewed(202, null as never)]).at(-1);
+    const d = play(p, [said(150, 'tracing'), done(200), judged(201), reviewed(202, null)]).at(-1);
     expect(d).toMatchObject({ move: 'followUp', say: 'Good.', effects: ['pickFollowUp'] });
   });
 
@@ -256,7 +260,10 @@ describe('steps 5 and 6: review, complexity, what comes next', () => {
       said(60, 'approach', { approach: BRUTE, time: 'O(n^2)' }), said(70, 'startCoding'), typed(100),
       { kind: 'run', at: 150, ok: true }, done(200), judged(201, { tooSlow: true }), typed(300), { kind: 'run', at: 350, ok: true },
     ]);
-    const decisions = play(p, [done(400), judged(401), reviewed(404), said(410, 'complexity', { space: 'O(k)' }), said(420, 'complexity', { time: 'O(n)' })]);
+    const decisions = play(p, [
+      done(400), judged(401, {}, 2), reviewed(404, review(), 2),
+      said(410, 'complexity', { space: 'O(k)' }), said(420, 'complexity', { time: 'O(n)' }),
+    ]);
     expect(decisions.map((d) => d.move)).toEqual(['silent', 'askComplexity', 'silent', 'askComplexity', 'followUp']);
     expect(spoken(decisions).slice(0, 2)).toEqual(['Good. And the space complexity?', 'Good. And the time complexity?']);
     expect(p.view().checklist.complexity?.detail).toBe('O(n) time, O(k) space · when asked');
@@ -312,8 +319,8 @@ describe('"I\'m done" itself', () => {
     expect(d).toMatchObject({ move: 'pointAtBug', effects: [] });
     // A summary without the error field at all is simply one without an error.
     const q = coded();
-    const summary = { passed: 12, total: 12, allPassed: true, tooSlow: false, shortestFail: null } as never;
-    const ok = play(q, [said(150, 'tracing'), done(200), { kind: 'judged', at: 201, result: summary }]).at(-1);
+    const summary = { passed: 13, total: 13, allPassed: true, tooSlow: false, shortestFail: null } as never;
+    const ok = play(q, [said(150, 'tracing'), done(200), { kind: 'judged', at: 201, version: 1, result: summary }]).at(-1);
     expect(ok).toMatchObject({ move: 'silent', effects: ['review'] });
   });
 
@@ -328,5 +335,89 @@ describe('"I\'m done" itself', () => {
     const p = coded();
     const d = p.dispatch(said(200, 'complexity', { also: ['done'], time: 'O(n)' }));
     expect(d).toMatchObject({ effects: ['judge'], tag: 'done coding' });
+  });
+});
+
+describe('the hidden tests could not be run (the runner failed, not the code)', () => {
+  it('says nothing about the code, covers nothing, and goes back to coding', () => {
+    for (const init of [undefined, COLLABORATIVE]) {
+      const p = coded(begin(init));
+      p.dispatch(said(150, 'tracing'));
+      expect(p.dispatch(done(200)).effects).toEqual(['judge']);
+      const d = p.dispatch(unjudged(203));
+      expect(d).toMatchObject({ move: 'silent', say: null, effects: [], checks: [], note: null });
+      expect(p.view()).toMatchObject({ phase: 'coding', pending: null });
+      expect(p.view().checklist.hiddenTests).toBeUndefined();
+      // Nothing follows on its own either: no walkthrough request, no review, no follow-up.
+      expect(play(p, [{ kind: 'tick', at: 210 }, { kind: 'tick', at: 260 }]).map((x) => x.move)).toEqual(['silent', 'silent']);
+    }
+  });
+
+  it('a later "I\'m done" judges again, and the version keeps the controller\'s number', () => {
+    const p = coded();
+    play(p, [said(150, 'tracing'), done(200), unjudged(203)]);
+    expect(p.dispatch(said(230, 'done'))).toMatchObject({ effects: ['judge'], tag: 'done coding' });
+    const d = p.dispatch(judged(231, {}, 2));
+    expect(d).toMatchObject({ move: 'silent', effects: ['review'] });
+    // v1 was saved untested, so this is v2, and nobody had to point at a failing input.
+    expect(d.checks[0]).toMatchObject({ item: 'hiddenTests', state: { by: 'candidate', detail: 'v2: 13 / 13' } });
+    expect(p.dispatch(reviewed(234, review(), 2)).move).toBe('followUp');
+  });
+
+  it('pressed with no code at all: back to discussing, where an approach still gets its answer', () => {
+    const p = begin();
+    play(p, [done(40), unjudged(41)]);
+    expect(p.view().phase).toBe('discussing');
+    expect(p.dispatch(said(60, 'approach', { approach: OPTIMAL, time: 'O(n)', space: 'O(k)' })).move).toBe('goAhead');
+  });
+
+  it('the result of the retry is discussed as usual, and the stuck rule works in between', () => {
+    const p = coded();
+    play(p, [done(200), unjudged(203)]);
+    expect(p.dispatch({ kind: 'tick', at: 293 }).move).toBe('checkIn');
+    const asked = play(p, [typed(300, 10, 300), { kind: 'run', at: 310, ok: true }, done(320), failing(321, ABBA, 2)]).at(-1);
+    expect(asked).toMatchObject({ move: 'askFailingInput', say: 'Let\'s try one input. What does your code return for "abba"?' });
+  });
+});
+
+describe('a review is about one version of the code', () => {
+  const NOT_OPTIMAL = review({ optimal: false, time: 'O(n^2)', space: 'O(k)', approachId: 'brute', praise: 'It works.' });
+
+  it('a review of the previous version that arrives late is ignored; the one for this version is used', () => {
+    const p = coded();
+    play(p, [said(150, 'tracing'), done(200), judged(201)]);
+    // They keep editing before the review of v1 is back, and submit again.
+    play(p, [typed(220, 12, 380), said(240, 'tracing'), done(250)]);
+    expect(p.dispatch(judged(251, {}, 2))).toMatchObject({ move: 'silent', effects: ['review'] });
+    const stale = p.dispatch(reviewed(252, NOT_OPTIMAL, 1));
+    expect(stale).toMatchObject({ move: 'silent', checks: [] });
+    expect(p.view()).toMatchObject({ approach: OPTIMAL, phase: 'afterDone' });
+    expect(p.dispatch(reviewed(255, review(), 2))).toMatchObject({ move: 'followUp', say: 'Nice.' });
+  });
+
+  it('a review that lands between "I\'m done" and the new result is not taken for the new code', () => {
+    const p = coded();
+    play(p, [said(150, 'tracing'), done(200), judged(201), typed(220, 12, 380), said(240, 'tracing'), done(250)]);
+    expect(p.dispatch(reviewed(250.5, NOT_OPTIMAL, 1))).toMatchObject({ move: 'silent', checks: [] });
+    expect(p.dispatch(judged(251, {}, 2)).effects).toEqual(['review']);
+    // Still waiting for the review of v2: nothing has been said on the strength of the old one.
+    expect(p.dispatch({ kind: 'tick', at: 253 }).move).toBe('silent');
+    expect(p.dispatch(reviewed(255, review(), 2)).move).toBe('followUp');
+  });
+
+  it('a review for a version that was never judged, or with no version, is ignored', () => {
+    const p = coded();
+    play(p, [said(150, 'tracing'), done(200), judged(201)]);
+    for (const version of [0, 2, 7, Number.NaN, undefined as never]) {
+      expect(p.dispatch({ kind: 'reviewed', at: 202, version, review: NOT_OPTIMAL })).toMatchObject({ move: 'silent', checks: [] });
+    }
+    expect(p.dispatch(reviewed(204)).move).toBe('followUp');
+  });
+
+  it('the same version number judged twice still gets its review asked for (a controller that miscounts must not hang us)', () => {
+    const p = coded();
+    play(p, [said(150, 'tracing'), done(200), judged(201), typed(220, 12, 380), said(240, 'tracing'), done(250)]);
+    expect(p.dispatch(judged(251, {}, 1)).effects).toEqual(['review']);
+    expect(p.dispatch({ kind: 'tick', at: 259 }).move).toBe('followUp');
   });
 });

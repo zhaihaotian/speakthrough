@@ -170,7 +170,7 @@ export interface Rig {
   runner: RunnerClient;
   clock: FakeClock;
   workers: FakeWorker[];
-  /** The newest worker. */
+  /** The newest worker (with a spare on, that is usually the spare). */
   worker(): FakeWorker;
   /** Every op posted so far, across all workers, in order. */
   ops(): string[];
@@ -186,7 +186,13 @@ export const TEST_LIMITS: RunnerLimits = {
   initTimeoutMs: 60000,
 };
 
-export function createRig(script: Script = scripted(), createWorker?: () => WorkerLike): Rig {
+export interface RigOptions {
+  /** Keep a spare worker, as the browser runner does. Off unless a test is about the spare. */
+  spare?: boolean;
+  online?: () => boolean;
+}
+
+export function createRig(script: Script = scripted(), createWorker?: () => WorkerLike, options: RigOptions = {}): Rig {
   const clock = createFakeClock();
   const workers: FakeWorker[] = [];
   const log: string[] = [];
@@ -200,6 +206,8 @@ export function createRig(script: Script = scripted(), createWorker?: () => Work
   };
   const runner = createRunnerClient({
     createWorker: createWorker ?? spawn,
+    spare: options.spare,
+    online: options.online,
     limits: TEST_LIMITS,
     now: clock.now,
     setTimer: clock.setTimer,

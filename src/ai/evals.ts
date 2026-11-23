@@ -1,13 +1,21 @@
-// Prompt evals. Runs every labelled case of evalCases.ts through an AiClient and reports
-// accuracy, latency and every miss per task. Opened with `?evals` in real Chrome to tune the
-// on-device prompts; also run against the rule-only client in unit tests as a regression floor.
+// Prompt evals. Runs every labelled case through an AiClient and reports accuracy, latency and
+// every miss per task. Opened with `?evals` in real Chrome to tune the on-device prompts; also
+// run against the rule-only client in unit tests as a regression floor.
+//
+// Two sets: the tuning set (evalCases.ts), whose misses are read while editing prompts and rules,
+// and a held-out set (evalCasesHeldOut.ts) that is only ever read as a score. In the browser,
+// `?evals&set=tuning`, `&set=heldout` and `&task=classifyUtterance,answerClarification` narrow a run.
 
 import type { AiClient, AiResult, AiSource, TaskIO, TaskName, Turn } from '@/contracts';
 import {
   APPROACH_CASES, APPROACH_LEAK, CLARIFY_CASES, HOW_TO_SAY_CASES, POLISH_CASES, UTTERANCE_CASES,
 } from './evalCases';
-import { APPROACHES, EDGE_CASES, EXAMPLES, FACTS, STATEMENT } from './fixtures';
-import { countSentences } from './text';
+import type { ClarifyCase, PolishCase, UtteranceCase } from './evalCases';
+import { HELD_OUT_CLARIFY_CASES, HELD_OUT_POLISH_CASES, HELD_OUT_UTTERANCE_CASES } from './evalCasesHeldOut';
+import { APPROACHES, AVOID, EDGE_CASES, EXAMPLES, FACTS, STATEMENT } from './fixtures';
+import { countSentences, squash, words } from './text';
+
+export type EvalSet = 'tuning' | 'heldOut';
 
 export interface EvalMiss {
   input: string;
@@ -19,6 +27,7 @@ export interface EvalMiss {
 
 export interface EvalTaskReport {
   task: TaskName;
+  set: EvalSet;
   total: number;
   correct: number;
   /** 0–1. */
@@ -30,11 +39,23 @@ export interface EvalTaskReport {
   misses: EvalMiss[];
 }
 
-export interface EvalReport {
+export interface EvalSetReport {
   total: number;
   correct: number;
   accuracy: number;
   tasks: EvalTaskReport[];
+}
+
+/** The top level is the tuning set; the held-out set is reported apart and never mixed in. */
+export interface EvalReport extends EvalSetReport {
+  heldOut: EvalSetReport;
+}
+
+export interface EvalOptions {
+  /** Default: both. */
+  sets?: readonly EvalSet[];
+  /** Default: every task that has cases. */
+  tasks?: readonly TaskName[];
 }
 
 /** One labelled case: how to run it, and what is wrong with a result (null = right). */
@@ -45,8 +66,11 @@ interface Case {
   judge(value: unknown): string | null;
 }
 
-function utteranceCases(): Case[] {
-  return UTTERANCE_CASES.map((c): Case => {
+/** The longest phrase a tip may quote back. */
+const MAX_SAID_WORDS = 12;
+
+function utteranceCases(cases: readonly UtteranceCase[]): Case[] {
+  return cases.map((c): Case => {
     const recent: Turn[] = c.asked ? [{ who: 'interviewer', text: c.asked }] : [];
     const wants = [
       c.expect.join(' or '),
@@ -82,25 +106,27 @@ function approachCases(): Case[] {
   }));
 }
 
-function clarifyCases(): Case[] {
-  return CLARIFY_CASES.map((c): Case => ({
+function clarifyCases(cases: readonly ClarifyCase[]): Case[] {
+  return cases.map((c): Case => ({
     input: c.question,
-    expected: `matches ${c.must.map(String).join(' and ')}; one or two sentences; no approach`,
-    run: (client) => client.run('answerClarification', { question: c.question, recent: [], statement: STATEMENT, examples: EXAMPLES, facts: FACTS, secLeft: 30 * 60 }),
+    expected: `matches ${c.must.map(String).join(' and ')}${c.mustNot ? `, not ${c.mustNot.map(String).join(' or ')}` : ''}; one or two sentences; no approach`,
+    run: (client) => client.run('answerClarification', {
+      question: c.question, recent: [], statement: STATEMENT, examples: EXAMPLES, facts: FACTS, avoid: AVOID, secLeft: 30 * 60,
+    }),
     judge(value) {
       const { answer } = value as TaskIO['answerClarification']['out'];
       const failed = !c.must.every((re) => re.test(answer))
         || (c.mustNot ?? []).some((re) => re.test(answer))
-        // Naming a technique the candidate did not bring up is a leaked hint.
-        || (APPROACH_LEAK.test(answer) && !APPROACH_LEAK.test(c.question))
-        || countSentences(answer) > 3;
+        // Naming a technique is a leaked hint, whether or not the candidate brought it up.
+        || APPROACH_LEAK.test(answer)
+        || countSentences(answer) > 2;
       return failed ? answer : null;
     },
   }));
 }
 
-function polishCases(): Case[] {
-  return POLISH_CASES.map((c): Case => ({
+function polishCases(cases: readonly PolishCase[]): Case[] {
+  return cases.map((c): Case => ({
     input: c.utterance,
     expected: c.improve ? `a tip${c.said ? ` on ${String(c.said)}` : ''}${c.better ? ` suggesting ${String(c.better)}` : ''}` : 'no tip',
     run: (client) => client.run('polishEnglish', { utterance: c.utterance }),
@@ -110,6 +136,8 @@ function polishCases(): Case[] {
       if (!c.improve) return out.said === null ? null : shown;
       if (out.said === null || out.better === null) return shown;
       if (!c.utterance.includes(out.said)) return `${shown} [said is not in the utterance]`;
+      if (words(out.said).length > MAX_SAID_WORDS) return `${shown} [said is longer than ${MAX_SAID_WORDS} words]`;
+      if (!c.hesitation && squash(out.said) === squash(c.utterance)) return `${shown} [said is the whole utterance]`;
       if ((c.said && !c.said.test(out.said)) || (c.better && !c.better.test(out.better))) return shown;
       return null;
     },
@@ -129,16 +157,16 @@ function howToSayCases(): Case[] {
   }));
 }
 
-async function runTask(task: TaskName, cases: Case[], client: AiClient, onProgress?: (message: string) => void): Promise<EvalTaskReport> {
+async function runTask(task: TaskName, set: EvalSet, cases: Case[], client: AiClient, onProgress?: (message: string) => void): Promise<EvalTaskReport> {
   const report: EvalTaskReport = {
-    task, total: cases.length, correct: 0, accuracy: 0, avgLatencyMs: 0, maxLatencyMs: 0,
+    task, set, total: cases.length, correct: 0, accuracy: 0, avgLatencyMs: 0, maxLatencyMs: 0,
     sources: { on_device: 0, cloud: 0, rule: 0 }, misses: [],
   };
   let latencySum = 0;
   let answered = 0;
   // One at a time: the on-device model runs one prompt at a time, and latency should mean one call.
   for (const [i, c] of cases.entries()) {
-    onProgress?.(`${task} ${i + 1}/${cases.length}`);
+    onProgress?.(`${set === 'heldOut' ? 'held-out ' : ''}${task} ${i + 1}/${cases.length}`);
     try {
       const result = await c.run(client);
       answered += 1;
@@ -157,22 +185,54 @@ async function runTask(task: TaskName, cases: Case[], client: AiClient, onProgre
   return report;
 }
 
-/**
- * Runs the whole labelled set. Never rejects because of a single case: a call that throws is
- * reported as a miss.
- */
-export async function runEvals(client: AiClient, onProgress?: (message: string) => void): Promise<EvalReport> {
-  const sets: [TaskName, Case[]][] = [
-    ['classifyUtterance', utteranceCases()],
-    ['classifyApproach', approachCases()],
-    ['answerClarification', clarifyCases()],
-    ['polishEnglish', polishCases()],
-    ['howToSay', howToSayCases()],
-  ];
-  const tasks: EvalTaskReport[] = [];
-  for (const [task, cases] of sets) tasks.push(await runTask(task, cases, client, onProgress));
+function summed(tasks: EvalTaskReport[]): EvalSetReport {
   const total = tasks.reduce((sum, t) => sum + t.total, 0);
   const correct = tasks.reduce((sum, t) => sum + t.correct, 0);
-  onProgress?.(`done: ${correct}/${total}`);
   return { total, correct, accuracy: total ? correct / total : 0, tasks };
+}
+
+const TASK_NAMES: readonly TaskName[] = ['classifyUtterance', 'classifyApproach', 'answerClarification', 'polishEnglish', 'howToSay'];
+
+/** `?evals&set=tuning&task=classifyUtterance` → which part of the evals to run. Unknown values are ignored. */
+export function evalOptionsFromUrl(search: string): EvalOptions {
+  const params = new URLSearchParams(search);
+  const set = (params.get('set') ?? '').toLowerCase();
+  const tasks = (params.get('task') ?? '').split(',').map((name) => name.trim()).filter((name): name is TaskName => TASK_NAMES.includes(name as TaskName));
+  return {
+    ...(set === 'tuning' ? { sets: ['tuning'] as const } : set === 'heldout' ? { sets: ['heldOut'] as const } : {}),
+    ...(tasks.length > 0 ? { tasks } : {}),
+  };
+}
+
+function optionsHere(): EvalOptions {
+  // The dev page is not ours to change, so the switches ride on its URL.
+  const search = (globalThis as { location?: { search?: unknown } }).location?.search;
+  return typeof search === 'string' ? evalOptionsFromUrl(search) : {};
+}
+
+/**
+ * Runs the labelled sets. Never rejects because of a single case: a call that throws is reported
+ * as a miss.
+ */
+export async function runEvals(client: AiClient, onProgress?: (message: string) => void, options: EvalOptions = optionsHere()): Promise<EvalReport> {
+  const wanted = (set: EvalSet): boolean => !options.sets || options.sets.includes(set);
+  const plan: [TaskName, EvalSet, Case[]][] = [
+    ['classifyUtterance', 'tuning', utteranceCases(UTTERANCE_CASES)],
+    ['classifyApproach', 'tuning', approachCases()],
+    ['answerClarification', 'tuning', clarifyCases(CLARIFY_CASES)],
+    ['polishEnglish', 'tuning', polishCases(POLISH_CASES)],
+    ['howToSay', 'tuning', howToSayCases()],
+    ['classifyUtterance', 'heldOut', utteranceCases(HELD_OUT_UTTERANCE_CASES)],
+    ['answerClarification', 'heldOut', clarifyCases(HELD_OUT_CLARIFY_CASES)],
+    ['polishEnglish', 'heldOut', polishCases(HELD_OUT_POLISH_CASES)],
+  ];
+  const done: EvalTaskReport[] = [];
+  for (const [task, set, cases] of plan) {
+    if (!wanted(set) || (options.tasks && !options.tasks.includes(task))) continue;
+    done.push(await runTask(task, set, cases, client, onProgress));
+  }
+  const tuning = summed(done.filter((t) => t.set === 'tuning'));
+  const heldOut = summed(done.filter((t) => t.set === 'heldOut'));
+  onProgress?.(`done: ${tuning.correct}/${tuning.total}${heldOut.total > 0 ? ` · held-out: ${heldOut.correct}/${heldOut.total}` : ''}`);
+  return { ...tuning, heldOut };
 }

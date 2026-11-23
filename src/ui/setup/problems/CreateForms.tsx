@@ -9,8 +9,9 @@ import { PASTE_MAX_CHARS, PASTE_MIN_CHARS, TOPIC_MAX_CHARS } from './createProbl
 import type { CreateStage } from './createProblem';
 
 const STAGE_TEXT: Record<CreateStage, string> = {
-  writing: "Writing the interviewer's notes and tests… this takes up to a minute",
-  checking: 'Checking every test against the solution, on this device…',
+  // The cloud layer retries a busy model for a while, so "up to a minute" would not always be true.
+  writing: "Writing the interviewer's notes and tests… usually under a minute, longer when the cloud is busy",
+  checking: 'Checking every test and example against the solution, on this device…',
   saving: 'Saving the problem in this browser…',
 };
 

@@ -89,6 +89,21 @@ export const UTTERANCE_CASES: UtteranceCase[] = [
     expect: ['answer', 'edgeCase'], pending: 'otherCases', asked: "Any other cases you'd test?", edgeIds: ['empty', 'single'],
   },
   { utterance: 'um let me think about the edge cases', expect: ['thinking'] },
+  // ---- added in wave 2: what the first real run got wrong ----
+  { utterance: 'can we assume the string only has ascii characters', expect: ['question'] },
+  { utterance: 'is the string always in lowercase', expect: ['question'] },
+  { utterance: 'do i need to handle an empty string', expect: ['question'], edgeIds: ['empty'] },
+  { utterance: 'are there any limits on the length', expect: ['question'] },
+  { utterance: 'should i use a sliding window here', expect: ['question'] },
+  { utterance: 'so basically the task is to find the longest piece with all different letters', expect: ['thinking'] },
+  { utterance: 'in other words i return a number that is the length of that piece', expect: ['thinking'] },
+  { utterance: 'i am adding a variable for the best length so far', expect: ['thinking'], coding: true },
+  { utterance: 'okay so first i need a loop over the string', expect: ['thinking'], coding: true },
+  { utterance: 'it is o of n', expect: ['answer', 'complexity'], pending: 'timeComplexity', asked: "What's the time complexity?", coding: true, time: 'O(n)' },
+  { utterance: 'i think it went okay but i was slow at the start', expect: ['answer'], pending: 'selfAssess', asked: SELF_ASSESS, coding: true },
+  { utterance: 'um let me think for a second', expect: ['thinking'], pending: 'followUp', asked: FOLLOW_UP_STREAM, coding: true },
+  { utterance: 'yes i am sure', expect: ['answer'], pending: 'confirmComplexity', asked: 'You said O(n). Are you sure about that?', coding: true },
+  { utterance: 'i would use the same idea but with a counter per character', expect: ['answer'], pending: 'followUp', asked: FOLLOW_UP_TWICE, coding: true },
 ];
 
 export interface ApproachCase {
@@ -124,8 +139,12 @@ export interface ClarifyCase {
   mustNot?: RegExp[];
 }
 
-/** No clarification may hand over the approach. */
-export const APPROACH_LEAK = /sliding window|two pointers|hash ?map|hash ?set|dictionary|last index|last seen|\bO\(/i;
+/** No clarification may hand over the approach, whoever brought the technique up. */
+export const APPROACH_LEAK = /sliding window|two pointers|hash ?map|hash ?set|dictionary|last index|last seen|brute force|\bO\(/i;
+
+/** What a deflection sounds like, and what a verdict on the candidate's idea sounds like. */
+const DEFLECTED = /what do you think|walk me through|hear your|up to you/i;
+const VERDICT = /\byes\b|\bno\b|good idea|right approach|would work|will work|that works|correct|suitable|go ahead|on the right track/i;
 
 export const CLARIFY_CASES: ClarifyCase[] = [
   { question: 'Can the string be empty?', must: [/empty/i, /\b0\b|zero/i] },
@@ -134,8 +153,17 @@ export const CLARIFY_CASES: ClarifyCase[] = [
   { question: 'can the string have spaces or digits or only letters', must: [/space|digit|any|unicode|symbol/i] },
   { question: 'should i return the substring itself or just the length', must: [/length/i] },
   { question: 'does substring mean the characters have to be next to each other', must: [/contiguous|next to each other|consecutive|adjacent|yes/i] },
-  { question: 'should i use a sliding window for this', must: [/thinking|up to you|what do you think|your call|you tell me|hear/i], mustNot: [/\byes\b|good idea|right approach|that works|correct/i] },
+  { question: 'should i use a sliding window for this', must: [DEFLECTED], mustNot: [VERDICT] },
   { question: 'will there be several threads calling this function at the same time', must: [/assume|up to you/i] },
+  // ---- added in wave 2: a verdict on an idea must never come back ----
+  { question: 'would a hash map work', must: [DEFLECTED], mustNot: [VERDICT] },
+  { question: 'is two pointers ok', must: [DEFLECTED], mustNot: [VERDICT] },
+  { question: 'am i on the right track', must: [DEFLECTED], mustNot: [VERDICT] },
+  { question: 'should i keep the last index of each character', must: [DEFLECTED], mustNot: [VERDICT] },
+  { question: 'is my approach correct', must: [DEFLECTED], mustNot: [VERDICT] },
+  { question: 'does it have to be o of n', must: [DEFLECTED], mustNot: [VERDICT] },
+  { question: 'can i use extra memory', must: [/up to you|assume|what do you think/i], mustNot: [VERDICT] },
+  { question: 'do i need to handle uppercase and lowercase separately', must: [/case|uppercase|lowercase|different/i] },
 ];
 
 export interface PolishCase {
@@ -146,6 +174,8 @@ export interface PolishCase {
   said?: RegExp;
   /** When a tip is expected: `better` must match this. */
   better?: RegExp;
+  /** The whole input is a hesitation; the tip is a thinking-time phrase and `said` is all of it. */
+  hesitation?: boolean;
 }
 
 export const POLISH_CASES: PolishCase[] = [
@@ -153,10 +183,16 @@ export const POLISH_CASES: PolishCase[] = [
   { utterance: 'I will use a set to remember the chars I already see.', improve: true, said: /already see|chars/i },
   { utterance: 'Okay, I think this version is O(n), because we only go one time.', improve: true, said: /one time/i, better: /once/i },
   { utterance: 'if the new length is more bigger than the best one I need to update it', improve: true, said: /more bigger/i, better: /bigger|larger|greater/i },
-  { utterance: '(90 seconds of silence)', improve: true, better: /think|moment|second/i },
-  { utterance: 'um uh hmm so uh', improve: true, better: /think|moment|second/i },
+  { utterance: '(90 seconds of silence)', improve: true, better: /think|moment|second/i, hesitation: true },
+  { utterance: 'um uh hmm so uh', improve: true, better: /think|moment|second/i, hesitation: true },
   { utterance: 'I think a sliding window works here because we only need one pass.', improve: false },
   { utterance: 'Let me trace it with the example, at the second b the left pointer moves to two.', improve: false },
+  // ---- added in wave 2: the two poor tips of the first real run ----
+  {
+    utterance: "I think a sliding window works. I keep the last index where each character appeared, and when I see a repeat, I move the left edge past it. That's O(n) time and O(k) space.",
+    improve: false,
+  },
+  { utterance: 'Can the string be empty? And is it case-sensitive?', improve: false },
 ];
 
 export interface HowToSayCase {

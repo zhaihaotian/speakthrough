@@ -244,6 +244,8 @@ describe('signInWithGoogle', () => {
     ['auth/network-request-failed', 'The sign-in service could not be reached (auth/network-request-failed)'],
     ['auth/operation-not-allowed', 'Google sign-in is not turned on for this app yet (auth/operation-not-allowed)'],
     ['auth/unauthorized-domain', 'Google sign-in is not set up for this web address yet (auth/unauthorized-domain)'],
+    ['auth/configuration-not-found', 'Sign-in is not turned on for this app yet (auth/configuration-not-found)'],
+    ['auth/admin-restricted-operation', 'Sign-in is not turned on for this app yet (auth/admin-restricted-operation)'],
     ['auth/internal-error', 'Google sign-in did not complete (auth/internal-error)'],
   ])('rejects with a plain reason for %s and keeps the guest account', async (code, message) => {
     const h = await signedIn(ANON);
@@ -267,7 +269,10 @@ describe('signInWithGoogle', () => {
     };
     expect(await messageFor('auth/popup-blocked')).toMatch(/popup-blocked/i);
     expect(await messageFor('auth/network-request-failed')).toMatch(/network/i);
-    expect(await messageFor('auth/operation-not-allowed')).not.toMatch(/popup-closed|cancelled-popup|user-cancel|popup-blocked|network/i);
+    for (const code of ['auth/operation-not-allowed', 'auth/configuration-not-found', 'auth/admin-restricted-operation']) {
+      // Not a pop-up problem and not the network: Setup shows these with its general wording.
+      expect(await messageFor(code)).not.toMatch(/popup-closed|cancelled-popup|user-cancel|popup-blocked|network/i);
+    }
   });
 
   it('rejects with a plain reason when the failure carries no SDK code', async () => {

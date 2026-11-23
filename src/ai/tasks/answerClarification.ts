@@ -1,37 +1,47 @@
 // answerClarification: answer one clarifying question from the hidden notes. It reveals only the
-// fact that was asked about and never the approach. The task is not even given the approach list.
+// fact that was asked about and never the approach: a question about an idea or a technique is
+// deflected before any model sees it, and whatever a model writes is checked again before it is
+// spoken (approachGuard.ts).
 
 import type { TaskIO } from '@/contracts';
 import { extractObject, text } from '../json';
 import { clipEnd, clipMiddle, packTurns, sections } from '../packer';
 import { obj, str } from '../schema';
-import { asSentence, contentStems, firstSentences, flat, newTechniques, stems } from '../text';
+import { asSentence, contentStems, firstSentences, flat, hasPhrase, stems } from '../text';
+import { DEFLECTION, affirmLed, answerProblem, deflects, questionKind } from './approachGuard';
+import type { HiddenNotes, QuestionKind } from './approachGuard';
 import { asksForTime } from './cues';
 import type { TaskSpec } from './types';
 
 type In = TaskIO['answerClarification']['in'];
 type Out = TaskIO['answerClarification']['out'];
+type Fact = In['facts'][number];
 
+export { DEFLECTION };
 /** Said when the notes do not cover the question. */
 export const UP_TO_YOU = "That's up to you. Tell me what you'd assume.";
+/** How many off-limits terms the prompt lists; the guard checks all of them. */
+const MAX_AVOID_IN_PROMPT = 14;
 
 const SYSTEM = `You are a coding interviewer. The candidate asked one clarifying question. Answer it from the interviewer notes.
 
 Rules:
 - Answer only what was asked, in one or two short spoken sentences. No lists, no code.
 - Use the notes. Reveal only the fact that was asked about, not the other notes.
-- Never suggest an approach, a data structure, an algorithm or a hint, and never say how fast the solution should be.
 - If the notes do not cover it, give a reasonable assumption that starts with "Good question. Assume", or say "That's up to you. Tell me what you'd assume."
-- If the candidate asks whether their idea is right or what to do next, say "I'd like to hear your thinking first."
+- Never suggest, confirm or reject an approach, a data structure, an algorithm or a complexity, and never give a hint. Never use a word from the "Off limits" list, not even to agree.
+- If the candidate asks whether an idea is right, which technique to use, how fast it must be or what to do next, reply exactly: "What do you think? Walk me through your reasoning."
 
 Reply with JSON only: {"answer": "..."}
 
 Examples (problem: merge two sorted lists of numbers)
 Notes: Either list can be empty; return the other list. / Values can repeat; keep duplicates. / Each list has at most 10,000 numbers.
+Off limits: two pointers, merge step, heap
 Question: "can one of the lists be empty" -> {"answer":"Yes, either list can be empty. In that case, return the other one."}
 Question: "are there duplicate values and should I remove them" -> {"answer":"Values can repeat, and you should keep the duplicates."}
 Question: "are the numbers always integers" -> {"answer":"Good question. Assume they are all integers."}
-Question: "should I use two pointers here" -> {"answer":"I'd like to hear your thinking first."}`;
+Question: "should I use two pointers here" -> {"answer":"What do you think? Walk me through your reasoning."}
+Question: "would it be fine to put everything in one list and sort it" -> {"answer":"What do you think? Walk me through your reasoning."}`;
 
 function timeAnswer(secLeft: number | null): string {
   if (secLeft === null) return "There's no time limit in practice mode. Take the time you need.";
@@ -55,22 +65,30 @@ const CONCEPTS: { ask: RegExp; fact: RegExp }[] = [
 const CASE_IDIOM = /\b(?:in (?:that|this|the|which) case|(?:the|a) case (?:when|where|that|of)|(?:edge|corner|special|base|worst|best|average|test) cases?)\b/g;
 
 /**
- * The facts that best match the question, in the order the question raises them. Shared words
- * count by rarity: a word found in most facts ("string") says little about which one was asked.
+ * The facts that best match the question, in the order the question raises them. The bank's
+ * keywords count most (a longer keyword phrase counts more); shared words count by rarity: a word
+ * found in most facts ("string") says little about which one was asked.
  */
-function bestFacts(question: string, facts: readonly string[]): string[] {
+function bestFacts(question: string, facts: readonly Fact[]): string[] {
   const asked = flat(question).replace(CASE_IDIOM, ' ');
   const askedContent = new Set(contentStems(asked));
   // Word positions in the question, so two matching facts come back in the order they were asked.
   const askedOrder = stems(asked);
   if (facts.length === 0) return [];
-  const factStems = facts.map((fact) => contentStems(fact));
+  const factStems = facts.map((entry) => contentStems(entry.fact));
   const frequency = new Map<string, number>();
   for (const stemsOfFact of factStems) for (const w of stemsOfFact) frequency.set(w, (frequency.get(w) ?? 0) + 1);
-  const scored = facts.map((fact, i) => {
+  const scored = facts.map((entry, i) => {
     let points = 0;
     let specific = false;
     let position = Number.MAX_SAFE_INTEGER;
+    for (const keyword of entry.keywords) {
+      const phrase = stems(keyword);
+      if (phrase.length === 0 || !hasPhrase(askedOrder, keyword)) continue;
+      points += 2 * phrase.length;
+      specific = true;
+      position = Math.min(position, askedOrder.indexOf(phrase[0] ?? ''));
+    }
     for (const w of factStems[i] ?? []) {
       if (!askedContent.has(w)) continue;
       const at = askedOrder.indexOf(w);
@@ -79,7 +97,7 @@ function bestFacts(question: string, facts: readonly string[]): string[] {
       // Specific = the word is in at most a third of the facts (or there are only one or two).
       if (df * 3 <= facts.length || facts.length <= 2) { specific = true; position = Math.min(position, at); }
     }
-    const factFlat = flat(fact);
+    const factFlat = flat(entry.fact);
     for (const concept of CONCEPTS) {
       const hit = concept.ask.exec(asked);
       if (!hit || !concept.fact.test(factFlat)) continue;
@@ -87,7 +105,7 @@ function bestFacts(question: string, facts: readonly string[]): string[] {
       specific = true;
       position = Math.min(position, asked.slice(0, hit.index).split(' ').filter(Boolean).length);
     }
-    return { fact, points, specific, position };
+    return { fact: entry.fact, points, specific, position };
   }).filter((s) => s.specific && s.points > 0).sort((a, b) => b.points - a.points);
   const top = scored[0];
   if (!top) return [];
@@ -95,11 +113,43 @@ function bestFacts(question: string, facts: readonly string[]): string[] {
   return scored.slice(0, 2).filter((s) => s.points >= top.points * 0.5).sort((a, b) => a.position - b.position).map((s) => s.fact);
 }
 
+function hiddenOf(input: In): HiddenNotes {
+  return { avoid: input.avoid ?? [], notes: [input.statement, ...input.examples, ...input.facts.map((entry) => entry.fact)].join(' ') };
+}
+
+/**
+ * The answer that needs no model: the matching facts word for word, else the deflection when the
+ * question touched a technique, else "up to you". Nothing here can confirm or name an approach.
+ */
+function fromNotes(input: In, kind: QuestionKind, uncovered?: string): Out {
+  if (kind === 'approach') return { answer: DEFLECTION };
+  const facts = bestFacts(input.question, input.facts);
+  if (facts.length > 0) return { answer: facts.map(asSentence).join(' ') };
+  return { answer: uncovered ?? (kind === 'technique' ? DEFLECTION : UP_TO_YOU) };
+}
+
 function rule(input: In): Out {
   if (asksForTime(input.question)) return { answer: timeAnswer(input.secLeft) };
-  const facts = bestFacts(input.question, input.facts);
-  if (facts.length === 0) return { answer: UP_TO_YOU };
-  return { answer: facts.map(asSentence).join(' ') };
+  return fromNotes(input, questionKind(input.question, hiddenOf(input)));
+}
+
+/** Checks a model's answer; anything doubtful is replaced by the answer from the notes. */
+function guarded(raw: string, input: In): Out {
+  const hidden = hiddenOf(input);
+  const kind = questionKind(input.question, hidden);
+  // The prefilter already keeps these away from a model. This is the second lock on that door.
+  if (kind === 'approach') return { answer: DEFLECTION };
+  const answer = firstSentences(raw, 2);
+  if (deflects(answer)) {
+    // The model declined to answer. A fact from the notes still beats a deflection; without one,
+    // its caution stands, in our own fixed words.
+    const itsChoice = /\bup to you\b|\bassume\b/.test(flat(answer)) && kind !== 'technique' ? UP_TO_YOU : DEFLECTION;
+    return fromNotes(input, kind, itsChoice);
+  }
+  if (answerProblem(answer, hidden, input.question) !== null) return fromNotes(input, kind);
+  // Where the question was about what the candidate may do, a yes or a no is a verdict on their idea.
+  if (kind !== 'plain' && affirmLed(answer)) return fromNotes(input, kind);
+  return { answer };
 }
 
 export const answerClarification: TaskSpec<'answerClarification'> = {
@@ -109,28 +159,28 @@ export const answerClarification: TaskSpec<'answerClarification'> = {
 
   buildPrompt(input) {
     const examples = input.examples.slice(0, 3).map((e) => clipEnd(e, 200)).join('\n');
-    const notes = input.facts.slice(0, 12).map((f) => `- ${clipEnd(f, 240)}`).join('\n');
+    const notes = input.facts.slice(0, 12).map((entry) => `- ${clipEnd(entry.fact, 240)}`).join('\n');
+    const avoid = [...new Set((input.avoid ?? []).map((term) => term.trim()).filter(Boolean))].slice(0, MAX_AVOID_IN_PROMPT).join(', ');
     const recent = packTurns(input.recent, { maxTurns: 3, maxTokens: 180 });
     return sections(
       `Problem: ${clipEnd(input.statement, 1200)}`,
       examples && `Examples:\n${examples}`,
       `Notes:\n${notes || '- (no notes)'}`,
+      avoid && `Off limits: ${clipEnd(avoid, 400)}`,
       input.secLeft !== null && `Time left: about ${Math.max(0, Math.round(input.secLeft / 60))} minutes`,
       recent && `Recent conversation:\n${recent}`,
       `Question: "${clipMiddle(input.question.trim().replace(/\s+/g, ' '), 800)}" ->`,
     );
   },
 
-  parse(raw, input) {
-    const answer = firstSentences(text(extractObject(raw).answer, 'answer'), 3);
-    // A technique name that is in neither the question nor the notes is a hint the model made up.
-    const allowed = [input.question, input.statement, ...input.facts, ...input.examples].join(' ');
-    if (newTechniques(answer, allowed).length > 0) return rule(input);
-    return { answer };
-  },
+  parse: (raw, input) => guarded(text(extractObject(raw).answer, 'answer'), input),
 
   rule,
 
-  // The clock is exact; a model would only paraphrase it.
-  prefilter: (input) => (asksForTime(input.question) ? { answer: timeAnswer(input.secLeft) } : null),
+  prefilter(input) {
+    // The clock is exact; a model would only paraphrase it.
+    if (asksForTime(input.question)) return { answer: timeAnswer(input.secLeft) };
+    // No model gets the chance to confirm an idea.
+    return questionKind(input.question, hiddenOf(input)) === 'approach' ? { answer: DEFLECTION } : null;
+  },
 };

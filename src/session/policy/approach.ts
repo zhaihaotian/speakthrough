@@ -15,7 +15,7 @@ import { commitApproach } from './checks';
 import { giveHint } from './hints';
 import {
   DIMS, DONE_SETTLE_SEC, PUSH_BEFORE_CODING_MAX, approachKey, belowScopeCut, findApproach, isRealEdit,
-  markActivity, setPending,
+  markActivity, owe, setPending,
 } from './state';
 import type { Dim, State } from './state';
 import { ask, isFresh, say } from './turn';
@@ -48,7 +48,7 @@ export function maybeChallenge(s: State, t: Turn): boolean {
     const line = challengeComplexityLine(dim);
     if (s.challenged.includes(key) || !isFresh(s, line)) continue;
     s.challenged.push(key);
-    s.owed[dim] = true;
+    owe(s, dim, t.at);
     ask(s, t, 'challengeComplexity', line, 'confirmComplexity');
     return true;
   }
@@ -109,12 +109,11 @@ function whenComplexityKnown(s: State, t: Turn, then: 'goAhead' | 'push'): void 
   if (s.claims.time === null && !s.complexityAskedBeforeCoding && s.phase === 'discussing') {
     s.complexityAskedBeforeCoding = true;
     s.gate = then;
+    owe(s, 'time', t.at);
     if (s.claims.space === null) {
-      s.owed.time = true;
-      s.owed.space = true;
+      owe(s, 'space', t.at);
       ask(s, t, 'askComplexity', askComplexityLine('both', false), 'complexity');
     } else {
-      s.owed.time = true;
       ask(s, t, 'askComplexity', askComplexityLine('time', false), 'timeComplexity');
     }
     return;
@@ -142,7 +141,9 @@ export function onApproach(
   const match: ApproachMatch = raw ?? { id: null, quality: 'unclear' };
   const solid = match.quality === 'optimal' || match.quality === 'better' || match.quality === 'brute';
   // An approach given in reply to a question deserves a reply, even with code already on the screen.
-  const answering = asked === 'approach' || asked === 'optimize' || asked === 'checkIn';
+  // "Walk me through your approach" is settled by the approach whenever they described it, also
+  // when that was while the request was still on its way.
+  const answering = asked === 'approach' || asked === 'optimize' || asked === 'checkIn' || s.pending === 'approach';
   s.discussed = true;
 
   // While they are coding (or we are past it), approach talk is narration: listen, keep up, say nothing.
@@ -201,6 +202,7 @@ function askApproachFirst(s: State, t: Turn): void {
   // (the approach item stays uncovered). An approach we could not follow counts as discussed.
   if (!s.cfg.strict || s.approachAsked || s.discussed || s.approach || s.judge.version > 0) return;
   s.approachAsked = true;
+  s.approachAskedAt = t.at;
   ask(s, t, 'askApproachFirst', askApproachFirstLine(), 'approach');
 }
 

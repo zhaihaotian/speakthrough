@@ -110,6 +110,12 @@ describe('firebase.json', () => {
   it('does not upload env files or dependencies', () => {
     expect(hosting.ignore).toEqual(expect.arrayContaining(['**/.*', '**/node_modules/**']));
   });
+
+  it('does not upload source maps: the build writes them next to every bundle, for local debugging only', () => {
+    expect(hosting.ignore).toContain('**/*.map');
+    // The pattern has to reach maps at any depth (dist/assets/x.js.map), not only at the top.
+    expect(hosting.ignore.some((pattern) => pattern === '*.map')).toBe(false);
+  });
 });
 
 describe('remoteconfig.template.json', () => {

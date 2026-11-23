@@ -16,7 +16,7 @@ export const FIXTURE_PROBLEM: PublicProblem = {
     'Given a string `s`, return the length of the longest contiguous substring in which no character appears more than once.',
   spoken: 'given a string, find the length of the longest substring with no repeating characters.',
   examples: [
-    { args: ['abcbdea'], expected: 5, input: '"abcbdea"', output: '5', explain: '"cbdea" has five different characters.' },
+    { args: ['abcbde'], expected: 4, input: '"abcbde"', output: '4', explain: '"cbde" has four different characters.' },
     { args: ['zzzz'], expected: 1, input: '"zzzz"', output: '1' },
   ],
   entry: 'def length_of_longest_substring(s: str) -> int',
@@ -107,11 +107,18 @@ export const FIXTURE_NOTES: ProblemNotes = {
     keyStep: 'On a repeat inside the window, move the left edge to one past its last index, and never backwards.',
   },
   tests: [
-    { kind: 'example', args: ['abcbdea'] },
+    { kind: 'example', args: ['abcbde'] },
     { kind: 'example', args: ['zzzz'] },
-    { kind: 'edge', args: [''], edgeId: 'empty' },
+    { kind: 'edge', args: [''], edgeId: 'empty', label: '"" (empty)' },
+    { kind: 'edge', args: ['a'] },
     { kind: 'edge', args: ['abba'], edgeId: 'left-backwards' },
+    { kind: 'edge', args: ['abcdefg'] },
+    { kind: 'edge', args: ['aA'] },
+    { kind: 'edge', args: ['a b c a'] },
+    { kind: 'random', args: ['abcbdea'] },
+    { kind: 'random', args: ['tmmzuxt'] },
     { kind: 'random', args: ['pwwkew'] },
+    { kind: 'random', args: ['dvdf'] },
     { kind: 'large', argsPy: '["ab" * 50000]', label: 'n = 100,000' },
   ],
   followUps: [
@@ -163,8 +170,14 @@ export function howto(clock: string, zh: string, better: string, alts: string[])
   return { t: at(clock), kind: 'howto', said: null, zh, better, alts, why: null, source: 'on_device' };
 }
 
-/** A meter snapshot with a plausible per-task split that adds up to the two totals. */
-export function meterOf(onDevice: number, cloud: number, source: 'device' | 'cloudOnly' = 'device'): MeterSnapshot {
+/**
+ * A meter snapshot with a plausible per-task split that adds up to the totals. `voice` is the
+ * number of lines the cloud voice read: counted apart from inference, as the telemetry does, but
+ * still listed under the `speak` task.
+ */
+export function meterOf(
+  onDevice: number, cloud: number, source: 'device' | 'cloudOnly' = 'device', voice = 0,
+): MeterSnapshot {
   const classify = Math.ceil(onDevice / 2);
   const replies = Math.floor(onDevice / 3);
   const tips = onDevice - classify - replies;
@@ -174,13 +187,16 @@ export function meterOf(onDevice: number, cloud: number, source: 'device' | 'clo
   if (replies > 0) byTask.interviewerReply = split(replies);
   if (tips > 0) byTask.polishEnglish = split(tips);
   if (cloud > 0) byTask.reviewCode = { onDevice: 0, cloud, rule: 0 };
+  if (voice > 0) byTask.speak = { onDevice: 0, cloud: voice, rule: 0 };
+  const avgVoiceMs = voice > 0 ? 800 : null;
   if (source === 'cloudOnly') {
-    return { onDevice: 0, cloud: onDevice + cloud, rule: 0, avgOnDeviceMs: null, avgCloudMs: 900, byTask };
+    return { onDevice: 0, cloud: onDevice + cloud, voice, rule: 0, avgOnDeviceMs: null, avgCloudMs: 900, avgVoiceMs, byTask };
   }
   return {
-    onDevice, cloud, rule: 0,
+    onDevice, cloud, voice, rule: 0,
     avgOnDeviceMs: onDevice > 0 ? 620 : null,
     avgCloudMs: cloud > 0 ? 3100 : null,
+    avgVoiceMs,
     byTask,
   };
 }
@@ -201,7 +217,7 @@ export type CheckSeed = Partial<Record<CheckItem, CheckState>>;
 /** The walkthrough's Run panel at 07:30: both examples and the candidate's own empty string. */
 export const RUN_EXAMPLES: RunResult = {
   cases: [
-    { input: '"abcbdea"', output: '5', expected: '5', ok: true, stdout: '', error: null, ms: 12, custom: false },
+    { input: '"abcbde"', output: '4', expected: '4', ok: true, stdout: '', error: null, ms: 12, custom: false },
     { input: '"zzzz"', output: '1', expected: '1', ok: true, stdout: '', error: null, ms: 9, custom: false },
     { input: '""', output: '0', expected: null, ok: null, stdout: '', error: null, ms: 8, custom: true },
   ],
@@ -213,7 +229,7 @@ export const RUN_EXAMPLES: RunResult = {
 /** Not in the walkthrough, but every part of the output panel needs a picture: a wrong answer, a print, a traceback. */
 export const RUN_FAILING: RunResult = {
   cases: [
-    { input: '"abcbdea"', output: '5', expected: '5', ok: true, stdout: 'window = cbdea\n', error: null, ms: 11, custom: false },
+    { input: '"abcbde"', output: '4', expected: '4', ok: true, stdout: 'window = cbde\n', error: null, ms: 11, custom: false },
     { input: '"zzzz"', output: '1', expected: '1', ok: true, stdout: '', error: null, ms: 9, custom: false },
     { input: '"abba"', output: '3', expected: null, ok: null, stdout: '', error: null, ms: 9, custom: true },
     {
@@ -231,16 +247,46 @@ function judgeTest(index: number, seed: Partial<JudgeTestResult> & Pick<JudgeTes
   return { index, expected: '0', got: '0', ok: true, error: null, ms: 1, refMs: null, tooSlow: false, edgeId: null, ...seed };
 }
 
-/** v2 of scenario B: eleven tests pass, "abba" returns 3 instead of 2. */
+/**
+ * v2 of scenario B, as the real bank judges it: the window's left edge jumps backwards, so four of
+ * the thirteen hidden tests fail ("abba" is the shortest) while both visible examples pass. Labels
+ * and values are written the way the runner writes them (strings in double quotes).
+ */
 export function judgeAbba(): JudgeResult {
-  const passing: Pick<JudgeTestResult, 'kind' | 'label'>[] = [
-    { kind: 'example', label: '"abcbdea"' }, { kind: 'example', label: '"zzzz"' }, { kind: 'edge', label: '""' },
-    { kind: 'edge', label: '"a"' }, { kind: 'edge', label: '"abcdef"' }, { kind: 'random', label: '"pwwkew"' },
-    { kind: 'random', label: '"dvdf"' }, { kind: 'random', label: '"tmmzuxt"' }, { kind: 'random', label: '"anviaj"' },
-    { kind: 'random', label: '"aab"' },
+  const seeds: (Partial<JudgeTestResult> & Pick<JudgeTestResult, 'kind' | 'label'>)[] = [
+    { kind: 'example', label: '"abcbde"', expected: '4', got: '4' },
+    { kind: 'example', label: '"zzzz"', expected: '1', got: '1' },
+    { kind: 'edge', label: '"" (empty)', edgeId: 'empty' },
+    { kind: 'edge', label: '"a"', expected: '1', got: '1' },
+    { kind: 'edge', label: '"abba"', expected: '2', got: '3', ok: false, edgeId: 'left-backwards' },
+    { kind: 'edge', label: '"abcdefg"', expected: '7', got: '7' },
+    { kind: 'edge', label: '"aA"', expected: '2', got: '2' },
+    { kind: 'edge', label: '"a b c a"', expected: '3', got: '6', ok: false },
+    { kind: 'random', label: '"abcbdea"', expected: '5', got: '6', ok: false },
+    { kind: 'random', label: '"tmmzuxt"', expected: '5', got: '6', ok: false },
+    { kind: 'random', label: '"pwwkew"', expected: '3', got: '3' },
+    { kind: 'random', label: '"dvdf"', expected: '3', got: '3' },
+    { kind: 'large', label: 'n = 100,000', expected: '2', got: '2', ms: 31, refMs: 28 },
   ];
-  const tests: JudgeTestResult[] = passing.map((seed, i) => judgeTest(i, seed));
-  const abba = judgeTest(10, { kind: 'edge', label: '"abba"', expected: '2', got: '3', ok: false, edgeId: 'left-backwards' });
-  tests.push(abba, judgeTest(11, { kind: 'large', label: 'n = 100,000', ms: 31, refMs: 28 }));
-  return { passed: 11, total: 12, allPassed: false, tooSlow: false, fatal: null, tests, shortestFail: abba, totalMs: 64 };
+  const tests = seeds.map((seed, i) => judgeTest(i, seed));
+  const failed = tests.filter((t) => !t.ok);
+  const shortestFail = failed.find((t) => t.label === '"abba"') ?? null;
+  return {
+    passed: tests.length - failed.length, total: tests.length, allPassed: false, tooSlow: false, fatal: null, tests,
+    shortestFail, totalMs: 64,
+  };
+}
+
+/**
+ * What the silent judge saw for each saved version of scenario B: v1 is the brute force (right
+ * answers, far too slow on the large input), v2 has the bug above, v3 is the fix.
+ */
+export function judgeFor(version: number): JudgeResult {
+  const base = judgeAbba();
+  if (version === 2) return base;
+  const slow = version <= 1;
+  const tests = base.tests.map((t) => ({
+    ...t, ok: true, got: t.expected, ...(t.kind === 'large' && slow ? { tooSlow: true, ms: 4120 } : {}),
+  }));
+  return { ...base, tests, passed: tests.length, allPassed: true, tooSlow: slow, shortestFail: null };
 }

@@ -234,15 +234,88 @@ describe('speaker: audio context', () => {
     expect(line.result()).toEqual({ voice: 'cloud', interrupted: false });
   });
 
-  it.each(['hang', 'reject'] as const)('falls back to the browser voice when the context stays suspended (resume: %s)', async (behaviour) => {
+  it('falls back to the browser voice at once when the context refuses to resume', async () => {
     h.ctx.state = 'suspended';
-    h.ctx.resumeBehaviour = behaviour;
+    h.ctx.resumeBehaviour = 'reject';
     const line = h.say('No gesture yet.');
-    await h.clock.advanceAsync(400 + 250);
+    await h.clock.advanceAsync(400);
     expect(h.ctx.sources).toHaveLength(0);
     expect(h.synth.texts).toEqual(['No gesture yet.']);
     await h.clock.advanceAsync(1000);
     expect(line.result()).toEqual({ voice: 'browser', interrupted: false });
+  });
+
+  it('falls back to the browser voice at the first-audio deadline when the context stays suspended', async () => {
+    h.ctx.state = 'suspended';
+    h.ctx.resumeBehaviour = 'hang';
+    const line = h.say('No gesture yet.');
+    await h.clock.advanceAsync(1499);
+    expect(h.synth.spoken).toHaveLength(0);
+    await h.clock.advanceAsync(1);
+    expect(h.ctx.sources).toHaveLength(0);
+    expect(h.synth.texts).toEqual(['No gesture yet.']);
+    await h.clock.advanceAsync(1000);
+    expect(line.result()).toEqual({ voice: 'browser', interrupted: false });
+  });
+
+  it('still gives the context a moment when the audio arrives right at the deadline', async () => {
+    h.voice.fallback = [{ afterMs: 1450, chunk: pcmChunk(100) }];
+    h.ctx.state = 'suspended';
+    // Running 200 ms after the audio is ready, which is 150 ms past the deadline.
+    h.ctx.resumeDelayMs = 1650;
+    const line = h.say('Late and slow.');
+    await h.clock.advanceAsync(1450 + 250);
+    expect(h.synth.spoken).toHaveLength(0);
+    expect(h.ctx.sources).toHaveLength(1);
+    await h.clock.advanceAsync(200);
+    expect(line.result()).toEqual({ voice: 'cloud', interrupted: false });
+  });
+
+  it('gives a slow audio device time to start: a cached line still plays with the cloud voice', async () => {
+    h.speaker.prefetch(['Welcome.']);
+    await h.clock.advanceAsync(600);
+    // The first line of the interview: its audio is ready, the context was only just created.
+    h.ctx.state = 'suspended';
+    h.ctx.resumeDelayMs = 600;
+    const line = h.say('Welcome.');
+    await h.clock.advanceAsync(599);
+    expect(h.synth.spoken).toHaveLength(0);
+    await h.clock.advanceAsync(1);
+    expect(h.ctx.sources).toHaveLength(2);
+    expect(h.speaker.state).toBe('speaking');
+    await h.clock.advanceAsync(600);
+    expect(line.result()).toEqual({ voice: 'cloud', interrupted: false });
+    expect(h.synth.spoken).toHaveLength(0);
+  });
+
+  it('a context that stays suspended never holds a line past the first-audio deadline', async () => {
+    h.speaker.prefetch(['Welcome.']);
+    await h.clock.advanceAsync(600);
+    h.ctx.state = 'suspended';
+    h.ctx.resumeBehaviour = 'hang';
+    const line = h.say('Welcome.');
+    await h.clock.advanceAsync(1499);
+    expect(h.synth.spoken).toHaveLength(0);
+    await h.clock.advanceAsync(1);
+    expect(h.synth.texts).toEqual(['Welcome.']);
+    await h.clock.advanceAsync(1000);
+    expect(line.result()).toEqual({ voice: 'browser', interrupted: false });
+  });
+
+  it('a line stopped while it waits for the context leaves no timer and no voice behind', async () => {
+    h.speaker.prefetch(['Welcome.']);
+    await h.clock.advanceAsync(600);
+    h.ctx.state = 'suspended';
+    h.ctx.resumeBehaviour = 'hang';
+    const line = h.say('Welcome.');
+    await h.clock.advanceAsync(100);
+    h.speaker.stop();
+    await flushMicrotasks();
+    expect(line.result()).toEqual({ voice: 'none', interrupted: true });
+    expect(h.clock.timerCount).toBe(0);
+    await h.clock.advanceAsync(5000);
+    expect(h.synth.spoken).toHaveLength(0);
+    expect(h.ctx.sources).toHaveLength(0);
   });
 
   it('uses the browser voice when there is no Web Audio', async () => {

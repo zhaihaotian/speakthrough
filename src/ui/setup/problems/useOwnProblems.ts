@@ -31,8 +31,11 @@ export function useOwnProblems(archive: Pick<LocalArchive, 'listProblems' | 'del
   const [error, setError] = useState<string | null>(null);
   // Bumped by every load: a slow earlier read must not overwrite a newer one.
   const loadSeq = useRef(0);
-  // Problems that exist only in memory (their save failed): a reload must not drop them.
+  // Problems that exist only in memory (their save failed): there is nothing to delete for them.
   const unsaved = useRef(new Set<string>());
+  // Everything made during this visit. A read of the archive that began before a problem was
+  // saved comes back without it, and must not take it off the screen (it may be the chosen one).
+  const madeHere = useRef(new Set<string>());
 
   const load = useCallback(async (): Promise<void> => {
     loadSeq.current += 1;
@@ -43,7 +46,7 @@ export function useOwnProblems(archive: Pick<LocalArchive, 'listProblems' | 'del
       const listable = (Array.isArray(saved) ? saved : []).filter(isListable);
       setProblems((current) => {
         const ids = new Set(listable.map((p) => p.id));
-        return [...current.filter((p) => unsaved.current.has(p.id) && !ids.has(p.id)), ...listable];
+        return [...current.filter((p) => madeHere.current.has(p.id) && !ids.has(p.id)), ...listable];
       });
       setStatus('ready');
       setError(null);
@@ -63,6 +66,7 @@ export function useOwnProblems(archive: Pick<LocalArchive, 'listProblems' | 'del
   }, [load]);
 
   const add = useCallback((problem: Problem, saved: boolean) => {
+    madeHere.current.add(problem.id);
     if (saved) unsaved.current.delete(problem.id);
     else unsaved.current.add(problem.id);
     setProblems((current) => [problem, ...current.filter((p) => p.id !== problem.id)]);
@@ -77,6 +81,7 @@ export function useOwnProblems(archive: Pick<LocalArchive, 'listProblems' | 'del
       return false;
     }
     unsaved.current.delete(id);
+    madeHere.current.delete(id);
     if (mounted.current) {
       setProblems((current) => current.filter((p) => p.id !== id));
       setError(null);

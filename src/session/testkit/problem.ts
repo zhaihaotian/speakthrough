@@ -70,12 +70,16 @@ function test(index: number, overrides: Partial<JudgeTestResult> = {}): JudgeTes
   };
 }
 
-/** A hidden-test result with `total` tests; `fail` makes the last one fail. */
+/**
+ * A hidden-test result with `total` tests; `fail` makes the last one fail. `passed` (with `fail`):
+ * how many pass in all, when more than one test fails; the named one stays the shortest.
+ */
 export function judgeResult(opts: {
   total?: number;
   tooSlow?: boolean;
   fatal?: string;
   fail?: { label: string; expected: string; got: string | null; edgeId?: string | null; error?: string };
+  passed?: number;
 } = {}): JudgeResult {
   const total = opts.total ?? 12;
   if (opts.fatal !== undefined) {
@@ -89,6 +93,10 @@ export function judgeResult(opts: {
       error: opts.fail.error ?? null, edgeId: opts.fail.edgeId ?? null,
     });
     tests[total - 1] = shortestFail;
+    const others = Math.max(0, total - 1 - (opts.passed ?? total - 1));
+    for (let i = 0; i < others && i < total - 1; i += 1) {
+      tests[i] = test(i, { label: `"another failing case ${i}"`, got: '0', ok: false });
+    }
   }
   const passed = tests.filter((t) => t.ok).length;
   return {

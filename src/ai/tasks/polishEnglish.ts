@@ -15,26 +15,32 @@ type Out = TaskIO['polishEnglish']['out'];
 const NOTHING: Out = { said: null, better: null, why: null };
 /** Shorter than this and there is not enough to improve. */
 const MIN_WORDS = 5;
+/** A tip quotes a phrase, not a paragraph: the longest `said` (and `better`) worth showing. */
+export const MAX_SAID_WORDS = 12;
+const MAX_BETTER_WORDS = 18;
 
-const SYSTEM = `You coach the English of a non-native speaker who is practising a coding interview. You get one thing they said, as text from speech recognition: ignore missing punctuation, capital letters and words that were probably misheard.
+const SYSTEM = `You coach the English of a non-native speaker who is practising a coding interview. You get one thing they said, as text from speech recognition.
 
-Decide whether there is ONE clear, small improvement worth learning: a more natural phrase, a grammar fix, or a more precise technical word. Most utterances are fine. When it is fine, set "improve" to false and leave the other fields empty.
+Decide whether there is ONE clear, small improvement worth learning: a more natural phrase, a grammar fix, or a more precise technical word. Most utterances are fine. When it is fine, set "improve" to false and leave the other fields empty. No tip is better than a weak tip.
 
 Rules:
-- "said": the phrase to change, copied exactly from the utterance. A few words, not the whole sentence.
-- "better": how a fluent software engineer would say that phrase. Keep the meaning.
-- "why": two to four words, such as "more natural", "verb tense", "word choice", "missing article".
+- "said": the 2 to 8 words to change, copied exactly from the utterance. Never the whole utterance, never words from two sentences, never half of a phrase.
+- "better": how a fluent software engineer would say those words. Keep the meaning. It must really differ from "said".
+- "why": two to four words, such as "more natural", "verb tense", "word choice".
+- Speech recognition drops punctuation, capital letters and small words like "a" and "the": never correct those.
 - Never comment on accent or pronunciation. Never change the technical idea. Do not correct style that is already fine.
 
 Reply with JSON only: {"improve": true, "said": "...", "better": "...", "why": "..."}
 
 Examples:
-"I will make a loop for go through all the numbers" -> {"improve":true,"said":"make a loop for go through all the numbers","better":"loop over all the numbers","why":"more natural"}
+"I will make a loop for go through all the numbers" -> {"improve":true,"said":"make a loop for go through","better":"loop over","why":"more natural"}
 "if the number is more bigger than the max I update it" -> {"improve":true,"said":"more bigger than","better":"bigger than","why":"double comparative"}
 "yesterday I already solve a similar problem" -> {"improve":true,"said":"I already solve","better":"I already solved","why":"verb tense"}
 "it cost a lot of memories" -> {"improve":true,"said":"a lot of memories","better":"a lot of memory","why":"word choice"}
+"First I sort the list. Then I look at each pair of neighbours, and if two of them is equal I return true. That takes n log n." -> {"improve":true,"said":"two of them is equal","better":"two of them are equal","why":"verb agreement"}
 "I think a binary search works here because the array is sorted" -> {"improve":false,"said":"","better":"","why":""}
-"okay so the left pointer starts at zero" -> {"improve":false,"said":"","better":"","why":""}`;
+"okay so the left pointer starts at zero" -> {"improve":false,"said":"","better":"","why":""}
+"Is the list sorted? And can it have negative numbers?" -> {"improve":false,"said":"","better":"","why":""}`;
 
 // What to say instead of going silent. Shown when the "utterance" is a long hesitation.
 const THINKING_PHRASES = [
@@ -78,12 +84,16 @@ function hesitation(input: In): Out | null {
   if (!silent && !(tokens.length >= 4 && fillerShare(u) >= 0.6)) return null;
   // Rotate by length so the same card does not show every time; no randomness, so tests are stable.
   const better = THINKING_PHRASES[u.length % THINKING_PHRASES.length] ?? THINKING_PHRASES[0] ?? '';
-  return { said: u, better, why: 'buys thinking time' };
+  // The one tip whose "said" is everything they said: the hesitation is the thing to replace.
+  const said = silent ? u : (u.match(/\S+/g) ?? []).slice(0, MAX_SAID_WORDS).join(' ');
+  return { said, better, why: 'buys thinking time' };
 }
 
-function rule(input: In): Out {
-  const pause = hesitation(input);
-  if (pause) return pause;
+/**
+ * Hand-checked learner patterns. Each is a real mistake with one right answer, so these tips are
+ * kept even where the fix is a single small word ("depends of" → "depends on").
+ */
+function curated(input: In): Out {
   const u = input.utterance;
   if (words(u).length < MIN_WORDS) return NOTHING;
   for (const [pattern, fix, why] of PATTERNS) {
@@ -96,11 +106,16 @@ function rule(input: In): Out {
   return NOTHING;
 }
 
-/** The exact slice of the utterance that the model quoted, or null when it is not in there. */
+function rule(input: In): Out {
+  return hesitation(input) ?? curated(input);
+}
+
+/**
+ * The exact slice of the utterance that the model quoted, on word boundaries, or null when those
+ * words are not in there in that order. Matching ignores case and punctuation, which the model
+ * often tidies.
+ */
 function locate(utterance: string, said: string): string | null {
-  const at = utterance.toLowerCase().indexOf(said.toLowerCase());
-  if (at >= 0) return utterance.slice(at, at + said.length);
-  // The model often tidies punctuation or spacing; match on letters and map back to a word span.
   const target = squash(said);
   if (!target) return null;
   const tokens = [...utterance.matchAll(/\S+/g)];
@@ -120,6 +135,45 @@ function locate(utterance: string, said: string): string | null {
   return null;
 }
 
+// Words a phrase cannot end on without cutting its clause: "Can the string be empty? And is".
+const DANGLING_END = new Set((
+  'and or but so because the a an is are was were am if when while that which who i we you he she they my your our their '
+  + 'will would can could should do does did has have had not very also then'
+).split(' '));
+// Small words that speech recognition drops or swaps; a tip that only changes one of them is noise.
+const FUNCTION_WORDS = new Set((
+  'a an the to of in on at for with by from as is are was were be been am do does did has have had it its this that these those '
+  + 'and or but so if then than i we you he she they me my your our their will would can could should'
+).split(' '));
+
+function difference(from: readonly string[], minus: readonly string[]): string[] {
+  const left = [...minus];
+  return from.filter((word) => {
+    const at = left.indexOf(word);
+    if (at < 0) return true;
+    left.splice(at, 1);
+    return false;
+  });
+}
+
+/** Why a model's tip is not worth showing, or null when it is. */
+export function tipProblem(utterance: string, said: string, better: string): string | null {
+  const saidWords = words(said);
+  const betterWords = words(better);
+  if (saidWords.length === 0 || betterWords.length === 0) return 'empty';
+  if (saidWords.length > MAX_SAID_WORDS) return 'said is too long';
+  if (betterWords.length > MAX_BETTER_WORDS || better.length > said.length * 3 + 40) return 'better is too long';
+  if (squash(said) === squash(utterance)) return 'said is the whole utterance';
+  // Sentence punctuation inside the quote: it runs from one sentence into the next.
+  if (/[.!?]["'”)]?\s+\S/.test(said)) return 'said crosses a sentence';
+  if (DANGLING_END.has(saidWords[saidWords.length - 1] ?? '')) return 'said cuts a clause';
+  const removed = difference(saidWords, betterWords);
+  const added = difference(betterWords, saidWords);
+  if (removed.length === 0 && added.length === 0) return 'better only changes punctuation or word order';
+  if (removed.length <= 1 && added.length <= 1 && [...removed, ...added].every((word) => FUNCTION_WORDS.has(word))) return 'better changes one small word';
+  return null;
+}
+
 export const polishEnglish: TaskSpec<'polishEnglish'> = {
   name: 'polishEnglish',
   system: SYSTEM,
@@ -130,15 +184,15 @@ export const polishEnglish: TaskSpec<'polishEnglish'> = {
   parse(raw, input) {
     const out = extractObject(raw);
     if (typeof out.improve !== 'boolean' && typeof out.said !== 'string') throw new BadOutputError('neither "improve" nor "said" in the output');
-    if (out.improve === false) return NOTHING;
+    // Each "no usable tip" below is a normal answer, not a failure; the hand-checked patterns
+    // still get their say, so a known mistake is not lost because the model looked elsewhere.
+    if (out.improve === false) return curated(input);
     const said = locate(input.utterance, looseText(out.said));
     const better = looseText(out.better);
-    // Each of these means "no usable tip", which is a normal answer, not a failure.
-    if (!said || !better || squash(better) === squash(said)) return NOTHING;
-    if (better.length > said.length * 3 + 40) return NOTHING;
-    if (mentionsAccent(better)) return NOTHING;
+    if (!said || !better || tipProblem(input.utterance, said, better) !== null) return curated(input);
+    if (mentionsAccent(better)) return curated(input);
     const why = looseText(out.why);
-    return { said, better, why: why && !mentionsAccent(why) ? why : null };
+    return { said, better, why: why && !mentionsAccent(why) && words(why).length <= 6 ? why : null };
   },
 
   rule,

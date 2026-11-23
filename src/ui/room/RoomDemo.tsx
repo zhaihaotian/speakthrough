@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { SessionView } from '@/contracts';
+import { useSession } from '@/app/context';
 import { createDemoStore } from './demoStore';
-import { FIXTURE_NOTES, judgeAbba } from './fixtureData';
+import { FIXTURE_NOTES, judgeFor } from './fixtureData';
 import { FIXTURES, fixture } from './fixtures';
-import { RoomScreen } from './index';
+import { fixedPermissions } from './micPermission';
+import { RoomView } from './RoomView';
 import './room.css';
 
 type Theme = 'auto' | 'light' | 'dark';
@@ -16,16 +18,31 @@ function initialIndex(): number {
   return found >= 0 ? found : 0;
 }
 
-/** The "demo panels" switch: turns the debug cards on for any scene, with the fixture's notes and judge result. */
+/**
+ * The "demo panels" switch: turns the debug cards on for any scene, with the fixture's notes and
+ * the judge result that belongs to the scene's code version. "Passes hidden tests" is ticked only
+ * where that result is a pass, as the policy does.
+ */
 function withDebug(view: SessionView, on: boolean): SessionView {
   if (!on || view.debug.enabled) return view;
+  const lastJudge = view.debug.lastJudge ?? (view.version > 0 ? judgeFor(view.version) : null);
+  const passed = lastJudge !== null && lastJudge.allPassed;
   return {
     ...view,
     debug: {
       ...view.debug,
       enabled: true,
       notes: view.debug.notes ?? FIXTURE_NOTES,
-      lastJudge: view.debug.lastJudge ?? (view.version > 0 ? judgeAbba() : null),
+      lastJudge,
+      checklist: passed && !view.debug.checklist.hiddenTests
+        ? {
+          ...view.debug.checklist,
+          hiddenTests: {
+            at: view.elapsedSec, by: 'candidate',
+            detail: `v${view.version}: ${lastJudge.passed} / ${lastJudge.total}${lastJudge.tooSlow ? ' · too slow on the large input' : ''}`,
+          },
+        }
+        : view.debug.checklist,
     },
   };
 }
@@ -40,7 +57,11 @@ export function RoomDemo() {
   const [theme, setTheme] = useState<Theme>('auto');
   const [lastAction, setLastAction] = useState('');
   const store = useMemo(() => createDemoStore(fixture('start')), []);
+  const view = useSession(store);
   const scene = FIXTURES[index] ?? FIXTURES[0];
+  // Each scene states its own microphone permission, whatever the reviewer's browser has stored.
+  const permission = scene?.permission ?? 'granted';
+  const permissions = useMemo(() => fixedPermissions(permission), [permission]);
 
   useEffect(() => {
     if (scene) store.load(withDebug(scene.view, panels));
@@ -88,7 +109,8 @@ export function RoomDemo() {
         <span className="note">{scene.note}</span>
         <span className="last mono" aria-live="polite">{lastAction === '' ? 'Fake actions: clicks are shown here' : `→ ${lastAction}`}</span>
       </div>
-      <RoomScreen session={store} onLeave={() => setLastAction('onLeave()')} />
+      {/* RoomScreen's body, with the scene's permission instead of the browser's. */}
+      <RoomView view={view} actions={store.actions} onLeave={() => setLastAction('onLeave()')} permissions={permissions} />
     </div>
   );
 }

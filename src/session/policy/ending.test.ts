@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { Policy, PolicyEvent, UtteranceInfo } from '@/contracts';
 import { createPolicy } from '../policy';
 import { SCENARIO_INIT } from '../fixtures/scenarios';
-import { OPTIMAL, begin, initWith, judged, play, problemWith, review, said, typed } from './testkit';
+import { OPTIMAL, begin, heard, initWith, judged, play, problemWith, reviewed, said, typed } from './testkit';
 
 const tick = (at: number): PolicyEvent => ({ kind: 'tick', at });
 const end = (at: number): PolicyEvent => ({ kind: 'endPressed', at });
@@ -13,7 +13,7 @@ const end = (at: number): PolicyEvent => ({ kind: 'endPressed', at });
 function atFollowUp(p: Policy = begin()): Policy {
   play(p, [
     said(10, 'approach', { approach: OPTIMAL, time: 'O(n)', space: 'O(k)' }), typed(20), said(90, 'tracing'),
-    { kind: 'doneButton', at: 100 }, judged(101), { kind: 'reviewed', at: 104, review: review() },
+    { kind: 'doneButton', at: 100 }, judged(101), reviewed(104),
     { kind: 'followUpAsked', at: 105, index: 0 },
   ]);
   return p;
@@ -70,7 +70,7 @@ describe('follow-ups', () => {
     const p = begin();
     play(p, [
       said(10, 'approach', { approach: OPTIMAL, time: 'O(n)', space: 'O(k)' }), typed(20), said(2050, 'tracing'),
-      { kind: 'doneButton', at: 2060 }, judged(2061), { kind: 'reviewed', at: 2064, review: review() },
+      { kind: 'doneButton', at: 2060 }, judged(2061), reviewed(2064),
       { kind: 'followUpAsked', at: 2066, index: 1 }, said(2096, 'answer'),
     ]);
     // The warning itself is due first; the self-assessment follows on the next tick.
@@ -81,7 +81,7 @@ describe('follow-ups', () => {
     const p = begin();
     const offered = play(p, [
       said(10, 'approach', { approach: OPTIMAL, time: 'O(n)', space: 'O(k)' }), typed(20), said(90, 'tracing'),
-      { kind: 'doneButton', at: 100 }, judged(101), { kind: 'reviewed', at: 104, review: review() },
+      { kind: 'doneButton', at: 100 }, judged(101), reviewed(104),
     ]).at(-1);
     expect(offered?.move).toBe('followUp');
     expect(p.view()).toMatchObject({ phase: 'followUp', pending: null });
@@ -99,7 +99,7 @@ describe('follow-ups', () => {
     const p = begin();
     play(p, [
       said(10, 'approach', { approach: OPTIMAL, time: 'O(n)', space: 'O(k)' }), typed(20), said(90, 'tracing'),
-      { kind: 'doneButton', at: 100 }, judged(101), { kind: 'reviewed', at: 104, review: review() },
+      { kind: 'doneButton', at: 100 }, judged(101), reviewed(104),
     ]);
     expect(p.dispatch(tick(283)).move).toBe('silent');
     expect(p.dispatch(tick(284)).move).toBe('ack');
@@ -114,8 +114,9 @@ describe('follow-ups', () => {
 
   it('"I\'m done" during a follow-up does not run the hidden tests on the variant', () => {
     const p = atFollowUp();
-    expect(p.dispatch({ kind: 'doneButton', at: 150 })).toMatchObject({ move: 'silent', effects: [] });
-    expect(p.dispatch(said(160, 'done'))).toMatchObject({ move: 'ackFollowUp', effects: [] });
+    // Saying it is their answer to the follow-up (so is the button: see replies.test.ts).
+    expect(p.dispatch(said(160, 'done'))).toMatchObject({ move: 'ackFollowUp', effects: [], note: null });
+    expect(p.dispatch({ kind: 'doneButton', at: 162 })).toMatchObject({ move: 'silent', effects: [], note: null });
   });
 
   it('a problem with nothing useful to ask goes straight to the self-assessment', () => {
@@ -127,7 +128,7 @@ describe('follow-ups', () => {
       const p = begin(initWith({}, {}, problem));
       const last = play(p, [
         said(10, 'approach', { approach: OPTIMAL, time: 'O(n)', space: 'O(k)' }), typed(20), said(90, 'tracing'),
-        { kind: 'doneButton', at: 100 }, judged(101), { kind: 'reviewed', at: 104, review: review() },
+        { kind: 'doneButton', at: 100 }, judged(101), reviewed(104),
       ]).at(-1);
       expect(last?.move).toBe('selfAssess');
     }
@@ -186,7 +187,7 @@ describe('the wrap-up', () => {
     // An utterance delivered late keeps its own timestamp for this purpose.
     const q = atSelfAssess();
     play(q, [tick(310)]);
-    expect(q.dispatch(said(300.5, 'answer')).move).toBe('silent');
+    expect(q.dispatch(heard(300.5, 311, 'answer')).move).toBe('silent');
     expect(q.view().pending).toBe('selfAssess');
   });
 
@@ -270,14 +271,19 @@ describe('robustness', () => {
   it('survives classifier output that does not have the promised shape', () => {
     const p = begin();
     const broken = { text: 42, category: 'banana', also: null, approach: { id: 7, quality: 'great' }, time: 12, space: '   ', edgeIds: 'empty' };
-    expect(() => p.dispatch({ kind: 'utterance', at: 10, info: broken as unknown as UtteranceInfo })).not.toThrow();
-    expect(p.dispatch({ kind: 'utterance', at: 11, info: broken as unknown as UtteranceInfo })).toMatchObject({ move: 'silent', tag: 'thinking aloud' });
+    expect(() => p.dispatch({ kind: 'utterance', at: 10, heardAt: 10, info: broken as unknown as UtteranceInfo })).not.toThrow();
+    // A heardAt that is missing, or later than the event itself, is taken as the event time.
+    for (const heardAt of [undefined as never, Number.NaN, 99]) {
+      expect(p.dispatch({ kind: 'utterance', at: 11, heardAt, info: broken as unknown as UtteranceInfo })).toMatchObject({ move: 'silent', tag: 'thinking aloud' });
+    }
     const unknownEdge = p.dispatch(said(20, 'edgeCase', { edgeIds: ['no-such-edge'] }));
     expect(unknownEdge.checks).toEqual([]);
     expect(() => play(p, [
-      { kind: 'judged', at: 30, result: null as never },
+      { kind: 'judged', at: 30, version: 1, result: null },
+      { kind: 'judged', at: 30, version: Number.NaN, result: 'passed' as never },
       { kind: 'followUpAsked', at: 31, index: 99 },
-      { kind: 'reviewed', at: 32, review: { time: 5 } as never },
+      { kind: 'reviewed', at: 32, version: 1, review: { time: 5 } as never },
+      { kind: 'reviewed', at: 32, version: undefined as never, review: null },
       { kind: 'bogus', at: 33 } as never,
     ])).not.toThrow();
   });

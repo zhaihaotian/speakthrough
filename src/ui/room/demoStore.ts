@@ -147,6 +147,8 @@ export function createDemoStore(initial: SessionView, options: DemoStoreOptions 
     },
     end() {
       said('end');
+      // As in the real session: the first press starts the wrap-up, where the button skips to the report.
+      if (!view.wrapUp) patch({ wrapUp: true });
     },
     confirmReport() {
       said('confirmReport');

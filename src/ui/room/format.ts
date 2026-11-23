@@ -1,7 +1,7 @@
 // Pure text helpers for the room. Everything a test wants to pin down about wording lives here,
 // so the components stay markup only.
 
-import type { MeterSnapshot, MicView, OnDeviceState, RunCaseResult, RunnerStatus, SessionStatus, SessionView, TaskName } from '@/contracts';
+import type { MeterSnapshot, MicView, OnDeviceState, RunCaseResult, RunnerStatus, SessionStatus, TaskName } from '@/contracts';
 import { mmss, secs } from '@/shared/format';
 
 /** "02:40 / 45:00", or only the elapsed time in practice mode. */
@@ -26,23 +26,51 @@ export function timeLevel(elapsedSec: number, totalSec: number | null): TimeLeve
 }
 
 export interface MeterText {
+  /** "⚡ 21 on-device": the count without the latency. */
   local: string;
   cloud: string;
+  /** Lines read by the cloud voice. Shown apart: reading a line aloud is not model inference. */
+  voice: string;
+  /** Mean latency of each side as "0.6s", or null when that side has no timed call yet. */
+  localAvg: string | null;
+  cloudAvg: string | null;
   /** One sentence for assistive tech and the tooltip. */
   label: string;
 }
 
-/** The two Hybrid meter badges. Every number comes from the snapshot; nothing here is a constant. */
+function plural(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** The three Hybrid meter badges. Every number comes from the snapshot; nothing here is a constant. */
 export function meterText(meter: MeterSnapshot): MeterText {
-  const localAvg = meter.avgOnDeviceMs === null ? '' : ` · avg ${secs(meter.avgOnDeviceMs)}`;
-  const cloudAvg = meter.avgCloudMs === null ? '' : ` · avg ${secs(meter.avgCloudMs)}`;
+  const localAvg = meter.avgOnDeviceMs === null ? null : secs(meter.avgOnDeviceMs);
+  const cloudAvg = meter.avgCloudMs === null ? null : secs(meter.avgCloudMs);
   return {
-    local: `⚡ ${meter.onDevice} on-device${localAvg}`,
-    cloud: `☁ ${meter.cloud} cloud${cloudAvg}`,
+    local: `⚡ ${meter.onDevice} on-device`,
+    cloud: `☁ ${meter.cloud} cloud`,
+    voice: `🔊 ${plural(meter.voice, 'voice line', 'voice lines')}`,
+    localAvg,
+    cloudAvg,
     label:
-      `AI calls so far: ${meter.onDevice} on this device${localAvg ? `, average ${secs(meter.avgOnDeviceMs ?? 0)}` : ''}; `
-      + `${meter.cloud} in the cloud${cloudAvg ? `, average ${secs(meter.avgCloudMs ?? 0)}` : ''}. Open for details.`,
+      `AI calls so far: ${meter.onDevice} on this device${localAvg === null ? '' : `, average ${localAvg}`}; `
+      + `${meter.cloud} in the cloud${cloudAvg === null ? '' : `, average ${cloudAvg}`}. `
+      + `${plural(meter.voice, 'line', 'lines')} read aloud by the cloud voice, counted separately. Open for details.`,
   };
+}
+
+/**
+ * The panel's sentence about the voice. The voice reads lines the interviewer already has; no
+ * model decides anything there, which is why it is kept out of the cloud inference count.
+ */
+export function voiceNote(meter: MeterSnapshot): string {
+  if (meter.voice <= 0) {
+    return "No line has been read by the cloud voice so far. When it reads the interviewer's lines aloud, "
+      + 'that is counted here, not as cloud inference.';
+  }
+  const first = meter.avgVoiceMs === null ? '' : `, with the first sound after ${secs(meter.avgVoiceMs)} on average`;
+  return `The cloud voice read ${plural(meter.voice, 'interviewer line', 'interviewer lines')} aloud${first}. `
+    + "It only reads the interviewer's lines out, so it is counted here, not as cloud inference.";
 }
 
 export const TASK_LABELS: Record<TaskName, string> = {
@@ -60,10 +88,13 @@ export const TASK_LABELS: Record<TaskName, string> = {
   speak: 'Interviewer voice',
 };
 
-/** Display order of the per-task table: the on-device tasks first, then the cloud-only ones. */
+/**
+ * Display order of the per-task inference table: the on-device tasks first, then the cloud-only
+ * ones. `speak` is left out on purpose: the voice has its own line under the table.
+ */
 export const TASK_ORDER: readonly TaskName[] = [
   'classifyUtterance', 'classifyApproach', 'answerClarification', 'interviewerReply', 'pickHint',
-  'polishEnglish', 'howToSay', 'pickFollowUp', 'reviewCode', 'finalReport', 'generateProblem', 'speak',
+  'polishEnglish', 'howToSay', 'pickFollowUp', 'reviewCode', 'finalReport', 'generateProblem',
 ];
 
 export interface TaskRow {
@@ -85,17 +116,78 @@ export function taskRows(meter: MeterSnapshot): TaskRow[] {
   return rows;
 }
 
+/** What the browser says about the microphone permission; 'unknown' when it cannot be asked. */
+export type MicPermission = 'granted' | 'prompt' | 'denied' | 'unknown';
+
 export interface PillText {
   /** Modifier class on `.pill` (theme.css): listening, speaking, zh, quiet, thinking or ''. */
   cls: string;
   text: string;
   title: string;
+  /** What the candidate can do about a microphone that is not working; null when nothing needs doing. */
+  hint: string | null;
 }
 
-export function micPill(mic: MicView, status: SessionStatus, speechLocal: boolean): PillText {
-  if (status === 'finishing' || status === 'ended') {
-    return { cls: '', text: 'Interview ended', title: 'The microphone is off.' };
+const TYPE_INSTEAD = 'You can also type what you want to say in the box next to this.';
+const ALLOW_HINT = 'Allow the microphone in the address bar, or type instead.';
+const BLOCKED_HINT = 'Allow it in the address bar, then press 🎙. Or type instead.';
+
+/**
+ * The microphone is wanted but not running. The view only says 'off' (not started) or 'denied'
+ * (refused), so the browser's own permission state decides which instruction is the true one.
+ */
+function micTrouble(mic: 'off' | 'denied', permission: MicPermission): PillText {
+  if (permission === 'granted') {
+    return mic === 'denied'
+      ? {
+        cls: 'quiet', text: 'Mic off', hint: 'The microphone is allowed now. Press 🎙 to turn it on.',
+        title: 'The browser now allows the microphone, but it has not been started again yet.',
+      }
+      : {
+        cls: 'quiet', text: 'Mic off', hint: 'Press 🎙 to turn it on, or type instead.',
+        title: `The microphone is allowed but not running. ${TYPE_INSTEAD}`,
+      };
   }
+  if (permission === 'denied') {
+    return {
+      cls: 'quiet', text: 'Microphone blocked', hint: BLOCKED_HINT,
+      title: `This site is not allowed to use the microphone. Change that from the icon at the left of the address bar. ${TYPE_INSTEAD}`,
+    };
+  }
+  if (mic === 'denied') {
+    return permission === 'prompt'
+      ? {
+        cls: 'quiet', text: 'Mic not allowed yet', hint: 'Press 🎙 to be asked again, or type instead.',
+        title: `The browser's microphone question was closed without an answer. ${TYPE_INSTEAD}`,
+      }
+      : {
+        cls: 'quiet', text: 'Microphone blocked', hint: BLOCKED_HINT,
+        title: `The browser did not allow the microphone. ${TYPE_INSTEAD}`,
+      };
+  }
+  return permission === 'prompt'
+    ? {
+      cls: 'quiet', text: 'Mic not allowed yet', hint: ALLOW_HINT,
+      title: `Your browser is asking whether this site may use the microphone. ${TYPE_INSTEAD}`,
+    }
+    : {
+      cls: 'quiet', text: 'Mic off', hint: 'If your browser asks, allow the microphone. Or type instead.',
+      title: `The microphone has not started. ${TYPE_INSTEAD}`,
+    };
+}
+
+/**
+ * While the interviewer speaks or thinks, the view does not say what the microphone is doing.
+ * The opening line is exactly when an unanswered permission question sits in the address bar, so
+ * the browser's answer alone decides the hint here.
+ */
+function busyHint(permission: MicPermission): string | null {
+  if (permission === 'prompt') return ALLOW_HINT;
+  if (permission === 'denied') return 'Microphone blocked. Allow it in the address bar, or type instead.';
+  return null;
+}
+
+function livePill(mic: MicView, speechLocal: boolean, permission: MicPermission): PillText {
   switch (mic) {
     case 'listening':
       return {
@@ -104,34 +196,81 @@ export function micPill(mic: MicView, status: SessionStatus, speechLocal: boolea
         title: speechLocal
           ? 'Speech is turned into text on this device.'
           : "Speech is turned into text by your browser's speech service.",
+        hint: null,
       };
     case 'speaking':
-      return { cls: 'speaking', text: 'Interviewer speaking', title: 'The interviewer is speaking.' };
-    case 'thinking':
-      return { cls: 'thinking', text: 'Thinking…', title: 'The interviewer is working out a reply.' };
-    case 'zh':
-      return { cls: 'zh', text: 'Listening for Chinese', title: 'The interviewer does not hear this.' };
-    case 'denied':
       return {
-        cls: 'quiet',
-        text: 'Microphone blocked',
-        title: 'Allow the microphone in the site settings, or type what you want to say.',
+        cls: 'speaking', text: 'Interviewer speaking', title: 'The interviewer is speaking.', hint: busyHint(permission),
       };
+    case 'thinking':
+      return {
+        cls: 'thinking', text: 'Thinking…', title: 'The interviewer is working out a reply.', hint: busyHint(permission),
+      };
+    case 'zh':
+      return { cls: 'zh', text: 'Listening for Chinese', title: 'The interviewer does not hear this.', hint: null };
     case 'unsupported':
       return {
         cls: 'quiet',
         text: 'No speech recognition: type instead',
         title: 'This browser has no speech recognition. Type what you want to say.',
+        hint: null,
       };
     case 'muted':
+      return { cls: '', text: 'Mic off', title: 'You turned the microphone off. You can type instead.', hint: null };
+    case 'denied':
     case 'off':
-      return { cls: '', text: 'Mic off', title: 'The microphone is off. You can type instead.' };
+      return micTrouble(mic, permission);
   }
 }
 
-/** True while the microphone is actually in use (for the on/off toggle). */
-export function micIsOn(mic: MicView): boolean {
-  return mic === 'listening' || mic === 'speaking' || mic === 'thinking' || mic === 'zh';
+export function micPill(
+  mic: MicView, status: SessionStatus, speechLocal: boolean, permission: MicPermission = 'unknown',
+): PillText {
+  if (status === 'finishing' || status === 'ended') {
+    return { cls: '', text: 'Interview ended', title: 'The microphone is off.', hint: null };
+  }
+  if (status === 'idle') {
+    return { cls: '', text: 'Mic off', title: 'The microphone turns on when you start the interview.', hint: null };
+  }
+  const pill = livePill(mic, speechLocal, permission);
+  // While the room is still getting ready there is nothing to press yet: the overlay explains.
+  return status === 'preparing' ? { ...pill, hint: null } : pill;
+}
+
+/** The microphone line of the "Getting ready…" list on the start overlay. */
+export function micStartLine(mic: MicView, permission: MicPermission): string {
+  if (mic === 'unsupported') return 'No speech recognition in this browser: you can type your answers instead';
+  if (mic === 'denied' || (mic === 'off' && permission === 'denied')) {
+    return 'Microphone blocked: you can type your answers instead';
+  }
+  if (mic === 'off' || mic === 'muted') {
+    return permission === 'prompt'
+      ? "Waiting for the microphone: choose Allow in your browser's question. Without it the interview still starts, and you can type instead."
+      : 'Starting the microphone…';
+  }
+  return 'Microphone is on';
+}
+
+/**
+ * The position of the on/off switch, when the view says it for certain. While the interviewer
+ * speaks or thinks (or Chinese help is held) the view only says that, so the answer is null and
+ * the caller keeps showing the last position it knew: a microphone the user turned off must not
+ * read "On" each time the interviewer talks. A microphone the browser has not allowed is off.
+ */
+export function micSwitch(mic: MicView, permission: MicPermission = 'unknown'): boolean | null {
+  switch (mic) {
+    case 'listening':
+      return true;
+    case 'muted':
+    case 'off':
+    case 'denied':
+    case 'unsupported':
+      return false;
+    case 'speaking':
+    case 'thinking':
+    case 'zh':
+      return permission === 'prompt' || permission === 'denied' ? false : null;
+  }
 }
 
 export interface CaseStatus {
@@ -191,12 +330,15 @@ export function capitalise(word: string): string {
 }
 
 /**
- * Has the wrap-up begun? Then "End interview" would skip straight to the report, and the button
- * must say so. The view has no phase field, so this reads the two signals it does have.
+ * The headphones sentence on the start overlay, from what the candidate chose on the setup screen:
+ * with headphones the microphone stays open while the interviewer speaks; without, it is ignored.
  */
-export function wrapUpSignal(view: Pick<SessionView, 'status' | 'debug'>): boolean {
-  if (view.status === 'finishing' || view.status === 'ended') return true;
-  return view.debug.lastMove === 'selfAssess' || view.debug.lastMove === 'wrapUp';
+export function headphonesLine(headphones: boolean): string {
+  return headphones
+    ? 'on, as you ticked on the setup screen. The microphone keeps listening while the interviewer speaks, so you '
+      + 'can talk over it.'
+    : 'not ticked on the setup screen, so the microphone waits while the interviewer speaks: answer once it has '
+      + 'finished. If you are wearing headphones, tick the box there and you can talk over the interviewer.';
 }
 
 export function modelLine(onDevice: OnDeviceState, cloudMode: boolean): string {
@@ -223,8 +365,9 @@ export function privacyLine(cloudMode: boolean, speechLocal: boolean): string {
     ? 'What you say and type is handled on this device, including speech recognition.'
     : "What you type is handled on this device. Speech recognition may use your browser's online speech "
       + 'service; the text it produces stays on this device.';
-  return `${words} Your code goes to the cloud for one complexity check, only after it passes every hidden `
-    + 'test, and nothing is uploaded for the report unless you approve it.';
+  return `${words} Your code goes to the cloud for a complexity check, only after it passes every hidden `
+    + "test, and nothing is uploaded for the report unless you approve it. The interviewer's own lines may be "
+    + 'sent to a cloud voice to be read aloud.';
 }
 
 export function offlineLine(cloudMode: boolean): string {

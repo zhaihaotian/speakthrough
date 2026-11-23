@@ -1,6 +1,7 @@
 // The "I'm done" pipeline (SPEC 4.4). The hidden tests run silently; then the interviewer takes the
 // first step that still applies and skips whatever the checklist already covers, so nothing is
 // asked twice:
+//   0. the tests could not be run     → say nothing; the next "I'm done" judges again
 //   1. the code does not load        → ask them to check it
 //   2. not traced or run             → "Can you walk me through it with an example?"
 //   3. a test fails                  → a question about the shortest failing input, never "wrong"
@@ -21,7 +22,7 @@ import { claimsConfirmed, maybeChallenge } from './approach';
 import { commitApproach, recordEdges, recordHiddenTests, recordVerify, uncoveredEdges } from './checks';
 import {
   DIMS, JUDGE_WAIT_SEC, PUSH_AFTER_DONE_MAX, REVIEW_WAIT_SEC, STALL_AFTER_REPLY_SEC, STALL_SEC,
-  findApproach, markActivity, quietFor, setPending, timeAllows,
+  findApproach, heardAfter, markActivity, owe, quietFor, setPending, timeAllows,
 } from './state';
 import type { State } from './state';
 import { ask, effect, isFresh, say, spoke } from './turn';
@@ -39,7 +40,9 @@ export function onDone(s: State, t: Turn, spoken: boolean): boolean {
   if (s.phase === 'afterDone' && s.judge.result && s.lastEditAt <= s.judge.judgedAt) {
     // Same code, already judged. "Yes, I'm done" in reply to the walkthrough request declines it:
     // go on to what the tests found, as an interviewer does when a candidate will not test further.
-    if (s.pending === 'walkthrough') {
+    // Only a reply declines: the tail of the sentence that submitted the code, or a second click,
+    // came before the request could be heard.
+    if (s.pending === 'walkthrough' && heardAfter(t.heard, s.pendingAt)) {
       setPending(s, null, t.at);
       advance(s, t, 'answer');
     }
@@ -51,6 +54,7 @@ export function onDone(s: State, t: Turn, spoken: boolean): boolean {
   markActivity(s, t.at);
   effect(t, 'judge');
   t.out.note = doneNote();
+  s.judge.phaseAtDone = s.phase === 'discussing' ? 'discussing' : 'coding';
   s.phase = 'afterDone';
   s.gate = null;
   setPending(s, null, t.at);
@@ -58,28 +62,46 @@ export function onDone(s: State, t: Turn, spoken: boolean): boolean {
   s.judge.doneAt = t.at;
   s.judge.result = null;
   s.judge.sizeAtDone = s.codeSize;
-  s.review.wantedSince = null;
-  s.review.settled = false;
-  s.review.value = null;
+  // Whatever review was asked for belongs to the code as it was before.
+  s.review = { wantedSince: null, requestedForVersion: 0, settled: false, value: null };
   return true;
 }
 
-export function onJudged(s: State, t: Turn, raw: JudgeSummary): void {
+/** The judge is no longer awaited and gave nothing to talk about: back to where they were. */
+function judgeLost(s: State): void {
+  s.judge.waitingSince = null;
+  s.judge.result = null;
+  if (s.phase === 'afterDone') s.phase = s.judge.phaseAtDone;
+}
+
+/**
+ * The hidden tests finished for code version `version`. A null result means they could not be run
+ * at all (the runner failed, not the code): nothing is said about the code, no item is touched,
+ * and the next "I'm done" judges again.
+ */
+export function onJudged(s: State, t: Turn, version: number, raw: JudgeSummary | null): void {
   if (s.judge.waitingSince === null) return;
+  // The controller numbers the versions; a number that is not one continues our own count.
+  s.judge.version = Number.isInteger(version) && version > 0 ? version : s.judge.version + 1;
+  if (!raw || typeof raw !== 'object') {
+    judgeLost(s);
+    return;
+  }
   const result = cleanJudge(raw);
   s.judge.waitingSince = null;
   s.judge.prevJudgedAt = s.judge.judgedAt;
   s.judge.judgedAt = t.at;
-  s.judge.version += 1;
+  s.judge.results += 1;
   s.judge.pushedThisVersion = false;
-  recordHiddenTests(s, t, result);
-  if (result.error === null && !result.allPassed && result.shortestFail?.edgeId) {
-    // Found by the test, not by the candidate: the checklist says so.
-    recordEdges(s, t, [result.shortestFail.edgeId], 'hiddenTest');
-  }
-  if (result.error === null && result.allPassed) {
+  const passes = result.error === null && result.allPassed;
+  if (passes) {
+    // Only passing every hidden test covers the item; a failed attempt leaves the checklist alone.
+    recordHiddenTests(s, t, result);
     s.judge.failKey = null;
     s.judge.failCount = 0;
+  } else if (result.error === null && result.shortestFail?.edgeId) {
+    // Found by the test, not by the candidate: the checklist says so.
+    recordEdges(s, t, [result.shortestFail.edgeId], 'hiddenTest');
   }
   // Time ran out or End was pressed while the tests ran: the result is kept for the report only.
   if (s.phase !== 'afterDone') return;
@@ -87,8 +109,10 @@ export function onJudged(s: State, t: Turn, raw: JudgeSummary): void {
   advance(s, t, 'judged');
 }
 
-export function onReviewed(s: State, t: Turn, raw: CodeReview | null): void {
-  const wanted = s.judge.version > 0 && s.review.requestedForVersion === s.judge.version;
+/** The cloud review of code version `version` came back (null: skipped, offline or failed). */
+export function onReviewed(s: State, t: Turn, version: number, raw: CodeReview | null): void {
+  // A review of an older version says nothing about the code in hand; neither does one nobody asked for.
+  const wanted = s.judge.version > 0 && s.review.requestedForVersion === s.judge.version && version === s.judge.version;
   if (!wanted || s.review.value) return;
   const review = cleanReview(raw);
   s.review.settled = true;
@@ -122,8 +146,7 @@ export function onRun(s: State, t: Turn): void {
 /** Waiting rules after "I'm done": a lost judge, a late review, a question nobody answered. */
 export function pipelineTick(s: State, t: Turn): void {
   if (s.judge.waitingSince !== null && t.at - s.judge.waitingSince >= JUDGE_WAIT_SEC) {
-    s.judge.waitingSince = null;
-    if (s.phase === 'afterDone') s.phase = 'coding';
+    judgeLost(s);
     return;
   }
   if (s.phase !== 'afterDone' || !s.judge.result) return;
@@ -140,7 +163,7 @@ export function pipelineTick(s: State, t: Turn): void {
   }
   // An unanswered question must not hang the interview. If they did say something since (an answer
   // we could not use), move on sooner.
-  const replied = s.lastTalkAt > s.pendingAt;
+  const replied = heardAfter(s.lastTalkAt, s.pendingAt);
   if (quietFor(s, t.at) >= (replied ? STALL_AFTER_REPLY_SEC : STALL_SEC)) {
     setPending(s, null, t.at);
     advance(s, t, 'stall');
@@ -181,7 +204,7 @@ export function advance(s: State, t: Turn, trigger: Trigger): void {
   if (missing.length > 0) {
     for (const dim of missing) {
       s.askedAfterDone[dim] = true;
-      s.owed[dim] = true;
+      owe(s, dim, t.at);
     }
     const part = missing.length === 2 ? 'both' : (missing[0] ?? 'time');
     const pending = part === 'both' ? 'complexity' : part === 'time' ? 'timeComplexity' : 'spaceComplexity';
@@ -292,7 +315,7 @@ function pushAfterReview(s: State, t: Turn): boolean {
   const review = s.review.value;
   // Without a review (offline), only a label the candidate gave for this very version counts. A
   // "brute force" label is not believed here: the large test just ran fast.
-  const labelIsCurrent = s.judge.version <= 1 || s.approachAt > s.judge.prevJudgedAt;
+  const labelIsCurrent = s.judge.results <= 1 || s.approachAt > s.judge.prevJudgedAt;
   const notOptimal = review ? !review.optimal : s.approach?.quality === 'better' && labelIsCurrent;
   if (!notOptimal) return false;
   const best = s.problem.hidden.approaches.find((a) => a.tier === 'optimal');

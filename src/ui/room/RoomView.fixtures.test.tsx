@@ -25,10 +25,18 @@ describe('room fixtures render their key content', () => {
   it('start: one button, the headphones line and a privacy line', () => {
     const { container } = renderRoom(fixture('start'));
     expect(screen.getByRole('button', { name: 'Start interview' })).toBeTruthy();
-    expect(text(container)).toContain('Headphones: use them if you can');
+    expect(text(container)).toContain('Headphones: not ticked on the setup screen, so the microphone waits while the interviewer speaks');
     expect(text(container)).toContain('Privacy: What you say and type is handled on this device');
     // The room behind the overlay cannot be used yet.
     expect(container.querySelector('main')?.hasAttribute('inert')).toBe(true);
+  });
+
+  it('start: the headphones line follows the setting the session was created with', () => {
+    const { container } = renderRoom({ ...fixture('start'), headphones: true });
+    const overlay = container.querySelector('.startoverlay')?.textContent ?? '';
+    expect(overlay).toContain('Headphones: on, as you ticked on the setup screen');
+    expect(overlay).toContain('you can talk over it');
+    expect(overlay).not.toContain('waits while the interviewer speaks');
   });
 
   it('preparing: shows progress instead of the button', () => {
@@ -47,7 +55,8 @@ describe('room fixtures render their key content', () => {
     expect(container.querySelector('.micbar .live')?.textContent).toBe('“…maybe I can keep a window and grow it to the right…”');
     expect(container.querySelector('.pill')?.textContent).toBe('Listening');
     expect(screen.getByRole('timer').textContent).toBe('00:40 / 45:00');
-    expect(container.querySelector('.meter')?.textContent).toBe('⚡ 2 on-device · avg 0.6s☁ 0 cloud');
+    const badges = Array.from(container.querySelectorAll('.meter .badge')).map((b) => b.textContent);
+    expect(badges).toEqual(['⚡ 2 on-device · avg 0.6s', '☁ 0 cloud', '🔊 1 voice line']);
     expect(container.querySelector('main')?.hasAttribute('inert')).toBe(false);
   });
 
@@ -55,8 +64,10 @@ describe('room fixtures render their key content', () => {
     const { container } = renderRoom(fixture('thinkingAloud'));
     const card = container.querySelector('.problem');
     expect(card?.querySelector('code')?.textContent).toBe('s');
-    expect(card?.textContent).toContain('"abcbdea" → 5');
-    expect(card?.textContent).toContain('"cbdea" has five different characters.');
+    expect(card?.textContent).toContain('"abcbde" → 4');
+    expect(card?.textContent).toContain('"cbde" has four different characters.');
+    // The old first example gave the classic bug away on Run; it is a hidden test now.
+    expect(card?.textContent).not.toContain('abcbdea');
     expect(card?.textContent).toContain('"zzzz" → 1');
   });
 
@@ -110,7 +121,7 @@ describe('room fixtures render their key content', () => {
     const { container } = renderRoom(fixture('runOutput'));
     const out = container.querySelector('.out');
     const rows = Array.from(out?.querySelectorAll('.runout .row') ?? []).map((r) => r.textContent);
-    expect(rows).toEqual(['"abcbdea"→ 5 ✓', '"zzzz"→ 1 ✓', '"" (your input)→ 0']);
+    expect(rows).toEqual(['"abcbde"→ 4 ✓', '"zzzz"→ 1 ✓', '"" (your input)→ 0']);
     expect(out?.textContent).toContain('Run · examples + your input');
     expect(out?.textContent).toContain('Ran in this browser in 0.04 s.');
     expect(screen.getByRole('button', { name: 'Remove input ""' })).toBeTruthy();
@@ -121,7 +132,7 @@ describe('room fixtures render their key content', () => {
   it('Run with errors: printed output and the traceback', () => {
     const { container } = renderRoom(fixture('runFailing'));
     const out = container.querySelector('.out');
-    expect(out?.querySelector('.stdout')?.textContent).toContain('window = cbdea');
+    expect(out?.querySelector('.stdout')?.textContent).toContain('window = cbde');
     expect(out?.querySelector('.trace')?.textContent).toContain("TypeError: 'int' object is not iterable");
     expect(out?.textContent).toContain('error ✗');
     expect(out?.textContent).toContain('"abba" (your input)→ 3');
@@ -133,9 +144,9 @@ describe('room fixtures render their key content', () => {
     if (!base.runResult || !first) throw new Error('fixture has no run result');
     const { container } = renderRoom({
       ...base,
-      runResult: { ...base.runResult, cases: [{ ...first, output: '4', ok: false }], timedOut: true },
+      runResult: { ...base.runResult, cases: [{ ...first, output: '3', ok: false }], timedOut: true },
     });
-    expect(container.querySelector('.out .st.bad')?.textContent).toBe('→ 4 ✗ expected 5');
+    expect(container.querySelector('.out .st.bad')?.textContent).toBe('→ 3 ✗ expected 4');
     expect(text(container)).toContain('Stopped: the code took too long.');
   });
 
@@ -178,7 +189,7 @@ describe('room fixtures render their key content', () => {
     const { container } = renderRoom(fixture('abba'));
     expect(text(container)).toContain('What does your code return for "abba"?');
     expect(container.querySelector('.editor .ver')?.textContent).toBe('v2');
-    expect(text(container)).not.toMatch(/11 \/ 12|expected 2, got 3|Hidden tests/);
+    expect(text(container)).not.toMatch(/9 \/ 13|expected 2, got 3|Hidden tests|tmmzuxt/);
   });
 
   it('no version badge before the first "I\'m done"', () => {
@@ -198,7 +209,8 @@ describe('room fixtures render their key content', () => {
     expect(container.querySelector('.modetag')?.textContent).toBe('Cloud mode');
     expect(container.querySelector('.line.ivw .badge.cloud')?.textContent).toBe('☁ cloud · 0.9s');
     expect(container.querySelector('.line.ivw .badge.local')).toBeNull();
-    expect(container.querySelector('.meter')?.textContent).toBe('⚡ 0 on-device☁ 4 cloud · avg 0.9s');
+    const badges = Array.from(container.querySelectorAll('.meter .badge')).map((b) => b.textContent);
+    expect(badges).toEqual(['⚡ 0 on-device', '☁ 4 cloud · avg 0.9s', '🔊 2 voice lines']);
   });
 
   it('no cloud tag outside cloud mode', () => {
@@ -211,16 +223,37 @@ describe('room fixtures render their key content', () => {
     expect(screen.getByRole('timer').textContent).toBe('03:20');
   });
 
-  it('a blocked microphone: the pill, and typed lines are marked', () => {
+  it('a blocked microphone: the pill, what to do, and typed lines are marked', () => {
     const { container } = renderRoom(fixture('micBlocked'));
     expect(container.querySelector('.pill')?.textContent).toBe('Microphone blocked');
+    expect(container.querySelector('.michint')?.textContent).toMatch(/Allow it in the address bar.*type instead/);
     expect(container.querySelector('.line.you')?.textContent).toContain('typed');
+  });
+
+  it('a microphone that never started: a hint next to the pill, and the text box works', () => {
+    const { container } = renderRoom(fixture('micWaiting'));
+    expect(container.querySelector('.michint')?.textContent).toMatch(/allow the microphone.*type instead/i);
+    expect((screen.getByLabelText('Type what you want to say, then press Enter') as HTMLInputElement).disabled).toBe(false);
+  });
+
+  it('no microphone hint while the microphone works', () => {
+    const { container } = renderRoom(fixture('thinkingAloud'));
+    expect(container.querySelector('.michint')?.textContent).toBe('');
   });
 
   it('wrap-up: the end button says where it leads', () => {
     renderRoom(fixture('wrapUp'));
     expect(screen.getByRole('button', { name: 'Skip to report' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'End interview' })).toBeNull();
+  });
+
+  it('wrap-up comes from view.wrapUp, not from the debug data', () => {
+    const base = fixture('wrapUp');
+    const { show } = renderRoom({ ...base, wrapUp: false });
+    // The last move alone (debug data, absent in a real interview) must not flip the button.
+    expect(screen.getByRole('button', { name: 'End interview' })).toBeTruthy();
+    show({ ...base, wrapUp: true, debug: { ...base.debug, lastMove: null } });
+    expect(screen.getByRole('button', { name: 'Skip to report' })).toBeTruthy();
   });
 });
 
@@ -244,7 +277,8 @@ describe('debug panels', () => {
   const DEBUG_ONLY = [
     'hidden notes', "Interviewer's checklist", 'Hidden tests', 'demo only', 'Hint ladder',
     FIXTURE_NOTES.hints.technique, FIXTURE_NOTES.hints.keyStep, 'sliding window with last-seen indexes',
-    'at most twice', 'expected 2, got 3', '11 / 12', CHECK_LABELS.clarify, CHECK_LABELS.hiddenTests, 'askFailingInput',
+    'at most twice', 'expected 2, got 3', '9 / 13', '"tmmzuxt"', CHECK_LABELS.clarify, CHECK_LABELS.hiddenTests,
+    'askFailingInput',
   ];
 
   it('show the notes, the checklist and the hidden-test results in demo mode', () => {
@@ -255,15 +289,24 @@ describe('debug panels', () => {
     const checks = container.querySelectorAll('.checks li');
     expect(checks).toHaveLength(7);
     expect(container.querySelectorAll('.checks li.on')).toHaveLength(5);
-    expect(checks[0]?.textContent).toBe('✓Clarified the problemasked about empty input and case · unprompted · 01:05');
+    expect(checks[0]?.textContent).toBe('✓Covered: Clarified the problemasked about empty input and case · unprompted · 01:05');
     expect(checks[1]?.textContent).toContain('after being asked · 11:00');
-    expect(checks[5]?.textContent).toBe('Passes hidden tests');
+    // v2 failed hidden tests: the item has no state, so it is not ticked.
+    expect(checks[5]?.textContent).toBe('Not covered: Passes hidden tests');
+    expect(checks[5]?.classList.contains('on')).toBe(false);
     expect(text(container)).toContain('Hints used: 1 · quiet while stuck: 01:30 · last move: askFailingInput');
 
     const hidden = container.querySelector('.hiddentests');
     expect(hidden?.textContent).toContain('Hidden tests · v2 · demo only');
-    expect(hidden?.textContent).toContain('12 tests11 / 12 ✗');
-    expect(hidden?.textContent).toContain('"abba"expected 2, got 3 ✗');
+    expect(hidden?.textContent).toContain('13 tests9 / 13 ✗');
+    const failing = Array.from(hidden?.querySelectorAll('.row .st.bad') ?? []).map((el) => el.closest('.row')?.textContent);
+    expect(failing).toEqual([
+      '13 tests9 / 13 ✗',
+      '"abba"expected 2, got 3 ✗',
+      '"a b c a"expected 3, got 6 ✗',
+      '"abcbdea"expected 5, got 6 ✗',
+      '"tmmzuxt"expected 5, got 6 ✗',
+    ]);
   });
 
   it('show nothing when debug is off, even when the view carries the data', () => {

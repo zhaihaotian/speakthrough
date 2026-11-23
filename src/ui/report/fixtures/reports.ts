@@ -24,8 +24,10 @@ function rows(states: Partial<Record<CheckItem, CheckState>>): ChecklistRow[] {
   }));
 }
 
+// `cloud` is cloud inference only (one complexity check and the report). The interviewer's lines
+// read by the cloud voice are counted apart, in `voice`, and still listed under `speak` in byTask.
 const HYBRID_A: MeterSnapshot = {
-  onDevice: 15, cloud: 2, rule: 0, avgOnDeviceMs: 600, avgCloudMs: 3100,
+  onDevice: 15, cloud: 2, voice: 7, rule: 0, avgOnDeviceMs: 600, avgCloudMs: 3100, avgVoiceMs: 800,
   byTask: {
     classifyUtterance: { onDevice: 9, cloud: 0, rule: 0 },
     answerClarification: { onDevice: 1, cloud: 0, rule: 0 },
@@ -34,11 +36,12 @@ const HYBRID_A: MeterSnapshot = {
     howToSay: { onDevice: 1, cloud: 0, rule: 0 },
     reviewCode: { onDevice: 0, cloud: 1, rule: 0 },
     finalReport: { onDevice: 0, cloud: 1, rule: 0 },
+    speak: { onDevice: 0, cloud: 7, rule: 0 },
   },
 };
 
 const HYBRID_B: MeterSnapshot = {
-  onDevice: 23, cloud: 2, rule: 3, avgOnDeviceMs: 600, avgCloudMs: 3200,
+  onDevice: 23, cloud: 2, voice: 14, rule: 3, avgOnDeviceMs: 600, avgCloudMs: 3200, avgVoiceMs: 800,
   byTask: {
     classifyUtterance: { onDevice: 13, cloud: 0, rule: 2 },
     classifyApproach: { onDevice: 2, cloud: 0, rule: 0 },
@@ -49,6 +52,7 @@ const HYBRID_B: MeterSnapshot = {
     howToSay: { onDevice: 1, cloud: 0, rule: 0 },
     reviewCode: { onDevice: 0, cloud: 1, rule: 0 },
     finalReport: { onDevice: 0, cloud: 1, rule: 0 },
+    speak: { onDevice: 0, cloud: 14, rule: 0 },
   },
 };
 
@@ -58,7 +62,7 @@ const CHECKLIST_A = rows({
   complexity: check('02:40', 'candidate', 'O(n) time, O(k) space · you said it'),
   edgeCases: check('05:10', 'candidate', '"" · you asked · "abba" · you raised it while coding'),
   verify: check('07:00', 'candidate', 'traced "abba" yourself'),
-  hiddenTests: check('07:40', 'candidate', '12 / 12 on the first try'),
+  hiddenTests: check('07:40', 'candidate', '13 / 13 on the first try'),
   followUp: check('09:30', 'interviewer', 'each character at most twice · discussed, not coded'),
 });
 
@@ -88,7 +92,7 @@ export const CLOUD_REPORT_A: Report = {
   checklist: CHECKLIST_A,
   hintsUsed: 0,
   solutions: [
-    { version: 1, atSec: at('07:40'), code: CODE_FULL, passed: 12, total: 12, tooSlow: false, firstFail: null, label: 'Sliding window · O(n) time, O(k) space' },
+    { version: 1, atSec: at('07:40'), code: CODE_FULL, passed: 13, total: 13, tooSlow: false, firstFail: null, label: 'Sliding window · O(n) time, O(k) space' },
   ],
   followUps: ['What if each character may appear at most twice in the window?'],
   howToSay: [
@@ -129,14 +133,16 @@ export const CLOUD_REPORT_B: Report = {
     complexity: check('17:40', 'interviewer', 'O(n) time, O(k) space · space asked by the interviewer'),
     edgeCases: check('15:30', 'interviewer', '"" · you asked · "abba" · caught by a hidden test'),
     verify: check('15:50', 'interviewer', 'traced "abba" when asked'),
-    hiddenTests: check('17:30', 'candidate', 'v3: 12 / 12'),
+    hiddenTests: check('17:30', 'candidate', 'v3: 13 / 13'),
     followUp: check('17:45', 'interviewer', 'input as a stream'),
   }),
   hintsUsed: 1,
   solutions: [
-    { version: 1, atSec: at('08:10'), code: CODE_BRUTE, passed: 11, total: 12, tooSlow: true, firstFail: null, label: 'Brute force · O(n²) time' },
-    { version: 2, atSec: at('15:30'), code: CODE_BUGGY, passed: 11, total: 12, tooSlow: false, firstFail: '"abba": expected 2, got 3', label: null },
-    { version: 3, atSec: at('17:30'), code: CODE_FULL, passed: 12, total: 12, tooSlow: false, firstFail: null, label: 'Sliding window · O(n) time, O(k) space' },
+    // The runner counts a correct but too-slow large test as passed, and flags the version as too slow.
+    { version: 1, atSec: at('08:10'), code: CODE_BRUTE, passed: 13, total: 13, tooSlow: true, firstFail: null, label: 'Brute force · O(n²) time' },
+    // The buggy window fails "abba", "a b c a", "abcbdea" and "tmmzuxt"; the report names the shortest.
+    { version: 2, atSec: at('15:30'), code: CODE_BUGGY, passed: 9, total: 13, tooSlow: false, firstFail: '"abba": expected 2, got 3', label: null },
+    { version: 3, atSec: at('17:30'), code: CODE_FULL, passed: 13, total: 13, tooSlow: false, firstFail: null, label: 'Sliding window · O(n) time, O(k) space' },
   ],
   followUps: ['What if the string came in as a stream, too large to keep in memory?'],
   howToSay: [
@@ -159,7 +165,7 @@ export const LOCAL_REPORT_A: Report = {
   scores: [
     score('clarify', 4, 'You asked 2 clarifying questions before coding.', '01:05'),
     score('solve', 4, 'Optimal approach, no hints used.', '02:40'),
-    score('code', 4, 'All 12 hidden tests passed on version 1.', '07:40'),
+    score('code', 4, 'v1 passed all 13 hidden tests on the first try.', '07:40'),
     score('verify', 4, 'You traced an example before saying you were done.', '07:00'),
     score('communicate', 3, 'You spoke in most minutes of the session.', null),
   ],
@@ -167,8 +173,9 @@ export const LOCAL_REPORT_A: Report = {
   sayItBetter: [
     { said: 'remember the place of every char', better: 'store the last index of each character', why: null },
   ],
+  // Only the cloud model writes the walkthrough; "next time" comes from a fixed rule.
   nativeWalkthrough: '',
-  nextTime: '',
+  nextTime: 'Keep narrating while you code: say what the next few lines will do before you type them.',
   hybrid: {
     ...HYBRID_A,
     cloud: 1,

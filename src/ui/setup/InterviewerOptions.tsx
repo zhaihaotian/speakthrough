@@ -18,7 +18,7 @@ const STRICTNESS: readonly Choice<InterviewerStyle['strictness']>[] = [
 ];
 
 const VOICES: readonly Choice<Settings['voice']>[] = [
-  { value: 'cloud', label: 'Natural cloud voice', hint: "Sounds human; the interviewer's lines are spoken by cloud Gemini" },
+  { value: 'cloud', label: 'Natural cloud voice', hint: "Sounds human; the interviewer's lines are spoken in the cloud" },
   { value: 'browser', label: 'Instant browser voice', hint: 'Starts at once; sounds more robotic' },
 ];
 

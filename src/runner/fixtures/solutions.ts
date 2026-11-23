@@ -26,7 +26,7 @@ export const CODE_PARTIAL = `def length_of_longest_substring(s: str) -> int:
         best = max(best, right - left + 1)
     return best`;
 
-/** The left edge can jump backwards: "abba" returns 3 instead of 2. */
+/** The left edge can jump backwards: "abba" returns 3 instead of 2. Both visible examples still pass. */
 export const CODE_BUGGY = `def length_of_longest_substring(s: str) -> int:
     last_seen = {}          # char -> last index
     best = 0
@@ -82,7 +82,7 @@ export const CODE_PRINTS = `print("loading")
 
 def length_of_longest_substring(s: str) -> int:
     print("called with", repr(s))
-    return {"abcbdea": 5, "zzzz": 1}.get(s, 0)`;
+    return {"abcbde": 4, "zzzz": 1}.get(s, 0)`;
 
 /**
  * A second, tiny problem whose argument is a list, for the "solution mutates its argument" case.

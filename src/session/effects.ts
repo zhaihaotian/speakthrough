@@ -1,9 +1,11 @@
 // Carrying out a policy decision: the checklist, the tag on the candidate's line, the system
 // note, the interviewer's line (optionally reworded on-device) and the effects the policy asked for.
 
-import type { AiSource, Checklist, Decision, TranscriptLine, UtteranceCategory } from '@/contracts';
+import type { AiSource, Checklist, Decision, PolicyEvent, TranscriptLine, UtteranceCategory } from '@/contracts';
+import { DEFLECTION, addsTechnique, avoidTerms, clarificationFacts, leaksApproach } from './clarify';
 import type { CodeWork } from './codeWork';
 import type { SessionCore } from './core';
+import { endingLines } from './prefetch';
 import { followOn, str } from './types';
 import type { Origin, Ports, Step } from './types';
 import type { Voice } from './voice';
@@ -48,21 +50,45 @@ function sameChecklist(a: Checklist, b: Checklist): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
+/** Asking the candidate to write the brute force: the interviewer never does (CLAUDE.md rule 10). */
+const ASKS_FOR_BRUTE_FORCE = /\b(?:code|write|implement|type|start with|begin with)\b[^.?!]{0,40}\bbrute[\s-]?force\b/i;
+
 /**
  * A rewording is only used when it is safe: not empty, not much longer than the line it replaces,
- * and without the word the interviewer never says. Anything else falls back to the canonical line.
+ * without the word the interviewer never says, and without a request to write the brute force.
+ * Anything else falls back to the canonical line.
  */
 export function acceptableRewording(text: string, canonical: string): boolean {
   const t = text.trim();
   if (t === '') return false;
   if (t.length > canonical.length * 2 + 60) return false;
   if (/\bwrong\b/i.test(t) && !/\bwrong\b/i.test(canonical)) return false;
+  if (ASKS_FOR_BRUTE_FORCE.test(t) && !ASKS_FOR_BRUTE_FORCE.test(canonical)) return false;
   return true;
+}
+
+function oneLine(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * True when an interviewer line repeats text that the candidate's own program produced: the error
+ * message of code that does not run. Such a line carries a piece of their code (a name, a
+ * string), and code only leaves this device after every hidden test has passed.
+ */
+export function quotesProgramError(event: PolicyEvent, text: string): boolean {
+  if (event.kind !== 'judged' || !event.result || typeof event.result.error !== 'string') return false;
+  const said = oneLine(text);
+  return event.result.error.split('\n').map(oneLine).some((line) => line.length >= 8 && said.includes(line));
 }
 
 export function createEffects(core: SessionCore, deps: EffectsDeps): Effects {
   const { memory, problem, store, policy } = core;
   const { voice, code, ports } = deps;
+  const facts = clarificationFacts(problem);
+  const avoid = avoidTerms(problem);
+  /** Interviewer lines the cloud voice must never be given (see quotesProgramError). */
+  const localVoiceOnly = new Set<string>();
 
   function record({ decision, event, origin, before }: Step): void {
     const checklist: Checklist = { ...memory.checklist, ...policy.view().checklist };
@@ -74,15 +100,27 @@ export function createEffects(core: SessionCore, deps: EffectsDeps): Effects {
     // A silent tick or keystroke must not wipe the last interesting move from the demo panel.
     const background = event.kind === 'tick' || event.kind === 'codeChanged';
     const lastMove = decision.move === 'silent' && background ? store.get().debug.lastMove : decision.move;
+    // From the self-assessment onwards the interview is wrapping up, and it never goes back.
+    const phase = policy.view().phase;
+    const wrapping = phase === 'wrapUp' || phase === 'ended' || decision.move === 'selfAssess' || decision.move === 'wrapUp';
     store.update((view) => {
       const hintsSame = view.hints.used === memory.checklist.hintsUsed;
-      if (!changed && hintsSame && view.debug.lastMove === lastMove) return view;
+      const wrapUp = view.wrapUp || wrapping;
+      if (!changed && hintsSame && view.debug.lastMove === lastMove && view.wrapUp === wrapUp) return view;
       return {
         ...view,
+        wrapUp,
         hints: hintsSame ? view.hints : { ...view.hints, used: memory.checklist.hintsUsed },
         debug: { ...view.debug, checklist: memory.checklist, lastMove },
       };
     });
+
+    // Once the end is in sight, have the cloud voice fetch the ending lines. (Not when this very
+    // decision ends the interview: its own line is spoken right now.)
+    const passedAll = event.kind === 'judged' && event.result?.allPassed === true;
+    if ((wrapping || passedAll) && phase !== 'ended' && !decision.effects.includes('finish')) {
+      voice.prefetch(endingLines(wrapping));
+    }
 
     if (origin.lineId !== null) {
       const patch: Partial<TranscriptLine> = { askChip: decision.askChip };
@@ -127,6 +165,8 @@ export function createEffects(core: SessionCore, deps: EffectsDeps): Effects {
       if (!result) return bank;
       const text = str(result.value?.text);
       if (!acceptableRewording(text, canonical)) return bank;
+      // "Keep its meaning and add no hint": a rewording that names a technique the line did not.
+      if (addsTechnique(text, canonical, avoid)) return bank;
       // A rule that hands the prewritten line back did not write anything: it is still a bank line.
       if (result.source === 'rule' && text === canonical.trim()) return bank;
       return { text, source: result.source, latencyMs: result.latencyMs };
@@ -135,18 +175,20 @@ export function createEffects(core: SessionCore, deps: EffectsDeps): Effects {
     }
   }
 
-  async function sayLine(decision: Decision, canonical: string, origin: Origin): Promise<void> {
+  async function sayLine({ decision, origin, event }: Step, canonical: string): Promise<void> {
     // Reword while waiting for the candidate to finish their sentence, not after.
     const [worded] = await Promise.all([reword(decision, canonical), voice.waitForQuiet(origin.quietMs)]);
     if (!core.live()) return;
     const hintLevel = decision.move === 'hint' ? decision.hintLevel : null;
-    core.addLine({
+    const line = core.addLine({
       who: 'interviewer', text: worded.text, source: worded.source, latencyMs: worded.latencyMs, hintLevel,
     });
     if (decision.move === 'hint') {
       store.update((view) => ({ ...view, hints: { ...view.hints, lastText: worded.text } }));
     }
-    await voice.speak(worded.text);
+    const localOnly = quotesProgramError(event, worded.text);
+    if (localOnly) localVoiceOnly.add(line.id);
+    await voice.speak(worded.text, { localOnly });
   }
 
   function describeRate(rate: number): string {
@@ -159,7 +201,7 @@ export function createEffects(core: SessionCore, deps: EffectsDeps): Effects {
     await voice.waitForQuiet(origin.quietMs);
     if (!core.live()) return;
     core.addLine({ who: 'system', text: describeRate(rate) });
-    await voice.speak(last.text, { rate });
+    await voice.speak(last.text, { rate, localOnly: localVoiceOnly.has(last.id) });
   }
 
   async function answer({ origin }: Step): Promise<void> {
@@ -174,11 +216,18 @@ export function createEffects(core: SessionCore, deps: EffectsDeps): Effects {
         recent: core.recent(origin.lineId ?? undefined),
         statement: problem.statement,
         examples: problem.examples.map((e) => `${e.input} → ${e.output}`),
-        facts: problem.hidden.constraints.map((c) => c.fact),
+        facts,
+        avoid,
         secLeft: core.secLeft(),
       });
       const text = str(result?.value?.answer);
-      if (result && text !== '') worded = { text, source: result.source, latencyMs: result.latencyMs };
+      if (result && text !== '') {
+        // The AI layer deflects "should I use …" questions itself. This is the same check again on
+        // the way out: an answer that names the approach is never shown or spoken.
+        if (leaksApproach(text, avoid)) worded = { text: DEFLECTION, source: 'bank', latencyMs: null };
+        // The interviewer never says "wrong", whoever wrote the sentence: the safe line instead.
+        else if (!/\bwrong\b/i.test(text)) worded = { text, source: result.source, latencyMs: result.latencyMs };
+      }
     } finally {
       done();
     }
@@ -262,7 +311,7 @@ export function createEffects(core: SessionCore, deps: EffectsDeps): Effects {
 
     const say = decision.say?.trim() ?? '';
     if (decision.move === 'repeat') await replayLast(decision.replayRate ?? 1, origin);
-    else if (say !== '' && !effects.includes('pickFollowUp')) await sayLine(decision, say, origin);
+    else if (say !== '' && !effects.includes('pickFollowUp')) await sayLine(step, say);
 
     for (const effect of effects) {
       if (!core.live()) return;
@@ -276,7 +325,9 @@ export function createEffects(core: SessionCore, deps: EffectsDeps): Effects {
   function replay(lineId: string, rate: number): void {
     const line = store.get().lines.find((l) => l.id === lineId && l.who === 'interviewer');
     if (!line || !core.live()) return;
-    void voice.speak(line.text, { rate });
+    // A rate that is not a sensible number plays at normal speed.
+    const safeRate = Number.isFinite(rate) && rate > 0 ? Math.min(2, Math.max(0.5, rate)) : 1;
+    void voice.speak(line.text, { rate: safeRate, localOnly: localVoiceOnly.has(line.id) });
   }
 
   return { carryOut, replay };

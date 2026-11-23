@@ -1,22 +1,18 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Backend, BackendUser, Dimension, HistoryScreenProps, SessionRecord, SessionSummary } from '@/contracts';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { BackendUser, Dimension, HistoryScreenProps } from '@/contracts';
 import { DIMENSIONS, DIMENSION_LABELS } from '@/contracts';
-import { useServices } from '@/app/context';
 import { mmss } from '@/shared/format';
 import { Boundary } from '@/ui/report/Boundary';
 import { Dialog } from '@/ui/report/Dialog';
 import { MAX_SCORE, formatDateTime, onDeviceShare, percent, plural } from '@/ui/report/format';
-import { mergeHistory, trendPoints } from './merge';
+import { trendPoints } from './merge';
 import type { HistoryEntry } from './merge';
 import { SessionDetail } from './SessionDetail';
 import { Trend } from './Trend';
+import { useHistory } from './useHistory';
+import type { DeleteFailure } from './useHistory';
 import '@/ui/report/report.css';
 import './history.css';
-
-type Local =
-  | { status: 'loading' }
-  | { status: 'ready'; records: SessionRecord[] }
-  | { status: 'error' };
 
 const SHORT: Record<Dimension, string> = {
   clarify: 'Clarify', solve: 'Solve', code: 'Code', verify: 'Verify', communicate: 'Comm.',
@@ -49,93 +45,27 @@ function Share({ entry }: { entry: HistoryEntry }) {
     : <span className="badge cloud">☁ 0% on-device</span>;
 }
 
-/** Firebase may have failed to start (the app still works on-device): then nobody is signed in. */
-function currentUser(backend: Backend): BackendUser | null {
-  try {
-    return backend.user();
-  } catch {
-    return null;
-  }
-}
-
 function syncNote(user: BackendUser | null): string {
   const base = 'Full sessions (transcript, code and report) are saved in this browser only.';
   if (!user) return `${base} You are not signed in, so no scores are synced.`;
-  if (user.anonymous) return `${base} Scores and timings are also kept in this browser's guest account.`;
+  if (user.anonymous) return `${base} Scores and timings are also saved online, under this browser's guest account.`;
   return `${base} Scores and timings are synced to your account and show up on your other devices.`;
 }
 
 /** Past sessions: the ones saved in this browser, merged with the scores synced from elsewhere. */
 export function HistoryScreen({ onBack }: HistoryScreenProps) {
-  const { archive, backend } = useServices();
-  const [local, setLocal] = useState<Local>({ status: 'loading' });
-  const [summaries, setSummaries] = useState<SessionSummary[] | null>(null);
-  const [user, setUser] = useState<BackendUser | null>(() => currentUser(backend));
+  const { entries, localStatus, syncedLoaded, user, reloadLocal, remove } = useHistory();
   const [openId, setOpenId] = useState<string | null>(null);
   const [toDelete, setToDelete] = useState<HistoryEntry | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState(false);
+  const [deleteError, setDeleteError] = useState<DeleteFailure | null>(null);
 
-  // Late answers from a superseded load, or after leaving the screen, are dropped.
-  const alive = useRef(true);
-  const localLoad = useRef(0);
-  const summaryLoad = useRef(0);
   const main = useRef<HTMLElement>(null);
   const rowButtons = useRef(new Map<string, HTMLButtonElement>());
   const shownId = useRef<string | null>(null);
   // A ref, not the state: two clicks can land before the first re-render.
   const deletingNow = useRef(false);
 
-  const loadLocal = useCallback(() => {
-    const load = ++localLoad.current;
-    const current = () => alive.current && localLoad.current === load;
-    setLocal({ status: 'loading' });
-    Promise.resolve().then(() => archive.listSessions()).then(
-      (records) => { if (current()) setLocal({ status: 'ready', records }); },
-      (err: unknown) => {
-        console.error('[history] could not read the sessions saved on this device', err);
-        if (current()) setLocal({ status: 'error' });
-      },
-    );
-  }, [archive]);
-
-  const loadSummaries = useCallback(() => {
-    const load = ++summaryLoad.current;
-    const current = () => alive.current && summaryLoad.current === load;
-    Promise.resolve().then(() => backend.listSummaries()).then(
-      (list) => { if (current()) setSummaries(list); },
-      (err: unknown) => {
-        // The contract says this never rejects; if it does, the device's own sessions still show.
-        console.error('[history] could not read the synced scores', err);
-        if (current()) setSummaries([]);
-      },
-    );
-  }, [backend]);
-
-  useEffect(() => {
-    alive.current = true;
-    loadLocal();
-    loadSummaries();
-    // Sign-in can finish after this screen opens; the synced scores only exist once it has.
-    let off = () => {};
-    try {
-      off = backend.onUser((next) => {
-        setUser(next);
-        loadSummaries();
-      });
-    } catch (err) {
-      console.error('[history] could not watch the sign-in state', err);
-    }
-    return () => {
-      alive.current = false;
-      off();
-    };
-  }, [backend, loadLocal, loadSummaries]);
-
-  const entries = useMemo(
-    () => mergeHistory(local.status === 'ready' ? local.records : [], summaries ?? []),
-    [local, summaries],
-  );
   const points = useMemo(() => trendPoints(entries), [entries]);
   const opened = openId === null ? null : entries.find((e) => e.id === openId) ?? null;
 
@@ -159,7 +89,7 @@ export function HistoryScreen({ onBack }: HistoryScreenProps) {
   const close = () => setOpenId(null);
 
   const askDelete = (entry: HistoryEntry) => {
-    setDeleteError(false);
+    setDeleteError(null);
     setToDelete(entry);
   };
   const cancelDelete = () => {
@@ -170,30 +100,24 @@ export function HistoryScreen({ onBack }: HistoryScreenProps) {
     if (!entry || deletingNow.current) return;
     deletingNow.current = true;
     setDeleting(true);
-    setDeleteError(false);
-    Promise.resolve().then(() => archive.deleteSession(entry.id)).then(
-      () => {
-        deletingNow.current = false;
-        if (!alive.current) return;
-        setDeleting(false);
+    setDeleteError(null);
+    void remove(entry).then((failed) => {
+      deletingNow.current = false;
+      setDeleting(false);
+      if (failed === null) {
         setToDelete(null);
-        setLocal((prev) => (prev.status === 'ready'
-          ? { status: 'ready', records: prev.records.filter((r) => r.id !== entry.id) }
-          : prev));
-        // Its scores may still be in the synced history; the row then stays as "scores only".
         setOpenId((id) => (id === entry.id ? null : id));
-      },
-      (err: unknown) => {
-        console.error('[history] could not delete the session', err);
-        deletingNow.current = false;
-        if (!alive.current) return;
-        setDeleting(false);
-        setDeleteError(true);
-      },
-    );
+        return;
+      }
+      setDeleteError(failed);
+      // The copy in this browser is gone; what is left is the synced row, and Delete can be tried again on it.
+      if (failed === 'synced') setToDelete({ ...entry, record: null });
+    });
   };
 
-  const loading = local.status === 'loading';
+  const loading = localStatus === 'loading';
+  // When this browser's storage cannot be read, nobody knows what a row still has here: no Delete.
+  const canDelete = localStatus === 'ready';
   const empty = !loading && entries.length === 0;
 
   let body;
@@ -203,8 +127,10 @@ export function HistoryScreen({ onBack }: HistoryScreenProps) {
         <div className="hs-bar">
           <button type="button" className="btn" onClick={close}>← All sessions</button>
           <span className="grow" />
-          {opened.record && (
-            <button type="button" className="btn hs-danger" onClick={() => askDelete(opened)}>Delete from this device</button>
+          {canDelete && (
+            <button type="button" className="btn hs-danger" onClick={() => askDelete(opened)}>
+              {opened.record ? 'Delete this session' : 'Delete these scores'}
+            </button>
           )}
         </div>
         <Boundary
@@ -228,20 +154,20 @@ export function HistoryScreen({ onBack }: HistoryScreenProps) {
         </div>
         <p className="rp-sub muted">{syncNote(user)}</p>
 
-        {local.status === 'error' && (
+        {localStatus === 'error' && (
           <div className="rp-banner" role="alert">
             <p>The sessions saved in this browser could not be read. Synced scores are still shown.</p>
-            <button type="button" className="btn" onClick={loadLocal}>Try again</button>
+            <button type="button" className="btn" onClick={reloadLocal}>Try again</button>
           </div>
         )}
         {loading && <p className="muted" role="status">Loading your sessions…</p>}
 
-        {empty && local.status !== 'error' && (
+        {empty && localStatus !== 'error' && (
           <div className="hs-empty">
             <h3>No sessions yet</h3>
             <p className="muted">
               Finish an interview and its report shows up here, with your scores over time.
-              {summaries === null && ' Still checking for synced scores…'}
+              {!syncedLoaded && ' Still checking for synced scores…'}
             </p>
             <button type="button" className="btn primary" onClick={onBack}>Start practicing</button>
           </div>
@@ -276,12 +202,12 @@ export function HistoryScreen({ onBack }: HistoryScreenProps) {
                     {entry.record && entry.source === 'local' && <span className="badge plain" title="Made on this device by fixed rules">Short report</span>}
                   </span>
                   <span className="hs-acts">
-                    {entry.record && (
+                    {canDelete && (
                       <button
                         type="button"
                         className="btn ghost hs-danger"
                         onClick={() => askDelete(entry)}
-                        aria-label={`Delete ${entry.problemTitle}, ${formatDateTime(entry.startedAt)}`}
+                        aria-label={`Delete ${entry.record ? '' : 'the synced scores of '}${entry.problemTitle}, ${formatDateTime(entry.startedAt)}`}
                       >
                         Delete
                       </button>
@@ -309,13 +235,21 @@ export function HistoryScreen({ onBack }: HistoryScreenProps) {
       </main>
       {toDelete && (
         <Dialog labelledBy="hs-delete-title" describedBy="hs-delete-desc" onEscape={cancelDelete}>
-          <h2 id="hs-delete-title">Delete this session from this device?</h2>
+          <h2 id="hs-delete-title">{toDelete.record ? 'Delete this session?' : 'Delete these synced scores?'}</h2>
           <p id="hs-delete-desc">
-            {toDelete.problemTitle}, {formatDateTime(toDelete.startedAt)}. Its transcript, code and report are
-            removed from this browser and cannot be recovered.
-            {toDelete.synced && ' The scores that were synced stay in your history.'}
+            {toDelete.problemTitle}, {formatDateTime(toDelete.startedAt)}.{' '}
+            {toDelete.record
+              ? 'Its transcript, code and report are removed from this browser and cannot be recovered.'
+              : 'Only its scores are in your synced history; they are removed from it and cannot be recovered. '
+                + 'A full copy of the session on another device is not touched.'}
+            {toDelete.record && user && ' Any scores synced for it are deleted too.'}
           </p>
-          {deleteError && <p className="rp-warn" role="alert">The session could not be deleted. Try again.</p>}
+          {deleteError === 'local' && <p className="rp-warn" role="alert">The session could not be deleted. Try again.</p>}
+          {deleteError === 'synced' && (
+            <p className="rp-warn" role="alert">
+              The session was removed from this browser, but its synced scores could not be deleted. Try again.
+            </p>
+          )}
           <div className="rp-choices">
             <button type="button" className="btn hs-danger" aria-disabled={deleting} onClick={confirmDelete}>
               {deleting ? 'Deleting…' : 'Delete'}

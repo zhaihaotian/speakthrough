@@ -11,7 +11,7 @@ import { onTick, syncClock } from './tick';
 import { newTurn, say } from './turn';
 import type { Turn } from './turn';
 import { answerQuestion, onUtterance } from './utterance';
-import { onEndPressed, onFollowUpAsked } from './wrap';
+import { doneWithFollowUp, onEndPressed, onFollowUpAsked } from './wrap';
 
 export interface EngineHooks {
   /**
@@ -26,6 +26,15 @@ const QUESTIONS: ReadonlySet<InterviewerMove> = new Set<InterviewerMove>([
   'askApproachFirst', 'askComplexity', 'challengeComplexity', 'pushOptimize', 'askWalkthrough', 'checkIn',
   'hint', 'scopeCut', 'askFailingInput', 'pointAtBug', 'askOtherCases', 'selfAssess', 'wrapUp',
 ]);
+
+/**
+ * When the candidate did what the event reports. Only an utterance can be older than its event:
+ * it was heard, then waited its turn. A missing or impossible `heardAt` is the event time.
+ */
+function heardAt(event: PolicyEvent | null | undefined, at: number): number {
+  if (event?.kind !== 'utterance' || !Number.isFinite(event.heardAt)) return at;
+  return Math.min(event.heardAt, at);
+}
 
 function handle(s: State, t: Turn, event: PolicyEvent): void {
   switch (event.kind) {
@@ -48,13 +57,14 @@ function handle(s: State, t: Turn, event: PolicyEvent): void {
       onRun(s, t);
       return;
     case 'doneButton':
-      onDone(s, t, false);
+      if (s.phase === 'followUp') doneWithFollowUp(s, t);
+      else onDone(s, t, false);
       return;
     case 'judged':
-      if (event.result && typeof event.result === 'object') onJudged(s, t, event.result);
+      onJudged(s, t, event.version, event.result);
       return;
     case 'reviewed':
-      onReviewed(s, t, event.review);
+      onReviewed(s, t, event.version, event.review);
       return;
     case 'followUpAsked':
       onFollowUpAsked(s, t, event.index);
@@ -74,9 +84,8 @@ export function createEngine(init: PolicyInit, hooks: EngineHooks = {}): Policy 
   return {
     dispatch(event) {
       // Event times never run backwards, whatever the caller's clock does.
-      const stamped = Number.isFinite(event?.at);
-      const at = stamped ? Math.max(event.at, s.now) : s.now;
-      const t = newTurn(at, stamped ? event.at : at);
+      const at = Number.isFinite(event?.at) ? Math.max(event.at, s.now) : s.now;
+      const t = newTurn(at, heardAt(event, at));
       // Before start and after finish nothing counts, not even for the clock.
       if (!event || s.ended || (!s.started && event.kind !== 'start')) return t.out;
       s.now = at;

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Problem } from '@/contracts';
 import { DISPOSED_MESSAGE } from './client';
 import { TEST_LIMITS, TINY_PROBLEM, createRig, scripted, settle } from './fixtures/fakes';
-import { RunnerError, runnerLoadError } from './index';
+import { RunnerError } from './index';
 
 describe('loading', () => {
   const rejections: unknown[] = [];
@@ -35,7 +35,7 @@ describe('loading', () => {
     expect(rig.workers).toHaveLength(1);
     expect(rig.ops()).toEqual(['init']);
     expect(rig.clock.pending()).toBe(0);
-    expect(rig.runner.loadError).toBeNull();
+    expect(rig.runner.lastError).toBeNull();
   });
 
   it('reports a failed load as error, keeps the message, and tries again on the next call', async () => {
@@ -49,8 +49,7 @@ describe('loading', () => {
 
     await expect(rig.runner.preload()).rejects.toThrow('Python could not load: Failed to fetch pyodide.mjs');
     expect(rig.runner.status).toBe('error');
-    expect(rig.runner.loadError).toBe('Python could not load: Failed to fetch pyodide.mjs');
-    expect(runnerLoadError(rig.runner)).toBe(rig.runner.loadError);
+    expect(rig.runner.lastError).toBe('Python could not load: Failed to fetch pyodide.mjs');
     expect(rig.workers[0]?.terminated).toBe(true);
 
     const result = await rig.runner.run('code', TINY_PROBLEM, []);
@@ -58,7 +57,7 @@ describe('loading', () => {
     expect(result.cases).toHaveLength(2);
     expect(rig.workers).toHaveLength(2);
     expect(rig.runner.status).toBe('ready');
-    expect(rig.runner.loadError).toBeNull();
+    expect(rig.runner.lastError).toBeNull();
     expect(rig.statuses).toEqual(['idle', 'loading', 'error', 'loading', 'running', 'ready']);
   });
 
@@ -90,7 +89,7 @@ describe('loading', () => {
     const rig = createRig(scripted(), () => { throw new Error('Web Workers are not available in this browser.'); });
     await expect(rig.runner.preload()).rejects.toThrow('The Python worker could not start');
     expect(rig.runner.status).toBe('error');
-    expect(rig.runner.loadError).toContain('Web Workers are not available');
+    expect(rig.runner.lastError).toContain('Web Workers are not available');
   });
 
   it('reports a worker that dies while loading', async () => {
@@ -165,11 +164,11 @@ describe('queue and status', () => {
 
   it('rejects a job that fails unexpectedly and keeps the queue moving', async () => {
     const rig = createRig();
-    const broken = { ...TINY_PROBLEM, hidden: undefined } as unknown as Problem;
-    const judged = rig.runner.judge('code', broken);
+    const broken = { ...TINY_PROBLEM, examples: undefined } as unknown as Problem;
+    const failed = rig.runner.run('code', broken, []);
     const after = rig.runner.run('code', TINY_PROBLEM, []);
-    await expect(judged).rejects.toBeInstanceOf(RunnerError);
-    await expect(judged).rejects.toThrow(/^The code runner failed: /);
+    await expect(failed).rejects.toBeInstanceOf(RunnerError);
+    await expect(failed).rejects.toThrow(/^The code runner failed: /);
     expect((await after).cases).toHaveLength(2);
     expect(rig.runner.status).toBe('ready');
   });
@@ -185,6 +184,60 @@ describe('queue and status', () => {
     rig.worker().release();
     await first;
     expect((await second).cases.map((item) => item.input)).toEqual(['"ab"', '"zz"', '"one"']);
+  });
+
+  it('lets every listener hear every status in the order it happened, even when one of them calls back into the runner', async () => {
+    let attempts = 0;
+    const rig = createRig(scripted({ init: () => { attempts += 1; return attempts === 1 ? { error: 'offline', crashed: true } : 'hold'; } }));
+    // Registered first: retries as soon as it hears 'error', while the others have not heard it yet.
+    rig.runner.onStatus((status) => { if (status === 'error') void rig.runner.preload(); });
+    const heard: string[] = [];
+    rig.runner.onStatus((status) => heard.push(status));
+
+    await expect(rig.runner.preload()).rejects.toThrow('Python could not load: offline');
+    expect(rig.runner.status).toBe('loading');
+    expect(heard).toEqual(['loading', 'error', 'loading']);
+    rig.worker().release();
+    await settle();
+    expect(heard).toEqual(['loading', 'error', 'loading', 'ready']);
+  });
+
+  it('gives the reason in lastError exactly while the status is error', async () => {
+    let online = true;
+    const rig = createRig(scripted({
+      init: () => (online ? undefined : { error: 'offline', crashed: true }),
+      runCase: (payload) => (payload.input === '"ab"' ? 'hang' : undefined),
+    }));
+    const seen: Array<[string, string | null]> = [];
+    rig.runner.onStatus((status) => seen.push([status, rig.runner.lastError]));
+    expect(rig.runner.lastError).toBeNull();
+
+    await rig.runner.preload();
+    online = false;
+    const job = rig.runner.run('code', TINY_PROBLEM, []);
+    await settle();
+    rig.clock.advance(TEST_LIMITS.caseTimeoutMs);
+    await job;
+    expect(rig.runner.lastError).toBe('Python could not load: offline');
+    online = true;
+    await rig.runner.preload();
+
+    expect(seen).toEqual([
+      ['loading', null],
+      ['ready', null],
+      ['running', null],
+      ['error', 'Python could not load: offline'],
+      ['loading', null],
+      ['ready', null],
+    ]);
+  });
+
+  it('adds that the device is offline to the reason when it knows', async () => {
+    const rig = createRig(scripted({ init: () => ({ error: 'Failed to fetch dynamically imported module', crashed: true }) }), undefined, { online: () => false });
+    await expect(rig.runner.preload()).rejects.toThrow('Python could not load');
+    expect(rig.runner.lastError).toBe(
+      'Python could not load: Failed to fetch dynamically imported module. This device is offline: connect to the internet, then try again.',
+    );
   });
 
   it('stops notifying after unsubscribe', async () => {

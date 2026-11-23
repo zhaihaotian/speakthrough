@@ -7,6 +7,7 @@ import type {
   UtteranceInfo,
 } from '@/contracts';
 import { UTTERANCE_CATEGORIES } from '@/contracts';
+import { isMostlyChinese } from './coach';
 import type { Coach } from './coach';
 import type { SessionCore } from './core';
 import type { Effects } from './effects';
@@ -117,6 +118,10 @@ export function createPipeline(args: {
       return;
     }
 
+    // Only now is it known what kind of line this was: the coach looks at explanations, not at
+    // questions or requests. It works on its own time and never holds the interviewer up.
+    coach.consider(line, out);
+
     const approach = out.category === 'approach' || out.also.includes('approach') ? await matchApproach(line) : null;
     if (!core.live()) return;
     const info: UtteranceInfo = {
@@ -128,7 +133,10 @@ export function createPipeline(args: {
       space: out.space,
       edgeIds: out.edgeIds,
     };
-    await dispatch({ kind: 'utterance', at: core.eventAt(), info }, prompted(line.id, line.text));
+    // `heardAt` is when the candidate said it (the transcript line's time); `at` is now, which is
+    // later whenever the queue or the classifier took a while.
+    const at = core.eventAt();
+    await dispatch({ kind: 'utterance', at, heardAt: Math.min(line.t, at), info }, prompted(line.id, line.text));
   }
 
   return {
@@ -137,9 +145,14 @@ export function createPipeline(args: {
     utterance(raw, typed) {
       const text = raw.trim();
       if (text === '' || !core.live()) return;
+      if (isMostlyChinese(text)) {
+        // Chinese in the message box is a request for English help, not something for the
+        // interviewer: it stays with the coach, and out of the transcript, the policy and the models.
+        coach.zhText(text).catch((err: unknown) => { console.warn('[session] English help failed', err); });
+        return;
+      }
       // The line shows at once; what it was taken as (the tag) follows when classification is done.
       const line = core.addLine({ who: 'you', text, typed });
-      coach.consider(line);
       void queue.push(() => handle(line));
     },
     ask(lineId) {

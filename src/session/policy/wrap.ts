@@ -7,7 +7,7 @@ import {
 } from '../lines';
 import type { SelfAssessReason } from '../lines';
 import { recordFollowUp } from './checks';
-import { AFTER_ACK_SEC, FOLLOW_UP_MAX, WRAP_SOON_SEC, left, setPending, timeAllows } from './state';
+import { AFTER_ACK_SEC, FOLLOW_UP_MAX, WRAP_SOON_SEC, heardAfter, left, setPending, timeAllows } from './state';
 import type { State } from './state';
 import { ask, effect, say } from './turn';
 import type { Turn } from './turn';
@@ -33,6 +33,7 @@ export function offerFollowUp(s: State, t: Turn, leadIn: string): boolean {
   s.judge.result = null;
   s.followUps.offered += 1;
   s.followUps.current = null;
+  s.followUps.talked = 0;
   s.followUps.nextAt = null;
   // Nothing is pending until the controller reports the question as spoken (followUpAsked): what
   // the candidate says before that cannot be an answer to it.
@@ -67,6 +68,7 @@ export function onFollowUpAsked(s: State, t: Turn, index: number): void {
   if (s.phase !== 'followUp' || !s.followUps.awaitingAsk) return;
   s.followUps.awaitingAsk = false;
   s.followUps.current = index;
+  s.followUps.talked = 0;
   // The question itself has just been spoken: the wait for an answer starts now.
   s.lastLineAt = t.at;
   setPending(s, 'followUp', t.at);
@@ -76,6 +78,15 @@ export function onFollowUpAsked(s: State, t: Turn, index: number): void {
 export function answerFollowUp(s: State, t: Turn): void {
   recordFollowUp(s, t);
   closeFollowUp(s, t, ackFollowUpLine(), 'ackFollowUp');
+}
+
+/**
+ * The "I'm done" button while a follow-up is waiting is the same as saying it: that was their
+ * answer. A press before the question could be heard is ignored, and the hidden tests are not run
+ * again either way: they are about the solution, not about the variant.
+ */
+export function doneWithFollowUp(s: State, t: Turn): void {
+  if (s.pending === 'followUp' && heardAfter(t.heard, s.pendingAt)) answerFollowUp(s, t);
 }
 
 /** The candidate has no answer: leave it, uncovered, and move on. */

@@ -63,11 +63,19 @@ export interface StorePort {
   setSummary(uid: string, id: string, data: Record<string, unknown>): Promise<void>;
   /** Newest first. 'cache' reads only what is already on this device. */
   listSummaries(uid: string, max: number, source: 'default' | 'cache'): Promise<StoredDoc[]>;
+  /** Deletes users/{uid}/sessions/{id}; deleting a missing document is not an error. Settles when the server has it. */
+  deleteSummary(uid: string, id: string): Promise<void>;
 }
 
 export interface FirebasePort {
   startApp(config: FirebaseWebConfig): void;
   startAppCheck(setup: AppCheckSetup): void;
+  /**
+   * Asks App Check for a fresh limited-use token, the kind every cloud AI call needs: one request
+   * to the App Check service and none to a model. Resolves when a token was issued, rejects when
+   * not (it may also never settle: the caller sets the time limit). The token stays in the adapter.
+   */
+  issueAppCheckToken(): Promise<void>;
   /** Returns the firebase/ai `AI` instance. */
   startAi(): unknown;
   remoteConfig: RemoteConfigPort;

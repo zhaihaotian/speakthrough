@@ -217,4 +217,22 @@ describe('usePolling', () => {
       vi.useRealTimers();
     }
   });
+
+  it('keeps ticking after a tick that throws before it returns a promise', async () => {
+    vi.useFakeTimers();
+    try {
+      let calls = 0;
+      const tick = (): Promise<unknown> => {
+        calls += 1;
+        if (calls === 1) throw new Error('thrown synchronously');
+        return Promise.resolve();
+      };
+      const { unmount } = render(<Poller active tick={tick} />);
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(calls).toBe(3);
+      unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

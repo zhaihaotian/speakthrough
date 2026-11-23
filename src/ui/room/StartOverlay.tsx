@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import type { SessionView } from '@/contracts';
-import { errorText, modelLine, privacyLine } from './format';
+import { errorText, headphonesLine, micStartLine, modelLine, privacyLine } from './format';
+import type { MicPermission } from './format';
 
 export interface StartOverlayProps {
   view: SessionView;
+  /** What the browser says about the microphone permission, for the "Getting ready…" list. */
+  permission: MicPermission;
   /** `actions.start`. Called straight from the click: the microphone and audio need that gesture. */
   onStart(): Promise<void>;
 }
@@ -14,18 +17,11 @@ function pythonLine(runner: SessionView['runner']): string {
   return 'Loading Python…';
 }
 
-function micLine(mic: SessionView['mic']): string {
-  if (mic === 'denied') return 'Microphone blocked: you can type your answers instead';
-  if (mic === 'unsupported') return 'No speech recognition in this browser: you can type your answers instead';
-  if (mic === 'off' || mic === 'muted') return 'Waiting for the microphone…';
-  return 'Microphone is on';
-}
-
 /**
  * Shown over the room until the interview is live. One click starts the microphone, the audio and
  * the clock. Leaving is the app bar's job (the overlay does not cover it), so there is one button here.
  */
-export function StartOverlay({ view, onStart }: StartOverlayProps) {
+export function StartOverlay({ view, permission, onStart }: StartOverlayProps) {
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const mounted = useRef(true);
@@ -64,7 +60,7 @@ export function StartOverlay({ view, onStart }: StartOverlayProps) {
           <div role="status">
             <progress aria-label="Getting the interview ready" />
             <ul className="startsteps">
-              <li>{micLine(view.mic)}</li>
+              <li>{micStartLine(view.mic, permission)}</li>
               <li>{pythonLine(view.runner)}</li>
               <li>{modelLine(view.onDevice, view.cloudMode)}</li>
             </ul>
@@ -79,9 +75,7 @@ export function StartOverlay({ view, onStart }: StartOverlayProps) {
         {error !== null && (
           <p className="starterror" role="alert">Could not start: {error}. You can try again.</p>
         )}
-        <p className="startnote">
-          <b>Headphones:</b> use them if you can, so the microphone does not pick up the interviewer's voice.
-        </p>
+        <p className="startnote"><b>Headphones:</b> {headphonesLine(view.headphones)}</p>
         <p className="startnote"><b>Privacy:</b> {privacyLine(view.cloudMode, view.speechLocal)}</p>
       </div>
     </section>

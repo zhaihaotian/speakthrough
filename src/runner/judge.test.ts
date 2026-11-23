@@ -229,6 +229,16 @@ describe('judge', () => {
     expect(result.shortestFail).toBeNull();
   });
 
+  it('refuses to judge a problem that has no tests, instead of reporting that everything passed', async () => {
+    const rig = createRig();
+    const judged = rig.runner.judge('code', withTests([]));
+    await expect(judged).rejects.toBeInstanceOf(RunnerError);
+    await expect(judged).rejects.toThrow('The hidden tests could not run: this problem has no tests.');
+    // Nothing was sent to Python, and the runner is fine afterwards.
+    expect(rig.workers).toHaveLength(0);
+    expect((await rig.runner.judge('code', TINY_PROBLEM)).allPassed).toBe(true);
+  });
+
   it('rejects, rather than blaming the code, when the reference solution does not load', async () => {
     const rig = createRig(scripted({
       prepare: () => ({ result: { fatal: 'Reference solution failed to load: SyntaxError on line 2: invalid syntax', stdout: '' } }),
@@ -303,11 +313,26 @@ describe('validate', () => {
     });
   });
 
-  it('rejects a problem without tests or without a reference before starting Python', async () => {
+  it('answers a problem without tests or without a reference with a message Setup can show, before starting Python', async () => {
     const rig = createRig();
-    expect(await rig.runner.validate(withTests([]))).toEqual({ ok: false, badTests: [], error: 'The problem has no tests.' });
+    expect(await rig.runner.validate(withTests([]))).toEqual({
+      ok: false, badTests: [], error: 'This problem has no tests, so a solution cannot be checked. Choose another problem or create this one again.',
+    });
     const noReference = { ...TINY_PROBLEM, hidden: { ...TINY_PROBLEM.hidden, referenceSolution: '  ' } };
-    expect(await rig.runner.validate(noReference)).toEqual({ ok: false, badTests: [], error: 'The problem has no reference solution.' });
+    expect(await rig.runner.validate(noReference)).toEqual({
+      ok: false, badTests: [], error: 'This problem has no reference solution, so its tests cannot be checked. Choose another problem or create this one again.',
+    });
+    expect(rig.workers).toHaveLength(0);
+  });
+
+  it('treats problem data that is not even shaped like a problem the same way, without failing', async () => {
+    const rig = createRig();
+    const noList = { ...TINY_PROBLEM, hidden: { ...TINY_PROBLEM.hidden, tests: undefined } } as unknown as Problem;
+    expect((await rig.runner.validate(noList)).error).toContain('This problem has no tests');
+    const noNotes = { ...TINY_PROBLEM, hidden: undefined } as unknown as Problem;
+    expect((await rig.runner.validate(noNotes)).error).toContain('This problem has no tests');
+    const noSolution = { ...TINY_PROBLEM, hidden: { ...TINY_PROBLEM.hidden, referenceSolution: undefined } } as unknown as Problem;
+    expect((await rig.runner.validate(noSolution)).error).toContain('This problem has no reference solution');
     expect(rig.workers).toHaveLength(0);
   });
 

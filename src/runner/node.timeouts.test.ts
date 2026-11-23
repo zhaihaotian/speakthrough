@@ -32,7 +32,7 @@ describe.concurrent('node runner when code does not come back', () => {
     expect(large).toMatchObject({ kind: 'large', ok: true, tooSlow: true, got: null, error: null, expected: '4000', ms: LARGE_MS });
     expect(large?.refMs).toBeGreaterThan(0);
     expect(result.tests.filter((test) => test.kind !== 'large').every((test) => test.ok)).toBe(true);
-    expect(result).toMatchObject({ passed: 12, total: 12, allPassed: true, tooSlow: true, shortestFail: null });
+    expect(result).toMatchObject({ passed: 13, total: 13, allPassed: true, tooSlow: true, shortestFail: null });
   }));
 
   it('reports an endless loop on one ordinary test as a timeout and carries on', () => withRunner(async (runner) => {
@@ -43,7 +43,7 @@ describe.concurrent('node runner when code does not come back', () => {
     expect(result.fatal).toBeNull();
     expect(result.tests[abbaIndex]).toMatchObject({ ok: false, got: null, expected: '2', error: 'Timed out after 1.2 s', ms: CASE_MS });
     expect(result.tests[abbaIndex]?.label).toContain('abba');
-    expect(result.passed).toBe(11);
+    expect(result.passed).toBe(12);
     expect(result.allPassed).toBe(false);
     expect(result.tooSlow).toBe(false);
     expect(result.shortestFail?.index).toBe(abbaIndex);
@@ -54,7 +54,7 @@ describe.concurrent('node runner when code does not come back', () => {
 
     // The runner still works afterwards.
     const after = await runner.run(CODE_FULL, problem, ['"abba"']);
-    expect(after.cases.map((item) => item.output)).toEqual(['5', '1', '2']);
+    expect(after.cases.map((item) => item.output)).toEqual(['4', '1', '2']);
   }));
 
   it('stops a Run after two timeouts, marks the rest as not run, and still works afterwards', () => withRunner(async (runner) => {
@@ -68,10 +68,10 @@ describe.concurrent('node runner when code does not come back', () => {
       'Not run: two cases did not finish, so the rest were skipped.',
     ]);
     expect(result.cases.map((item) => item.ok)).toEqual([false, false, null, null]);
-    expect(result.cases.map((item) => item.input)).toEqual(['"abcbdea"', '"zzzz"', '"a"', '"b"']);
+    expect(result.cases.map((item) => item.input)).toEqual(['"abcbde"', '"zzzz"', '"a"', '"b"']);
 
     const after = await runner.judge(CODE_FULL, problem);
-    expect(after).toMatchObject({ passed: 12, allPassed: true, tooSlow: false });
+    expect(after).toMatchObject({ passed: 13, allPassed: true, tooSlow: false });
   }));
 
   it('reports code that never finishes loading', () => withRunner(async (runner) => {

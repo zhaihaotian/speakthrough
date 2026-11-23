@@ -41,11 +41,11 @@ describe('node runner with default limits', () => {
     expect(runner.status).toBe('ready');
   });
 
-  it('judges the full solution: 12 of 12, not too slow', async () => {
+  it('judges the full solution: 13 of 13, not too slow', async () => {
     const result = await runner.judge(CODE_FULL, problem);
     expect(result.fatal).toBeNull();
-    expect(result.total).toBe(12);
-    expect(result.passed).toBe(12);
+    expect(result.total).toBe(13);
+    expect(result.passed).toBe(13);
     expect(result.allPassed).toBe(true);
     expect(result.tooSlow).toBe(false);
     expect(result.shortestFail).toBeNull();
@@ -65,10 +65,12 @@ describe('node runner with default limits', () => {
     const result = await runner.judge(CODE_BUGGY, problem);
     expect(result.fatal).toBeNull();
     expect(result.allPassed).toBe(false);
-    expect(result.passed).toBeLessThan(result.total);
+    expect(result).toMatchObject({ passed: 9, total: 13 });
+    // Labels show strings the way the problem's examples do: in double quotes.
+    expect(result.tests.filter((test) => !test.ok).map((test) => test.label)).toEqual(['"abba"', '"a b c a"', '"abcbdea"', '"tmmzuxt"']);
     expect(result.shortestFail).not.toBeNull();
     expect(result.shortestFail?.index).toBe(abbaIndex);
-    expect(result.shortestFail?.label).toContain('abba');
+    expect(result.shortestFail?.label).toBe('"abba"');
     expect(result.shortestFail?.expected).toBe('2');
     expect(result.shortestFail?.got).toBe('3');
     expect(result.shortestFail?.edgeId).toBe('left-backwards');
@@ -102,7 +104,7 @@ describe('node runner with default limits', () => {
     expect(large?.ms).toBeGreaterThanOrEqual(RUNNER_LIMITS.slowMinMs);
     expect(large?.ms).toBeGreaterThan(RUNNER_LIMITS.slowFactor * (large?.refMs ?? Infinity));
     expect(result.allPassed).toBe(true);
-    expect(result.passed).toBe(12);
+    expect(result.passed).toBe(13);
     expect(result.tooSlow).toBe(true);
     expect(result.shortestFail).toBeNull();
   });
@@ -110,7 +112,7 @@ describe('node runner with default limits', () => {
   it('reports a syntax error as fatal with its line number', async () => {
     const judged = await runner.judge(CODE_SYNTAX_ERROR, problem);
     expect(judged.fatal).toMatch(/^SyntaxError on line 3\b/);
-    expect(judged).toMatchObject({ passed: 0, total: 12, allPassed: false, tests: [], shortestFail: null });
+    expect(judged).toMatchObject({ passed: 0, total: 13, allPassed: false, tests: [], shortestFail: null });
     const ran = await runner.run(CODE_SYNTAX_ERROR, problem, ['""']);
     expect(ran.fatal).toMatch(/^SyntaxError on line 3\b/);
     expect(ran.cases).toEqual([]);
@@ -137,7 +139,7 @@ describe('node runner with default limits', () => {
     expect(result.fatal).toBeNull();
     expect(result.timedOut).toBe(false);
     expect(result.cases).toHaveLength(5);
-    expect(result.cases[0]).toMatchObject({ input: '"abcbdea"', output: '5', expected: '5', ok: true, custom: false, error: null });
+    expect(result.cases[0]).toMatchObject({ input: '"abcbde"', output: '4', expected: '4', ok: true, custom: false, error: null });
     expect(result.cases[1]).toMatchObject({ input: '"zzzz"', output: '1', expected: '1', ok: true, custom: false, error: null });
     expect(result.cases[2]).toMatchObject({ input: '""', output: '0', expected: null, ok: null, custom: true, error: null });
     expect(result.cases[3]).toMatchObject({ input: 's = "abcabc"', output: '3', expected: null, ok: null, custom: true, error: null });
@@ -147,10 +149,15 @@ describe('node runner with default limits', () => {
   });
 
   it('shows a failing example as not ok, with what came back', async () => {
+    const result = await runner.run(CODE_PARTIAL, problem, []);
+    expect(result.fatal).toBeNull();
+    expect(result.cases[0]).toMatchObject({ input: '"abcbde"', output: '6', expected: '4', ok: false, error: null });
+    expect(result.cases[1]).toMatchObject({ input: '"zzzz"', output: '4', expected: '1', ok: false, error: null });
+  });
+
+  it('lets the walkthrough bug through Run: both visible examples pass, only the hidden tests catch it', async () => {
     const result = await runner.run(CODE_BUGGY, problem, []);
-    // The walkthrough's buggy version already breaks the first visible example.
-    expect(result.cases[0]).toMatchObject({ input: '"abcbdea"', output: '6', expected: '5', ok: false });
-    expect(result.cases[1]).toMatchObject({ ok: true });
+    expect(result.cases.map((item) => [item.input, item.output, item.ok])).toEqual([['"abcbde"', '4', true], ['"zzzz"', '1', true]]);
   });
 
   it('rejects a custom input with the wrong number of arguments', async () => {
@@ -162,7 +169,7 @@ describe('node runner with default limits', () => {
   it('captures stdout per case and puts load-time prints into the first case', async () => {
     const result = await runner.run(CODE_PRINTS, problem, ['"x"']);
     expect(result.cases.map((item) => item.stdout)).toEqual([
-      'loading\ncalled with \'abcbdea\'\n',
+      'loading\ncalled with \'abcbde\'\n',
       'called with \'zzzz\'\n',
       'called with \'x\'\n',
     ]);
@@ -210,7 +217,7 @@ describe('node runner with default limits', () => {
       runner.run(CODE_FULL, problem, []).then((result) => { order.push('run'); return result.cases.length; }),
       runner.validate(problem).then((result) => { order.push('validate'); return result.ok; }),
     ];
-    expect(await Promise.all(jobs)).toEqual([12, 2, true]);
+    expect(await Promise.all(jobs)).toEqual([13, 2, true]);
     expect(order).toEqual(['judge', 'run', 'validate']);
   });
 });

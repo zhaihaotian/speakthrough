@@ -122,6 +122,7 @@ export class FakeAi implements AiClient {
 
 export class FakeRunner implements CodeRunner {
   status: RunnerStatus = 'ready';
+  lastError: string | null = null;
   readonly runs: { code: string; customInputs: string[] }[] = [];
   readonly judged: string[] = [];
   readonly log: string[] = [];
@@ -187,9 +188,11 @@ export class FakeMeter implements Meter {
     this.records.push(call);
     const key = call.source === 'on_device' ? 'onDevice' : call.source;
     const task = this.current.byTask[call.task] ?? { onDevice: 0, cloud: 0, rule: 0 };
+    // As the real meter: the voice is counted apart from cloud inference, but still listed by task.
+    const total = call.task === 'speak' ? 'voice' : key;
     this.current = {
       ...this.current,
-      [key]: this.current[key] + 1,
+      [total]: this.current[total] + 1,
       byTask: { ...this.current.byTask, [call.task]: { ...task, [key]: task[key] + 1 } },
     };
     this.notify();

@@ -38,15 +38,16 @@ export function createMic(core: SessionCore, voice: Voice, onUtterance: (text: s
     for (const off of unsubs.splice(0)) off();
   }
 
+  // One row per way of recognising speech, written when the recogniser really listens that way.
+  // A restart (the mic button after a refusal) can come back in the other mode: then both
+  // happened, and both are logged.
   function noteSpeech(): void {
-    if (memory.speech !== 'none' || deps.speech.state !== 'listening') return;
-    if (deps.speech.local) {
-      memory.speech = 'device';
-      core.privacy('device', 'Speech → text', 'your voice (recognised on this computer)');
-    } else {
-      memory.speech = 'browser-cloud';
-      core.privacy('cloud', 'Speech → text', "your voice (your browser's online speech service)");
-    }
+    if (deps.speech.state !== 'listening') return;
+    const mode = deps.speech.local ? 'device' : 'browser-cloud';
+    if (memory.speech === mode || memory.speech === 'mixed') return;
+    memory.speech = memory.speech === 'none' ? mode : 'mixed';
+    if (mode === 'device') core.privacy('device', 'Speech → text', 'your voice (recognised on this computer)');
+    else core.privacy('cloud', 'Speech → text', "your voice (your browser's online speech service)");
   }
 
   function listen(): void {
@@ -85,7 +86,9 @@ export function createMic(core: SessionCore, voice: Voice, onUtterance: (text: s
   function toggle(): void {
     if (!core.live()) return;
     const state = deps.speech.state;
-    if (state === 'unsupported') return;
+    // 'starting': the permission prompt is still open. A click on the pill must not count as
+    // "mute", or the microphone would stay silent once the candidate allows it.
+    if (state === 'unsupported' || state === 'starting') return;
     if (state === 'denied' || state === 'error' || state === 'off') {
       // The permission may have been fixed in the browser since; this click may ask again.
       // Not while the interviewer is speaking or Chinese help is held: a fresh start would

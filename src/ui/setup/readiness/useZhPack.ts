@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ZhHelp, ZhHelpAvailability } from '@/contracts';
+import { withDeadline } from '@/ui/components/deadline';
 import { errorText } from '@/ui/components/errorText';
 import { useMountedRef, usePolling } from '@/ui/components/hooks';
 
@@ -20,6 +21,9 @@ export interface ZhPack {
   install(): void;
 }
 
+/** The browser answers this in milliseconds when it answers at all. */
+export const ZH_CHECK_TIMEOUT_MS = 10000;
+
 function toStatus(a: ZhHelpAvailability): ZhStatus {
   if (a.translator === 'unavailable') return 'unavailable';
   if (a.translator === 'available' && a.speech === 'available') return 'ready';
@@ -39,9 +43,10 @@ export function useZhPack(zh: Pick<ZhHelp, 'availability' | 'install'>): ZhPack 
   const check = useCallback(async (): Promise<ZhStatus> => {
     let next: ZhStatus;
     try {
-      next = toStatus(await zh.availability());
+      next = toStatus(await withDeadline(zh.availability(), ZH_CHECK_TIMEOUT_MS, 'The Chinese help check'));
     } catch {
-      // Chinese help is optional: a failed check is the same to the user as "not available here".
+      // Chinese help is optional: a check that failed or never answered is the same to the user
+      // as "not available here".
       next = 'unavailable';
     }
     if (mounted.current) {

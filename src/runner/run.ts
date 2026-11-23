@@ -3,7 +3,7 @@
 import type { Problem, RunCaseResult, RunResult } from '@/contracts';
 import type { Outcome } from './link';
 import type { RunCasePayload } from './protocol';
-import { createSteps, timedOutMessage } from './steps';
+import { crashMessage, createSteps, timedOutMessage } from './steps';
 import type { JobContext } from './steps';
 
 interface CasePlan {
@@ -52,7 +52,7 @@ function toCase(out: Outcome<RunCaseResult>, item: CasePlan): RunCaseResult {
   switch (out.kind) {
     case 'ok': return out.value;
     case 'timeout': return unfinished(item, timedOutMessage(out.limitMs), out.limitMs);
-    case 'crash': return unfinished(item, `Python stopped while running this input: ${out.message}`, 0);
+    case 'crash': return unfinished(item, crashMessage('running this input', out.message), 0);
     case 'error': return unfinished(item, out.message, 0);
     case 'unavailable': return unfinished(item, `Not run: ${out.message}`, 0);
   }

@@ -55,11 +55,54 @@ export function averageScore(values: readonly number[]): number | null {
   return real.reduce((sum, v) => sum + v, 0) / real.length;
 }
 
-/** Share of model calls that ran on this device, 0–1. Rule-only decisions are not model calls. */
+/** Share of model inference calls that ran on this device, 0–1. Rule decisions and voice lines are not in it. */
 export function onDeviceShare(onDevice: number, cloud: number): number | null {
   const total = onDevice + cloud;
   if (!(total > 0)) return null;
   return onDevice / total;
+}
+
+/** The meter's totals as the report shows them: model inference, the voice, and rule decisions, each apart. */
+export interface HybridCounts {
+  onDevice: number;
+  /** Cloud model inference only; never the voice. */
+  cloud: number;
+  /** Interviewer lines read aloud by the cloud voice. */
+  voice: number;
+  rule: number;
+  avgOnDeviceMs: number | null;
+  avgCloudMs: number | null;
+  /** Mean time to first audio. */
+  avgVoiceMs: number | null;
+}
+
+const count = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0);
+const mean = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null);
+
+/**
+ * Reads a meter snapshot, including one saved before the voice was counted apart: those have no
+ * `voice`, and their `cloud` (and its average latency) still contains the spoken lines.
+ */
+export function hybridCounts(hybrid: MeterSnapshot): HybridCounts {
+  const saved: Partial<MeterSnapshot> = hybrid;
+  const base = {
+    onDevice: count(saved.onDevice), rule: count(saved.rule), avgOnDeviceMs: mean(saved.avgOnDeviceMs),
+  };
+  if (typeof saved.voice === 'number') {
+    return {
+      ...base, cloud: count(saved.cloud), voice: count(saved.voice),
+      avgCloudMs: mean(saved.avgCloudMs), avgVoiceMs: mean(saved.avgVoiceMs),
+    };
+  }
+  const spoken = count(saved.byTask?.speak?.cloud);
+  return {
+    ...base,
+    cloud: Math.max(0, count(saved.cloud) - spoken),
+    voice: spoken,
+    // The saved average mixed inference with the voice; it cannot be split after the fact.
+    avgCloudMs: spoken > 0 ? null : mean(saved.avgCloudMs),
+    avgVoiceMs: null,
+  };
 }
 
 export function percent(share: number): string {
@@ -99,14 +142,23 @@ export function styleLabel(style: InterviewerStyle): string {
   return parts.join(' · ');
 }
 
-/** '11 / 12 hidden tests passed · too slow on the large input'. */
+// What the session writes into `firstFail` when no hidden test ran at all (src/session/versions.ts):
+// the code did not load, or the runner itself failed. Neither is "a failing case".
+const DID_NOT_RUN = /^did not run:\s*/i;
+const NOT_TESTED = /^not tested:\s*/i;
+
+/** '13 / 13 hidden tests passed · too slow on the large input'. */
 export function testsLine(v: SolutionVersion): string {
+  const fail = v.firstFail?.trim() ?? '';
+  if (DID_NOT_RUN.test(fail)) {
+    return `The code did not run, so no hidden test was tried · ${fail.replace(DID_NOT_RUN, '')}`;
+  }
   if (!(v.total > 0)) {
-    return v.firstFail ? `The hidden tests could not run · ${v.firstFail}` : 'The hidden tests did not run on this version';
+    return fail ? `The hidden tests could not run · ${fail.replace(NOT_TESTED, '')}` : 'The hidden tests did not run on this version';
   }
   const parts = [`${v.passed} / ${v.total} hidden tests passed`];
   if (v.tooSlow) parts.push('too slow on the large input');
-  if (v.firstFail) parts.push(`first failing case: ${v.firstFail}`);
+  if (fail) parts.push(`first failing case: ${fail}`);
   return parts.join(' · ');
 }
 
@@ -160,14 +212,19 @@ export interface TaskRow {
   rule: number;
 }
 
-/** Per-task counts with at least one call, busiest first. */
+/**
+ * Per-task counts of model inference with at least one call, busiest first. The voice (`speak`)
+ * is left out: it is not inference, and it has its own line.
+ */
 export function taskRows(hybrid: MeterSnapshot): TaskRow[] {
   const rows: TaskRow[] = [];
   for (const task of Object.keys(TASK_LABELS) as TaskName[]) {
-    const counts = hybrid.byTask[task];
+    if (task === 'speak') continue;
+    const counts = hybrid.byTask?.[task];
     if (!counts) continue;
-    if (counts.onDevice + counts.cloud + counts.rule <= 0) continue;
-    rows.push({ task, label: TASK_LABELS[task], ...counts });
+    const row = { task, label: TASK_LABELS[task], onDevice: count(counts.onDevice), cloud: count(counts.cloud), rule: count(counts.rule) };
+    if (row.onDevice + row.cloud + row.rule <= 0) continue;
+    rows.push(row);
   }
   return rows.sort((a, b) => (b.onDevice + b.cloud + b.rule) - (a.onDevice + a.cloud + a.rule));
 }
@@ -175,4 +232,22 @@ export function taskRows(hybrid: MeterSnapshot): TaskRow[] {
 /** ' · avg 0.6s', or '' when there were no calls to average. */
 export function avgSuffix(ms: number | null): string {
   return ms === null || !Number.isFinite(ms) ? '' : ` · avg ${secs(ms)}`;
+}
+
+/** '14 voice lines · avg 0.8s to first audio'. */
+export function voiceText(counts: HybridCounts): string {
+  const avg = avgSuffix(counts.avgVoiceMs);
+  return `${plural(counts.voice, 'voice line')}${avg && `${avg} to first audio`}`;
+}
+
+/** The sentences under the badges: the share over model inference only, then how the voice is counted. */
+export function hybridSentences(counts: HybridCounts): string[] {
+  const share = onDeviceShare(counts.onDevice, counts.cloud);
+  const out = [share !== null
+    ? `${percent(share)} of the AI model calls ran on this device.`
+    : 'No AI model calls were recorded for this session.'];
+  if (counts.voice > 0) {
+    out.push(`A cloud voice read ${counts.voice} of the interviewer's lines aloud; that is counted on its own, not as cloud inference.`);
+  }
+  return out;
 }

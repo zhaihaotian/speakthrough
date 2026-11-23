@@ -6,7 +6,7 @@ import type {
   Checklist, ChecklistRow, CoachTip, DimensionScore, HowToSayEntry, InterviewerStyle, MeterSnapshot,
   Problem, Report, ReportAi, ReportInput, SayItBetter, SolutionVersion, TranscriptLine,
 } from '@/contracts';
-import { nextTimeFor, scoreLocally } from './localScores';
+import { nextTimeFor, scoreLocally, testedVersions } from './localScores';
 
 /** Most rewrites a report lists (SPEC 4.8: the top five). */
 const MAX_SAY_IT_BETTER = 5;
@@ -19,9 +19,12 @@ export interface CloudFacts {
   unansweredReviews: number[];
   /** The approved report request: not made, answered, or attempted without an answer. */
   report: 'none' | 'sent' | 'unanswered';
-  /** 'device' / 'browser-cloud' as the recogniser reported; 'none' when it never listened. */
-  speech: 'device' | 'browser-cloud' | 'none';
-  /** Interviewer lines read aloud by the cloud voice. */
+  /**
+   * 'device' / 'browser-cloud' as the recogniser reported; 'mixed' when it was restarted and both
+   * happened; 'none' when it never listened.
+   */
+  speech: 'device' | 'browser-cloud' | 'mixed' | 'none';
+  /** Interviewer lines the Speaker reported as read aloud by the cloud voice. */
   cloudVoiceLines: number;
 }
 
@@ -121,7 +124,11 @@ export function buildCloudNote(facts: Pick<ReportFacts, 'cloud' | 'meter' | 'pro
     sent.push(`${modeCalls} interviewer and coaching ${modeCalls === 1 ? 'call' : 'calls'} with what you said, typed `
       + 'or wrote, because this computer has no on-device model (cloud mode)');
   }
-  if (cloud.cloudVoiceLines > 0) sent.push("the interviewer's own lines, to be read aloud by a cloud voice");
+  // The meter counts every line the cloud voice was given, including lines fetched ahead of time
+  // and then never played. The voice is not a model call about the candidate: it is listed apart.
+  if (cloud.cloudVoiceLines > 0 || facts.meter.voice > 0) {
+    sent.push("the text of the interviewer's lines, to be read aloud by a cloud voice");
+  }
 
   const sentences: string[] = [
     sent.length > 0
@@ -137,6 +144,9 @@ export function buildCloudNote(facts: Pick<ReportFacts, 'cloud' | 'meter' | 'pro
   } else if (cloud.speech === 'browser-cloud') {
     sentences.push("Your voice was transcribed by your browser's online speech service, because on-device speech "
       + 'recognition is not available here.');
+  } else if (cloud.speech === 'mixed') {
+    sentences.push("Your voice was transcribed on this computer for part of the session and by your browser's online "
+      + 'speech service for the rest.');
   }
   return sentences.join(' ');
 }
@@ -158,15 +168,22 @@ function sayItBetterFromTips(tips: CoachTip[]): SayItBetter[] {
 function localSummary(facts: ReportFacts): string {
   const rows = checklistRows(facts.checklist).filter((row) => row.state !== null);
   const own = rows.filter((row) => row.state?.by === 'candidate').length;
-  const last = facts.versions[facts.versions.length - 1];
+  // A version the runner could not test says nothing; the summary is about the last one it did.
+  const tested = testedVersions(facts.versions);
+  const last = tested[tested.length - 1];
   const first = rows.length === 0
     ? `None of the ${CHECK_ITEMS.length} checklist items were covered.`
     : `You covered ${rows.length} of ${CHECK_ITEMS.length} checklist items, ${own} of them without being asked.`;
-  let second = 'No finished version was tested.';
-  if (last && last.total > 0 && last.passed === last.total) {
-    second = `Your final version passed all ${last.total} hidden tests${last.tooSlow ? ', but was too slow on the large input' : ''}.`;
-  } else if (last && last.total > 0) {
-    second = `Your last version passed ${last.passed} of ${last.total} hidden tests.`;
+  let second = facts.versions.length > 0
+    ? 'The hidden tests could not run in this browser, so no version was tested.'
+    : 'No finished version was tested.';
+  if (last) {
+    const newest = facts.versions[facts.versions.length - 1] === last;
+    const later = newest ? '' : ' A later version could not be tested in this browser.';
+    second = last.passed === last.total
+      ? `${newest ? 'Your final version' : `v${last.version}`} passed all ${last.total} hidden tests`
+        + `${last.tooSlow ? ', but was too slow on the large input' : ''}.${later}`
+      : `${newest ? 'Your last version' : `v${last.version}`} passed ${last.passed} of ${last.total} hidden tests.${later}`;
   }
   return `${first} ${second}`;
 }

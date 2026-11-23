@@ -14,8 +14,10 @@ const REVIEW_B: CodeReview = {
   quality: ['The fix keeps the left edge from moving back.'], praise: 'Good fix.',
 };
 
+// The walkthrough's second version lets the left edge jump backwards. It passes both examples and
+// fails four hidden tests: "abba", "a b c a", "abcbdea" and "tmmzuxt". "abba" is the shortest.
 const ABBA_FAILS: JudgeSummary = {
-  passed: 11, total: 12, allPassed: false, tooSlow: false, error: null,
+  passed: 9, total: 13, allPassed: false, tooSlow: false, error: null,
   shortestFail: { input: '"abba"', expected: '2', got: '3', edgeId: 'left-backwards' },
 };
 
@@ -68,7 +70,7 @@ export const SCENARIO_B: ScenarioStep[] = [
   },
   {
     label: '⑨ 08:11 correct but too slow: asked to do better, not to walk through (they ran the examples)',
-    event: { kind: 'judged', at: 491, result: passed(true) },
+    event: { kind: 'judged', at: 491, version: 1, result: passed(true) },
     expect: {
       move: 'pushOptimize',
       say: "It's correct. With up to 100,000 characters, how long would this take? Can you do better?",
@@ -107,13 +109,14 @@ export const SCENARIO_B: ScenarioStep[] = [
     },
   },
   {
+    // A failed attempt covers nothing: "Passes hidden tests" keeps what v1 earned, and only the
+    // edge case the test caught is noted.
     label: '⑫ 15:31 "abba" fails: the interviewer asks about that input and never says the code is incorrect',
-    event: { kind: 'judged', at: 931, result: ABBA_FAILS },
+    event: { kind: 'judged', at: 931, version: 2, result: ABBA_FAILS },
     expect: {
       move: 'askFailingInput', say: 'Let\'s try one input. What does your code return for "abba"?', effects: [],
-      checks: ['hiddenTests', 'edgeCases'], tag: null, pending: 'failingInput', phase: 'coding',
+      checks: ['edgeCases'], tag: null, pending: 'failingInput', phase: 'coding',
       details: {
-        hiddenTests: 'v2: failed "abba"',
         edgeCases: 'empty string · you asked · every character the same · you raised it · "abba" · caught by a hidden test',
       },
     },
@@ -138,15 +141,15 @@ export const SCENARIO_B: ScenarioStep[] = [
   },
   {
     label: '⑬ 17:31 all pass: only the space complexity is still missing, so only that is asked',
-    event: { kind: 'judged', at: 1051, result: passed() },
+    event: { kind: 'judged', at: 1051, version: 3, result: passed() },
     expect: {
       move: 'askComplexity', say: 'Good. And the space complexity?', effects: ['review'], checks: ['hiddenTests'],
-      tag: null, pending: 'spaceComplexity', details: { hiddenTests: 'v3: 12 / 12' },
+      tag: null, pending: 'spaceComplexity', details: { hiddenTests: 'v3: 13 / 13' },
     },
   },
   {
     label: '⑬ 17:34 the review arrives while the candidate is thinking: the code is a sliding window now',
-    event: { kind: 'reviewed', at: 1054, review: REVIEW_B },
+    event: { kind: 'reviewed', at: 1054, version: 3, review: REVIEW_B },
     expect: {
       move: 'silent', say: null, effects: [], checks: ['approach'], tag: null, pending: 'spaceComplexity',
       details: { approach: 'brute force → sliding window with last-seen indexes · 1 hint' },

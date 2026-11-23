@@ -82,7 +82,7 @@ describe("code: I'm done", () => {
 
     expect(h.runner.judged).toEqual(['def longest_run(s):\n    return 3\n']);
     expect(h.policy.events.find((e) => e.kind === 'judged')).toEqual({
-      kind: 'judged', at: 15,
+      kind: 'judged', at: 15, version: 1,
       result: {
         passed: 11, total: 12, allPassed: false, tooSlow: false, error: null,
         shortestFail: { input: '"abba"', expected: '2', got: '3', edgeId: 'left-backwards' },
@@ -132,7 +132,7 @@ describe("code: I'm done", () => {
     await h.settle();
     // The scripted policy asked for a review anyway; the controller refuses and reports "no review".
     expect(h.ai.tasks()).not.toContain('reviewCode');
-    expect(h.policy.events.at(-1)).toMatchObject({ kind: 'reviewed', review: null });
+    expect(h.policy.events.at(-1)).toMatchObject({ kind: 'reviewed', version: 1, review: null });
     expect(h.view().privacyLog.some((e) => e.where === 'cloud')).toBe(false);
 
     h.actions.setCode('def longest_run(s):\n    return 2\n');
@@ -150,7 +150,7 @@ describe("code: I'm done", () => {
         { id: 'window', name: 'sliding window', time: 'O(n)', space: 'O(k)', tier: 'optimal' },
       ],
     });
-    expect(h.policy.events.at(-1)).toMatchObject({ kind: 'reviewed', review: { optimal: true, approachId: 'window' } });
+    expect(h.policy.events.at(-1)).toMatchObject({ kind: 'reviewed', version: 2, review: { optimal: true, approachId: 'window' } });
     expect(h.view().privacyLog.at(-1)).toMatchObject({ where: 'cloud', what: 'Complexity check', data: 'your code + the problem' });
     expect(h.systemLines().at(-1)).toBe('Your code and the problem were sent to the cloud for a complexity check');
     expect(h.view().version).toBe(2);
@@ -305,14 +305,17 @@ describe("code: I'm done", () => {
     await h.settle();
     expect(h.policy.events.at(-2)).toMatchObject({ kind: 'judged', result: { error: expect.stringContaining('SyntaxError'), allPassed: false } });
 
-    // The runner itself broke: that is not the candidate's code failing, so the policy is not told
-    // "it does not run". The transcript says what happened and the version is kept, untested.
+    // The runner itself broke: that is not the candidate's code failing. The policy is told that
+    // there is no result (null), the transcript says what happened, and the version is kept, untested.
     h.actions.done();
     await h.settle();
-    expect(h.policy.count('judged')).toBe(1);
-    expect(h.policy.kinds().at(-1)).toBe('doneButton');
-    expect(h.systemLines().at(-1)).toBe('The hidden tests could not run in this browser, so this version was saved untested.');
+    expect(h.policy.events.filter((e) => e.kind === 'judged').at(-1)).toEqual({ kind: 'judged', at: 0, version: 2, result: null });
+    expect(h.systemLines().at(-1)).toBe(
+      "The hidden tests could not run in this browser (worker crashed), so v2 was saved untested. You can say “I'm done” again to retry.",
+    );
+    // The scripted policy asks for a review after every judge; without a passing run there is none.
     expect(h.ai.tasks()).not.toContain('reviewCode');
+    expect(h.policy.events.at(-1)).toMatchObject({ kind: 'reviewed', version: 2, review: null });
     expect(h.view()).toMatchObject({ version: 2, judging: false });
 
     h.actions.end();

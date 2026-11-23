@@ -43,6 +43,9 @@ const BIG_O = ['O(n)', 'O(n^2)', 'O(1)', 'O(k)', 'O(n log n)', 'O(min(n, k))'];
 const EDGE_IDS = [...PROBLEM.hidden.edgeCases.map((e) => e.id), 'not-an-edge'];
 // Mostly a few seconds apart, so a 45-minute interview holds a hundred events or more; now and then a long silence.
 const GAPS = [1, 1, 1, 2, 2, 3, 3, 5, 5, 8, 8, 13, 20, 30, 45, 91, 120];
+// How long an utterance waited between being heard and being dispatched: mostly a second or two
+// (the classifier), sometimes much longer (the interviewer was talking), now and then nonsense.
+const LAGS = [0, 0, 0.4, 1, 1, 1.5, 2, 3, 6, 12, -5, Number.NaN];
 
 function randomUtterance(rng: Rng, at: number): PolicyEvent {
   const category = pick(rng, CATEGORY_BAG);
@@ -52,8 +55,10 @@ function randomUtterance(rng: Rng, at: number): PolicyEvent {
   return {
     kind: 'utterance',
     at,
+    heardAt: at - pick(rng, LAGS),
     info: {
-      text: `(${category})`,
+      // Now and then a long sentence, so rules that look at how much was said get exercised.
+      text: chance(rng, 0.2) ? `(${category}) ${'and so on '.repeat(1 + Math.floor(rng() * 12))}`.trim() : `(${category})`,
       category,
       also,
       approach: talksApproach ? pick(rng, APPROACHES) : null,
@@ -64,13 +69,15 @@ function randomUtterance(rng: Rng, at: number): PolicyEvent {
   };
 }
 
-function randomJudge(rng: Rng): JudgeSummary {
+/** null: the runner itself failed, so there is no result for that version. */
+function randomJudge(rng: Rng): JudgeSummary | null {
   const roll = rng();
-  const base = { passed: 12, total: 12, allPassed: true, tooSlow: false, error: null, shortestFail: null };
-  if (roll < 0.1) return { ...base, passed: 0, allPassed: false, error: 'NameError: name "seen" is not defined' };
-  if (roll < 0.33) return { ...base, passed: 11, allPassed: false, shortestFail: { input: '"abba"', expected: '2', got: '3', edgeId: 'left-backwards' } };
-  if (roll < 0.43) return { ...base, passed: 10, allPassed: false, shortestFail: { input: '"dvdf"', expected: '3', got: '2', edgeId: null } };
-  if (roll < 0.48) return { ...base, passed: 9, allPassed: false };
+  const base = { passed: 13, total: 13, allPassed: true, tooSlow: false, error: null, shortestFail: null };
+  if (roll < 0.06) return null;
+  if (roll < 0.14) return { ...base, passed: 0, allPassed: false, error: 'NameError: name "seen" is not defined' };
+  if (roll < 0.34) return { ...base, passed: 9, allPassed: false, shortestFail: { input: '"abba"', expected: '2', got: '3', edgeId: 'left-backwards' } };
+  if (roll < 0.43) return { ...base, passed: 12, allPassed: false, shortestFail: { input: '"dvdf"', expected: '3', got: '2', edgeId: null } };
+  if (roll < 0.48) return { ...base, passed: 10, allPassed: false };
   if (roll < 0.65) return { ...base, tooSlow: true };
   return base;
 }
@@ -94,8 +101,8 @@ function randomEvent(rng: Rng, at: number): PolicyEvent {
   if (roll < 0.965) return { kind: 'ask', at, text: 'what about this?' };
   if (roll < 0.968) return { kind: 'endPressed', at };
   // Things the controller should not send unasked: the policy must shrug them off.
-  if (roll < 0.98) return { kind: 'judged', at, result: randomJudge(rng) };
-  if (roll < 0.99) return { kind: 'reviewed', at, review: randomReview(rng) };
+  if (roll < 0.98) return { kind: 'judged', at, version: 1 + Math.floor(rng() * 5), result: randomJudge(rng) };
+  if (roll < 0.99) return { kind: 'reviewed', at, version: 1 + Math.floor(rng() * 5), review: randomReview(rng) };
   return { kind: 'followUpAsked', at, index: Math.floor(rng() * 7) };
 }
 
@@ -113,16 +120,25 @@ function simulate(seed: number, init: PolicyInit, length: number): Step[] {
   const steps: Step[] = [];
   const queue: PolicyEvent[] = [];
   let at = 0;
+  // The controller numbers the code versions: one per "I'm done", whether or not a result comes back.
+  let versions = 0;
+  let judgedVersion = 0;
   const dispatch = (event: PolicyEvent): void => {
     const before = policy.view();
     const decision = policy.dispatch(event);
     steps.push({ event, decision, before, after: policy.view() });
+    if (event.kind === 'judged') judgedVersion = event.version;
     // React as the controller would. Now and then a result is lost, or the review is very late.
-    if (decision.effects.includes('judge') && chance(rng, 0.92)) {
-      queue.push({ kind: 'judged', at: event.at + 1 + Math.floor(rng() * 3), result: randomJudge(rng) });
+    if (decision.effects.includes('judge')) {
+      versions += 1;
+      if (chance(rng, 0.92)) {
+        queue.push({ kind: 'judged', at: event.at + 1 + Math.floor(rng() * 3), version: versions, result: randomJudge(rng) });
+      }
     }
     if (decision.effects.includes('review') && chance(rng, 0.85)) {
-      queue.push({ kind: 'reviewed', at: event.at + (chance(rng, 0.85) ? 2 + Math.floor(rng() * 4) : 14), review: randomReview(rng) });
+      // Very late reviews are still in flight when the next version has been judged.
+      const late = !chance(rng, 0.85);
+      queue.push({ kind: 'reviewed', at: event.at + (late ? 14 + Math.floor(rng() * 200) : 2 + Math.floor(rng() * 4)), version: judgedVersion, review: randomReview(rng) });
     }
     if (decision.followUp && chance(rng, 0.92)) {
       queue.push({ kind: 'followUpAsked', at: event.at + 1, index: pick(rng, decision.followUp.candidates) });
@@ -171,12 +187,15 @@ function checkSession(steps: Step[], init: PolicyInit, label: string): void {
   let verifiedSinceEdit = false;
   let judgeOutSince: number | null = null;
   let lastJudge: JudgeSummary | null = null;
+  let lastJudgedVersion = 0;
+  let pendingSince = 0;
   const count: Partial<Record<InterviewerMove, number>> = {};
   const covered = new Set<CheckItem>();
 
   steps.forEach(({ event, decision: d, before, after }, i) => {
     const must = (ok: boolean, what: string): void => {
       if (ok) return;
+      if (process.env.DUMP) console.log(JSON.stringify(steps.slice(Math.max(0, i - 6), i + 1).map((x) => ({ e: x.event, d: { move: x.decision.move, say: x.decision.say }, pending: x.after.pending, phase: x.after.phase, cx: x.after.complexity })), null, 1));
       throw new Error(`${label}, step ${i} (${event.kind} at ${event.at}) → ${d.move} "${d.say ?? ''}": ${what}`);
     };
     count[d.move] = (count[d.move] ?? 0) + 1;
@@ -240,6 +259,25 @@ function checkSession(steps: Step[], init: PolicyInit, label: string): void {
       must(after.pending === 'spaceComplexity' || after.complexity.time === null, 'asked for a time complexity already given');
       must(after.pending === 'timeComplexity' || after.complexity.space === null, 'asked for a space complexity already given');
     }
+    // A complexity question does not stay open once they have stated what it asks for, whatever
+    // the classifier called the sentence. (A question back to the interviewer is answered first.)
+    if (event.kind === 'utterance' && !['repeat', 'slower', 'howToSay', 'question', 'timeAsk'].includes(event.info.category)) {
+      const { time, space } = event.info;
+      must(time === null || after.pending !== 'timeComplexity', 'time complexity stated, but the question is still open');
+      must(space === null || after.pending !== 'spaceComplexity', 'space complexity stated, but the question is still open');
+      must((time === null && space === null) || after.pending !== 'complexity', 'complexity stated, but the question is still open');
+    }
+    // Nothing they said before a wrap-up question or a follow-up could be heard answers it.
+    if (event.kind === 'utterance' && Number.isFinite(event.heardAt)) {
+      const sinceAsked = Math.min(event.heardAt, event.at) - pendingSince;
+      if ((before.pending === 'selfAssess' || before.pending === 'questions') && sinceAsked < 3) {
+        must(after.pending === before.pending && !after.ended, 'the wrap-up moved on for words said before its question');
+      }
+      if (before.pending === 'followUp' && sinceAsked < 1) {
+        must(after.pending === 'followUp' && d.move !== 'ackFollowUp', 'a follow-up was answered by words said before it was asked');
+      }
+    }
+    if (after.pending !== before.pending) pendingSince = event.at;
     if (d.move === 'askApproachFirst') {
       must(strict && before.approach === null && before.checklist.approach === undefined, 'asked for an approach it had (or was not strict)');
     }
@@ -258,9 +296,27 @@ function checkSession(steps: Step[], init: PolicyInit, label: string): void {
     must(d.move !== 'goAhead' || after.phase === 'discussing' || after.phase === 'coding', 'go-ahead outside the working phases');
 
     // One judge at a time, and the cloud review only for code that passed every hidden test.
-    if (event.kind === 'judged' && judgeOutSince !== null) {
+    const awaited = event.kind === 'judged' && judgeOutSince !== null;
+    if (event.kind === 'judged' && awaited) {
       lastJudge = event.result;
+      lastJudgedVersion = event.version;
       judgeOutSince = null;
+    }
+    // "Passes hidden tests" is written only by a result in which every test passed.
+    const passedNow = event.kind === 'judged' && awaited && event.result !== null
+      && event.result.allPassed && event.result.error === null;
+    must(d.checks.every((c) => c.item !== 'hiddenTests') || passedNow, 'hiddenTests recorded without a passing result');
+    // When the tests could not be run, nothing is said and nothing is recorded; and the interview
+    // is not left waiting for a result that will never come.
+    if (event.kind === 'judged' && event.result === null) {
+      must(isDeepStrictEqual(d, EMPTY), 'reacted to a judge that did not run');
+      must(after.pending === before.pending && isDeepStrictEqual(after.checklist, before.checklist), 'a judge that did not run changed the checklist');
+      must(!awaited || after.phase !== 'afterDone', 'still waiting on a judge that did not run');
+    }
+    // A review of an older version (or of one nobody judged) is ignored. Only the clock moves.
+    if (event.kind === 'reviewed' && event.version !== lastJudgedVersion) {
+      must(isDeepStrictEqual(d, EMPTY), 'acted on a review of another version');
+      must(isDeepStrictEqual({ ...after, verbalOnly: before.verbalOnly }, before), 'a review of another version changed the state');
     }
     if (d.effects.includes('judge')) {
       must(judgeOutSince === null || event.at - judgeOutSince >= 90, 'a second judge while one is running');

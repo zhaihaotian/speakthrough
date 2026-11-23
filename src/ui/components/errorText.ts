@@ -3,6 +3,7 @@ export function errorText(err: unknown, fallback = 'something went wrong'): stri
   let text = '';
   if (err instanceof Error) text = err.message;
   else if (typeof err === 'string') text = err;
+  else if (typeof err === 'object' && err !== null && 'message' in err && typeof err.message === 'string') text = err.message;
   text = text.replace(/^(Uncaught\s+)?([A-Za-z]*Error):\s*/, '').trim();
   if (!text) return fallback;
   // SDK messages can run to paragraphs; one line is enough to act on.

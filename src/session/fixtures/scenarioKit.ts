@@ -55,12 +55,17 @@ export const DONE_NOTE = "I'm done · hidden tests ran silently in your browser"
 export const WINDOW: ApproachMatch = { id: 'window-last-seen', quality: 'optimal' };
 export const BRUTE: ApproachMatch = { id: 'brute', quality: 'brute' };
 
+/**
+ * The candidate says something. In the scenarios it reaches the policy the moment it was heard
+ * (`heardAt` = `at`); a real controller dispatches it a little later.
+ */
 export function said(
   at: number, category: UtteranceCategory, text: string, extra: Partial<Omit<UtteranceInfo, 'text' | 'category'>> = {},
 ): PolicyEvent {
   return {
     kind: 'utterance',
     at,
+    heardAt: at,
     info: { text, category, also: [], approach: null, time: null, space: null, edgeIds: [], ...extra },
   };
 }
@@ -69,8 +74,11 @@ export function quiet(tag: string | null = null): ScenarioExpect {
   return { move: 'silent', say: null, effects: [], checks: [], tag };
 }
 
+/** The problem's hidden tests: two examples, six edge cases, four random ones and the large input. */
+export const HIDDEN_TESTS = SCENARIO_PROBLEM.hidden.tests.length;
+
 export function passed(tooSlow = false): JudgeSummary {
-  return { passed: 12, total: 12, allPassed: true, tooSlow, error: null, shortestFail: null };
+  return { passed: HIDDEN_TESTS, total: HIDDEN_TESTS, allPassed: true, tooSlow, error: null, shortestFail: null };
 }
 
 // Indexes into SCENARIO_PROBLEM.hidden.followUps: the ones the controller "picks" in the scenarios.

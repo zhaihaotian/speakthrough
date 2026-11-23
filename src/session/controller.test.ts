@@ -168,8 +168,8 @@ describe('session controller: privacy log, meter and modes', () => {
     expect(h.view().cloudMode).toBe(false);
   });
 
-  it('cloud mode: declared up front when there is no on-device model, logged when it really happens', async () => {
-    const h = setup({ onDevice: 'unavailable' });
+  it('cloud mode: declared by the app (SessionDeps.cloudMode), logged when it really happens', async () => {
+    const h = setup({ onDevice: 'unavailable', cloudMode: true });
     h.ai.source = 'cloud';
     expect(h.view()).toMatchObject({ cloudMode: true, onDevice: 'unavailable' });
     await h.start();
@@ -181,19 +181,22 @@ describe('session controller: privacy log, meter and modes', () => {
       t: 0, where: 'cloud', what: 'Cloud mode',
       data: 'what you say and type, and your code (no on-device model on this computer)',
     }]);
+    // In cloud mode the private tasks are allowed off the device.
+    expect(h.ai.callsOf('classifyUtterance').every((c) => c.opts?.deviceOnly !== true)).toBe(true);
 
-    // An explicit override wins over the guess from the model state.
+    // Never guessed from the model state: without the app's word it is not cloud mode.
+    expect(setup({ onDevice: 'unavailable' }).view().cloudMode).toBe(false);
     expect(setup({ onDevice: 'unavailable', cloudMode: false }).view().cloudMode).toBe(false);
     expect(setup({ onDevice: 'available' }).view().cloudMode).toBe(false);
   });
 
-  it('can be told that the shared voice is already muted', () => {
+  it('can be told that the shared voice is already muted (SessionDeps.voiceMuted)', () => {
     const h = setup();
-    const muted = createController(h.deps, { createPolicy: () => new ScriptedPolicy(), voiceMuted: true });
-    expect(muted.getState().voiceMuted).toBe(true);
+    const muted = setup({ voiceMuted: true });
+    expect(muted.view().voiceMuted).toBe(true);
     expect(h.view().voiceMuted).toBe(false);
     // Creating a session does not touch the shared Speaker.
-    expect(h.speaker.muted).toBe(false);
+    expect(muted.speaker.muted).toBe(false);
   });
 
   it('follows the network on every tick', async () => {

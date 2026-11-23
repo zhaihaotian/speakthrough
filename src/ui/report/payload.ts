@@ -2,7 +2,7 @@
 // summary can never drift from what is actually sent.
 
 import { CHECK_ITEMS, CHECK_LABELS } from '@/contracts';
-import type { CheckItem, CheckState, ReportInput } from '@/contracts';
+import type { CheckItem, CheckState, PrivacyEntry, ReportInput } from '@/contracts';
 
 export interface PayloadSummary {
   transcriptLines: number;
@@ -46,4 +46,20 @@ export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} bytes`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/**
+ * What the session's privacy log says went to the cloud before the report question, one line per
+ * kind: 'Complexity check: your code + the problem'. Only what was recorded; nothing is assumed.
+ */
+export function alreadyInCloud(log: readonly PrivacyEntry[]): string[] {
+  const seen = new Map<string, number>();
+  for (const entry of log) {
+    if (entry.where !== 'cloud') continue;
+    const what = entry.what.trim();
+    const data = entry.data.trim();
+    const line = what && data ? `${what}: ${data}` : what || data;
+    if (line) seen.set(line, (seen.get(line) ?? 0) + 1);
+  }
+  return [...seen].map(([line, times]) => (times > 1 ? `${line} (${times} times)` : line));
 }

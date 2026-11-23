@@ -197,10 +197,15 @@ describe('app bar', () => {
 
     const panel = screen.getByRole('dialog', { name: 'Where the AI ran' });
     expect(meter.getAttribute('aria-expanded')).toBe('true');
-    expect(panel.textContent).toContain('21 on this device · 1 in the cloud · 0 by fixed rules, no model');
+    expect(panel.textContent).toContain('AI inference: 21 on this device · 1 in the cloud · 0 by fixed rules, no model');
     const rows = within(panel).getAllByRole('row').map((r) => r.textContent);
     expect(rows).toContain('Understanding what you said1100');
     expect(rows).toContain('Complexity check of your code010');
+    // The voice is not a row of the inference table: it has its own sentence.
+    expect(rows.some((r) => r?.includes('voice'))).toBe(false);
+    expect(panel.querySelector('.aipanel-voice')?.textContent).toBe(
+      "The cloud voice read 10 interviewer lines aloud, with the first sound after 0.8s on average. It only reads the interviewer's lines out, so it is counted here, not as cloud inference.",
+    );
     const log = Array.from(panel.querySelectorAll('.aipanel-log li')).map((li) => li.textContent);
     expect(log[0]).toBe('17:30cloudComplexity checkyour code + the problem');
     expect(log[log.length - 1]).toBe('00:00this deviceSpeech → textyour voice');
@@ -224,6 +229,15 @@ describe('app bar', () => {
     const panel = screen.getByRole('dialog');
     expect(panel.textContent).toContain('No AI calls yet.');
     expect(panel.textContent).toContain('Nothing yet.');
+    expect(panel.textContent).toContain('No line has been read by the cloud voice so far.');
+  });
+
+  it('the meter button names all three counts for assistive tech', () => {
+    renderRoom(fixture('offline'));
+    const meter = screen.getByRole('button', { name: /AI calls so far/ });
+    expect(meter.getAttribute('aria-label')).toContain('21 on this device');
+    expect(meter.getAttribute('aria-label')).toContain('1 in the cloud');
+    expect(meter.getAttribute('aria-label')).toContain('10 lines read aloud by the cloud voice, counted separately');
   });
 
   it('asks before leaving a running interview', () => {

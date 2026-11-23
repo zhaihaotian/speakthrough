@@ -38,6 +38,25 @@ export function timedOutMessage(limitMs: number): string {
   return `Timed out after ${seconds(limitMs)} s`;
 }
 
+const STACK_OVERFLOW = /call stack size|too much recursion|stack overflow/i;
+
+/**
+ * What to say when the interpreter itself went down under the code. `during` finishes the
+ * sentence "Python stopped while ...".
+ *
+ * One cause gets its own words because candidates will meet it: Python's limit of 1000 nested
+ * calls gives a clean RecursionError, but recursion that passes through C code (@lru_cache,
+ * @cache) uses up the browser's much smaller stack first and takes the interpreter with it.
+ * Measured in Chrome 158: 400 levels through @lru_cache work, 450 do not.
+ */
+export function crashMessage(during: string, message: string): string {
+  if (STACK_OVERFLOW.test(message)) {
+    return 'RecursionError: the recursion is too deep for Python in the browser (stack overflow). '
+      + 'Recursion through @lru_cache or @cache stops after a few hundred levels here; a loop, or a dict as the cache, goes further.';
+  }
+  return `Python stopped while ${during}: ${message}`;
+}
+
 export interface Loaded {
   /** The code's own failure to load (syntax error, missing function, endless loop at import). */
   fatal: string | null;
@@ -95,7 +114,7 @@ export function createSteps(ctx: JobContext, payload: PreparePayload, subject: s
         };
       case 'crash':
         // Python had loaded fine, so what took it down is in the code that was being loaded.
-        return { kind: 'loaded', value: { fatal: `Python stopped while loading the code: ${out.message}`, stdout: '', timedOut: false } };
+        return { kind: 'loaded', value: { fatal: crashMessage('loading the code', out.message), stdout: '', timedOut: false } };
       case 'error':
         return { kind: 'unavailable', message: `The code could not be handed to Python: ${out.message}` };
       case 'unavailable':

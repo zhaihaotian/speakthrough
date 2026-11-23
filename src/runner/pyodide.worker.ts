@@ -15,11 +15,19 @@ interface WorkerScope {
 }
 
 interface PyodideModule {
-  loadPyodide(options: { indexURL: string; stdout?: (line: string) => void; stderr?: (line: string) => void }): Promise<PyodideLike>;
+  loadPyodide(options: {
+    indexURL: string;
+    stdin?: () => string | null;
+    stdout?: (line: string) => void;
+    stderr?: (line: string) => void;
+  }): Promise<PyodideLike>;
 }
 
 const scope = self as unknown as WorkerScope;
 const quiet = (): void => {};
+// Nobody can type into a worker: input() must end at once (EOFError), in the browser and in Node alike,
+// instead of waiting on whatever the environment's default stdin happens to be.
+const noInput = (): null => null;
 
 const handle = createRequestHandler({
   post: (message) => scope.postMessage(message),
@@ -28,7 +36,7 @@ const handle = createRequestHandler({
     // A file in public/ cannot be imported statically; the loader is fetched at run time instead.
     const module = (await import(/* @vite-ignore */ `${indexURL}pyodide.mjs`)) as PyodideModule;
     // The harness captures stdout per case; anything else Python prints has no reader.
-    const pyodide = await module.loadPyodide({ indexURL, stdout: quiet, stderr: quiet });
+    const pyodide = await module.loadPyodide({ indexURL, stdin: noInput, stdout: quiet, stderr: quiet });
     return { pyodide, harnessSource };
   },
 });

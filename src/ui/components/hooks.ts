@@ -68,7 +68,9 @@ export function usePolling(active: boolean, tick: () => Promise<unknown>, everyM
     const timer = setInterval(() => {
       if (inFlight) return;
       inFlight = true;
-      latest.current().catch(() => undefined).finally(() => { inFlight = false; });
+      // Started inside a promise chain, so a tick that throws before returning counts as a failed
+      // tick too and cannot leave the flag set for good.
+      Promise.resolve().then(() => latest.current()).catch(() => undefined).finally(() => { inFlight = false; });
     }, everyMs);
     return () => clearInterval(timer);
   }, [active, everyMs]);

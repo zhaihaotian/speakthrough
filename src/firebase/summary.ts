@@ -48,7 +48,8 @@ function int(value: number): number {
   return value === 0 ? 0 : value;
 }
 
-function isDocId(value: unknown): value is string {
+/** A string that can name a session document (what the Firestore SDK accepts as one path segment). */
+export function isDocId(value: unknown): value is string {
   return typeof value === 'string' && value !== '' && value.length <= SUMMARY_LIMITS.idLength
     && !value.includes('/') && value !== '.' && value !== '..' && !/^__.*__$/.test(value);
 }

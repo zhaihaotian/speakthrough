@@ -33,6 +33,8 @@
 .room .aipanel-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .room .aipanel-log li { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
 .room .aipanel-log .what { font-weight: 600; }
+.room .aipanel-voice { color: var(--muted); }
+.room .meter .badge.voice { font-weight: 600; }
 
 /* ---------- left column ---------- */
 .room .problem { flex: none; max-height: 34%; overflow-y: auto; }
@@ -63,7 +65,11 @@
 .room .out .runnote.bad { color: var(--bad); }
 .room .out .runnote:empty { display: none; }
 .room .out .stale { opacity: .55; }
-.room .out .row .in { overflow-wrap: anywhere; }
+/* Problems that return lists give long values on both sides. The theme keeps the result on one
+   line, which pushed the panel sideways: let the result drop under the input and wrap instead. */
+.room .out .row { flex-wrap: wrap; column-gap: 10px; row-gap: 0; }
+.room .out .row .in { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.room .out .row .st { white-space: normal; overflow-wrap: anywhere; min-width: 0; margin-left: auto; text-align: right; }
 .room .out .inputs { margin-top: 8px; padding-top: 6px; border-top: 1px dashed var(--border); }
 .room .inputlist { list-style: none; margin: 0 0 4px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .room .inputlist li { display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); padding-left: 8px; }
@@ -95,6 +101,12 @@
    (With room to spare the auto margin keeps it on the left; when it overflows, flex-end wins.) */
 .room .micbar .live { flex: 1 1 0; min-width: 0; display: flex; justify-content: flex-end; }
 .room .micbar .livetext { flex: none; margin-right: auto; }
+/* What to do about a microphone that is not running: next to the pill, at most two short lines,
+   in the slot the (then absent) live caption would have. Its basis makes the text box give up
+   some width for it at 1280 px, so the whole sentence fits. */
+.room .micbar .michint { flex: 1 1 300px; min-width: 0; font-size: 12px; line-height: 1.25; font-weight: 600; color: var(--warn); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.room .micbar .michint:empty { display: none; }
+.room .micbar .michint:not(:empty) + .live:empty { display: none; }
 .room .sayform { flex: 0 1 200px; min-width: 130px; display: flex; }
 .room .sayform input { width: 100%; padding: 4px 10px; }
 .room .iconbtn { border: 1px solid var(--border); background: var(--panel); border-radius: 8px; padding: 4px 8px; font-size: 12.5px; white-space: nowrap; }
@@ -130,6 +142,21 @@
   .room .micbar .zhbtn kbd { display: none; }
 }
 
+/* Three meter badges and a long problem title do not fit a 1280 px app bar: tighten the bar and
+   drop the word "avg" (the number stays; the tooltip and the panel spell it out). */
+@media (max-width: 1400px) {
+  .room .appbar { gap: 10px; }
+  .room .meter { gap: 4px; }
+  .room .meter .avgword { display: none; }
+}
+
+/* Below this the microphone hint no longer fits beside the controls in two lines: it takes a row
+   of its own under them, only while there is one. */
+@media (max-width: 1240px) {
+  .room .micbar:has(.michint:not(:empty)) { flex-wrap: wrap; row-gap: 6px; }
+  .room .micbar .michint { flex: 1 1 100%; order: 8; display: block; }
+}
+
 @media (max-width: 980px) {
   /* Stacked: each column must be as tall as its content. The theme's min-height: 0 (right for the
      three-column layout) would let the grid squash the rows into the visible height and overlap
@@ -141,7 +168,6 @@
   .room .codewrap { flex: none; height: 300px; }
   .room .out { max-height: 260px; }
   .room .tips { min-height: 0; }
-  .room .micbar { flex-wrap: wrap; row-gap: 6px; }
   .room .sayform { flex: 1 1 100%; order: 9; }
   .room .micbar .askbtn kbd { display: none; }
 }

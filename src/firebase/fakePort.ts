@@ -34,6 +34,9 @@ export interface FakePort extends FirebasePort {
   existingGoogleUser: PortUser | null;
   failures: Partial<Record<'startApp' | 'startAppCheck' | 'startAi' | 'onUser' | 'signInAnonymously' | 'signOut', Error>>;
 
+  /** App Check: what a token request does. 'pending' never settles (a reCAPTCHA script that cannot load). */
+  appCheckToken: 'ok' | 'pending' | Error;
+
   /** Firestore: documents by `${uid}/${id}`, plus switches for failure and hanging. */
   docs: Map<string, Record<string, unknown>>;
   profiles: Map<string, Record<string, unknown>>;
@@ -71,6 +74,7 @@ export function createFakePort(): FakePort {
     google: { uid: 'google-1', anonymous: false, name: 'Ada Lovelace' },
     existingGoogleUser: null,
     failures: {},
+    appCheckToken: 'ok',
     docs: new Map(),
     profiles: new Map(),
     writes: 'ok',
@@ -104,6 +108,11 @@ export function createFakePort(): FakePort {
       port.calls.push('startAi');
       if (port.failures.startAi) throw port.failures.startAi;
       return port.ai;
+    },
+    issueAppCheckToken() {
+      port.calls.push('issueAppCheckToken');
+      if (port.appCheckToken === 'pending') return never;
+      return port.appCheckToken === 'ok' ? Promise.resolve() : Promise.reject(port.appCheckToken);
     },
 
     remoteConfig: {
@@ -184,6 +193,15 @@ export function createFakePort(): FakePort {
         if (port.serverRead === 'pending') return never;
         if (port.serverRead === 'reject') return Promise.reject(new FakeAuthError('unavailable'));
         return Promise.resolve(listFor(port.docs, uid, max));
+      },
+      deleteSummary(uid, id) {
+        port.calls.push(`store.deleteSummary:${uid}/${id}`);
+        if (port.writes === 'throw') throw new Error('invalid document reference');
+        if (port.writes === 'reject') return Promise.reject(new FakeAuthError('permission-denied'));
+        // Like the real cache: gone locally at once, confirmed or not. A missing document is fine.
+        port.docs.delete(`${uid}/${id}`);
+        port.cachedDocs?.delete(`${uid}/${id}`);
+        return port.writes === 'pending' ? never : Promise.resolve();
       },
     },
   };

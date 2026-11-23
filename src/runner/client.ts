@@ -7,7 +7,7 @@ import type { CodeRunner, JudgeResult, Problem, ProblemValidation, RunResult, Ru
 import { Emitter } from '@/shared/emitter';
 import { judgeJob, validateJob } from './judge';
 import { createWorkerLink } from './link';
-import type { TimerHandle } from './link';
+import type { SpareState, TimerHandle } from './link';
 import { RunnerError, describeError } from './protocol';
 import type { WorkerFactory } from './protocol';
 import { runJob } from './run';
@@ -15,6 +15,13 @@ import type { JobContext, RunnerLimits } from './steps';
 
 export interface RunnerClientOptions {
   createWorker: WorkerFactory;
+  /**
+   * Keep a second, idle worker with Python loaded, so that a worker killed by the watchdog is
+   * replaced at once, also with no network. Costs one more interpreter in memory. Default: off.
+   */
+  spare?: boolean;
+  /** Is the device online? Only used to word a failed load. */
+  online?: () => boolean;
   /** Overrides for RUNNER_LIMITS and the Pyodide load limit; tests shorten them. */
   limits?: Partial<RunnerLimits>;
   now?: () => number;
@@ -27,8 +34,8 @@ export interface RunnerClientOptions {
  * work; `preload` rejects with a plain Error carrying the same kind of message.
  */
 export interface RunnerClient extends CodeRunner {
-  /** Why Python could not load; null unless `status` is 'error'. For the UI to show. */
-  readonly loadError: string | null;
+  /** What the spare worker is doing. Not part of the contract: for tests and the browser check. */
+  readonly spare: SpareState;
 }
 
 /** Pyodide is about 13 MB on a cold cache; a slow connection needs room. */
@@ -57,8 +64,26 @@ export function createRunnerClient(options: RunnerClientOptions): RunnerClient {
     setTimer: options.setTimer ?? ((fn, ms) => setTimeout(fn, ms)),
     clearTimer: options.clearTimer ?? ((handle) => clearTimeout(handle as ReturnType<typeof setTimeout>)),
     initTimeoutMs: limits.initTimeoutMs,
+    spare: options.spare ?? false,
+    online: options.online,
     onState: () => refresh(),
   });
+
+  // A listener may call back into the runner and change the status again before the others have
+  // heard the first change. Queued, so that every listener hears every status in the order it happened.
+  const unannounced: RunnerStatus[] = [];
+  let announcing = false;
+
+  function announce(next: RunnerStatus): void {
+    unannounced.push(next);
+    if (announcing) return;
+    announcing = true;
+    try {
+      for (let value = unannounced.shift(); value !== undefined; value = unannounced.shift()) emitter.emit('status', value);
+    } finally {
+      announcing = false;
+    }
+  }
 
   function refresh(): void {
     if (jobActive && link.state === 'ready') jobStarted = true;
@@ -70,7 +95,7 @@ export function createRunnerClient(options: RunnerClientOptions): RunnerClient {
     else next = 'idle';
     if (next === status) return;
     status = next;
-    emitter.emit('status', next);
+    announce(next);
   }
 
   function contextFor(jobEpoch: number): JobContext {
@@ -118,7 +143,9 @@ export function createRunnerClient(options: RunnerClientOptions): RunnerClient {
 
   return {
     get status() { return status; },
-    get loadError() { return link.error; },
+    // While a job holds the status at 'running' a failed reload is the job's business, not yet the UI's.
+    get lastError() { return status === 'error' ? link.error : null; },
+    get spare() { return link.spare; },
 
     onStatus: (cb) => emitter.on('status', cb),
 

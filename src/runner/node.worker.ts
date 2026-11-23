@@ -18,13 +18,21 @@ export interface NodeWorkerData {
 }
 
 interface PyodideModule {
-  loadPyodide(options: { indexURL: string; stdout?: (line: string) => void; stderr?: (line: string) => void }): Promise<PyodideLike>;
+  loadPyodide(options: {
+    indexURL: string;
+    stdin?: () => string | null;
+    stdout?: (line: string) => void;
+    stderr?: (line: string) => void;
+  }): Promise<PyodideLike>;
 }
 
 const port = parentPort;
 if (!port) throw new Error('node.worker.ts must run in a worker thread.');
 const data = workerData as NodeWorkerData;
 const quiet = (): void => {};
+// Nobody can type into a worker: input() must end at once (EOFError), in the browser and in Node alike,
+// instead of waiting on whatever the environment's default stdin happens to be.
+const noInput = (): null => null;
 
 const handle = createRequestHandler({
   post: (message) => port.postMessage(message),
@@ -32,6 +40,7 @@ const handle = createRequestHandler({
     const module = (await import(/* @vite-ignore */ pathToFileURL(data.pyodideEntry).href)) as PyodideModule;
     const pyodide = await module.loadPyodide({
       indexURL: path.dirname(data.pyodideEntry) + path.sep,
+      stdin: noInput,
       stdout: quiet,
       stderr: quiet,
     });

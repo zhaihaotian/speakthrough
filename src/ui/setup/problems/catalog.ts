@@ -57,13 +57,17 @@ export function isFiltering(filter: ProblemFilter): boolean {
   return filter.query.trim() !== '' || filter.difficulty !== 'all' || filter.topic !== '';
 }
 
-/** Every word of the query must appear in the title or in a topic. */
-export function matchesFilter(row: ProblemRow, filter: ProblemFilter): boolean {
+/**
+ * Every word of the query must appear in the title. Topics are searched only when `searchTopics`
+ * is set (the list is showing them): otherwise typing a word that happens to be a technique would
+ * reveal which problems use it. The topic menu still filters by topic: that is a deliberate choice.
+ */
+export function matchesFilter(row: ProblemRow, filter: ProblemFilter, searchTopics = false): boolean {
   if (filter.difficulty !== 'all' && row.difficulty !== filter.difficulty) return false;
   if (filter.topic !== '' && !row.topics.some((topic) => topic.toLowerCase() === filter.topic.toLowerCase())) return false;
   const words = filter.query.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return true;
-  const haystack = `${row.title} ${row.topics.join(' ')}`.toLowerCase();
+  const haystack = (searchTopics ? `${row.title} ${row.topics.join(' ')}` : row.title).toLowerCase();
   return words.every((word) => haystack.includes(word));
 }
 

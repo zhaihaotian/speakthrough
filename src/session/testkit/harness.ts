@@ -18,7 +18,10 @@ export interface HarnessOptions {
   debug?: boolean;
   online?: boolean;
   onDevice?: OnDeviceState;
+  /** SessionDeps.cloudMode: the user agreed to cloud mode on a machine without an on-device model. */
   cloudMode?: boolean;
+  /** SessionDeps.voiceMuted: how the shared Speaker was left. */
+  voiceMuted?: boolean;
   problem?: Problem;
   routing?: Partial<RoutingPolicy>;
   /** A real policy instead of the scripted one (`policy` in the result is then unused). */
@@ -54,12 +57,13 @@ export function setup(options: HarnessOptions = {}) {
     clearInterval: clock.clearInterval,
     debug: options.debug ?? false,
     headphones: options.headphones ?? false,
+    ...(options.cloudMode === undefined ? {} : { cloudMode: options.cloudMode }),
+    ...(options.voiceMuted === undefined ? {} : { voiceMuted: options.voiceMuted }),
   };
 
   const session: SessionStore = createController(deps, {
     createPolicy: options.createPolicy ?? (() => policy),
     wallClock: () => STARTED_AT,
-    ...(options.cloudMode === undefined ? {} : { cloudMode: options.cloudMode }),
   });
 
   return {

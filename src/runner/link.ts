@@ -1,24 +1,31 @@
-// Owns the worker: spawn, init, one request at a time, and the wall-clock watchdog. Running Python
-// cannot be interrupted from inside (no SharedArrayBuffer without cross-origin isolation), so the
-// only way to stop it is to terminate the worker and start a fresh one.
+// Decides which worker Python runs in. There is one active worker and, when asked for, one spare:
+// a second idle worker with Pyodide already loaded. A worker killed by the watchdog cannot be
+// revived, and loading a new one costs a second or more and needs Pyodide from the network or the
+// HTTP cache. With a spare the next worker is in place at once, also offline; a new spare is then
+// loaded in the background. Never more than one spare: every interpreter costs tens of megabytes.
 
-import { describeError, isWorkerResponse } from './protocol';
-import type { EngineOp, EnginePayload, EngineRequest, EngineResult, WorkerFactory, WorkerLike, WorkerRequest, WorkerResponse } from './protocol';
+import { describeError } from './protocol';
+import type { EngineOp, EnginePayload, EngineResult, WorkerFactory } from './protocol';
+import { RESTARTED, createPyWorker } from './pyworker';
+import type { Lost, PyWorker, Settled, TimerHandle, Unsent } from './pyworker';
+
+export type { TimerHandle } from './pyworker';
 
 export type LoadState = 'none' | 'loading' | 'ready' | 'failed';
+
+/** 'off': this runner keeps no spare. */
+export type SpareState = 'off' | 'none' | 'loading' | 'ready';
 
 export type Outcome<T> =
   | { kind: 'ok'; value: T }
   /** The harness rejected the call (a malformed test); the interpreter is still usable. */
   | { kind: 'error'; message: string }
-  /** No answer within the limit. The worker was terminated and a fresh one is starting. */
+  /** No answer within the limit. The worker was terminated and the next one is in place or starting. */
   | { kind: 'timeout'; limitMs: number }
-  /** The worker or the interpreter died. The worker was terminated and a fresh one is starting. */
+  /** The worker or the interpreter died. The worker was terminated and the next one is in place or starting. */
   | { kind: 'crash'; message: string }
   /** Python is not available: it could not load, or the runner was shut down. */
   | { kind: 'unavailable'; message: string };
-
-export type TimerHandle = unknown;
 
 export interface LinkDeps {
   createWorker: WorkerFactory;
@@ -26,6 +33,10 @@ export interface LinkDeps {
   clearTimer(handle: TimerHandle): void;
   /** Limit for loading Pyodide in a new worker. */
   initTimeoutMs: number;
+  /** Keep a second, idle worker with Python loaded. */
+  spare: boolean;
+  /** Is the device online? Only used to word a failed load. Absent: unknown. */
+  online?: () => boolean;
   onState(state: LoadState): void;
 }
 
@@ -33,39 +44,33 @@ export interface WorkerLink {
   readonly state: LoadState;
   /** Why the last load failed; null unless `state` is 'failed'. */
   readonly error: string | null;
+  readonly spare: SpareState;
   /** Starts a worker if there is none and resolves when Pyodide is loaded. Rejects when it cannot load. */
   load(): Promise<void>;
   call<K extends EngineOp>(op: K, payload: EnginePayload<K>, timeoutMs: number): Promise<Outcome<EngineResult<K>>>;
-  /** Terminates the worker. Calls in flight resolve as unavailable; a later `load` starts again. */
+  /** Terminates every worker. Calls in flight resolve as unavailable; a later `load` starts again. */
   shutdown(message: string): void;
 }
 
-type Settled =
-  | { kind: 'response'; response: WorkerResponse }
-  | { kind: 'timeout' }
-  | { kind: 'died'; message: string }
-  | { kind: 'shutdown'; message: string };
-
-interface Waiting {
-  timer: TimerHandle;
-  settle(result: Settled): void;
-}
+/** Wait before trying again after a spare failed to load; doubles with every failure in a row. */
+export const SPARE_RETRY_MS = 3000;
+export const SPARE_RETRY_MAX_MS = 60_000;
 
 const noop = (): void => {};
 const seconds = (ms: number): string => String(Math.round(ms / 100) / 10);
+const booted = (settled: Settled): boolean => settled.kind === 'response' && settled.response.ok;
 
 export function createWorkerLink(deps: LinkDeps): WorkerLink {
-  let worker: WorkerLike | null = null;
+  let active: PyWorker | null = null;
+  // The load of the active worker; null when there is no active worker.
   let loading: Promise<void> | null = null;
+  let spare: PyWorker | null = null;
+  let spareRetry: TimerHandle | null = null;
+  let spareFailures = 0;
   let state: LoadState = 'none';
   let error: string | null = null;
-  let nextId = 1;
-  // Bumped whenever a worker is spawned or the link is shut down, so a continuation that belongs
-  // to an older worker can tell that it is stale.
-  let generation = 0;
   // Why there is no worker right now although nothing failed to load (shut down, or died while idle).
   let downReason: string | null = null;
-  const waiting = new Map<number, Waiting>();
 
   function setState(next: LoadState, message: string | null = null): void {
     error = message;
@@ -74,100 +79,47 @@ export function createWorkerLink(deps: LinkDeps): WorkerLink {
     deps.onState(next);
   }
 
-  /** Terminates the current worker and settles everything that was waiting on it. */
-  function kill(result: Settled): void {
-    const old = worker;
-    worker = null;
-    loading = null;
-    if (old) {
-      old.onmessage = null;
-      old.onerror = null;
-      try { old.terminate(); } catch { /* already gone */ }
-    }
-    const entries = [...waiting.values()];
-    waiting.clear();
-    for (const entry of entries) {
-      deps.clearTimer(entry.timer);
-      entry.settle(result);
-    }
-  }
-
-  function attach(target: WorkerLike): void {
-    target.onmessage = (event) => {
-      if (target !== worker || !isWorkerResponse(event.data)) return;
-      const entry = waiting.get(event.data.id);
-      if (!entry) return;
-      waiting.delete(event.data.id);
-      deps.clearTimer(entry.timer);
-      entry.settle({ kind: 'response', response: event.data });
-    };
-    target.onerror = (event) => {
-      if (target !== worker) return;
-      const idle = waiting.size === 0;
-      // A worker whose script cannot be fetched (offline, not cached) fires an error with no text.
-      const message = event.message || 'the worker stopped without giving a reason';
-      kill({ kind: 'died', message });
-      // Died with nobody waiting: nothing will notice, so say that Python must be loaded again.
-      if (idle && state === 'ready') {
-        downReason = message;
-        setState('none');
-      }
-    };
-  }
-
-  function exchange(target: WorkerLike, request: WorkerRequest, timeoutMs: number): Promise<Settled> {
-    return new Promise<Settled>((resolve) => {
-      const timer = deps.setTimer(() => {
-        if (!waiting.delete(request.id)) return;
-        kill({ kind: 'died', message: 'The Python worker was restarted.' });
-        resolve({ kind: 'timeout' });
-      }, timeoutMs);
-      waiting.set(request.id, { timer, settle: resolve });
-      try {
-        target.postMessage(request);
-      } catch (err) {
-        if (waiting.delete(request.id)) deps.clearTimer(timer);
-        if (target === worker) kill({ kind: 'died', message: 'The Python worker was restarted.' });
-        resolve({ kind: 'died', message: describeError(err) });
-      }
+  function spawn(): PyWorker {
+    return createPyWorker({
+      createWorker: deps.createWorker,
+      setTimer: deps.setTimer,
+      clearTimer: deps.clearTimer,
+      initTimeoutMs: deps.initTimeoutMs,
+      onLost: replace,
     });
   }
 
   function loadFailure(settled: Settled): string {
+    let what: string;
     switch (settled.kind) {
-      case 'response': return `Python could not load: ${settled.response.ok ? 'unexpected reply' : settled.response.error}`;
-      case 'timeout': return `Python did not load within ${seconds(deps.initTimeoutMs)} s.`;
-      case 'died': return `The Python worker failed to start: ${settled.message}`;
+      case 'response': what = `Python could not load: ${settled.response.ok ? 'unexpected reply' : settled.response.error}`; break;
+      case 'timeout': what = `Python did not load within ${seconds(deps.initTimeoutMs)} s.`; break;
+      case 'died': what = `The Python worker failed to start: ${settled.message}`; break;
       case 'shutdown': return settled.message;
     }
+    // The technical reason alone ("Failed to fetch ...") does not tell the user what to do about it.
+    if (deps.online?.() !== false) return what;
+    return `${what.replace(/[.\s]+$/, '')}. This device is offline: connect to the internet, then try again.`;
   }
 
-  function load(): Promise<void> {
-    if (loading) return loading;
-    generation += 1;
-    const mine = generation;
-    let created: WorkerLike;
-    try {
-      created = deps.createWorker();
-    } catch (err) {
-      const message = `The Python worker could not start: ${describeError(err)}`;
-      setState('failed', message);
-      const rejected = Promise.reject<void>(new Error(message));
-      rejected.catch(noop);
-      return rejected;
-    }
-    worker = created;
+  /** Makes `worker` the active one and follows its load. */
+  function adopt(worker: PyWorker): Promise<void> {
+    active = worker;
     downReason = null;
-    attach(created);
-    const attempt = exchange(created, { id: nextId++, op: 'init' }, deps.initTimeoutMs).then((settled) => {
-      if (settled.kind === 'response' && settled.response.ok) {
-        if (mine === generation) setState('ready');
+    const attempt = worker.booted.then((settled) => {
+      if (booted(settled)) {
+        if (active === worker) {
+          setState('ready');
+          keepSpare();
+        }
         return;
       }
       const message = loadFailure(settled);
-      if (mine === generation) {
+      if (active === worker) {
         // A worker that answered "cannot load" is still alive: remove it so the next load starts clean.
-        kill({ kind: 'died', message });
+        worker.close({ kind: 'died', message });
+        active = null;
+        loading = null;
         setState('failed', message);
       }
       throw new Error(message);
@@ -176,40 +128,134 @@ export function createWorkerLink(deps: LinkDeps): WorkerLink {
     attempt.catch(noop);
     loading = attempt;
     // Only now tell listeners: one that reacts by calling load() again must get this same attempt.
-    setState('loading');
+    // A promoted spare that already has Python is ready on the spot, with no 'loading' in between.
+    setState(worker.ready ? 'ready' : 'loading');
+    if (worker.ready) keepSpare();
     return attempt;
   }
 
-  /** After a timeout or a crash: bring up the next worker right away so the wait is not paid later. */
-  function restart(mine: number): void {
-    if (mine !== generation) return;
-    if (worker) kill({ kind: 'died', message: 'The Python worker was restarted.' });
+  function takeSpare(): PyWorker | null {
+    const taken = spare;
+    spare = null;
+    return taken;
+  }
+
+  function load(): Promise<void> {
+    if (loading) return loading;
+    // A spare that is around, even one still loading, is the shortest way to a working interpreter.
+    let next = takeSpare();
+    if (!next) {
+      try {
+        next = spawn();
+      } catch (err) {
+        const message = `The Python worker could not start: ${describeError(err)}`;
+        setState('failed', message);
+        const rejected = Promise.reject<void>(new Error(message));
+        rejected.catch(noop);
+        return rejected;
+      }
+    }
+    return adopt(next);
+  }
+
+  function spareFailed(): void {
+    spareFailures += 1;
+    if (spareRetry !== null) return;
+    const wait = Math.min(SPARE_RETRY_MAX_MS, SPARE_RETRY_MS * 2 ** (spareFailures - 1));
+    spareRetry = deps.setTimer(() => {
+      spareRetry = null;
+      keepSpare();
+    }, wait);
+  }
+
+  /** Starts loading a spare when one is wanted and missing. Only while the active worker is ready. */
+  function keepSpare(): void {
+    if (!deps.spare || spare || spareRetry !== null || state !== 'ready') return;
+    let created: PyWorker;
+    try {
+      created = spawn();
+    } catch {
+      spareFailed();
+      return;
+    }
+    spare = created;
+    void created.booted.then((settled) => {
+      // Promoted meanwhile (adopt() follows it now) or closed by a shutdown: no longer the spare.
+      if (spare !== created) return;
+      if (booted(settled)) {
+        spareFailures = 0;
+        return;
+      }
+      created.close({ kind: 'died', message: loadFailure(settled) });
+      spare = null;
+      spareFailed();
+    });
+  }
+
+  /**
+   * A loaded worker is gone (killed by the watchdog, crashed, or died on its own) and something
+   * must take its place, now: the caller that was waiting on it carries on in the same turn.
+   */
+  function replace(worker: PyWorker, lost: Lost): void {
+    if (worker === spare) {
+      spare = null;
+      spareFailed();
+      return;
+    }
+    if (worker !== active) return;
+    active = null;
+    loading = null;
+    if (spare) {
+      // Workers that die on their own (out of memory?) must not be replaced as fast as they die:
+      // the spare takes over now, but its own successor waits like a failed spare does.
+      if (lost.idle) spareFailed();
+      void load().catch(noop);
+      return;
+    }
+    if (lost.idle) {
+      // Died with nobody waiting and nothing to put in its place: say that Python must be loaded
+      // again, and leave the loading to whoever needs it next.
+      downReason = lost.message;
+      setState('none');
+      return;
+    }
+    // In the middle of a job: bring up the next worker right away so the wait is not paid later.
     void load().catch(noop);
   }
 
-  async function call<K extends EngineOp>(op: K, payload: EnginePayload<K>, timeoutMs: number): Promise<Outcome<EngineResult<K>>> {
-    try {
-      await load();
-    } catch (err) {
-      return { kind: 'unavailable', message: describeError(err) };
+  /** The active worker with Python loaded, or the reason there is none. */
+  async function loaded(): Promise<PyWorker | string> {
+    // One round, unless the worker was swapped for one that is still loading while this waited.
+    for (let round = 0; round < 3; round += 1) {
+      try {
+        await load();
+      } catch (err) {
+        return describeError(err);
+      }
+      // The worker can be gone again by the time this continuation runs (shut down in between).
+      if (!active) break;
+      if (active.ready) return active;
     }
-    // The worker can be gone again by the time this continuation runs (shut down in between).
-    const target = worker;
-    if (!target) return { kind: 'unavailable', message: error ?? downReason ?? 'The Python worker is not running.' };
-    const mine = generation;
-    const request = { id: nextId++, op, payload } as EngineRequest;
-    const settled = await exchange(target, request, timeoutMs);
+    return error ?? downReason ?? 'The Python worker is not running.';
+  }
+
+  async function call<K extends EngineOp>(op: K, payload: EnginePayload<K>, timeoutMs: number): Promise<Outcome<EngineResult<K>>> {
+    const target = await loaded();
+    if (typeof target === 'string') return { kind: 'unavailable', message: target };
+    const settled = await target.send({ op, payload } as Unsent, timeoutMs);
     switch (settled.kind) {
       case 'response':
         if (settled.response.ok) return { kind: 'ok', value: settled.response.result as EngineResult<K> };
         if (!settled.response.crashed) return { kind: 'error', message: settled.response.error };
-        restart(mine);
+        // The interpreter is gone but the worker still answers: terminate it and move on.
+        if (!target.closed) {
+          target.close({ kind: 'died', message: RESTARTED });
+          replace(target, { message: settled.response.error, idle: false });
+        }
         return { kind: 'crash', message: settled.response.error };
       case 'timeout':
-        restart(mine);
         return { kind: 'timeout', limitMs: timeoutMs };
       case 'died':
-        restart(mine);
         return { kind: 'crash', message: settled.message };
       case 'shutdown':
         return { kind: 'unavailable', message: settled.message };
@@ -217,15 +263,25 @@ export function createWorkerLink(deps: LinkDeps): WorkerLink {
   }
 
   function shutdown(message: string): void {
-    generation += 1;
+    const old = [active, takeSpare()];
+    active = null;
+    loading = null;
     downReason = message;
-    kill({ kind: 'shutdown', message });
+    if (spareRetry !== null) deps.clearTimer(spareRetry);
+    spareRetry = null;
+    spareFailures = 0;
+    for (const worker of old) worker?.close({ kind: 'shutdown', message });
     setState('none');
   }
 
   return {
     get state() { return state; },
     get error() { return error; },
+    get spare(): SpareState {
+      if (!deps.spare) return 'off';
+      if (!spare) return 'none';
+      return spare.ready ? 'ready' : 'loading';
+    },
     load,
     call,
     shutdown,

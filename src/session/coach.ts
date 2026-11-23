@@ -2,21 +2,32 @@
 // typed Chinese, or "how do you say …"). Nothing in this file talks to the policy, and the
 // how-to-say path never lets a call reach the cloud.
 
-import type { AiSource, CoachTip, TranscriptLine } from '@/contracts';
+import type { AiSource, CoachTip, TranscriptLine, UtteranceCategory } from '@/contracts';
 import type { SessionCore } from './core';
 import { messageOf, str } from './types';
 import type { Voice } from './voice';
 
 const MIN_WORDS = 4;
+/** A "You said …" longer than this is a speech, not a phrase to learn from. */
+export const MAX_SAID_WORDS = 12;
 /** Phrasing checks waiting for the on-device model; older ones are dropped, the interviewer comes first. */
 const MAX_BACKLOG = 4;
 const MAX_ALTS = 3;
+// The help key is held for a sentence. If its release never arrives (the window lost focus while
+// it was down), the microphone must not stay with the Chinese recogniser for the rest of the interview.
+const ZH_MAX_HOLD_MS = 30_000;
 const CJK = /[㐀-鿿豈-﫿]/;
 const HOW_TO_SAY = /\bhow\s+(?:do|would|can|could|should)\s+(?:you|i|we|one)\s+(?:say|put|phrase|express)\b/i;
 
+/** What the classifier took a line as: only explanations are worth a phrasing tip. */
+export interface TakenAs {
+  category: UtteranceCategory;
+  also: UtteranceCategory[];
+}
+
 export interface Coach {
-  /** A candidate line was added: maybe suggest a better way to say it. Never blocks. */
-  consider(line: TranscriptLine): void;
+  /** A candidate line was classified: maybe suggest a better way to say it. Never blocks. */
+  consider(line: TranscriptLine, taken: TakenAs): void;
   /** An utterance that asks "how do you say …" in English. */
   explain(question: string): Promise<void>;
   zhBegin(): void;
@@ -30,6 +41,71 @@ export interface Coach {
 
 export function wordCount(text: string): number {
   return text.trim().split(/\s+/).filter(Boolean).length;
+}
+
+/** True when at least half of the text (spaces aside) is Chinese. */
+export function isMostlyChinese(text: string): boolean {
+  const chars = [...text.replace(/\s/g, '')];
+  if (chars.length === 0) return false;
+  return chars.filter((ch) => CJK.test(ch)).length * 2 >= chars.length;
+}
+
+/** Lines in which the candidate explains something: the only ones the coach comments on. */
+const EXPLAINING: ReadonlySet<UtteranceCategory> = new Set<UtteranceCategory>([
+  'approach', 'complexity', 'edgeCase', 'tracing', 'thinking', 'answer',
+]);
+/** Things said to the interviewer or the coach to get something: never material for a tip. */
+const REQUESTS: ReadonlySet<UtteranceCategory> = new Set<UtteranceCategory>([
+  'question', 'repeat', 'slower', 'timeAsk', 'howToSay',
+]);
+const QUESTION_OPENING = /^(?:(?:so|and|but|um+|uh+|okay|ok|sorry|wait)[\s,]+)*(?:can|could|should|shall|would|will|do|does|did|is|are|am|was|were|may|might|what|how|why|when|where|which|who)\b/i;
+
+function looksLikeQuestion(text: string): boolean {
+  const t = text.trim();
+  return /\?["')\]]?$/.test(t) || QUESTION_OPENING.test(t);
+}
+
+/**
+ * Whether a line is the candidate explaining something (an approach, a complexity, a case, a
+ * trace, thinking aloud, an answer), as opposed to a question, a request, or a few words in passing.
+ */
+export function explainsSomething(text: string, taken: TakenAs): boolean {
+  if (REQUESTS.has(taken.category)) return false;
+  if (EXPLAINING.has(taken.category)) return true;
+  // The classifier could not tell: leave anything shaped like a question alone.
+  if (taken.category === 'unsure') return !looksLikeQuestion(text);
+  // "…so that's O(n). I'm done.": the announcement comes with an explanation.
+  return taken.also.some((c) => EXPLAINING.has(c));
+}
+
+function wordsOf(text: string): string[] {
+  const found = text.toLowerCase().replace(/[‘’]/g, "'").match(/[\p{L}\p{N}]+(?:'[\p{L}]+)*/gu);
+  return found ?? [];
+}
+
+function indexOfRun(haystack: string[], needle: string[]): number {
+  for (let i = 0; i + needle.length <= haystack.length; i += 1) {
+    if (needle.every((word, j) => haystack[i + j] === word)) return i;
+  }
+  return -1;
+}
+
+/**
+ * Whether a "You said … → Try …" pair is worth the candidate's attention. `said` must be a short
+ * phrase they really said: found in the utterance, at most MAX_SAID_WORDS words, not the whole
+ * utterance, not running across the end of a sentence. `better` must change more than
+ * punctuation or capitals. No tip is better than a weak tip.
+ */
+export function usableTip(utterance: string, said: string, better: string): boolean {
+  const saidWords = wordsOf(said);
+  const allWords = wordsOf(utterance);
+  if (saidWords.length === 0 || saidWords.length > MAX_SAID_WORDS) return false;
+  if (indexOfRun(allWords, saidWords) < 0) return false;
+  if (saidWords.length >= allWords.length) return false;
+  // "Can the string be empty? And is": the tail of one sentence glued to the head of the next.
+  if (/[.?!]["')\]]?\s+\S/.test(said.trim())) return false;
+  const betterWords = wordsOf(better);
+  return betterWords.length > 0 && betterWords.join(' ') !== saidWords.join(' ');
 }
 
 /** "How do you say left edge in English?" → "left edge". Falls back to the whole text. */
@@ -53,6 +129,7 @@ export function createCoach(core: SessionCore, voice: Voice): Coach {
   let zhHeld = false;
   let zhEnding = false;
   let zhStarted: Promise<string | null> = Promise.resolve(null);
+  let cancelZhLimit: (() => void) | null = null;
 
   function addTip(init: Omit<CoachTip, 'id'>, opts: { throttled: boolean }): void {
     tipSeq += 1;
@@ -73,7 +150,8 @@ export function createCoach(core: SessionCore, voice: Voice): Coach {
     if (!result || !core.live()) return;
     const said = str(result.value?.said);
     const better = str(result.value?.better);
-    if (said === '' || better === '' || said.toLowerCase() === better.toLowerCase()) return;
+    // A weak tip is dropped altogether: it is not shown and it does not go into the report.
+    if (!usableTip(line.text, said, better)) return;
     addTip({
       t: line.t, kind: 'tip', said, zh: null, better, alts: [],
       why: str(result.value?.why) || null, source: result.source,
@@ -96,9 +174,10 @@ export function createCoach(core: SessionCore, voice: Voice): Coach {
       });
   }
 
-  function consider(line: TranscriptLine): void {
+  function consider(line: TranscriptLine, taken: TakenAs): void {
     if (!core.live() || !deps.routing().english.enabled) return;
     if (wordCount(line.text) < MIN_WORDS || HOW_TO_SAY.test(line.text)) return;
+    if (!explainsSomething(line.text, taken)) return;
     backlog.push(line);
     if (backlog.length > MAX_BACKLOG) backlog.shift();
     pump();
@@ -193,9 +272,14 @@ export function createCoach(core: SessionCore, voice: Voice): Coach {
     zhStarted = Promise.resolve()
       .then(() => deps.zh.begin((interim) => { if (zhHeld && core.live()) store.patch({ liveCaption: interim }); }))
       .then(() => null, (err: unknown) => messageOf(err));
+    cancelZhLimit = timers.after(ZH_MAX_HOLD_MS, () => {
+      zhEnd().catch((err: unknown) => { console.warn('[session] Chinese help failed', err); });
+    });
   }
 
   function releaseZh(): void {
+    cancelZhLimit?.();
+    cancelZhLimit = null;
     if (!zhHeld) return;
     zhHeld = false;
     try {

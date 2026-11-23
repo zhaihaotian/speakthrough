@@ -9,6 +9,7 @@ import { createCodeWork } from './codeWork';
 import { QUIET_MS, createCore } from './core';
 import { createEffects } from './effects';
 import { createMic } from './mic';
+import { startLines } from './prefetch';
 import { createQueue } from './queue';
 import { createReportFlow } from './reportFlow';
 import { createStore, initialView } from './store';
@@ -34,18 +35,6 @@ const PRESSED: Origin = { lineId: null, text: null, quietMs: 0 };
 
 export interface ControllerOptions {
   createPolicy: CreatePolicy;
-  /**
-   * True when this session's on-device tasks will run in the cloud (no on-device model and the
-   * user agreed on Setup). Default: the on-device model was not available when the session was
-   * created, which is the only way Setup lets a session start without one.
-   */
-  cloudMode?: boolean;
-  /**
-   * Whether the interviewer's voice is already muted on the shared Speaker when the session is
-   * created (the Speaker has no getter). Default false. The session never changes the Speaker
-   * until setVoiceMuted() is called.
-   */
-  voiceMuted?: boolean;
   /** Epoch clock for the record's start time (default Date.now). */
   wallClock?: () => number;
 }
@@ -68,21 +57,18 @@ function nonBlankLines(code: string): number {
 
 export function createController(deps: SessionDeps, options: ControllerOptions): SessionStore {
   const routing = deps.routing();
+  const totalSec = totalSecFor(deps.style.format);
   const policy = options.createPolicy({
     problem: deps.problem,
     style: deps.style,
     config: {
-      totalSec: totalSecFor(deps.style.format),
+      totalSec,
       stuckAfterSec: routing.interviewer.stuckAfterSec,
       warnAtSecLeft: routing.interviewer.warnAtSecLeft,
       maxHintLevel: routing.interviewer.maxHintLevel,
     },
   });
-  const store = createStore(initialView(deps, {
-    id: uid('session'),
-    cloudMode: options.cloudMode ?? deps.onDevice !== 'available',
-    voiceMuted: options.voiceMuted ?? false,
-  }));
+  const store = createStore(initialView(deps, uid('session')));
   const timers = createTimers(deps);
   const core = createCore({ deps, store, timers, policy });
   const { memory } = core;
@@ -170,6 +156,8 @@ export function createController(deps: SessionDeps, options: ControllerOptions):
       if (!core.alive() || store.get().status !== 'idle') return;
       store.patch({ status: 'preparing' });
       try {
+        // The opening is spoken as soon as the microphone has answered: fetch its audio meanwhile.
+        voice.prefetch(startLines(deps.problem, totalSec));
         mic.listen();
         inBackground('load Python', () => deps.runner.preload());
         inBackground('warm up the on-device model', () => deps.ai.warmUp());
@@ -287,9 +275,9 @@ export function createController(deps: SessionDeps, options: ControllerOptions):
       endPresses += 1;
       // Whatever the interviewer is saying, the candidate asked to stop.
       voice.stop();
-      if (endPresses > 1 || policy.view().phase === 'wrapUp') {
-        // A second press, or a press once the wrap-up has begun (the button then reads "Skip to
-        // report"), means "straight to the report", whatever the queue is busy with.
+      if (endPresses > 1 || store.get().wrapUp || policy.view().phase === 'wrapUp') {
+        // A second press, or a press once the wrap-up has begun (`view.wrapUp`: the button then
+        // reads "Skip to report"), means "straight to the report", whatever the queue is busy with.
         flow.finish();
         return;
       }

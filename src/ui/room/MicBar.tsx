@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, PointerEvent as ReactPointerEvent } from 'react';
 import type { SessionActions, SessionView } from '@/contracts';
-import { micIsOn, micPill } from './format';
+import { micPill, micSwitch } from './format';
+import type { MicPermission } from './format';
 import type { ZhHold } from './hotkeys';
 
 export interface MicBarProps {
@@ -9,15 +10,18 @@ export interface MicBarProps {
   actions: SessionActions;
   /** Shared with the Ctrl+Shift+Space hotkey, so the key and the button cannot both start it. */
   hold: ZhHold;
+  /** What the browser says about the microphone permission, for the hint next to the pill. */
+  permission: MicPermission;
   /** The wrap-up has begun: ending again goes straight to the report. */
   wrapUp: boolean;
-  onEnd(): void;
+  /** `clicks` is the click count of the press (2 for the second click of a double-click, 0 from the keyboard). */
+  onEnd(clicks: number): void;
 }
 
-export function MicBar({ view, actions, hold, wrapUp, onEnd }: MicBarProps) {
+export function MicBar({ view, actions, hold, permission, wrapUp, onEnd }: MicBarProps) {
   const live = view.status === 'live';
-  const pill = micPill(view.mic, view.status, view.speechLocal);
-  const micOn = micIsOn(view.mic);
+  const pill = micPill(view.mic, view.status, view.speechLocal, permission);
+  const micOn = useMicOn(view, permission);
   const [draft, setDraft] = useState('');
 
   const say = (e: FormEvent) => {
@@ -35,6 +39,8 @@ export function MicBar({ view, actions, hold, wrapUp, onEnd }: MicBarProps) {
         <span className="bars" aria-hidden="true"><i /><i /><i /><i /></span>
         <span>{pill.text}</span>
       </span>
+      {/* Always in the DOM (empty when there is nothing to do), so a new hint is announced. */}
+      <span className="michint" aria-live="polite" title={pill.hint ?? undefined}>{pill.hint ?? ''}</span>
       <span className="live" aria-live="polite" aria-atomic="true" lang={view.mic === 'zh' ? 'zh' : undefined}>
         {view.liveCaption !== '' && <span className="livetext">“{view.liveCaption}”</span>}
       </span>
@@ -87,12 +93,25 @@ export function MicBar({ view, actions, hold, wrapUp, onEnd }: MicBarProps) {
         className="endbtn"
         disabled={!live}
         title={wrapUp ? 'Skip the rest of the wrap-up and go to your report' : 'Stop here and move to the wrap-up'}
-        onClick={onEnd}
+        onClick={(e) => onEnd(e.detail)}
       >
         {wrapUp ? 'Skip to report' : 'End interview'}
       </button>
     </footer>
   );
+}
+
+/**
+ * Whether the microphone switch is on. The view says so only between the interviewer's turns, so
+ * the last certain position is remembered (per session) for the turns themselves.
+ */
+function useMicOn(view: SessionView, permission: MicPermission): boolean {
+  const sure = micSwitch(view.mic, permission);
+  const [known, setKnown] = useState<{ id: string; on: boolean } | null>(null);
+  const remembered = known !== null && known.id === view.id ? known.on : null;
+  if (sure !== null && sure !== remembered) setKnown({ id: view.id, on: sure });
+  // Nothing known yet (the session opens with the interviewer speaking): the session starts the microphone.
+  return sure ?? remembered ?? true;
 }
 
 /**

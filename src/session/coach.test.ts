@@ -6,9 +6,15 @@ import { setup } from './testkit/harness';
 
 type Polished = TaskIO['polishEnglish']['out'];
 
-/** A polish handler that suggests "better <utterance>" for everything. */
+/** The phrase `alwaysTip` picks out of an utterance: everything after its first word. */
+function phraseOf(utterance: string): string {
+  return utterance.split(' ').slice(1).join(' ');
+}
+
+/** A polish handler that suggests "better <phrase>" for a phrase of every utterance. */
 function alwaysTip(input: { utterance: string }): Polished {
-  return { said: input.utterance, better: `better ${input.utterance}`, why: 'more natural' };
+  const said = phraseOf(input.utterance);
+  return { said, better: `better ${said}`, why: 'more natural' };
 }
 
 describe('English coach: phrasing tips', () => {
@@ -46,15 +52,15 @@ describe('English coach: phrasing tips', () => {
     await h.hear('this is the second sentence');
     await h.clock.advance(9000);
     await h.hear('this is the third sentence');
-    expect(h.view().tips.map((t) => t.said)).toEqual(['this is the first sentence']);
+    expect(h.view().tips.map((t) => t.said)).toEqual(['is the first sentence']);
 
     await h.clock.advance(1000);
     await h.hear('this is the fourth sentence');
-    expect(h.view().tips.map((t) => t.said)).toEqual(['this is the first sentence', 'this is the fourth sentence']);
+    expect(h.view().tips.map((t) => t.said)).toEqual(['is the first sentence', 'is the fourth sentence']);
 
     h.actions.end();
     await h.settle();
-    const said = ['first', 'second', 'third', 'fourth'].map((n) => `this is the ${n} sentence`);
+    const said = ['first', 'second', 'third', 'fourth'].map((n) => `is the ${n} sentence`);
     expect(h.view().report.payload?.tips).toEqual(said.map((s) => ({ said: s, better: `better ${s}` })));
     expect(h.persisted.at(-1)?.tips.map((t) => t.said)).toEqual(said);
     // Tips never reach the policy.
@@ -81,15 +87,21 @@ describe('English coach: phrasing tips', () => {
     await h.start();
     const replies: Polished[] = [
       { said: null, better: null, why: null },
-      { said: 'the same words', better: 'The same words', why: null },
+      { said: 'the same words', better: 'The same words.', why: null },
       { said: 'only said', better: '  ', why: null },
     ];
     let n = 0;
     h.ai.on('polishEnglish', () => replies[n++] ?? { said: null, better: null, why: null });
+    h.policy.on('endPressed', { effects: ['finish'] });
     await h.hear('one two three four');
-    await h.hear('five six seven eight');
-    await h.hear('nine ten eleven twelve');
+    await h.hear('these are the same words again');
+    await h.hear('there is only said here');
+    expect(h.ai.callsOf('polishEnglish')).toHaveLength(3);
     expect(h.view().tips).toEqual([]);
+    // Dropped for good: not kept for the report either.
+    h.actions.end();
+    await h.settle();
+    expect(h.view().report.payload?.tips).toEqual([]);
   });
 
   it('checks one line at a time and survives a failing model', async () => {

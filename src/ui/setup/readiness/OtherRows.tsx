@@ -50,7 +50,7 @@ const ZH: Record<ZhStatus, { tone: StatusTone; text: string }> = {
   checking: { tone: 'busy', text: 'Checking Chinese help…' },
   ready: {
     tone: 'ok',
-    text: 'Chinese help is ready. Stuck on the English? Hold the key, say it in Chinese, and see how to say it.',
+    text: 'Chinese help is ready. Stuck on the English? In the interview, hold the Chinese help button, say it in Chinese, and see how to say it.',
   },
   typed_only: {
     tone: 'ok',
@@ -105,6 +105,10 @@ interface CloudRowProps {
   interviewerNeedsCloud: boolean;
 }
 
+/**
+ * The check behind this row asks Firebase for an App Check token and never calls a model, so the
+ * wording stops at "Firebase is reachable": whether cloud Gemini answers is only known when it is asked.
+ */
 function describeCloud({ cloud, interviewerNeedsCloud }: CloudRowProps): { tone: StatusTone; text: string } {
   switch (cloud.status) {
     case 'offline':
@@ -118,20 +122,26 @@ function describeCloud({ cloud, interviewerNeedsCloud }: CloudRowProps): { tone:
           text: "You're offline. You can still practice; the full report is generated when you're back online.",
         };
     case 'checking':
-      return { tone: 'busy', text: 'Checking the connection to cloud Gemini…' };
+      return { tone: 'busy', text: 'Checking the connection to Firebase…' };
     case 'ok':
       return interviewerNeedsCloud
-        ? { tone: 'ok', text: 'Cloud Gemini is reachable. Without an on-device model it runs the interviewer, and it writes the final report.' }
-        : { tone: 'ok', text: 'Cloud Gemini is reachable. It writes the final report and new problems.' };
+        ? {
+          tone: 'ok',
+          text: 'Firebase is reachable. Without an on-device model the interviewer runs on cloud Gemini; this check does not test the model itself.',
+        }
+        : {
+          tone: 'ok',
+          text: 'Firebase is reachable. Cloud Gemini is only asked later (code review, final report, new problems); this check does not test the model itself.',
+        };
     default:
       return interviewerNeedsCloud
         ? {
           tone: 'error',
-          text: 'Cloud Gemini is not answering, and without an on-device model the interviewer needs it. Check your connection, then retry.',
+          text: 'Firebase is not reachable, and without an on-device model the interviewer needs the cloud. Check your connection, then retry.',
         }
         : {
           tone: 'warn',
-          text: 'Cloud Gemini is not answering right now. You can still practice; the full report waits until it is back.',
+          text: 'Firebase is not reachable right now. You can still practice; the full report waits until the cloud is back.',
         };
   }
 }

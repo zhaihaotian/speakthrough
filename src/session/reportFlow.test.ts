@@ -143,11 +143,18 @@ describe('report flow: ending the interview', () => {
     expect(h.persisted).toHaveLength(1);
     expect(h.persisted[0]?.report).toEqual(h.view().report.report);
 
-    // Too late to change one's mind into an upload without being asked again.
+    // A change of mind is never an upload by itself: confirming now does nothing, and asking for
+    // the full report shows the payload again and waits for an answer.
     h.actions.confirmReport();
+    await h.settle();
+    expect(h.view().report.state).toBe('ready');
     h.actions.retryReport();
     await h.settle();
+    expect(h.view().report.state).toBe('confirm');
     expect(h.ai.tasks()).not.toContain('finalReport');
+    h.actions.declineReport();
+    await h.settle();
+    expect(h.view().report).toMatchObject({ state: 'ready', report: { source: 'local' } });
   });
 
   it('offline: a deferred local report; back online, retry asks for consent before anything is sent', async () => {
@@ -189,7 +196,9 @@ describe('report flow: ending the interview', () => {
 
     h.actions.confirmReport();
     await h.settle();
-    expect(h.view().report).toMatchObject({ state: 'error', error: 'The cloud model is not available right now.', report: null });
+    expect(h.view().report).toMatchObject({
+      state: 'error', error: 'The cloud model is not available right now. Try again in a minute.', report: null, note: null,
+    });
     expect(h.view().status).toBe('finishing');
 
     h.actions.retryReport();
@@ -203,7 +212,8 @@ describe('report flow: ending the interview', () => {
     h.ai.on('finalReport', () => { throw new Error('500'); });
     h.actions.confirmReport();
     await h.settle();
-    expect(h.view().report.error).toBe('The report could not be generated (500).');
+    // In plain words, not as a status code.
+    expect(h.view().report.error).toBe('The cloud model is busy right now and did not write the report. Try again in a minute.');
     expect(h.view().privacyLog.at(-1)).toMatchObject({ where: 'cloud', what: 'Report (no answer)' });
 
     h.actions.declineReport();
@@ -230,7 +240,9 @@ describe('report flow: ending the interview', () => {
     h.ai.on('finalReport', () => null as unknown as ReportAi);
     h.actions.confirmReport();
     await h.settle();
-    expect(h.view().report).toMatchObject({ state: 'error', error: 'The report came back in a form that could not be read.' });
+    expect(h.view().report).toMatchObject({
+      state: 'error', error: 'The report came back in a form that could not be read. Try again in a minute.',
+    });
     h.actions.declineReport();
     await h.settle();
     expect(h.view().report).toMatchObject({ state: 'ready', report: { source: 'local' } });
@@ -241,7 +253,9 @@ describe('report flow: ending the interview', () => {
     h.ai.on('finalReport', () => new Promise<ReportAi>(() => {}));
     h.actions.confirmReport();
     await h.clock.advance(45_000 * 3 + 5000);
-    expect(h.view().report).toMatchObject({ state: 'error', error: 'The cloud model took too long to write the report.' });
+    expect(h.view().report).toMatchObject({
+      state: 'error', error: 'The cloud model took too long to write the report. Try again in a minute.', note: null,
+    });
   });
 
   it('a save that fails does not break the report', async () => {

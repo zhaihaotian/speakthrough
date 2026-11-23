@@ -2,6 +2,7 @@
 // is not there in time the same line is spoken by the browser's own voice, so the interviewer
 // always answers promptly, online or not.
 
+import { AiAbortedError } from '@/contracts';
 import type { CreateSpeaker, SpeakOpts, Speaker, SpeakerState, SpokenInfo } from '@/contracts';
 import { Emitter } from '@/shared/emitter';
 import { browserSynth, speakWithBrowser } from './browserVoice';
@@ -10,6 +11,8 @@ import { fromAudioBuffer, playVoice } from './cloudPlayer';
 import type { AudioContextLike, CloudPlayback } from './cloudPlayer';
 import { noop, realTimers } from './env';
 import type { Timers } from './env';
+import { cleanLine } from './sentences';
+import { createPrefetcher } from './voicePrefetch';
 import { createVoiceStore } from './voiceStore';
 
 export interface TtsEnv extends Timers {
@@ -21,9 +24,16 @@ export interface TtsEnv extends Timers {
 
 type SpeakerDeps = Parameters<CreateSpeaker>[0];
 
-/** The cloud voice has this long to produce its first audio before the browser voice takes the line. */
+/**
+ * The cloud voice has this long to produce its first audio before the browser voice takes the
+ * line. Measured on the dev machine (Chrome 158, 2026-11-23): 0.8 s to the first audio.
+ */
 export const FIRST_AUDIO_MS = 1500;
-/** How long a suspended AudioContext gets to resume before the line goes to the browser voice. */
+/**
+ * The least time a suspended AudioContext gets to start running once a line's audio is ready. It
+ * always has until the line's first-audio deadline: a context that was only just created needs a
+ * moment to open the audio device, and a line whose audio was prefetched is ready at once.
+ */
 const RESUME_WAIT_MS = 250;
 const MIN_RATE = 0.5;
 const MAX_RATE = 2;
@@ -53,12 +63,16 @@ export function createSpeakerWith(deps: SpeakerDeps, overrides: Partial<TtsEnv> 
   let muted = false;
   let mode: 'cloud' | 'browser' = 'cloud';
   let ctx: AudioContextLike | null = null;
+  /** This browser turned out to have no usable Web Audio: cloud audio could not be played. */
+  let audioMissing = false;
   let current: Line | null = null;
 
   function setState(next: SpeakerState): void {
     if (next === state) return;
     state = next;
     emitter.emit('state', next);
+    // Prefetching stands back while a line waits for its audio; it may go on now.
+    if (state !== 'loading') prefetcher.pump();
   }
 
   /** The shared AudioContext, created on first use (Chrome wants a user gesture before audio). */
@@ -70,6 +84,7 @@ export function createSpeakerWith(deps: SpeakerDeps, overrides: Partial<TtsEnv> 
         console.warn('[speech] Web Audio is not usable', err);
         ctx = null;
       }
+      audioMissing = ctx === null;
     }
     // Asked on every line: a context created before the first gesture starts suspended.
     if (ctx && ctx.state !== 'running') void resume(ctx).catch(noop);
@@ -81,15 +96,19 @@ export function createSpeakerWith(deps: SpeakerDeps, overrides: Partial<TtsEnv> 
     return Promise.resolve().then(() => context.resume());
   }
 
-  /** True once the context is running; false when it stays suspended (no gesture yet). */
-  function whenRunning(context: AudioContextLike): Promise<boolean> {
+  /**
+   * True once the context is running; false when it is still suspended after `waitMs` (no gesture
+   * yet). The wait belongs to `line`: when the line is stopped first, nothing is left behind.
+   */
+  function whenRunning(context: AudioContextLike, waitMs: number, line: Line): Promise<boolean> {
     if (context.state === 'running') return Promise.resolve(true);
     return new Promise<boolean>((resolve) => {
-      const timer = env.setTimeout(() => { resolve(context.state === 'running'); }, RESUME_WAIT_MS);
       const settle = (): void => {
         env.clearTimeout(timer);
         resolve(context.state === 'running');
       };
+      const timer = env.setTimeout(settle, waitMs);
+      line.cleanup = () => { env.clearTimeout(timer); };
       resume(context).then(settle, settle);
     });
   }
@@ -112,6 +131,12 @@ export function createSpeakerWith(deps: SpeakerDeps, overrides: Partial<TtsEnv> 
       return true;
     }
   }
+
+  const prefetcher = createPrefetcher({
+    store,
+    allowed: () => !muted && mode === 'cloud' && !audioMissing && isOnline(),
+    busy: () => state === 'loading',
+  });
 
   // Chrome loads its voice list in the background and answers [] until asked once.
   try {
@@ -167,6 +192,7 @@ export function createSpeakerWith(deps: SpeakerDeps, overrides: Partial<TtsEnv> 
       return;
     }
     const job = store.get(text);
+    const deadline = env.now() + FIRST_AUDIO_MS;
     let decided = false;
     let unsubscribe: () => void = noop;
     const stopWaiting = (): void => {
@@ -181,11 +207,23 @@ export function createSpeakerWith(deps: SpeakerDeps, overrides: Partial<TtsEnv> 
       startBrowser(line, text, rate);
     };
 
+    const streamOver = (error: unknown): void => {
+      if (!(error instanceof AiAbortedError)) {
+        fallBack();
+        return;
+      }
+      // The request was cancelled on purpose, which is a stop, not a failing cloud voice: the
+      // line ends here and the browser voice does not take it over.
+      if (decided || line.done) return;
+      decided = true;
+      finish(line, true);
+    };
+
     const play = (): void => {
       if (decided || line.done) return;
       decided = true;
       stopWaiting();
-      void whenRunning(context).then((running) => {
+      void whenRunning(context, Math.max(RESUME_WAIT_MS, deadline - env.now()), line).then((running) => {
         if (line.done) return;
         if (!running) {
           // No user gesture has unlocked audio yet; the browser voice may still be allowed.
@@ -220,14 +258,13 @@ export function createSpeakerWith(deps: SpeakerDeps, overrides: Partial<TtsEnv> 
 
     if (job.parts.length > 0) play();
     else if (job.status !== 'loading') fallBack();
-    else unsubscribe = job.subscribe({ part: play, end: fallBack });
+    else unsubscribe = job.subscribe({ part: play, end: streamOver });
   }
 
   function speak(text: string, opts: SpeakOpts = {}): Promise<SpokenInfo> {
     // The previous line is cut off; the state goes straight to this line's, without an idle blip.
     if (current) finish(current, true, true);
-    // Line breaks are kept: they are sentence ends for the browser voice.
-    const clean = text.split(/[\r\n]+/).map((part) => part.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n');
+    const clean = cleanLine(text);
     if (muted || !clean) {
       setState('idle');
       return Promise.resolve({ voice: 'none', interrupted: false });
@@ -242,7 +279,8 @@ export function createSpeakerWith(deps: SpeakerDeps, overrides: Partial<TtsEnv> 
       // A state listener may already have stopped the speaker again.
       if (line.done) return;
       try {
-        if (mode === 'cloud' && !opts.localOnly && isOnline()) startCloud(line, clean, rate);
+        // A line that is already in the cache needs no network: it keeps its voice offline too.
+        if (mode === 'cloud' && !opts.localOnly && (isOnline() || store.has(clean))) startCloud(line, clean, rate);
         else startBrowser(line, clean, rate);
       } catch (err) {
         // speak() never rejects: a voice that fails leaves the caption, which is always shown.
@@ -263,9 +301,20 @@ export function createSpeakerWith(deps: SpeakerDeps, overrides: Partial<TtsEnv> 
     setMuted(value) {
       muted = value;
       if (muted) stop();
+      // Drops the lines still waiting to be prefetched: nobody is going to hear them.
+      prefetcher.pump();
     },
     setVoice(next) {
       mode = next;
+      prefetcher.pump();
+    },
+    prefetch(texts) {
+      // Best effort all the way: a bad list must never break the caller's start.
+      try {
+        prefetcher.add(texts.filter((text) => typeof text === 'string').map(cleanLine));
+      } catch (err) {
+        console.warn('[speech] could not prefetch the voice', err);
+      }
     },
     on: (_event, cb) => emitter.on('state', cb),
   };

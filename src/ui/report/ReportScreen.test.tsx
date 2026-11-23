@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Report, SessionView } from '@/contracts';
+import type { PrivacyEntry, Report, SessionView } from '@/contracts';
 import { CLOUD_REPORT_A, LINES_A, LOCAL_REPORT_A, PAYLOAD_A, viewFor } from './fixtures';
 import { ReportScreen } from './ReportScreen';
 import { Provide, fakeServices, fakeSession } from './testing';
@@ -146,6 +146,27 @@ describe('ReportScreen: confirm', () => {
     act(() => fake.setOnline(false));
     expect(dialog().textContent).toContain("You're offline right now, so sending will not work until you reconnect.");
   });
+
+  it('says what the interview already sent, so "keep everything" promises nothing it cannot keep', () => {
+    const privacyLog: PrivacyEntry[] = [
+      { t: 3, where: 'device', what: 'Speech → text', data: 'your voice (recognised on this computer)' },
+      { t: 460, where: 'device', what: 'Hidden tests', data: 'your code' },
+      { t: 461, where: 'cloud', what: 'Complexity check', data: 'your code + the problem' },
+    ];
+    mount({ ...confirm(), privacyLog });
+    const before = dialog().querySelector('.rp-before') as HTMLElement;
+    expect(before.textContent).toContain('Already sent to the cloud in this session, whatever you choose here:');
+    expect(within(before).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Complexity check: your code + the problem']);
+    // What stayed on the device is not listed as sent.
+    expect(before.textContent).not.toContain('Speech');
+    expect(before.textContent).not.toContain('Hidden tests');
+  });
+
+  it('lists nothing as already sent when the log has no cloud entry', () => {
+    mount({ ...confirm(), privacyLog: [{ t: 3, where: 'device', what: 'Run', data: 'your code' }] });
+    expect(dialog().querySelector('.rp-before')).toBeNull();
+    expect(dialog().textContent).not.toContain('Already sent');
+  });
 });
 
 describe('ReportScreen: generating', () => {
@@ -170,6 +191,54 @@ describe('ReportScreen: generating', () => {
     expect(vi.getTimerCount()).toBe(1);
     cleanup();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('shows what the session reports while the cloud takes several attempts', () => {
+    vi.useFakeTimers();
+    const busy = 'The cloud model is busy. Trying again (2 of 3)…';
+    const { session } = mount(viewFor({ state: 'generating', payload: PAYLOAD_A }));
+    const status = screen.getByRole('status');
+    expect(status.textContent).toContain('Usually under 30 seconds.');
+
+    act(() => session.set(viewFor({ state: 'generating', payload: PAYLOAD_A, note: busy })));
+    expect(within(status).getByText(busy)).toBeTruthy();
+    // A retry is under way: the usual time is no longer a promise worth making.
+    expect(status.textContent).not.toContain('Usually under 30 seconds.');
+    // The same wait goes on: the clock is not reset by a new note.
+    act(() => { vi.advanceTimersByTime(8000); });
+    act(() => session.set(viewFor({ state: 'generating', payload: PAYLOAD_A, note: 'Trying another cloud model (3 of 3)…' })));
+    expect(status.textContent).toContain('00:08');
+    expect(status.textContent).toContain('Trying another cloud model (3 of 3)…');
+    expect(status.textContent).not.toContain(busy);
+
+    act(() => { vi.advanceTimersByTime(30_000); });
+    expect(status.textContent).toContain('Trying another cloud model (3 of 3)…');
+    expect(status.textContent).toContain('This is taking longer than usual. If the cloud model does not answer, you can retry or use the on-device report instead.');
+
+    act(() => session.set(viewFor({ state: 'generating', payload: PAYLOAD_A, note: null })));
+    expect(status.textContent).not.toContain('Trying another cloud model');
+  });
+
+  it('ignores an empty note, and shows a note only while generating', () => {
+    const { session } = mount(viewFor({ state: 'generating', payload: PAYLOAD_A, note: '   ' }));
+    expect(screen.getByRole('status').textContent).toContain('Usually under 30 seconds.');
+    expect(document.querySelector('.rp-gennote')).toBeNull();
+    const stale = 'The cloud model is busy. Trying again (2 of 3)…';
+    act(() => session.set(viewFor({ state: 'error', error: 'The cloud model is not available right now.', note: stale })));
+    expect(screen.queryByText(stale)).toBeNull();
+    act(() => session.set(viewFor({ state: 'ready', report: CLOUD_REPORT_A, note: stale })));
+    expect(screen.queryByText(stale)).toBeNull();
+  });
+
+  it('starts the clock at zero for each wait', () => {
+    vi.useFakeTimers();
+    const { session } = mount(viewFor({ state: 'none' }));
+    act(() => { vi.advanceTimersByTime(25_000); });
+    expect(screen.getByRole('status').textContent).toContain('00:25');
+    act(() => session.set(viewFor({ state: 'generating', payload: PAYLOAD_A })));
+    expect(screen.getByRole('status').textContent).toContain('00:00');
+    act(() => { vi.advanceTimersByTime(10_000); });
+    expect(screen.getByRole('status').textContent).toContain('Usually under 30 seconds.');
   });
 });
 

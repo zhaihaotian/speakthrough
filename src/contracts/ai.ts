@@ -220,6 +220,8 @@ export interface AiClient {
    * Streams cloud TTS audio for one line as it is generated, for a low time-to-first-audio.
    * Yields one or more chunks. Throws AiUnavailableError when offline or when the voice model
    * fails, and AiAbortedError when opts.signal aborts (the caller asked to stop: do not fall back).
+   * Records no telemetry: the Speaker records one 'speak' call for each line it actually plays with
+   * the cloud voice, so prefetched lines that are never spoken are not counted.
    */
   speakStream(text: string, opts?: RunOpts): AsyncIterable<SpeechChunk>;
   /** Creates and discards one on-device session so the first real call is not cold. Safe to call repeatedly. */

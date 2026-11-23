@@ -6,7 +6,8 @@
 import { getAI, GoogleAIBackend } from 'firebase/ai';
 import { initializeApp } from 'firebase/app';
 import type { FirebaseApp } from 'firebase/app';
-import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
+import { getLimitedUseToken, initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
+import type { AppCheck } from 'firebase/app-check';
 import { ensureInitialized, fetchAndActivate, getRemoteConfig, getString, isSupported } from 'firebase/remote-config';
 import type { RemoteConfig } from 'firebase/remote-config';
 import type { FirebasePort, RemoteConfigPort } from './port';
@@ -42,6 +43,7 @@ function createRemoteConfigPort(app: () => FirebaseApp): RemoteConfigPort {
 
 export function createFirebasePort(): FirebasePort {
   let app: FirebaseApp | null = null;
+  let appCheck: AppCheck | null = null;
   const requireApp = (): FirebaseApp => {
     if (!app) throw new Error('Firebase has not been started');
     return app;
@@ -59,10 +61,20 @@ export function createFirebasePort(): FirebasePort {
         (self as unknown as { FIREBASE_APPCHECK_DEBUG_TOKEN?: string | boolean })
           .FIREBASE_APPCHECK_DEBUG_TOKEN = setup.debugToken;
       }
-      initializeAppCheck(requireApp(), {
+      appCheck = initializeAppCheck(requireApp(), {
         provider: new ReCaptchaEnterpriseProvider(setup.siteKey),
         isTokenAutoRefreshEnabled: true,
       });
+    },
+
+    async issueAppCheckToken() {
+      if (!appCheck) throw new Error('App Check has not been started');
+      // The same call firebase/ai makes before each cloud request (limited-use tokens are on):
+      // it always asks the App Check service and never answers from a cached token, so success
+      // means the service is reachable and accepts this app right now.
+      const { token } = await getLimitedUseToken(appCheck);
+      // Checked for presence only; the token is dropped here and never returned or logged.
+      if (!token) throw new Error('App Check returned an empty token');
     },
 
     startAi() {

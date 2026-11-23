@@ -11,7 +11,10 @@ interface SolutionsProps {
   onJump: Jump | null;
 }
 
-/** Every "I'm done" snapshot with its hidden-test result, then the follow-ups that were discussed. */
+/**
+ * Every "I'm done" snapshot with its hidden-test result, then the follow-ups the interviewer asked.
+ * Whether a follow-up was also discussed is the checklist's to say: this list only knows it was asked.
+ */
 export function Solutions({ solutions, followUps, onJump }: SolutionsProps) {
   return (
     <section className="card" aria-labelledby="rp-solutions">
@@ -42,7 +45,7 @@ export function Solutions({ solutions, followUps, onJump }: SolutionsProps) {
             <span className="v" aria-hidden="true">+</span>
             <div className="rp-solmain">
               <div>Follow-up: {question}</div>
-              <div className="meta">Discussed with the interviewer</div>
+              <div className="meta">Asked by the interviewer</div>
             </div>
             <span />
           </div>

@@ -6,15 +6,21 @@ import type { TaskIO } from '@/contracts';
 
 export const STATEMENT = 'Given a string `s`, return the length of the longest contiguous substring in which no character appears more than once.';
 
-export const EXAMPLES: string[] = ['"abcbdea" -> 5 ("cbdea" has five different characters.)', '"zzzz" -> 1'];
+export const EXAMPLES: string[] = ['"abcbde" → 4', '"zzzz" → 1'];
 
-export const FACTS: string[] = [
-  'The string can be empty. Return 0 for an empty string.',
-  'It is case-sensitive: uppercase and lowercase letters count as different characters.',
-  'The string can contain any Unicode characters, including spaces, digits and symbols.',
-  'The string has at most 100,000 characters.',
-  'A substring is contiguous. It is not a subsequence.',
-  'Return only the length, not the substring itself.',
+export const FACTS: TaskIO['answerClarification']['in']['facts'] = [
+  { fact: 'The string can be empty. Return 0 for an empty string.', keywords: ['empty', 'no characters', 'length zero', 'blank'] },
+  { fact: 'It is case-sensitive: uppercase and lowercase letters count as different characters.', keywords: ['case', 'uppercase', 'lowercase', 'capital'] },
+  {
+    fact: 'The string can contain any Unicode characters, including spaces, digits and symbols.',
+    keywords: ['unicode', 'ascii', 'letters only', 'digits', 'spaces', 'symbols', 'special characters', 'alphabet'],
+  },
+  { fact: 'The string has at most 100,000 characters.', keywords: ['how long', 'how large', 'how big', 'length', 'size', 'maximum', 'limit'] },
+  { fact: 'A substring is contiguous. It is not a subsequence.', keywords: ['contiguous', 'subsequence', 'consecutive', 'skip'] },
+  {
+    fact: 'Return only the length, not the substring itself.',
+    keywords: ['return the substring', 'the string itself', 'just the length', 'only the length', 'what should i return'],
+  },
 ];
 
 export const EDGE_CASES: TaskIO['classifyUtterance']['in']['edgeCases'] = [
@@ -52,6 +58,9 @@ export const APPROACHES: TaskIO['classifyApproach']['in']['approaches'] = [
     keywords: ['sliding window', 'last index', 'last seen', 'last position', 'hash map', 'dictionary', 'move the left', 'jump the left', 'left edge', 'left pointer'],
   },
 ];
+
+/** What the session passes as `avoid`: the approach names and their keywords. */
+export const AVOID: string[] = [...new Set(APPROACHES.flatMap((approach) => [approach.name, ...approach.keywords]))];
 
 export const REVIEW_APPROACHES: TaskIO['reviewCode']['in']['approaches'] = [
   { id: 'brute', name: 'brute force', time: 'O(n^2)', space: 'O(k)', tier: 'brute' },

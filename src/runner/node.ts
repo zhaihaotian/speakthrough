@@ -10,14 +10,20 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { build } from 'vite';
-import type { CodeRunner } from '@/contracts';
 import { createRunnerClient } from './client';
+import type { RunnerClient } from './client';
 import type { NodeWorkerData } from './node.worker';
 import { describeError } from './protocol';
 import type { WorkerLike, WorkerRequest } from './protocol';
 import type { RunnerLimits } from './steps';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+
+// A worker thread gets 4 MB of stack by default; a worker in Chrome gets less, and recursion that
+// goes through C code (@lru_cache) runs out of it sooner. With 2 MB the two agree: measured with
+// Pyodide 314 in Chrome 158 and Node 20, 400 levels through @lru_cache work in both, 450 in neither.
+// Without this a solution could pass here and take the interpreter down in the browser.
+const NODE_STACK_MB = 2;
 
 let bundle: Promise<string> | null = null;
 
@@ -84,7 +90,7 @@ function spawnWorker(): WorkerLike {
     (code) => {
       if (terminated) return;
       try {
-        const thread = new Worker(code, { eval: true, workerData, name: 'speakthrough-python' });
+        const thread = new Worker(code, { eval: true, workerData, name: 'speakthrough-python', resourceLimits: { stackSizeMb: NODE_STACK_MB } });
         // A runner that was never disposed must not keep the process alive.
         thread.unref();
         thread.on('message', (data: unknown) => adapter.onmessage?.({ data }));
@@ -108,9 +114,11 @@ function spawnWorker(): WorkerLike {
 export interface NodeRunnerOptions {
   /** Shorter limits for tests that expect a timeout. Defaults to RUNNER_LIMITS. */
   limits?: Partial<RunnerLimits>;
+  /** Keep a spare worker as the browser runner does. Off by default: a second Pyodide per runner is wasted in most tests. */
+  spare?: boolean;
 }
 
 /** Same results as the browser runner by construction: only the worker factory differs. */
-export function createNodeRunner(options: NodeRunnerOptions = {}): CodeRunner {
-  return createRunnerClient({ createWorker: spawnWorker, limits: options.limits });
+export function createNodeRunner(options: NodeRunnerOptions = {}): RunnerClient {
+  return createRunnerClient({ createWorker: spawnWorker, limits: options.limits, spare: options.spare });
 }

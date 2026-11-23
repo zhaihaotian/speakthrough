@@ -64,15 +64,15 @@ export const SCENARIO_A: ScenarioStep[] = [
   },
   {
     label: '⑨ 07:41 all tests pass: nothing left to ask, so only the cloud review is requested',
-    event: { kind: 'judged', at: 461, result: passed() },
+    event: { kind: 'judged', at: 461, version: 1, result: passed() },
     expect: {
       move: 'silent', say: null, effects: ['review'], checks: ['hiddenTests'], tag: null, pending: null,
-      details: { hiddenTests: '12 / 12 on the first try' },
+      details: { hiddenTests: '13 / 13 on the first try' },
     },
   },
   {
     label: '⑨ 07:44 the review arrives: the first thing the interviewer says is the follow-up',
-    event: { kind: 'reviewed', at: 464, review: REVIEW_A },
+    event: { kind: 'reviewed', at: 464, version: 1, review: REVIEW_A },
     expect: {
       move: 'followUp', say: "Nice, that's clean.", effects: ['pickFollowUp'], checks: [], tag: null,
       followUp: { candidates: [0, 1, 2, 3, 4], verbalOnly: false }, pending: null, phase: 'followUp',

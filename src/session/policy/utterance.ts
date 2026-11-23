@@ -15,7 +15,7 @@ import {
   setPending,
 } from './state';
 import type { EdgeHow, State } from './state';
-import { act, effect, say } from './turn';
+import { act, effect, say, spoke } from './turn';
 import type { Turn } from './turn';
 import { answerFollowUp, askLastQuestions, finish, leaveFollowUp } from './wrap';
 
@@ -75,6 +75,16 @@ function has(info: UtteranceInfo, category: UtteranceCategory): boolean {
   return info.category === category || info.also.includes(category);
 }
 
+/** How much was said. Only its size matters, and only up to a point (the text can be anything). */
+function wordCount(text: string): number {
+  return text.slice(0, 2000).split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+}
+
+/** The interviewer is waiting to hear a complexity: it was asked for, questioned, or the go-ahead hangs on it. */
+function complexityWanted(s: State): boolean {
+  return isComplexityAsk(s.pending) || s.pending === 'confirmComplexity' || s.gate !== null;
+}
+
 /**
  * What the utterance is acted on as. The classifier's primary category leads, with two promotions
  * that do not depend on which half of a sentence it happened to put first: "…that's O(n). I'm
@@ -127,18 +137,19 @@ function recordSideInfo(s: State, t: Turn, info: UtteranceInfo, effective: Utter
 
 /**
  * What this utterance can be an answer to: the pending question, unless it was said before that
- * question could have been heard. Judged by the event's own timestamp, so it also holds for
- * utterances that reach the policy late.
+ * question could have been heard. Judged by when the candidate finished saying it (`heardAt`), not
+ * by when the event arrives: an utterance waits for the classifier and for the interviewer's own
+ * line, so by the time it is dispatched a question it never heard may be pending.
  */
 function answerable(s: State, t: Turn): PendingAsk | null {
   const pending = s.pending;
   if (pending === null) return null;
-  const sinceAsked = t.raw - s.pendingAt;
+  const sinceAsked = t.heard - s.pendingAt;
   if (sinceAsked < MIN_REPLY_SEC) return null;
   if (pending === 'selfAssess' || pending === 'questions') {
     // Here a stray sentence would end the interview, so the bar is higher: a clear gap after the
     // question, and a pause since their own last sentence (or it is the same turn going on).
-    if (sinceAsked < WRAP_REPLY_SEC || t.raw - s.lastSpokeAt < SAME_TURN_SEC) return null;
+    if (sinceAsked < WRAP_REPLY_SEC || t.heard - s.lastSpokeAt < SAME_TURN_SEC) return null;
   }
   return pending;
 }
@@ -146,8 +157,11 @@ function answerable(s: State, t: Turn): PendingAsk | null {
 export function onUtterance(s: State, t: Turn, raw: UtteranceInfo): void {
   const info = cleanInfo(raw);
   const effective = effectiveCategory(info);
+  const stated = info.time !== null || info.space !== null;
   markActivity(s, t.at);
-  if (!META.includes(effective)) s.lastTalkAt = t.at;
+  // What can count as "they did reply": not a request about the conversation itself, unless it
+  // also gives the complexity the interviewer is waiting for ("O(k), right?").
+  if (!META.includes(effective) || (stated && complexityWanted(s))) s.lastTalkAt = t.heard;
   t.out.tag = tagFor(info, effective);
 
   if (effective === 'repeat' || effective === 'slower') {
@@ -159,7 +173,7 @@ export function onUtterance(s: State, t: Turn, raw: UtteranceInfo): void {
   if (effective === 'howToSay') return;
 
   const pending = answerable(s, t);
-  s.lastSpokeAt = t.raw;
+  s.lastSpokeAt = t.heard;
   // A check-in is a one-shot: whatever they say next, it is no longer waiting.
   if (s.pending === 'checkIn') setPending(s, null, t.at);
   recordSideInfo(s, t, info, effective, pending);
@@ -182,42 +196,67 @@ export function onUtterance(s: State, t: Turn, raw: UtteranceInfo): void {
     }
     return;
   }
+  // The classifier gets about one line in four wrong. A sentence that states the complexity the
+  // interviewer is waiting for is the answer to that, whatever label the rest of it earned:
+  // leaving the question open would mean a long silence and then moving on as if nobody had spoken.
   if (effective === 'unsure') {
+    if (stated && complexityWanted(s)) {
+      t.out.tag = TAGS.complexity;
+      onComplexityTalk(s, t, s.pending);
+      return;
+    }
+    if (pending === 'followUp') s.followUps.talked += wordCount(info.text);
     t.out.askChip = true;
     return;
   }
   if (s.phase === 'followUp') {
-    replyToFollowUp(s, t, effective, pending);
+    replyToFollowUp(s, t, info, effective, pending);
     return;
   }
 
   switch (effective) {
     case 'done':
+      if (onDone(s, t, true)) return;
       // Ignored (no code yet, or already being judged): then it was only talk.
-      if (!onDone(s, t, true) && s.phase !== 'afterDone') t.out.tag = TAGS.thinking;
-      return;
+      if (s.phase !== 'afterDone') t.out.tag = TAGS.thinking;
+      break;
     case 'approach':
+      // "It's O(n) because…" heard as an idea nobody can place is not a new idea to walk through.
+      if (stated && complexityWanted(s) && !isSolid(info.approach)) break;
       onApproach(s, t, info.approach, has(info, 'startCoding'), pending);
-      return;
+      break;
     case 'startCoding':
       onStartCoding(s, t);
-      return;
+      break;
     case 'stuck':
       onStuck(s, t, pending);
-      return;
+      break;
     default:
       onTalk(s, t, info, effective, pending);
   }
+  if (!spoke(t) && stated && complexityWanted(s)) {
+    if (effective !== 'complexity') t.out.tag = TAGS.complexity;
+    onComplexityTalk(s, t, s.pending);
+  }
 }
 
-function replyToFollowUp(s: State, t: Turn, effective: UtteranceCategory, pending: PendingAsk | null): void {
+function isSolid(match: ApproachMatch | null): boolean {
+  return match?.quality === 'optimal' || match?.quality === 'better' || match?.quality === 'brute';
+}
+
+function replyToFollowUp(
+  s: State, t: Turn, info: UtteranceInfo, effective: UtteranceCategory, pending: PendingAsk | null,
+): void {
   if (pending !== 'followUp') {
     // Still finishing the last answer: the next question waits until they are done.
     if (s.followUps.nextAt !== null) s.followUps.nextAt = Math.max(s.followUps.nextAt, t.at + AFTER_ACK_SEC);
     return;
   }
-  // "Hmm, let me think" is not the answer yet.
-  if (effective === 'thinking' || effective === 'smallTalk') return;
+  // "Hmm, let me think" is not the answer yet. A long stretch of it may be (see followUpTick).
+  if (effective === 'thinking' || effective === 'smallTalk') {
+    if (effective === 'thinking') s.followUps.talked += wordCount(info.text);
+    return;
+  }
   if (effective === 'stuck') {
     leaveFollowUp(s, t);
     return;

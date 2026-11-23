@@ -113,6 +113,56 @@ export function questionCue(utterance: string): QuestionCue {
   return 'direct';
 }
 
+// Wording that is a question to the interviewer whatever the punctuation: the utterance opens
+// with an inverted auxiliary ("should I…", "does the string…", "can we assume…").
+const OPENER_LEAD_IN = String.raw`(?:(?:ok(?:ay)?|alright|all right|so|yeah|yes|and|also|well|now|then|sorry|excuse me|um+|uh+|hey|wait|actually|but|oh|one (?:more )?(?:quick )?question|(?:a )?quick question|another question|(?:i have )?(?:a|one) question|just to (?:clarify|confirm|check|be sure|make sure)|by the way|one more thing|before i (?:start|begin|code)|first|for (?:the|this|that) [a-z]+(?: [a-z]+)?) )*`;
+const OPENS_AS_QUESTION = new RegExp(`^${OPENER_LEAD_IN}(?:${[
+  String.raw`(?:should|shall|can|could|may|must) (?:i|we)\b`,
+  String.raw`do (?:i|we|you)\b`,
+  String.raw`does (?:it|the|this|that|a|an|each|every|case|order|[a-z]+ (?:mean|matter|count|have|need|include|contain))\b`,
+  String.raw`did you\b`,
+  String.raw`am i\b`,
+  String.raw`(?:is|are|was|were) (?:the|this|that|it|there|these|those|a|an|my|our|any|all|each|every|uppercase|lowercase|[a-z]+ (?:allowed|possible|valid|guaranteed|considered|different|the same|ok(?:ay)?|fine|enough)\b)\b`,
+  String.raw`(?:will|would) (?:the|there|it|this|that|you|a|an)\b`,
+  String.raw`(?:can|could) (?:the|there|it|this|that|a|an|you|they|we assume)\b`,
+  String.raw`what (?:is|are|should|happens|kind|type|will|would you|do you|does)\b`,
+  String.raw`what's\b`,
+  String.raw`how (?:many|much|long|large|big|should (?:i|we)|do you|does the|would you)\b`,
+  String.raw`which\b`,
+].join('|')})`);
+// "What is wrong here" is said to the screen, and "how long would the brute force take" to themself.
+const ABOUT_OWN_CODE = /\b(?:wrong|going on|happening|failing|broken|the bug|my (?:code|solution|approach|idea)|not working|brute force|would (?:this|that|it) take)\b/;
+
+/**
+ * True when the utterance, or its first sentence, opens as a question to the interviewer. Later
+ * sentences are not looked at: "I'll use a set. Does that make sense?" is first of all an idea.
+ */
+export function opensAsQuestion(utterance: string): boolean {
+  const first = utterance.split(/[.!?]+/).map((part) => part.trim()).find(Boolean) ?? '';
+  const f = flat(first);
+  if (!OPENS_AS_QUESTION.test(f)) return false;
+  return !MUSING.test(f) && !SELF_TALK.test(f) && !ABOUT_OWN_CODE.test(f);
+}
+
+// Saying the problem back in their own words: not an idea yet, and nothing to react to.
+const RESTATES = new RegExp(`^${OPENER_LEAD_IN}(?:(?:basically|essentially) )*(?:${[
+  String.raw`(?:i|we) (?:(?:just|only|basically) )?(?:need|have|want|am supposed|'m supposed|are supposed|'re supposed) (?:to (?:find|return|get|compute|calculate|figure out|determine|output|look for|give|print)|the|a|an)\b`,
+  String.raw`(?:i|we)(?:'m| am| are|'re) (?:given|looking for|asked|supposed)\b`,
+  String.raw`(?:the )?(?:task|problem|question|goal|job) (?:is|asks|wants|says)\b`,
+  String.raw`you want me to\b`,
+  String.raw`in other words\b`,
+  String.raw`if i understand\b`,
+  String.raw`let me (?:make sure i understand|rephrase|restate|repeat the problem|read the problem)\b`,
+  String.raw`(?:the )?(?:input|output|answer|result) (?:is|will be|would be|should be)\b`,
+].join('|')})`);
+
+export const restatesProblem = (utterance: string): boolean => RESTATES.test(flat(utterance));
+
+const HINT_REQUEST = /\b(?:can|could|may|would|will) (?:you|i) (?:please |maybe |just )?(?:give me|get|have) (?:a|another|some|one more|any) (?:small |little |tiny )?(?:hint|clue)s?\b|\bi (?:need|want|would like|'d like) (?:a|another|some) (?:small |little )?(?:hint|clue)\b/;
+
+/** An explicit request for a hint: certain enough to skip the model. */
+export const asksForHint = (utterance: string): boolean => HINT_REQUEST.test(flat(utterance));
+
 // ---- other categories -----------------------------------------------------------------------
 
 const STUCK = /\bi(?:'m| am) (?:really |kind of |a bit |a little |totally |completely |so )?(?:stuck|lost)\b|\b(?:can|could|may|would) (?:you|i) (?:please )?(?:give me|get|have) (?:a |another |some |one more )?(?:hint|clue|help)\b|\b(?:a|another|any|some) (?:small |little )?hints?\b|\bi (?:have|'ve got|got) no (?:idea|clue)\b|\bi (?:don'?t|do not) (?:really )?know (?:how|what|where)\b|\bi(?:'m| am) not (?:really |quite )?sure (?:how|what|where)\b|\bi (?:can'?t|cannot) (?:figure|think of|see how|work out)\b|\bi need (?:a |some )?(?:hint|help)\b|\bno idea\b/;
@@ -129,7 +179,7 @@ const SMALL_TALK_ATOM = String.raw`(?:ok(?:ay)?|k|sure|yes|yeah|yep|no|nope|alri
 const SMALL_TALK = new RegExp(`^${SMALL_TALK_ATOM}(?: ${SMALL_TALK_ATOM})*$`);
 
 // "Can you give me a moment?" is phrased as a question but asks for nothing except quiet.
-const WANTS_A_MOMENT = /\b(?:give me|i need|just|take) (?:a|one) (?:moment|second|sec|minute)\b|\bone (?:moment|second|sec)\b|\bhold on\b|\bbear with me\b/;
+const WANTS_A_MOMENT = /\b(?:give me|i need|just|take|for) (?:a|one) (?:moment|second|sec|minute)\b|\bone (?:moment|second|sec)\b|\bhold on\b|\bbear with me\b|\blet me (?:just )?(?:think|see)\b|\bi need to think\b/;
 
 export const asksForAMoment = (utterance: string): boolean => WANTS_A_MOMENT.test(flat(utterance));
 export const saysStuck = (utterance: string): boolean => STUCK.test(flat(utterance));
@@ -141,6 +191,8 @@ export const isSmallTalk = (utterance: string): boolean => SMALL_TALK.test(flat(
 
 // ---- plausibility ------------------------------------------------------------------------------
 
+const NUMBER_WORD = '(?:zero|one|two|three|four|five|six|seven|eight|nine|ten)';
+
 // Categories that make the interviewer act (run the hidden tests, replay a line, give a hint).
 // A model may only choose one when the utterance has at least a word that points that way.
 const SUPPORT: Partial<Record<UtteranceCategory, RegExp>> = {
@@ -151,6 +203,13 @@ const SUPPORT: Partial<Record<UtteranceCategory, RegExp>> = {
   timeAsk: /\b(?:time|minutes?|long|clock)\b/,
   howToSay: /\b(?:say|word|english|call|express|phrase|term)\b/,
   startCoding: /\b(?:cod(?:e|ing)|writ(?:e|ing)|implement(?:ing)?|typ(?:e|ing)|start|begin)\b/,
+  // Tracing earns a tick on the checklist, so it needs a step with a value in it: "left moves to
+  // 2", "it returns three", "at the second b", or the word itself.
+  tracing: new RegExp([
+    String.raw`\b(?:trace|tracing|dry run|(?:walk|step|run|go)(?:ping|ning|ing)? through)\b`,
+    String.raw`\bat the (?:first|second|third|fourth|fifth|last|next)\b`,
+    String.raw`\b(?:moves?|jumps?|goes|stays?|starts?|becomes?|returns?|gives?|get|gets|is|equals|prints?) (?:to |at |back to |up to )?(?:index |position )?(?:\d+|${NUMBER_WORD})\b`,
+  ].join('|')),
 };
 
 /** False when a model's label has nothing in the utterance to stand on. */

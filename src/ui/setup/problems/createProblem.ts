@@ -1,8 +1,9 @@
 // Turning pasted text or a topic into a problem the interviewer can run:
 // cloud writes it → the reference solution is run against its own tests on this device →
-// tests it fails are dropped → the problem is refused if too little survives → saved locally.
+// tests it fails are dropped → the visible examples are run against it too → the problem is
+// refused if too little survives → saved locally.
 
-import type { AiClient, CodeRunner, Difficulty, LocalArchive, Problem, ProblemValidation } from '@/contracts';
+import type { AiClient, CodeRunner, Difficulty, HiddenTest, LocalArchive, Problem, ProblemValidation } from '@/contracts';
 import { errorText } from '@/ui/components/errorText';
 
 /** Fewer hidden tests than this cannot tell a right solution from a wrong one. */
@@ -150,29 +151,41 @@ export async function createProblem(deps: CreateDeps, request: CreateRequest, op
     topics: Array.isArray(written.topics) ? written.topics.filter(nonEmpty) : [],
   };
 
-  onStage?.('checking');
-  let validation: ProblemValidation;
-  try {
-    validation = await deps.runner.validate(problem);
-  } catch (err) {
-    throwIfAborted(signal);
-    throw new ProblemCreationError(
-      'runner',
-      `The tests could not be checked because Python did not run on this device (${errorText(err)}). Wait until Python is ready under "Get ready", then try again.`,
-    );
-  }
-  throwIfAborted(signal);
-
-  // The runner's own message can quote the reference solution, which the candidate must not see.
-  if (validation.error) {
-    throw new ProblemCreationError(
-      'reference',
-      'The solution the cloud model wrote for this problem does not run, so its tests cannot be trusted. Try again: a second attempt usually works.',
-    );
-  }
-
+  // Too few tests to begin with: say that, rather than whatever the runner makes of an empty list.
   const allTests = problem.hidden.tests;
-  const bad = new Set(validation.badTests);
+  if (allTests.length < MIN_TESTS) {
+    const wrote = allTests.length === 0 ? 'wrote no tests' : `wrote only ${allTests.length} test${allTests.length === 1 ? '' : 's'}`;
+    throw new ProblemCreationError(
+      'too_few_tests',
+      `The cloud model ${wrote} for this problem, and an interview needs at least ${MIN_TESTS}. Try again: a second attempt usually does better.`,
+    );
+  }
+
+  onStage?.('checking');
+  /** Runs the reference solution against `candidate`'s hidden tests. The runner's wording never leaves here. */
+  const validate = async (candidate: Problem): Promise<ProblemValidation> => {
+    let validation: ProblemValidation;
+    try {
+      validation = await deps.runner.validate(candidate);
+    } catch (err) {
+      throwIfAborted(signal);
+      throw new ProblemCreationError(
+        'runner',
+        `The tests could not be checked because Python did not run on this device (${errorText(err)}). Wait until Python is ready under "Get ready", then try again.`,
+      );
+    }
+    throwIfAborted(signal);
+    // The runner's own message can quote the reference solution, which the candidate must not see.
+    if (validation.error) {
+      throw new ProblemCreationError(
+        'reference',
+        'The solution the cloud model wrote for this problem does not run, so its tests cannot be trusted. Try again: a second attempt usually works.',
+      );
+    }
+    return validation;
+  };
+
+  const bad = new Set((await validate(problem)).badTests);
   const tests = allTests.filter((_, index) => !bad.has(index));
   const dropped = allTests.length - tests.length;
   if (tests.length < MIN_TESTS) {
@@ -182,17 +195,27 @@ export async function createProblem(deps: CreateDeps, request: CreateRequest, op
     );
   }
 
-  // A visible example whose test was just dropped contradicts the solution the interviewer checks
-  // against. Showing it would send the candidate after the wrong answer, so it goes too.
+  // The examples are what the candidate reads and what Run compares against, and the model wrote
+  // their answers by hand. One that contradicts the solution the interviewer checks against would
+  // send the candidate after the wrong answer, so each must hold up too. First the cheap case: an
+  // example whose own test was just dropped.
   const droppedArgs = new Set<string>();
   allTests.forEach((test, index) => {
     const key = bad.has(index) && test.args !== undefined ? jsonKey(test.args) : null;
     if (key !== null) droppedArgs.add(key);
   });
-  const examples = problem.examples.filter((example) => {
+  const candidates = problem.examples.filter((example) => {
     const key = jsonKey(example.args);
     return key === null || !droppedArgs.has(key);
   });
+  // Then the rest, run as tests of their own: an example need not be among the hidden tests, and
+  // when it is, the two copies can still disagree about the answer.
+  let examples = candidates;
+  if (candidates.length > 0) {
+    const asTests: HiddenTest[] = candidates.map((example) => ({ kind: 'example', args: example.args, expected: example.expected }));
+    const wrong = new Set((await validate({ ...problem, hidden: { ...problem.hidden, tests: asTests } })).badTests);
+    examples = candidates.filter((_, index) => !wrong.has(index));
+  }
   if (examples.length === 0) {
     throw new ProblemCreationError(
       'reference',

@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { Policy, PolicyEvent } from '@/contracts';
-import { BRUTE, OPTIMAL, PROBLEM, begin, initWith, judged, play, review, said, strictPolicy, typed } from './testkit';
+import { BRUTE, OPTIMAL, PROBLEM, begin, initWith, judged, play, reviewed, said, strictPolicy, typed } from './testkit';
 
 const tick = (at: number): PolicyEvent => ({ kind: 'tick', at });
 const hints = PROBLEM.hidden.hints;
@@ -107,7 +107,7 @@ describe('being stuck', () => {
     const p = coding();
     play(p, [said(30, 'tracing'), { kind: 'doneButton', at: 40 }]);
     expect(p.dispatch(tick(80)).move).toBe('silent');
-    play(p, [judged(81), { kind: 'reviewed', at: 84, review: review() }]);
+    play(p, [judged(81), reviewed(84)]);
     expect(p.view().phase).toBe('followUp');
     // No check-in and no hint for a follow-up, and thinking about it is not "stuck time".
     expect(p.dispatch(tick(250)).move).toBe('silent');
@@ -143,7 +143,7 @@ describe('the clock', () => {
     expect(p.dispatch(tick(2100))).toMatchObject({ move: 'timeWarning', say: 'We have about 10 minutes left.', rephrase: 'none' });
     expect(p.view().verbalOnly).toBe(true);
     expect(p.dispatch(tick(2101)).move).toBe('silent');
-    const followUp = play(p, [said(2140, 'tracing'), { kind: 'doneButton', at: 2150 }, judged(2151), { kind: 'reviewed', at: 2154, review: review() }]).at(-1);
+    const followUp = play(p, [said(2140, 'tracing'), { kind: 'doneButton', at: 2150 }, judged(2151), reviewed(2154)]).at(-1);
     expect(followUp).toMatchObject({
       move: 'followUp', followUp: { verbalOnly: true },
       say: "Nice. We're short on time, so just talk me through this one. No need to code it.",
@@ -165,7 +165,7 @@ describe('the clock', () => {
   it('under about five minutes there is no follow-up: straight to the self-assessment', () => {
     const p = coding();
     play(p, [typed(2095, 10, 300), tick(2100), said(2440, 'tracing'), { kind: 'doneButton', at: 2450 }, judged(2451)]);
-    expect(p.dispatch({ kind: 'reviewed', at: 2454, review: review() })).toMatchObject({
+    expect(p.dispatch(reviewed(2454))).toMatchObject({
       move: 'selfAssess', say: "That's all I had. How do you think it went?",
     });
   });
@@ -178,7 +178,7 @@ describe('the clock', () => {
     expect(p.view()).toMatchObject({ phase: 'wrapUp', pending: 'selfAssess' });
     const late = p.dispatch(judged(2702));
     expect(late).toMatchObject({ move: 'silent', effects: [] });
-    expect(late.checks[0]).toMatchObject({ item: 'hiddenTests', state: { detail: '12 / 12 on the first try' } });
+    expect(late.checks[0]).toMatchObject({ item: 'hiddenTests', state: { detail: '13 / 13 on the first try' } });
   });
 
   it('a config with odd checkpoints is cleaned up rather than trusted', () => {

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { OnDeviceState } from '@/contracts';
 import { deferred } from '../fakeServices';
 import { flush, renderSetup } from '../renderSetup';
 
@@ -91,6 +92,69 @@ describe('Get ready: on-device model', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('follows what the app learns by itself while Setup is open', async () => {
+    // The app's start-up probe lands while Setup's own probe is still out.
+    const probe = deferred<'available'>();
+    const { controls } = await renderSetup(
+      { lastKnownOnDevice: 'not_responding', onDevice: 'available', settings: { lastProblemId: 'two-sum' } },
+      (c) => { c.handlers.refreshOnDevice = () => probe.promise; },
+    );
+    expect(row('On-device model').textContent).toContain('Checking for the on-device model…');
+    expect(startButton().disabled).toBe(true);
+
+    act(() => controls.pushOnDevice('available'));
+    expect(row('On-device model').textContent).toContain('The on-device model is ready');
+    expect(startButton().disabled).toBe(false);
+  });
+
+  it('shows the same state the app acts on, even when probes answer out of order', async () => {
+    vi.useFakeTimers();
+    try {
+      const { controls, services } = await renderSetup({ onDevice: 'downloading' });
+      const older = deferred<OnDeviceState>();
+      const newer = deferred<OnDeviceState>();
+      const answers = [older, newer];
+      controls.handlers.refreshOnDevice = () => (answers.shift() ?? newer).promise;
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(4000); }); // the background poll asks
+      fireEvent.click(screen.getByRole('button', { name: 'Check again' })); // then the user asks
+      newer.resolve('available');
+      await flush();
+      older.resolve('downloading');
+      await flush();
+
+      // The app keeps the answer that arrived last, and that is what an interview would run on:
+      // the row must not say "ready" while the app believes otherwise.
+      expect(services.onDevice()).toBe('downloading');
+      expect(row('On-device model').textContent).toContain('The browser is downloading the on-device model');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows a state the app already knows at once on a later visit, while it re-checks', async () => {
+    const probe = deferred<'downloadable'>();
+    await renderSetup({ lastKnownOnDevice: 'downloadable', onDevice: 'downloadable' }, (c) => {
+      c.handlers.refreshOnDevice = () => probe.promise;
+    });
+    expect(row('On-device model').textContent).toContain('This laptop can run the interviewer itself');
+    expect(screen.getByRole('button', { name: 'Download (about 4 GB, one time)' })).toBeTruthy();
+    expect(screen.getByRole('checkbox', { name: /sent to Gemini in the cloud/ })).toBeTruthy();
+  });
+
+  it('lets the user check again when the browser says this device cannot run the model', async () => {
+    // Chrome can answer "unavailable" for a moment right after it starts.
+    const { controls } = await renderSetup({ onDevice: 'unavailable', settings: { lastProblemId: 'two-sum' } });
+    expect(row('On-device model').textContent).toContain('This device cannot run the on-device model');
+    expect(screen.getByRole('checkbox', { name: /sent to Gemini in the cloud/ })).toBeTruthy();
+
+    controls.setOnDevice('available');
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    await flush();
+    expect(row('On-device model').textContent).toContain('The on-device model is ready');
+    expect(startButton().disabled).toBe(false);
   });
 
   it('retries a model that did not answer', async () => {
@@ -205,6 +269,31 @@ describe('Get ready: speech, Chinese help, Python, cloud', () => {
     expect(row('Speech recognition').textContent).toContain('Speech recognition is ready');
   });
 
+  it('stops waiting for a speech check that never answers', async () => {
+    vi.useFakeTimers();
+    try {
+      await renderSetup({}, (c) => { c.handlers.speechAvailability = () => new Promise(() => {}); });
+      expect(row('Speech recognition').textContent).toContain('Checking speech recognition…');
+      await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
+      expect(row('Speech recognition').textContent).toContain('could not be checked. You can type your answers instead.');
+      expect(screen.getByRole('button', { name: 'Check again' })).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('stops waiting for a Chinese-help check that never answers', async () => {
+    vi.useFakeTimers();
+    try {
+      await renderSetup({}, (c) => { c.handlers.zhAvailability = () => new Promise(() => {}); });
+      expect(row('Chinese help').textContent).toContain('Checking Chinese help…');
+      await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
+      expect(row('Chinese help').textContent).toContain('not available in this browser');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('preloads Python on mount and follows the runner status', async () => {
     const { controls } = await renderSetup({ runnerStatus: 'loading' });
     controls.handlers.preload = () => new Promise<void>(() => {});
@@ -223,6 +312,18 @@ describe('Get ready: speech, Chinese help, Python, cloud', () => {
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
   });
 
+  it('says why Python did not load, in the runner’s own words', async () => {
+    const { controls } = await renderSetup({ runnerStatus: 'error', runnerError: 'The Python files could not be downloaded' });
+    expect(row('Python').textContent).toContain('Python did not load (The Python files could not be downloaded)');
+
+    // A later failure with another reason replaces the first one.
+    act(() => controls.setRunnerStatus('loading'));
+    expect(row('Python').textContent).toContain('Loading Python');
+    act(() => controls.setRunnerStatus('error', 'Python took too long to start'));
+    expect(row('Python').textContent).toContain('Python did not load (Python took too long to start)');
+    expect(row('Python').textContent).not.toContain('could not be downloaded');
+  });
+
   it('shows a Python load failure with a working Retry', async () => {
     const { controls } = await renderSetup({ runnerStatus: 'error' });
     expect(row('Python').textContent).toContain('Python did not load');
@@ -235,16 +336,31 @@ describe('Get ready: speech, Chinese help, Python, cloud', () => {
     expect(row('Python').textContent).toContain('Python is ready');
   });
 
-  it('checks the cloud once, reports an outage, and retries on request', async () => {
+  it('checks Firebase once, reports an outage, and retries on request', async () => {
     const { controls } = await renderSetup({ cloud: false });
     expect(controls.calls.cloud).toBe(1);
-    expect(row('Cloud').textContent).toContain('Cloud Gemini is not answering right now. You can still practice');
+    expect(row('Cloud').textContent).toContain('Firebase is not reachable right now. You can still practice');
 
     controls.setCloud(true);
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await flush();
     expect(controls.calls.cloud).toBe(2);
-    expect(row('Cloud').textContent).toContain('Cloud Gemini is reachable');
+    expect(row('Cloud').textContent).toContain('Firebase is reachable');
+  });
+
+  it('reports that Firebase is reachable without promising that the cloud model will answer', async () => {
+    await renderSetup();
+    const text = row('Cloud').textContent ?? '';
+    expect(text).toContain('Firebase is reachable');
+    expect(text).toContain('does not test the model itself');
+    expect(text).not.toMatch(/Gemini is reachable|Gemini is ready|will answer/);
+
+    cleanup();
+    await renderSetup({ onDevice: 'unsupported' });
+    const needed = row('Cloud').textContent ?? '';
+    expect(needed).toContain('Firebase is reachable');
+    expect(needed).toContain('the interviewer runs on cloud Gemini');
+    expect(needed).not.toMatch(/Gemini is reachable|Gemini is ready|will answer/);
   });
 
   it('shows the offline message, makes no cloud call, and re-checks when the network returns', async () => {
@@ -255,7 +371,68 @@ describe('Get ready: speech, Chinese help, Python, cloud', () => {
     act(() => controls.setOnline(true));
     await flush();
     expect(controls.calls.cloud).toBe(1);
-    expect(row('Cloud').textContent).toContain('Cloud Gemini is reachable');
+    expect(row('Cloud').textContent).toContain('Firebase is reachable');
+  });
+
+  it('does not take an answer from before the network dropped as the state after it came back', async () => {
+    const before = deferred<boolean>();
+    const after = deferred<boolean>();
+    const answers = [before, after];
+    const { controls } = await renderSetup({}, (c) => {
+      c.handlers.cloud = () => (answers.shift() ?? after).promise;
+    });
+    expect(controls.calls.cloud).toBe(1);
+
+    act(() => controls.setOnline(false));
+    act(() => controls.setOnline(true));
+    await flush();
+    // The first check was cut off by the outage; the question is asked again.
+    expect(controls.calls.cloud).toBe(2);
+
+    before.resolve(false);
+    await flush();
+    expect(row('Cloud').textContent).toContain('Checking the connection to Firebase');
+
+    after.resolve(true);
+    await flush();
+    expect(row('Cloud').textContent).toContain('Firebase is reachable');
+  });
+
+  it('stops waiting for a check that never answers, and offers Retry', async () => {
+    vi.useFakeTimers();
+    try {
+      const { controls } = await renderSetup({}, (c) => {
+        c.handlers.cloud = () => new Promise<boolean>(() => {});
+      });
+      expect(row('Cloud').textContent).toContain('Checking the connection to Firebase');
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(15000); });
+      expect(row('Cloud').textContent).toContain('Firebase is not reachable right now');
+
+      controls.handlers.cloud = async () => true;
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      await flush();
+      expect(controls.calls.cloud).toBe(2);
+      expect(row('Cloud').textContent).toContain('Firebase is reachable');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('believes a late answer when nothing newer was asked', async () => {
+    vi.useFakeTimers();
+    try {
+      const slow = deferred<boolean>();
+      await renderSetup({}, (c) => { c.handlers.cloud = () => slow.promise; });
+      await act(async () => { await vi.advanceTimersByTimeAsync(15000); });
+      expect(row('Cloud').textContent).toContain('Firebase is not reachable right now');
+
+      slow.resolve(true);
+      await flush();
+      expect(row('Cloud').textContent).toContain('Firebase is reachable');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('does not promise offline practice when the interviewer itself needs the cloud', async () => {

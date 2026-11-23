@@ -4,6 +4,7 @@
 
 import { EMPTY_METER } from '@/contracts';
 import type { CoachTip, SessionView, TranscriptLine } from '@/contracts';
+import type { MicPermission } from './format';
 import {
   CODE_BRUTE, CODE_BUGGY, CODE_FULL, CODE_PARTIAL, FIXTURE_NOTES, FIXTURE_PROBLEM, PRIVACY_JUDGE, PRIVACY_REVIEW,
   PRIVACY_RUN, PRIVACY_SPEECH, RUN_EXAMPLES, RUN_FAILING, at, check, howto, ivw, judgeAbba, meterOf, sys, tip,
@@ -16,6 +17,8 @@ export interface RoomFixture {
   /** One line for the demo bar: what to look at. */
   note: string;
   view: SessionView;
+  /** What the browser says about the microphone in this scene. Default: allowed. */
+  permission?: MicPermission;
 }
 
 type LineSeed = Omit<TranscriptLine, 'id'>;
@@ -51,13 +54,20 @@ function baseView(): SessionView {
     offline: false,
     onDevice: 'available',
     cloudMode: false,
+    headphones: false,
+    wrapUp: false,
     debug: { enabled: false, checklist: { hintsUsed: 0, stuckSec: 0 }, notes: null, lastJudge: null, lastMove: null },
-    report: { state: 'none', payload: null, report: null, error: null },
+    report: { state: 'none', payload: null, report: null, error: null, note: null },
   };
 }
 
 function view(patch: Partial<SessionView>): SessionView {
   return { ...baseView(), ...patch };
+}
+
+/** Every interviewer line in these scenes was read by the cloud voice: one voice line each. */
+function spoken(seeds: LineSeed[]): number {
+  return seeds.filter((seed) => seed.who === 'interviewer').length;
 }
 
 // ---------- the transcript, built up scene by scene as in the walkthrough ----------
@@ -146,7 +156,7 @@ const HINT_TEXT = "Think about it this way: when you see a character that's alre
 const abbaView: Partial<SessionView> = {
   elapsedSec: at('15:30'), mic: 'speaking', lines: withIds(B_ABBA), tips: tips([TIP_B1, TIP_B2, TIP_B3]),
   hints: { used: 1, max: 5, lastText: HINT_TEXT }, code: CODE_BUGGY, version: 2, customInputs: ['""'],
-  meter: meterOf(17, 0), privacyLog: [PRIVACY_SPEECH, PRIVACY_RUN, PRIVACY_JUDGE],
+  meter: meterOf(17, 0, 'device', spoken(B_ABBA)), privacyLog: [PRIVACY_SPEECH, PRIVACY_RUN, PRIVACY_JUDGE],
 };
 
 export const FIXTURES: readonly RoomFixture[] = [
@@ -161,39 +171,45 @@ export const FIXTURES: readonly RoomFixture[] = [
   {
     id: 'thinkingAloud', title: 'Thinking aloud', note: 'You think out loud; the interviewer stays quiet. The live caption is in the mic bar.',
     view: view({
-      elapsedSec: at('00:40'), lines: withIds(THINKING), meter: meterOf(2, 0), privacyLog: [PRIVACY_SPEECH],
+      elapsedSec: at('00:40'), lines: withIds(THINKING), meter: meterOf(2, 0, 'device', spoken(THINKING)),
+      privacyLog: [PRIVACY_SPEECH],
       liveCaption: '…maybe I can keep a window and grow it to the right…',
     }),
   },
   {
     id: 'clarifying', title: 'A clarifying answer', note: 'A question gets a short answer from the on-device model, with its latency.',
     view: view({
-      elapsedSec: at('01:05'), mic: 'speaking', lines: withIds(CLARIFY), meter: meterOf(4, 0), privacyLog: [PRIVACY_SPEECH],
+      elapsedSec: at('01:05'), mic: 'speaking', lines: withIds(CLARIFY), meter: meterOf(4, 0, 'device', spoken(CLARIFY)),
+      privacyLog: [PRIVACY_SPEECH],
     }),
   },
   {
     id: 'askChip', title: 'The Ask chip', note: 'Not sure it was a question: no interruption, only the chip under the line.',
-    view: view({ elapsedSec: at('01:40'), lines: withIds(CHIP), meter: meterOf(5, 0), privacyLog: [PRIVACY_SPEECH] }),
+    view: view({
+      elapsedSec: at('01:40'), lines: withIds(CHIP), meter: meterOf(5, 0, 'device', spoken(CHIP)),
+      privacyLog: [PRIVACY_SPEECH],
+    }),
   },
   {
     id: 'tip', title: 'A phrasing tip', note: 'The coach panel shows "You said → Try" without a sound.',
     view: view({
-      elapsedSec: at('03:20'), lines: withIds(A_TIP), tips: tips([TIP_A]), code: CODE_PARTIAL, meter: meterOf(8, 0),
-      privacyLog: [PRIVACY_SPEECH],
+      elapsedSec: at('03:20'), lines: withIds(A_TIP), tips: tips([TIP_A]), code: CODE_PARTIAL,
+      meter: meterOf(8, 0, 'device', spoken(A_TIP)), privacyLog: [PRIVACY_SPEECH],
     }),
   },
   {
     id: 'zhHelp', title: 'Chinese help', note: 'Holding Ctrl+Shift+Space: the caption is Chinese, the coach panel gives the English.',
     view: view({
       elapsedSec: at('05:10'), mic: 'zh', liveCaption: '左边界只能往右移，不能往回跳', lines: withIds(A_ZH),
-      tips: tips([TIP_A, HOWTO_A]), code: CODE_PARTIAL, meter: meterOf(9, 0), privacyLog: [PRIVACY_SPEECH],
+      tips: tips([TIP_A, HOWTO_A]), code: CODE_PARTIAL, meter: meterOf(9, 0, 'device', spoken(A_ZH)),
+      privacyLog: [PRIVACY_SPEECH],
     }),
   },
   {
     id: 'runOutput', title: 'Run output', note: 'Run: both examples and your own input, with the time it took in this browser.',
     view: view({
       elapsedSec: at('07:30'), lines: withIds(B_RUN), tips: tips([TIP_B1]), code: CODE_BRUTE, customInputs: ['""'],
-      runResult: RUN_EXAMPLES, meter: meterOf(10, 0), privacyLog: [PRIVACY_SPEECH, PRIVACY_RUN],
+      runResult: RUN_EXAMPLES, meter: meterOf(10, 0, 'device', spoken(B_RUN)), privacyLog: [PRIVACY_SPEECH, PRIVACY_RUN],
     }),
   },
   {
@@ -201,7 +217,7 @@ export const FIXTURES: readonly RoomFixture[] = [
     view: view({
       elapsedSec: at('14:10'), lines: withIds(B_HINT), tips: tips([TIP_B1, TIP_B2]), code: CODE_BUGGY, version: 1,
       customInputs: ['"abba"', '5'], runResult: RUN_FAILING, hints: { used: 1, max: 5, lastText: HINT_TEXT },
-      meter: meterOf(15, 0), privacyLog: [PRIVACY_SPEECH, PRIVACY_RUN, PRIVACY_JUDGE],
+      meter: meterOf(15, 0, 'device', spoken(B_HINT)), privacyLog: [PRIVACY_SPEECH, PRIVACY_RUN, PRIVACY_JUDGE],
     }),
   },
   {
@@ -209,11 +225,11 @@ export const FIXTURES: readonly RoomFixture[] = [
     view: view({
       elapsedSec: at('11:00'), mic: 'speaking', lines: withIds(B_HINT), tips: tips([TIP_B1, TIP_B2]),
       hints: { used: 1, max: 5, lastText: HINT_TEXT }, code: CODE_PARTIAL, version: 1, customInputs: ['""'],
-      meter: meterOf(14, 0), privacyLog: [PRIVACY_SPEECH, PRIVACY_RUN, PRIVACY_JUDGE],
+      meter: meterOf(14, 0, 'device', spoken(B_HINT)), privacyLog: [PRIVACY_SPEECH, PRIVACY_RUN, PRIVACY_JUDGE],
     }),
   },
   {
-    id: 'abba', title: 'The "abba" question', note: 'A hidden test failed. The interviewer asks about the input; nothing about the tests is shown.',
+    id: 'abba', title: 'The "abba" question', note: 'Hidden tests failed. The interviewer asks about the shortest failing input; nothing about the tests is shown.',
     view: view(abbaView),
   },
   {
@@ -221,7 +237,10 @@ export const FIXTURES: readonly RoomFixture[] = [
     view: view({
       elapsedSec: at('19:00'), offline: true, lines: withIds(B_OFFLINE), tips: tips([TIP_B1, TIP_B2, TIP_B3]),
       hints: { used: 1, max: 5, lastText: HINT_TEXT }, code: CODE_FULL,
-      version: 3, customInputs: ['""'], meter: meterOf(21, 1), privacyLog: [PRIVACY_SPEECH, PRIVACY_RUN, PRIVACY_JUDGE, PRIVACY_REVIEW],
+      version: 3, customInputs: ['""'],
+      // The last answer came after the network dropped, so the browser voice read it: one line fewer.
+      meter: meterOf(21, 1, 'device', spoken(B_OFFLINE) - 1),
+      privacyLog: [PRIVACY_SPEECH, PRIVACY_RUN, PRIVACY_JUDGE, PRIVACY_REVIEW],
     }),
   },
   {
@@ -249,7 +268,8 @@ export const FIXTURES: readonly RoomFixture[] = [
     id: 'wrapUp', title: 'Wrap-up', note: 'The self-assessment question: End interview now reads Skip to report.',
     view: view({
       elapsedSec: at('21:30'), mic: 'speaking', lines: withIds(B_WRAP), tips: tips([TIP_B1, TIP_B2, TIP_B3]),
-      hints: { used: 1, max: 5, lastText: HINT_TEXT }, code: CODE_FULL, version: 3, meter: meterOf(23, 1),
+      hints: { used: 1, max: 5, lastText: HINT_TEXT }, code: CODE_FULL, version: 3, wrapUp: true,
+      meter: meterOf(23, 1, 'device', spoken(B_WRAP)),
       privacyLog: [PRIVACY_SPEECH, PRIVACY_RUN, PRIVACY_JUDGE, PRIVACY_REVIEW],
       debug: { enabled: false, checklist: { hintsUsed: 1, stuckSec: 90 }, notes: null, lastJudge: null, lastMove: 'selfAssess' },
     }),
@@ -259,7 +279,7 @@ export const FIXTURES: readonly RoomFixture[] = [
     view: view({
       elapsedSec: at('01:05'), mic: 'speaking', cloudMode: true, onDevice: 'unavailable', speechLocal: false,
       lines: withIds(CLARIFY.map((l) => (l.source === 'on_device' ? { ...l, source: 'cloud' as const, latencyMs: 900 } : l))),
-      meter: meterOf(4, 0, 'cloudOnly'),
+      meter: meterOf(4, 0, 'cloudOnly', spoken(CLARIFY)),
       privacyLog: [
         { t: 0, where: 'cloud', what: 'Cloud mode', data: 'what you say and type' },
         { t: 0, where: 'cloud', what: 'Speech → text', data: 'your voice' },
@@ -270,11 +290,22 @@ export const FIXTURES: readonly RoomFixture[] = [
     id: 'practiceNoRun', title: 'Practice, no Run', note: 'Untimed, and the shared-document style: no Run button, trace by hand.',
     view: view({
       elapsedSec: at('03:20'), totalSec: null, style: { format: 'practice', strictness: 'collaborative', allowRun: false },
-      lines: withIds(A_TIP), tips: tips([TIP_A]), code: CODE_PARTIAL, meter: meterOf(8, 0), privacyLog: [PRIVACY_SPEECH],
+      lines: withIds(A_TIP), tips: tips([TIP_A]), code: CODE_PARTIAL, meter: meterOf(8, 0, 'device', spoken(A_TIP)),
+      privacyLog: [PRIVACY_SPEECH],
     }),
   },
   {
-    id: 'micBlocked', title: 'Microphone blocked', note: 'No microphone permission: the pill says so and the text box takes over.',
+    id: 'micWaiting', title: 'Microphone not allowed yet', note: 'The permission prompt was never answered: the pill and the hint say what to do, and typing works.',
+    permission: 'prompt',
+    view: view({
+      elapsedSec: at('00:40'), mic: 'off', speechLocal: false,
+      lines: withIds([...OPENING, you('00:40', 'Can the string be empty?', 'question', { typed: true })]),
+      meter: meterOf(1, 0, 'device', spoken(OPENING)),
+    }),
+  },
+  {
+    id: 'micBlocked', title: 'Microphone blocked', note: 'No microphone permission: the pill and the hint say so and the text box takes over.',
+    permission: 'denied',
     view: view({
       elapsedSec: at('00:40'), mic: 'denied', speechLocal: false, voiceMuted: true,
       lines: withIds([...OPENING, you('00:40', 'Can the string be empty?', 'question', { typed: true })]),

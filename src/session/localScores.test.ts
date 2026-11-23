@@ -79,7 +79,6 @@ describe('local scores', () => {
     expect(code([version(1, 3), version(2, 10), version(3, 12)])?.score).toBe(2);
     expect(code([version(1, 8)])?.score).toBe(2);
     expect(code([version(1, 2)])?.score).toBe(1);
-    expect(code([version(1, 0, 0)])?.score).toBe(1);
     expect(code([version(1, 8, 12, { firstFail: '"abba": expected 2, got 3' })])?.evidence)
       .toBe('The last version, v1, passed 8 of 12 hidden tests ("abba": expected 2, got 3).');
   });

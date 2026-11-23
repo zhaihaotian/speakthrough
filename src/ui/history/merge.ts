@@ -3,7 +3,7 @@
 
 import { DIMENSIONS } from '@/contracts';
 import type { Dimension, SessionRecord, SessionSummary } from '@/contracts';
-import { averageScore, clampScore } from '@/ui/report/format';
+import { averageScore, clampScore, hybridCounts } from '@/ui/report/format';
 
 export type Scores = Record<Dimension, number>;
 
@@ -60,10 +60,12 @@ function reportFacts(record: SessionRecord): Pick<HistoryEntry, 'scores' | 'hint
   const report = record.report;
   if (!report) return null;
   try {
+    // Model inference only, as the report card counts it (the voice is not in `cloud`).
+    const { onDevice, cloud, avgOnDeviceMs } = hybridCounts(report.hybrid);
     return {
       scores: scoresOf(Object.fromEntries(report.scores.map((s) => [s.dimension, s.score]))),
       hintsUsed: report.hintsUsed,
-      hybrid: { onDevice: report.hybrid.onDevice, cloud: report.hybrid.cloud, avgOnDeviceMs: report.hybrid.avgOnDeviceMs },
+      hybrid: { onDevice, cloud, avgOnDeviceMs },
       source: report.source,
     };
   } catch {

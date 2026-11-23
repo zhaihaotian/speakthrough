@@ -14,6 +14,14 @@ const CANCELLED = new Set(['auth/popup-closed-by-user', 'auth/cancelled-popup-re
 const ACCOUNT_EXISTS = new Set(['auth/credential-already-in-use', 'auth/email-already-in-use']);
 
 /**
+ * Guest sign-in failures that a returning connection can cure. Every other `auth/...` code is an
+ * answer from the service, nearly always about how the Firebase project is set up (Authentication
+ * or its Anonymous provider turned off, a restricted key): asking again gets the same answer, so
+ * we stop until the user asks to sign in.
+ */
+const CONNECTION_TROUBLE = new Set(['auth/network-request-failed', 'auth/timeout']);
+
+/**
  * Why sign-in failed, in plain words and without a full stop, so a caller can show the text on
  * its own or inside a sentence. The SDK code is appended ("... (auth/popup-blocked)") so callers
  * can tell the cases apart without importing Firebase.
@@ -22,6 +30,8 @@ const REASONS: Record<string, string> = {
   'auth/popup-blocked': 'The browser blocked the sign-in window',
   'auth/network-request-failed': 'The sign-in service could not be reached',
   'auth/operation-not-allowed': 'Google sign-in is not turned on for this app yet',
+  'auth/configuration-not-found': 'Sign-in is not turned on for this app yet',
+  'auth/admin-restricted-operation': 'Sign-in is not turned on for this app yet',
   'auth/unauthorized-domain': 'Google sign-in is not set up for this web address yet',
   'auth/web-storage-unsupported': 'Sign-in needs browser storage, which is turned off in this window',
   'auth/operation-not-supported-in-this-environment': 'Sign-in does not work in this kind of window',
@@ -69,10 +79,15 @@ export function createAuthState(deps: AuthStateDeps): AuthState {
   const listeners = createListeners<BackendUser | null>(deps.log);
   let current: BackendUser | null = null;
   let stopRetrying: (() => void) | null = null;
+  /** The project refused guest sign-in: no further attempt until the user asks to sign in. */
+  let refused = false;
+  let lastComplaint = '';
 
   /** Keeps the same object until something about the user really changes. */
   function setUser(next: PortUser | null): void {
     const user = next ? { uid: next.uid, anonymous: next.anonymous, name: next.name } : null;
+    // Somebody is signed in, so an earlier failure is over: the next one is worth a line again.
+    if (user) lastComplaint = '';
     if (sameUser(current, user)) return;
     current = user;
     listeners.emit(current);
@@ -92,6 +107,13 @@ export function createAuthState(deps: AuthStateDeps): AuthState {
     stopRetrying = null;
   }
 
+  /** One console line per reason: a retry that fails the same way again has nothing new to say. */
+  function complain(line: string): void {
+    if (line === lastComplaint) return;
+    lastComplaint = line;
+    deps.log.warn(line);
+  }
+
   const signInAnonymously = singleFlight(async () => {
     const auth = deps.auth();
     if (!auth) return;
@@ -100,6 +122,7 @@ export function createAuthState(deps: AuthStateDeps): AuthState {
       // would replace it with a brand-new empty account.
       await auth.ready();
       if (!auth.currentUser()) {
+        if (refused) return;
         // A saved user needs no network; creating one does. Offline, wait for the connection
         // instead of sending a request that can only fail.
         if (!deps.online()) throw new Error('offline');
@@ -107,8 +130,17 @@ export function createAuthState(deps: AuthStateDeps): AuthState {
       }
       refresh(auth);
       cancelRetry();
+      refused = false;
     } catch (err) {
-      deps.log.warn(`[firebase] anonymous sign-in failed; history stays on this device for now (${describeError(err)})`);
+      const code = codeOf(err);
+      if (code.startsWith('auth/') && !CONNECTION_TROUBLE.has(code)) {
+        // The app works without an account; it only loses the synced copy of the scores.
+        refused = true;
+        cancelRetry();
+        complain(`[firebase] guest sign-in was refused (${code}); history stays on this device. Not trying again until the user asks to sign in or the page reloads`);
+        return;
+      }
+      complain(`[firebase] anonymous sign-in failed; history stays on this device for now (${describeError(err)})`);
       // Usually this is a first visit without a connection: try once more when it comes back.
       if (!stopRetrying && deps.onOnline) stopRetrying = deps.onOnline(() => { void signInAnonymously(); });
     }
@@ -132,6 +164,10 @@ export function createAuthState(deps: AuthStateDeps): AuthState {
   const signInWithGoogle = singleFlight(async () => {
     const auth = deps.auth();
     if (!auth) throw new Error('Sign-in is not available right now');
+    // The user is asking to sign in, so a guest sign-in the project refused earlier gets a fresh
+    // try as well (sign-in may have been turned on since the page loaded).
+    const retryGuest = refused;
+    refused = false;
     try {
       await auth.ready();
       const before = auth.currentUser();
@@ -146,14 +182,19 @@ export function createAuthState(deps: AuthStateDeps): AuthState {
     } finally {
       // A link does not fire an auth-state event (same uid), so read the user back here.
       refresh(auth);
+      // Not awaited: the button stops spinning when the Google attempt ends. After the popup,
+      // because a request before it could cost the click its right to open one.
+      if (retryGuest && current === null) void signInAnonymously();
     }
   });
 
   async function signOut(): Promise<void> {
     const auth = deps.auth();
     if (!auth) return;
-    // An explicit sign-out must not be undone by a queued anonymous retry.
+    // An explicit sign-out must not be undone by a queued anonymous retry, now or after a later
+    // Google window that the user closes.
     cancelRetry();
+    refused = false;
     try {
       await auth.signOut();
     } catch (err) {

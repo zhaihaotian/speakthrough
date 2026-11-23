@@ -32,8 +32,9 @@ export const STALL_AFTER_REPLY_SEC = 20;
 /** Edits reported this soon after "I'm done" are the tail of the code that was submitted. */
 export const DONE_SETTLE_SEC = 3;
 /**
- * A reply has to come after the question. Words spoken less than this long after a question was
- * decided were said before it could be heard, so they answer nothing.
+ * A reply has to come after the question. Words the candidate finished saying (the utterance's
+ * `heardAt`) less than this long after a question was decided were said before it could be heard,
+ * so they answer nothing and earn no "when asked".
  */
 export const MIN_REPLY_SEC = 1;
 /** In the wrap-up a stray sentence would end the interview, so a reply needs a clearer gap... */
@@ -42,6 +43,11 @@ export const WRAP_REPLY_SEC = 3;
 export const SAME_TURN_SEC = 4;
 export const PUSH_BEFORE_CODING_MAX = 2;
 export const PUSH_AFTER_DONE_MAX = 2;
+/**
+ * A follow-up answer the classifier took for thinking aloud must not leave the interview waiting:
+ * this many words about it, then silence for STALL_AFTER_REPLY_SEC, counts as having discussed it.
+ */
+export const FOLLOW_UP_TALK_WORDS = 20;
 
 export type Dim = 'time' | 'space';
 export const DIMS: readonly Dim[] = ['time', 'space'];
@@ -90,9 +96,9 @@ export interface State {
 
   // Candidate activity.
   lastActivityAt: number;
-  /** Last utterance that could be a reply (not a question, a replay request or English help). */
+  /** When the candidate finished the last utterance that could be a reply (not a question, a replay request or English help). */
   lastTalkAt: number;
-  /** When the candidate last finished saying anything, by the event's own timestamp. */
+  /** When the candidate last finished saying anything (the utterance's `heardAt`). */
   lastSpokeAt: number;
   stuck: { checkedIn: boolean; hinted: boolean; counted: number };
 
@@ -106,6 +112,7 @@ export interface State {
   /** True until code is written: a complexity claim can be checked against the stated approach. */
   approachFresh: boolean;
   approachAsked: boolean;
+  approachAskedAt: number;
   ideaWalkAsked: boolean;
   pushedFor: string[];
   pushesBeforeCoding: number;
@@ -116,8 +123,9 @@ export interface State {
 
   // Complexity, tracked per dimension.
   claims: Record<Dim, Claim | null>;
-  /** Asked for (or questioned) and not stated since: the next statement counts as prompted. */
+  /** Asked for (or questioned) and not stated since: a statement made after that counts as prompted. */
   owed: Record<Dim, boolean>;
+  owedAt: Record<Dim, number>;
   askedAfterDone: Record<Dim, boolean>;
   challenged: string[];
 
@@ -142,7 +150,12 @@ export interface State {
     /** When the 'judge' effect went out; null when no result is awaited. */
     waitingSince: number | null;
     doneAt: number;
+    /** Where the interview was when "I'm done" came, to go back to if the tests cannot be run. */
+    phaseAtDone: 'discussing' | 'coding';
+    /** The code version last judged, as the controller numbers them (0 = none yet). */
     version: number;
+    /** How many results came back (a run that failed to start is not one). */
+    results: number;
     judgedAt: number;
     prevJudgedAt: number;
     /** The result the pipeline is still working through; null once it reached an end. */
@@ -174,6 +187,8 @@ export interface State {
     current: number | null;
     /** A follow-up was handed to the controller, which has not yet reported it as spoken. */
     awaitingAsk: boolean;
+    /** Words said about the current follow-up that were not taken as its answer (thinking aloud). */
+    talked: number;
     discussed: string[];
     nextAt: number | null;
   };
@@ -226,6 +241,7 @@ export function createState(init: PolicyInit): State {
     discussed: false,
     approachFresh: false,
     approachAsked: false,
+    approachAskedAt: 0,
     ideaWalkAsked: false,
     pushedFor: [],
     pushesBeforeCoding: 0,
@@ -234,6 +250,7 @@ export function createState(init: PolicyInit): State {
     complexityAskedBeforeCoding: false,
     claims: { time: null, space: null },
     owed: { time: false, space: false },
+    owedAt: { time: 0, space: 0 },
     askedAfterDone: { time: false, space: false },
     challenged: [],
     edges: [],
@@ -249,12 +266,13 @@ export function createState(init: PolicyInit): State {
     hintsExhaustedSaid: false,
     clarifyCount: 0,
     judge: {
-      waitingSince: null, doneAt: 0, version: 0, judgedAt: 0, prevJudgedAt: 0, result: null, sizeAtDone: null,
+      waitingSince: null, doneAt: 0, phaseAtDone: 'coding', version: 0, results: 0, judgedAt: 0, prevJudgedAt: 0,
+      result: null, sizeAtDone: null,
       failKey: null, failCount: 0, failInput: null, everFailed: false, walkAsked: false, pushes: 0,
       pushedThisVersion: false, otherCasesAsked: false,
     },
     review: { wantedSince: null, requestedForVersion: 0, settled: false, value: null },
-    followUps: { asked: [], offered: 0, current: null, awaitingAsk: false, discussed: [], nextAt: null },
+    followUps: { asked: [], offered: 0, current: null, awaitingAsk: false, talked: 0, discussed: [], nextAt: null },
     time: { scopeCutDone: false, warnDone: false, halfDone: false, verbalOnly: false },
     endPressed: false,
   };
@@ -294,6 +312,17 @@ export function isComplexityAsk(pending: PendingAsk | null): boolean {
 export function setPending(s: State, pending: PendingAsk | null, at: number): void {
   s.pending = pending;
   s.pendingAt = at;
+}
+
+/** Marks a complexity dimension as asked for: what they state from now on is "when asked". */
+export function owe(s: State, dim: Dim, at: number): void {
+  s.owed[dim] = true;
+  s.owedAt[dim] = at;
+}
+
+/** True when something heard at `heard` can be a reaction to something the interviewer decided at `askedAt`. */
+export function heardAfter(heard: number, askedAt: number): boolean {
+  return heard - askedAt >= MIN_REPLY_SEC;
 }
 
 /** Any sign of life from the candidate ends a stuck episode. */

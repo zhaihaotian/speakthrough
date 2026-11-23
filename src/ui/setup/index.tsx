@@ -41,13 +41,18 @@ export function SetupScreen({ onStart, onHistory }: SetupScreenProps) {
     if (modelAvailable && settings.cloudModeAccepted) services.updateSettings({ cloudModeAccepted: false });
   }, [modelAvailable, settings.cloudModeAccepted, services]);
 
+  // Known for a fact that the interviewer cannot run here (no model in this browser or on this
+  // device). While still checking, or while the model can be downloaded, this is false.
+  const noModelHere = !readiness.model.checking
+    && (readiness.model.state === 'unsupported' || readiness.model.state === 'unavailable');
   const mode = privacyMode(readiness.model, settings.cloudModeAccepted);
-  const privacy = privacySummary({ mode, speech: readiness.speech.status, voice: settings.voice });
+  const privacy = privacySummary({ mode, speech: readiness.speech.status, voice: settings.voice, noModelHere });
   const blocker = startBlocker({
     hasProblem: selected !== null,
     problemLoading: selectedId !== null && own.status === 'loading',
     mode,
     modelState: readiness.model.state,
+    downloading: readiness.model.downloading,
   });
 
   const [starting, setStarting] = useState(false);
@@ -81,7 +86,7 @@ export function SetupScreen({ onStart, onHistory }: SetupScreenProps) {
 
   return (
     <div className="setup-screen">
-      <SetupHeader backend={services.backend} onHistory={onHistory} />
+      <SetupHeader backend={services.backend} onHistory={onHistory} onLaptop={!noModelHere} />
       <main className="setup-main">
         <section className="card setup-card" aria-labelledby="setup-ready-title">
           <h2 id="setup-ready-title"><span className="setup-step" aria-hidden="true">1</span>Get ready</h2>
@@ -91,7 +96,7 @@ export function SetupScreen({ onStart, onHistory }: SetupScreenProps) {
             onCloudModeChange={setCloudMode}
           />
         </section>
-        <section className="card setup-card" aria-labelledby="setup-problem-title">
+        <section className="card setup-card setup-problem-card" aria-labelledby="setup-problem-title">
           <h2 id="setup-problem-title"><span className="setup-step" aria-hidden="true">2</span>Pick a problem</h2>
           <ProblemSection
             catalog={rows}

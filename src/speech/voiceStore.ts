@@ -43,6 +43,8 @@ export interface VoiceStore {
   get(text: string): VoiceJob;
   /** True when the whole line is already decoded. */
   has(text: string): boolean;
+  /** Where the line is, without fetching it or counting as a use: decoded, on its way, or neither. */
+  peek(text: string): 'cached' | 'loading' | null;
   readonly size: number;
 }
 
@@ -158,6 +160,8 @@ export function createVoiceStore(deps: VoiceStoreDeps): VoiceStore {
     get size() { return cache.size; },
 
     has: (text) => cache.has(text),
+
+    peek: (text) => (cache.has(text) ? 'cached' : inflight.has(text) ? 'loading' : null),
 
     get(text) {
       const cached = cache.get(text);

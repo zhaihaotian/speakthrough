@@ -1,3 +1,4 @@
+import { Fragment, memo } from 'react';
 import type { ProblemNotes, PublicProblem } from '@/contracts';
 import { splitInlineCode } from './format';
 
@@ -10,13 +11,31 @@ function Prose({ text }: { text: string }) {
   );
 }
 
+/**
+ * One paragraph. A pasted or generated statement often has meaningful single line breaks
+ * (a constraints list); HTML would run those lines together.
+ */
+function Paragraph({ text }: { text: string }) {
+  const lines = text.split('\n').map((line) => line.trim()).filter((line) => line !== '');
+  return (
+    <p>
+      {lines.map((line, i) => (
+        <Fragment key={i}>
+          {i > 0 && <br />}
+          <Prose text={line} />
+        </Fragment>
+      ))}
+    </p>
+  );
+}
+
 /** The statement and the examples: only what the candidate may see (never topics, they give the approach away). */
-export function ProblemCard({ problem }: { problem: PublicProblem }) {
+export const ProblemCard = memo(function ProblemCard({ problem }: { problem: PublicProblem }) {
   const paragraphs = problem.statement.split(/\n\s*\n/).map((p) => p.trim()).filter((p) => p !== '');
   return (
     <section className="card problem" aria-labelledby="room-problem-h">
       <h3 id="room-problem-h">Problem</h3>
-      {paragraphs.map((p, i) => <p key={i}><Prose text={p} /></p>)}
+      {paragraphs.map((p, i) => <Paragraph key={i} text={p} />)}
       {problem.examples.length > 0 && (
         <ul className="ex" aria-label="Examples">
           {problem.examples.map((ex, i) => (
@@ -29,7 +48,7 @@ export function ProblemCard({ problem }: { problem: PublicProblem }) {
       )}
     </section>
   );
-}
+});
 
 const HINT_RUNGS: readonly { level: number; key: keyof ProblemNotes['hints'] }[] = [
   { level: 2, key: 'leading' },
@@ -39,7 +58,7 @@ const HINT_RUNGS: readonly { level: number; key: keyof ProblemNotes['hints'] }[]
 ];
 
 /** Demo mode only. The caller renders this solely when `view.debug.enabled` is true. */
-export function HiddenNotes({ notes }: { notes: ProblemNotes }) {
+export const HiddenNotes = memo(function HiddenNotes({ notes }: { notes: ProblemNotes }) {
   const kinds = new Map<string, number>();
   for (const test of notes.tests) kinds.set(test.kind, (kinds.get(test.kind) ?? 0) + 1);
   const testSummary = Array.from(kinds, ([kind, n]) => `${n} ${kind}`).join(', ');
@@ -73,4 +92,4 @@ export function HiddenNotes({ notes }: { notes: ProblemNotes }) {
       </ul>
     </details>
   );
-}
+});

@@ -28,9 +28,11 @@ describe('speech factories without browser APIs', () => {
     const speaker = createSpeaker({ ai, online: () => true });
     expect(speaker.state).toBe('idle');
     expect(await speaker.speak('Hello.')).toEqual({ voice: 'none', interrupted: false });
+    expect(() => { speaker.prefetch(['Hello.', 'Go ahead.']); }).not.toThrow();
     speaker.stop();
     speaker.setMuted(true);
     speaker.setVoice('browser');
+    speaker.prefetch(['Hello.']);
     expect(speaker.state).toBe('idle');
   });
 

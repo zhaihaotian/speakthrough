@@ -23,11 +23,12 @@ function Line({ line, domId, hit }: { line: TranscriptLine; domId: string; hit: 
   const base = line.who === 'system' ? 'line sys' : line.who === 'you' ? 'line you' : 'line ivw';
   const cls = `${base}${hit ? ' rp-hit' : ''}`;
   const stamp = <span className="mono rp-stamp">{mmss(line.t)}</span>;
+  const current = hit ? 'true' : undefined;
   if (line.who === 'system') {
-    return <li id={domId} className={cls} tabIndex={-1} data-line-id={line.id}>{stamp} {line.text}</li>;
+    return <li id={domId} className={cls} tabIndex={-1} data-line-id={line.id} aria-current={current}>{stamp} {line.text}</li>;
   }
   return (
-    <li id={domId} className={cls} tabIndex={-1} data-line-id={line.id} aria-current={hit ? 'true' : undefined}>
+    <li id={domId} className={cls} tabIndex={-1} data-line-id={line.id} aria-current={current}>
       <div className="who">
         {stamp}
         <span>{line.who === 'you' ? 'You' : 'Interviewer'}</span>

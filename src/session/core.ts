@@ -1,10 +1,10 @@
 // What every part of the session controller shares: the store, the clock, the transcript, the
 // session's memory for the report, the microphone pill, and one guarded way to call the AI layer.
 
-import { ON_DEVICE_TASKS } from '@/contracts';
+import { ON_DEVICE_TASKS, PRIVATE_TASKS } from '@/contracts';
 import type {
   AiResult, Checklist, CoachTip, CodeReview, InterviewerMove, JudgeResult, MicView, Policy, Problem,
-  SessionDeps, SessionView, SolutionVersion, TaskIO, TaskName, TranscriptLine, Turn,
+  RunOpts, SessionDeps, SessionView, SolutionVersion, TaskIO, TaskName, TranscriptLine, Turn,
 } from '@/contracts';
 import { withLine, withLinePatch } from './store';
 import type { Store } from './store';
@@ -44,8 +44,11 @@ export interface SessionMemory {
   /** The report request: not made, answered by the cloud, or attempted without an answer. */
   reportUpload: 'none' | 'sent' | 'unanswered';
   cloudVoiceLines: number;
-  /** How speech was recognised, noted the first time the recogniser listens; 'none' until then. */
-  speech: 'device' | 'browser-cloud' | 'none';
+  /**
+   * How speech was recognised, noted whenever the recogniser listens; 'none' until then. 'mixed':
+   * the recogniser was restarted and came back in the other mode, so both happened.
+   */
+  speech: 'device' | 'browser-cloud' | 'mixed' | 'none';
 }
 
 export interface MicFlags {
@@ -61,7 +64,17 @@ export interface AskOpts {
   capMs?: number;
   /** Never let this call reach the cloud. */
   deviceOnly?: boolean;
+  /** Lets the caller withdraw the call (the user changed their mind). The model is told to stop. */
+  signal?: AbortSignal;
+  /**
+   * Progress of a long cloud task while the AI layer retries. Handed to the client next to the
+   * contract's RunOpts; a client that does not know it simply never calls it.
+   */
+  onAttempt?: (...info: unknown[]) => void;
 }
+
+/** RunOpts plus the optional progress callback (wave 2: not in the contract, see AskOpts.onAttempt). */
+type ClientOpts = RunOpts & { onAttempt?: (...info: unknown[]) => void };
 
 export interface SessionCore {
   readonly deps: SessionDeps;
@@ -95,6 +108,8 @@ export interface SessionCore {
   thinking(): () => void;
   /** Copies the meter and the privacy log into the view. */
   syncMeter(): void;
+  /** The cloud voice was given interviewer lines: one row in the privacy log, the first time. */
+  noteCloudVoice(): void;
   abort(): void;
 }
 
@@ -154,6 +169,10 @@ export function createCore(args: {
   let lineSeq = 0;
   let lastAt = 0;
   let cloudModeLogged = false;
+  let cloudVoiceLogged = false;
+  // Cloud mode is decided once, by the app, before the interview. If the model situation changes
+  // half-way, this session still keeps what the candidate was told at the start.
+  const cloudAllowed = deps.cloudMode === true;
 
   const alive = () => !controller.signal.aborted;
   const live = () => alive() && store.get().status === 'live';
@@ -182,7 +201,18 @@ export function createCore(args: {
 
   function syncMeter(): void {
     if (!alive()) return;
-    store.patch({ meter: deps.meter.snapshot(), privacyLog: deps.meter.privacyLog() });
+    const meter = deps.meter.snapshot();
+    // A recorded voice call is proof that lines went to the cloud voice, played or only prefetched.
+    if (meter.voice > 0) noteCloudVoice();
+    store.patch({ meter, privacyLog: deps.meter.privacyLog() });
+  }
+
+  // The voice is not model inference and is counted apart from it (MeterSnapshot.voice), but the
+  // text of the interviewer's lines does leave this device, and the log says so.
+  function noteCloudVoice(): void {
+    if (cloudVoiceLogged || !alive()) return;
+    cloudVoiceLogged = true;
+    privacy('cloud', 'Interviewer voice', "the text of the interviewer's lines (read aloud by a cloud voice)");
   }
 
   // The badge and the log follow what actually happened: an on-device task answered by the cloud
@@ -201,23 +231,43 @@ export function createCore(args: {
     if (!alive()) return { ok: false, reason: 'disposed' };
     const routing = deps.routing();
     const capMs = opts.capMs ?? routing.onDeviceTimeoutMs + routing.cloudTimeoutMs + 2000;
+    // The privacy rule's second lock (the AI layer holds the first): outside cloud mode, a task
+    // that carries the candidate's words or code is never allowed off this device.
+    const deviceOnly = opts.deviceOnly === true || (PRIVATE_TASKS.includes(task) && !cloudAllowed);
     const attempt = new AbortController();
     const onAbort = () => attempt.abort();
     controller.signal.addEventListener('abort', onAbort, { once: true });
+    opts.signal?.addEventListener('abort', onAbort, { once: true });
+    if (opts.signal?.aborted) attempt.abort();
+    let settled = false;
     try {
+      const clientOpts: ClientOpts = { signal: attempt.signal };
+      if (deviceOnly) clientOpts.deviceOnly = true;
+      const onAttempt = opts.onAttempt;
+      if (onAttempt) {
+        clientOpts.onAttempt = (...info) => {
+          // Progress for a call that is over (timed out, withdrawn, disposed) is nobody's news.
+          if (settled || attempt.signal.aborted || !alive()) return;
+          try {
+            onAttempt(...info);
+          } catch (err) {
+            console.warn(`[session] could not show the progress of ${task}`, err);
+          }
+        };
+      }
       // Promise.resolve().then: a client that throws synchronously still becomes a rejection.
-      const pending = Promise.resolve().then(() => deps.ai.run(task, input, {
-        signal: attempt.signal,
-        ...(opts.deviceOnly ? { deviceOnly: true } : {}),
-      }));
+      const pending = Promise.resolve().then(() => deps.ai.run(task, input, clientOpts));
       const result = await timers.withTimeout(pending, capMs);
+      settled = true;
       if (!alive()) return { ok: false, reason: 'disposed' };
       // Stop the model working on an answer nobody is waiting for any more.
       if (!result.ok) attempt.abort();
       else if (result.value.source === 'cloud') noteCloudAnswer(task);
       return result;
     } finally {
+      settled = true;
       controller.signal.removeEventListener('abort', onAbort);
+      opts.signal?.removeEventListener('abort', onAbort);
     }
   }
 
@@ -299,6 +349,7 @@ export function createCore(args: {
       };
     },
     syncMeter,
+    noteCloudVoice,
     abort() {
       controller.abort();
     },

@@ -158,6 +158,47 @@ describe('RoomDemo', () => {
     expect(container.querySelector('.hiddentests')).not.toBeNull();
   });
 
+  it('ticks "Passes hidden tests" in the demo panels only for a version that passed', () => {
+    const { container } = render(<RoomDemo />);
+    const row = () => container.querySelector('.checks li[data-item="hiddenTests"]');
+    fireEvent.click(screen.getByRole('checkbox', { name: /Demo panels/ }));
+
+    // v2: four hidden tests fail.
+    fireEvent.change(screen.getByLabelText('Scene'), { target: { value: String(FIXTURES.findIndex((f) => f.id === 'abba')) } });
+    expect(container.querySelector('.hiddentests')?.textContent).toContain('9 / 13 ✗');
+    expect(row()?.classList.contains('on')).toBe(false);
+
+    // v3: the fix.
+    fireEvent.change(screen.getByLabelText('Scene'), { target: { value: String(FIXTURES.findIndex((f) => f.id === 'offline')) } });
+    expect(container.querySelector('.hiddentests')?.textContent).toContain('13 / 13 ✓');
+    expect(row()?.classList.contains('on')).toBe(true);
+    expect(row()?.textContent).toContain('v3: 13 / 13');
+
+    // v1: the brute force is right but too slow; that still counts as passing.
+    fireEvent.change(screen.getByLabelText('Scene'), { target: { value: String(FIXTURES.findIndex((f) => f.id === 'hint')) } });
+    expect(container.querySelector('.hiddentests')?.textContent).toContain('too slow ⏱ 4.12 s');
+    expect(row()?.classList.contains('on')).toBe(true);
+  });
+
+  it('shows each scene with its own microphone permission, not the browser\'s', async () => {
+    const { container } = render(<RoomDemo />);
+    const go = async (id: string) => {
+      fireEvent.change(screen.getByLabelText('Scene'), { target: { value: String(FIXTURES.findIndex((f) => f.id === id)) } });
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+    };
+    await go('micWaiting');
+    expect(container.querySelector('.pill')?.textContent).toBe('Mic not allowed yet');
+    expect(container.querySelector('.michint')?.textContent).toBe('Allow the microphone in the address bar, or type instead.');
+    await go('micBlocked');
+    expect(container.querySelector('.pill')?.textContent).toBe('Microphone blocked');
+    await go('clarifying');
+    expect(container.querySelector('.pill')?.textContent).toBe('Interviewer speaking');
+    expect(container.querySelector('.michint')?.textContent).toBe('');
+  });
+
   it('switches the theme on the document and puts it back on unmount', () => {
     const { unmount } = render(<RoomDemo />);
     fireEvent.change(screen.getByLabelText('Theme'), { target: { value: 'dark' } });

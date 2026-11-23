@@ -1,7 +1,7 @@
 // SPEC 4.1 / 4.3: what the interviewer does with an approach, a complexity and the start of coding.
 
 import { describe, expect, it } from 'vitest';
-import { BRUTE, OPTIMAL, begin, initWith, judged, play, problemWith, review, said, spoken, typed } from './testkit';
+import { BRUTE, OPTIMAL, begin, initWith, judged, play, problemWith, reviewed, said, spoken, typed } from './testkit';
 
 const COLLABORATIVE = initWith({ strictness: 'collaborative' });
 
@@ -55,7 +55,7 @@ describe('an optimal approach', () => {
     expect(answered.checks[0]?.state).toMatchObject({ by: 'interviewer', detail: 'O(n) time, O(k) space · when asked' });
 
     const rest = play(p, [
-      typed(100), said(200, 'tracing'), said(210, 'done'), judged(211), { kind: 'reviewed', at: 214, review: review() },
+      typed(100), said(200, 'tracing'), said(210, 'done'), judged(211), reviewed(214),
     ]);
     expect(rest.map((d) => d.move)).toEqual(['silent', 'silent', 'silent', 'silent', 'followUp']);
   });
@@ -75,7 +75,7 @@ describe('an optimal approach', () => {
     const d = play(p, [typed(100), { kind: 'run', at: 200, ok: true }, { kind: 'doneButton', at: 210 }, judged(211)]).at(-1);
     expect(d).toMatchObject({ move: 'askComplexity', say: "Good. What's the time and space complexity?" });
     expect(p.dispatch(said(220, 'answer', { time: 'O(n)', space: 'O(k)' })).move).toBe('silent');
-    expect(p.dispatch({ kind: 'reviewed', at: 222, review: review() }).move).toBe('followUp');
+    expect(p.dispatch(reviewed(222)).move).toBe('followUp');
   });
 
   it('a second optimal variant does not earn a second go-ahead', () => {

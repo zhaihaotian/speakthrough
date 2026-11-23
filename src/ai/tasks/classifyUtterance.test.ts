@@ -41,7 +41,7 @@ describe('prefilter: the certain cases skip the model', () => {
   });
 
   it.each([
-    'Can the string be empty? And is it case-sensitive?', 'Hmm… what if every character is the same?', 'I will use a hash map to remember the place of every char.',
+    'Hmm… what if every character is the same?', 'I will use a hash map to remember the place of every char.',
     'when I see a repeat I move the left edge', 'the brute force would be slower', "I'm almost done", 'how much time would the brute force take',
     'okay that should be it',
   ])('leaves %j to the model', (utterance) => {
@@ -126,7 +126,7 @@ describe('parse', () => {
   });
 
   it('drops unknown entries of "also" and never repeats the category there', () => {
-    expect(task.parse(json({ category: 'approach', also: ['approach', 'nonsense', 'tracing', 7], edgeIds: [] }), said).also).toEqual(['tracing']);
+    expect(task.parse(json({ category: 'approach', also: ['approach', 'nonsense', 'edgeCase', 7], edgeIds: [] }), said).also).toEqual(['edgeCase']);
   });
 
   it('computes big-O itself instead of trusting the model', () => {

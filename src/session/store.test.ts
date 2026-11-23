@@ -41,26 +41,31 @@ describe('store', () => {
 
   it('starts idle, with the public problem only and the hidden notes behind the debug switch', () => {
     const h = setup();
-    const view = initialView(h.deps, { id: 's1', cloudMode: false });
+    const view = initialView(h.deps, 's1');
     expect(view).toMatchObject({
       id: 's1', status: 'idle', elapsedSec: 0, totalSec: 45 * 60, mic: 'off', liveCaption: '', lines: [], tips: [],
       hints: { used: 0, max: 5, lastText: null }, code: h.deps.problem.starterCode, version: 0, runner: 'ready',
       offline: false, onDevice: 'available', cloudMode: false, speechLocal: true,
-      report: { state: 'none', payload: null, report: null, error: null },
+      voiceMuted: false, headphones: false, wrapUp: false,
+      report: { state: 'none', payload: null, report: null, error: null, note: null },
     });
     expect('hidden' in view.problem).toBe(false);
     expect(JSON.stringify(view)).not.toContain('referenceSolution');
     expect(view.debug).toMatchObject({ enabled: false, notes: null, lastJudge: null });
 
-    const demo = initialView({ ...h.deps, debug: true, style: { ...h.deps.style, format: 'practice' } }, { id: 's2', cloudMode: true });
+    const demo = initialView({
+      ...h.deps, debug: true, style: { ...h.deps.style, format: 'practice' }, cloudMode: true, voiceMuted: true, headphones: true,
+    }, 's2');
     expect(demo.debug.notes).toBe(h.deps.problem.hidden);
     expect(demo.totalSec).toBeNull();
-    expect(demo.cloudMode).toBe(true);
+    // What the app declared, exactly: nothing here is guessed from the model state.
+    expect(demo).toMatchObject({ cloudMode: true, voiceMuted: true, headphones: true });
+    expect(initialView({ ...h.deps, onDevice: 'unavailable' }, 's3').cloudMode).toBe(false);
   });
 
   it('adds and patches transcript lines immutably', () => {
     const h = setup();
-    const view = initialView(h.deps, { id: 's1', cloudMode: false });
+    const view = initialView(h.deps, 's1');
     const line: TranscriptLine = {
       id: 'l1', t: 3, who: 'you', text: 'hello', tag: null, source: null, latencyMs: null, hintLevel: null, askChip: false, typed: false,
     };

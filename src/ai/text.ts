@@ -88,7 +88,7 @@ export function squash(text: string): string {
 
 // Technique and data-structure names. An interviewer line reworded by a model must not contain
 // one of these unless the canonical line already does: naming a technique is a hint.
-const TECHNIQUE_NAMES = [
+export const TECHNIQUE_NAMES: readonly string[] = [
   'sliding window', 'two pointers', 'two pointer', 'hash map', 'hashmap', 'hash table', 'hash set', 'hashset',
   'dictionary', 'heap', 'priority queue', 'stack', 'queue', 'deque', 'binary search', 'dynamic programming',
   'memoization', 'memoize', 'recursion', 'recursive', 'greedy', 'prefix sum', 'prefix sums', 'bfs', 'dfs',
@@ -97,7 +97,7 @@ const TECHNIQUE_NAMES = [
   'one pass', 'nested loop', 'nested loops',
 ];
 // Everyday words that still point at a technique when an interviewer adds them to a line.
-const TECHNIQUE_WORDS = [
+export const TECHNIQUE_WORDS: readonly string[] = [
   'window', 'pointer', 'pointers', 'hash', 'dict', 'map', 'set', 'sort', 'sorting', 'sorted', 'dp', 'memo', 'counter',
   'count', 'counts', 'frequency', 'index', 'indexes', 'indices', 'graph', 'tree', 'bucket', 'cache', 'array', 'matrix',
   'two passes', 'loop', 'lookup', 'complement', 'interval', 'intervals',
@@ -112,6 +112,17 @@ export function newTechniques(candidate: string, allowed: string, strict = false
   const base = ` ${flat(allowed)} `;
   const terms = strict ? [...TECHNIQUE_NAMES, ...TECHNIQUE_WORDS] : TECHNIQUE_NAMES;
   return terms.filter((term) => got.includes(` ${term} `) && !base.includes(` ${term} `));
+}
+
+/**
+ * The terms that `text` uses and `notes` does not, matched as stemmed phrases so "sorting" and
+ * "sorted" both name the term "sort". For hidden-note terms such as approach keywords.
+ */
+export function termsNamed(text: string, terms: readonly string[], notes = ''): string[] {
+  const got = stems(text);
+  if (got.length === 0) return [];
+  const base = stems(notes);
+  return terms.filter((term) => hasPhrase(got, term) && !hasPhrase(base, term));
 }
 
 /** Double-quoted literals, straight or curly: the exact inputs an interviewer line names. */

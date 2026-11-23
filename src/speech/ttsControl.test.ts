@@ -56,6 +56,50 @@ describe('speaker: cache', () => {
     expect(h.voice.calls).toHaveLength(52);
   });
 
+  it('plays a cached line with the cloud voice even when offline: it needs no network', async () => {
+    h.say('Go ahead.');
+    await h.clock.advanceAsync(1000);
+    h.online = false;
+
+    const replay = h.say('Go ahead.');
+    await flushMicrotasks();
+    expect(h.speaker.state).toBe('speaking');
+    await h.clock.advanceAsync(530);
+    expect(replay.result()).toEqual({ voice: 'cloud', interrupted: false });
+    expect(h.voice.calls).toHaveLength(1);
+    expect(h.synth.spoken).toHaveLength(0);
+
+    // A line that is not in the cache still goes to the browser voice, without a cloud request.
+    const other = h.say('Something new.');
+    await h.clock.advanceAsync(2000);
+    expect(other.result()).toEqual({ voice: 'browser', interrupted: false });
+    expect(h.voice.calls).toHaveLength(1);
+  });
+
+  it('offline, a line that is only half fetched goes to the browser voice at once', async () => {
+    h.voice.fallback = [{ afterMs: 400, chunk: pcmChunk(200) }, { hang: true }];
+    h.say('Half fetched.');
+    await h.clock.advanceAsync(450);
+    h.online = false;
+    h.say('Half fetched.');
+    await h.clock.advanceAsync(100);
+    expect(h.synth.texts).toEqual(['Half fetched.']);
+  });
+
+  it('localOnly and the browser-voice setting still mean the browser voice for a cached line', async () => {
+    h.say('Go ahead.');
+    await h.clock.advanceAsync(1000);
+
+    const local = h.say('Go ahead.', { localOnly: true });
+    await h.clock.advanceAsync(1000);
+    expect(local.result()).toEqual({ voice: 'browser', interrupted: false });
+
+    h.speaker.setVoice('browser');
+    const browser = h.say('Go ahead.');
+    await h.clock.advanceAsync(1000);
+    expect(browser.result()).toEqual({ voice: 'browser', interrupted: false });
+  });
+
   it('shares one cloud request between two requests for the same line', async () => {
     const first = h.say('Same line.');
     await h.clock.advanceAsync(100);

@@ -2,12 +2,14 @@
 // `window.runnerCheck`; e2e/runner/check.mjs drives it from headless Chrome and judges the results.
 
 import problemJson from '@/content/problems/longest-substring-without-repeating.json';
-import type { JudgeResult, Problem, ProblemValidation, RunResult, RunnerStatus } from '@/contracts';
-import { createRunner, runnerLoadError } from '@/runner';
-import { CODE_BRUTE, CODE_BUGGY, CODE_FULL, CODE_HANGS_ALWAYS, CODE_PARTIAL } from '@/runner/fixtures/solutions';
+import type { CodeRunner, JudgeResult, Problem, ProblemValidation, RunResult, RunnerStatus } from '@/contracts';
+import { createRunner } from '@/runner';
+import { CODE_BRUTE, CODE_BUGGY, CODE_FULL, CODE_HANGS_ALWAYS, CODE_HANGS_ON_ABBA, CODE_PARTIAL } from '@/runner/fixtures/solutions';
 
 const problem = problemJson as unknown as Problem;
-const SOLUTIONS = { full: CODE_FULL, buggy: CODE_BUGGY, brute: CODE_BRUTE, partial: CODE_PARTIAL, hangs: CODE_HANGS_ALWAYS };
+const SOLUTIONS = {
+  full: CODE_FULL, buggy: CODE_BUGGY, brute: CODE_BRUTE, partial: CODE_PARTIAL, hangs: CODE_HANGS_ALWAYS, hangsOnAbba: CODE_HANGS_ON_ABBA,
+};
 type SolutionName = keyof typeof SOLUTIONS;
 
 interface Timed<T> {
@@ -15,7 +17,11 @@ interface Timed<T> {
   value: T;
 }
 
-const runner = createRunner();
+type SpareState = 'off' | 'none' | 'loading' | 'ready';
+
+// The app's own factory, so the check sees what the app gets (spare worker included). `spare` is
+// not in the CodeRunner contract; the runner exposes it for this check.
+const runner = createRunner() as CodeRunner & { readonly spare?: SpareState };
 const log = document.getElementById('log');
 const started = performance.now();
 const statuses: Array<{ at: number; status: RunnerStatus }> = [];
@@ -40,10 +46,12 @@ async function timed<T>(label: string, work: () => Promise<T>): Promise<Timed<T>
 const api = {
   status: (): RunnerStatus => runner.status,
   statuses: (): Array<{ at: number; status: RunnerStatus }> => statuses,
-  loadError: (): string | null => runnerLoadError(runner),
+  lastError: (): string | null => runner.lastError,
   preload: (): Promise<Timed<void>> => timed('preload', () => runner.preload()),
   run: (name: SolutionName, custom: string[]): Promise<Timed<RunResult>> =>
     timed(`run ${name}`, () => runner.run(SOLUTIONS[name], problem, custom)),
+  /** Any source, for one-off probes of what Python does in the browser. */
+  runSource: (code: string, custom: string[]): Promise<Timed<RunResult>> => timed('run source', () => runner.run(code, problem, custom)),
   judge: (name: SolutionName): Promise<Timed<JudgeResult>> => timed(`judge ${name}`, () => runner.judge(SOLUTIONS[name], problem)),
   validate: (): Promise<Timed<ProblemValidation>> => timed('validate', () => runner.validate(problem)),
   /** Resolves with the time it took until the runner reported `wanted`. */
@@ -61,6 +69,21 @@ const api = {
       });
     });
   },
+  spare: (): SpareState => runner.spare ?? 'off',
+  /** Resolves with the time it took until the spare worker was in state `wanted`, or -1 after `giveUpMs`. */
+  waitForSpare: (wanted: SpareState, giveUpMs: number): Promise<number> => {
+    const from = performance.now();
+    return new Promise((resolve) => {
+      const look = (): void => {
+        const waited = Math.round(performance.now() - from);
+        if ((runner.spare ?? 'off') === wanted) resolve(waited);
+        else if (waited >= giveUpMs) resolve(-1);
+        else setTimeout(look, 25);
+      };
+      look();
+    });
+  },
+  online: (): boolean => navigator.onLine,
   dispose: (): void => runner.dispose(),
 };
 

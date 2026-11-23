@@ -159,8 +159,10 @@ function HiddenTests({ judge, version }: { judge: JudgeResult; version: number }
       {large && (
         <div className="row">
           <span className="in">large input: {large.label}</span>
-          <span className={`st ${large.tooSlow ? 'slow' : large.ok ? 'ok' : 'bad'}`}>
-            {large.tooSlow ? 'too slow ⏱ ' : ''}{runSeconds(large.ms)}
+          <span className={`st ${!large.ok ? 'bad' : large.tooSlow ? 'slow' : 'ok'}`}>
+            {/* Its values are too long to print; a failure still has to read as one. */}
+            {!large.ok ? (large.error !== null ? 'error ✗ ' : 'wrong answer ✗ ') : large.tooSlow ? 'too slow ⏱ ' : ''}
+            {runSeconds(large.ms)}
             {large.refMs !== null ? ` (reference ${runSeconds(large.refMs)})` : ''}
           </span>
         </div>

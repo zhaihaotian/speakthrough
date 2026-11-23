@@ -1,15 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { OnDeviceState, Services } from '@/contracts';
 import { errorText } from '@/ui/components/errorText';
 import { useMountedRef, usePolling } from '@/ui/components/hooks';
 
 export interface OnDeviceModel {
-  /** Last answer of the probe (the app's last known state until the first probe returns). */
+  /**
+   * What the app knows right now: the same value it routes private data by and hands to the
+   * interview. Setup never keeps a copy of its own, so the screen cannot say one thing while the
+   * app does another.
+   */
   state: OnDeviceState;
   /**
-   * The first probe of this visit is still out and the last known state could be stale. The app
-   * starts with 'not_responding' before its own startup probe returns, so that state must not be
-   * shown as a fact yet. 'available' and 'unsupported' are trusted at once.
+   * Nothing is known yet. The app starts with 'not_responding' as a placeholder until a probe has
+   * answered, so that one state is not shown as a fact before a probe has returned on this page.
+   * Every other state is a real answer and is shown at once.
    */
   checking: boolean;
   /** A probe started by "Retry" / "Check again" is running. */
@@ -24,10 +28,18 @@ export interface OnDeviceModel {
   refresh(): void;
 }
 
-type ModelServices = Pick<Services, 'onDevice' | 'refreshOnDevice' | 'readiness' | 'ai'>;
+type ModelServices = Pick<Services, 'onDevice' | 'onOnDevice' | 'refreshOnDevice' | 'readiness' | 'ai'>;
 
 /** How often to re-probe while a download we did not start (another tab, an earlier visit) is running. */
 const FOREIGN_DOWNLOAD_POLL_MS = 4000;
+
+/**
+ * Service bundles for which a probe has answered since the page loaded. From then on the app's
+ * state is a real answer, also when Setup opens again after an interview: without this, a real
+ * 'not_responding' would look like the start-up placeholder every time, and the screen would sit
+ * on "Checking…" for as long as the browser's own check takes to give up.
+ */
+const answeredOnce = new WeakSet<object>();
 
 function clamp01(value: number): number {
   if (!Number.isFinite(value)) return 0;
@@ -36,8 +48,10 @@ function clamp01(value: number): number {
 
 export function useOnDeviceModel(services: ModelServices): OnDeviceModel {
   const mounted = useMountedRef();
-  const [state, setState] = useState<OnDeviceState>(() => services.onDevice());
-  const [firstProbeDone, setFirstProbeDone] = useState(false);
+  const subscribe = useCallback((notify: () => void) => services.onOnDevice(() => notify()), [services]);
+  const read = useCallback(() => services.onDevice(), [services]);
+  const state = useSyncExternalStore(subscribe, read, read);
+  const [firstProbeDone, setFirstProbeDone] = useState(() => answeredOnce.has(services));
   const [refreshing, setRefreshing] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [fraction, setFraction] = useState<number | null>(null);
@@ -45,29 +59,27 @@ export function useOnDeviceModel(services: ModelServices): OnDeviceModel {
   // One user-started operation at a time; a ref so two clicks in one tick cannot both pass.
   const busy = useRef(false);
 
-  // Probes can overlap (mount, polling, a click). Only the newest one may set what is shown.
-  const probeSeq = useRef(0);
+  // An earlier failure is history once the model is there, whoever found out.
+  useEffect(() => {
+    if (state === 'available') setError(null);
+  }, [state]);
 
+  /** Asks the app to look again. What is shown follows the app's state, not this answer. */
   const probe = useCallback(async (): Promise<OnDeviceState> => {
-    probeSeq.current += 1;
-    const seq = probeSeq.current;
-    let next: OnDeviceState;
     try {
-      next = await services.refreshOnDevice();
+      return await services.refreshOnDevice();
     } catch {
-      next = 'not_responding';
+      // refreshOnDevice is not meant to reject; if it does, the last known state stays on screen.
+      return services.onDevice();
     }
-    if (mounted.current && seq === probeSeq.current) {
-      setState(next);
-      // An earlier failure is history once the model is there.
-      if (next === 'available') setError(null);
-    }
-    return next;
-  }, [services, mounted]);
+  }, [services]);
 
   useEffect(() => {
-    void probe().finally(() => { if (mounted.current) setFirstProbeDone(true); });
-  }, [probe, mounted]);
+    void probe().finally(() => {
+      answeredOnce.add(services);
+      if (mounted.current) setFirstProbeDone(true);
+    });
+  }, [probe, services, mounted]);
 
   usePolling(state === 'downloading' && !downloading, probe, FOREIGN_DOWNLOAD_POLL_MS);
 
@@ -94,11 +106,12 @@ export function useOnDeviceModel(services: ModelServices): OnDeviceModel {
           if (mounted.current) setFraction(clamp01(value));
         });
       } catch (err) {
-        if (mounted.current) {
+        // Look first: the browser may have finished the download despite the error, and then
+        // there is nothing to report.
+        const after = await probe();
+        if (mounted.current && after !== 'available') {
           setError(`The download did not finish (${errorText(err)}). Check your connection and free disk space, then try again.`);
         }
-        // Show what the browser reports now: it may still be downloading in the background.
-        await probe();
         return;
       }
       const next = await probe();
@@ -118,6 +131,6 @@ export function useOnDeviceModel(services: ModelServices): OnDeviceModel {
     });
   }, [services, probe, mounted]);
 
-  const checking = !firstProbeDone && state !== 'available' && state !== 'unsupported';
+  const checking = !firstProbeDone && state === 'not_responding';
   return { state, checking, refreshing, downloading, fraction, error, download, refresh };
 }

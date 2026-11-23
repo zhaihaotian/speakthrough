@@ -7,10 +7,14 @@ import { setPending } from './state';
 import type { State } from './state';
 
 export interface Turn {
-  /** Event time, never earlier than the previous event's. */
+  /** Event time (when it was dispatched), never earlier than the previous event's. */
   at: number;
-  /** The event's own timestamp, which may be earlier when events are delivered late. */
-  raw: number;
+  /**
+   * When the candidate did this. For an utterance it is `heardAt`, the moment they finished saying
+   * it, which can be well before `at`: utterances wait for the classifier and for the interviewer
+   * to stop talking. Every "was this a reply to that question?" decision uses this, never `at`.
+   */
+  heard: number;
   out: Decision;
 }
 
@@ -21,8 +25,8 @@ export function emptyDecision(): Decision {
   };
 }
 
-export function newTurn(at: number, raw: number = at): Turn {
-  return { at, raw, out: emptyDecision() };
+export function newTurn(at: number, heard: number = at): Turn {
+  return { at, heard, out: emptyDecision() };
 }
 
 /** True once this turn already carries a move; later rules must not add a second one. */

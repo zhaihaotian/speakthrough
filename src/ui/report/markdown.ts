@@ -5,8 +5,8 @@ import { DIMENSIONS, DIMENSION_LABELS } from '@/contracts';
 import type { Report, TranscriptLine } from '@/contracts';
 import { mmss } from '@/shared/format';
 import {
-  WHO_MATTERS, avgSuffix, checklistRows, clampScore, formatDate, plural, scoreByDimension, sourceLabel,
-  styleLabel, taskRows, testsLine, whoLabel,
+  WHO_MATTERS, avgSuffix, checklistRows, clampScore, formatDate, hybridCounts, hybridSentences, plural,
+  scoreByDimension, sourceLabel, styleLabel, taskRows, testsLine, voiceText, whoLabel,
 } from './format';
 
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
@@ -49,7 +49,7 @@ function solutionsSection(report: Report): string[] {
     out.push(`### v${v.version}${label} (${mmss(v.atSec)})`, '', testsLine(v), '', `${marks}python`, v.code.replace(/\s+$/, ''), marks, '');
   }
   if (report.followUps.length > 0) {
-    out.push('### Follow-ups discussed', '', ...report.followUps.map((q) => `- ${oneLine(q)}`));
+    out.push('### Follow-ups asked', '', ...report.followUps.map((q) => `- ${oneLine(q)}`));
   }
   return out;
 }
@@ -71,14 +71,18 @@ function checklistSection(report: Report): string[] {
 }
 
 function hybridSection(report: Report): string[] {
-  const h = report.hybrid;
+  const h = hybridCounts(report.hybrid);
   const out = ['## Where the AI ran', ''];
   out.push(`- On this device: ${plural(h.onDevice, 'call')}${avgSuffix(h.avgOnDeviceMs)}`);
   out.push(`- In the cloud: ${plural(h.cloud, 'call')}${avgSuffix(h.avgCloudMs)}`);
   if (h.rule > 0) out.push(`- Fixed rules, no model: ${plural(h.rule, 'decision')}`);
-  for (const row of taskRows(h)) {
-    out.push(`  - ${row.label}: ${row.onDevice} on-device, ${row.cloud} cloud, ${row.rule} rule`);
+  if (h.voice > 0) out.push(`- Interviewer's voice, not counted as cloud inference: ${voiceText(h)}`);
+  const rows = taskRows(report.hybrid);
+  if (rows.length > 0) {
+    out.push('- Per task:');
+    for (const row of rows) out.push(`  - ${row.label}: ${row.onDevice} on-device, ${row.cloud} cloud, ${row.rule} rule`);
   }
+  out.push('', hybridSentences(h).join(' '));
   if (report.cloudNote.trim()) out.push('', report.cloudNote.trim());
   return out;
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionSummary } from '@/contracts';
 import { LIST_TIMEOUT_MS, MAX_SUMMARIES } from './summaryStore';
-import { ANON, harness, settle, signedIn, summary } from './testHarness';
+import { ANON, GOOGLE, harness, settle, signedIn, summary } from './testHarness';
 
 describe('saveSummary', () => {
   it('writes the summary under the signed-in user', async () => {
@@ -166,5 +166,106 @@ describe('listSummaries', () => {
     h.port.serverRead = 'reject';
     h.port.cacheRead = 'reject';
     await expect(h.backend.listSummaries()).resolves.toEqual([]);
+  });
+});
+
+describe('deleteSummary', () => {
+  it('removes that summary of the signed-in user and leaves the others', async () => {
+    const h = await signedIn(ANON);
+    await h.backend.saveSummary(summary('keep', 2_000_000));
+    await h.backend.saveSummary(summary('gone', 1_000_000));
+    h.port.docs.set('someone-else/gone', { ...summary('gone') });
+    h.port.calls.length = 0;
+
+    await h.backend.deleteSummary('gone');
+
+    expect(h.port.calls).toEqual(['store.deleteSummary:anon-1/gone']);
+    expect((await h.backend.listSummaries()).map((s) => s.id)).toEqual(['keep']);
+    expect(h.port.docs.has('someone-else/gone')).toBe(true);
+  });
+
+  it('does nothing without a user', async () => {
+    const h = harness();
+    h.backend.init();
+    await expect(h.backend.deleteSummary('s1')).resolves.toBeUndefined();
+    expect(h.port.calls.some((c) => c.startsWith('store.'))).toBe(false);
+  });
+
+  it('does nothing before init', async () => {
+    const h = harness();
+    h.port.user = ANON;
+    await expect(h.backend.deleteSummary('s1')).resolves.toBeUndefined();
+    expect(h.port.calls).toEqual([]);
+  });
+
+  it('resolves while the delete is still queued offline, and History no longer lists the summary', async () => {
+    const h = await signedIn(ANON);
+    await h.backend.saveSummary(summary('s1'));
+    h.online.value = false;
+    h.port.writes = 'pending';
+
+    // Would hang forever if it waited for the server to confirm.
+    await expect(h.backend.deleteSummary('s1')).resolves.toBeUndefined();
+
+    expect(await h.backend.listSummaries()).toEqual([]);
+  });
+
+  it.each(['reject', 'throw'] as const)('never rejects when the delete fails (%s)', async (mode) => {
+    const h = await signedIn(ANON);
+    await h.backend.saveSummary(summary('s1'));
+    h.port.writes = mode;
+
+    await expect(h.backend.deleteSummary('s1')).resolves.toBeUndefined();
+    await settle();
+
+    expect(h.log.warn).toHaveBeenCalledTimes(1);
+    expect(String(h.log.warn.mock.calls[0]?.[0])).toContain('deleted session summary');
+    expect(h.port.docs.has('anon-1/s1')).toBe(true);
+  });
+
+  it('is quiet about a summary that was never synced', async () => {
+    const h = await signedIn(ANON);
+    await expect(h.backend.deleteSummary('only-on-this-device')).resolves.toBeUndefined();
+    await settle();
+    expect(h.log.warn).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['empty', ''], ['a path into another collection', 'a/b/c'], ['dot', '.'], ['dot dot', '..'],
+    ['a reserved name', '__name__'], ['too long', 'x'.repeat(129)],
+    ['not a string', 42 as unknown as string], ['undefined', undefined as unknown as string],
+  ])('never hands the SDK an id that is not a document name (%s)', async (_label, id) => {
+    const h = await signedIn(ANON);
+    await expect(h.backend.deleteSummary(id)).resolves.toBeUndefined();
+    expect(h.port.calls).toEqual([]);
+  });
+
+  it('deletes under the account that is signed in now, not the one that saved', async () => {
+    const h = await signedIn(ANON);
+    await h.backend.saveSummary(summary('s1'));
+    h.port.emitUser(GOOGLE);
+    h.port.calls.length = 0;
+
+    await h.backend.deleteSummary('s1');
+
+    expect(h.port.calls).toEqual(['store.deleteSummary:google-1/s1']);
+    expect(h.port.docs.has('anon-1/s1')).toBe(true);
+  });
+
+  it('lets the same session be synced again afterwards (a deferred report that completes later)', async () => {
+    const h = await signedIn(ANON);
+    await h.backend.saveSummary(summary('s1'));
+    await h.backend.deleteSummary('s1');
+    await h.backend.saveSummary(summary('s1'));
+    expect((await h.backend.listSummaries()).map((s) => s.id)).toEqual(['s1']);
+  });
+
+  it('can be called twice for the same id', async () => {
+    const h = await signedIn(ANON);
+    await h.backend.saveSummary(summary('s1'));
+    await Promise.all([h.backend.deleteSummary('s1'), h.backend.deleteSummary('s1')]);
+    await settle();
+    expect(await h.backend.listSummaries()).toEqual([]);
+    expect(h.log.warn).not.toHaveBeenCalled();
   });
 });
