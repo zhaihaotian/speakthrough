@@ -30,16 +30,27 @@ async function setCode(page: Page, code: string) {
   await expect(editor).toContainText('return best');
 }
 
-async function say(page: Page, text: string) {
+async function say(page: Page, text: string, { last = false } = {}) {
+  // A person takes a few seconds to answer; the interviewer judges replies by when they were said
+  // (a line typed the instant a question appears cannot be a reply to it).
+  await page.waitForTimeout(3_500);
   const box = page.getByPlaceholder('Type instead of speaking');
   await box.fill(text);
   await box.press('Enter');
-  await expect(page.locator('.line', { hasText: text.slice(0, 40) }).first()).toBeVisible();
+  // The closing line ends the interview, and the room gives way to the report at once.
+  if (!last) await expect(page.locator('.line', { hasText: text.slice(0, 40) }).first()).toBeVisible();
 }
 
 function interviewerLine(page: Page, pattern: RegExp) {
   return page.locator('.line.ivw', { hasText: pattern }).last();
 }
+
+// On failure, print the whole conversation: that is what explains an interviewer decision.
+test.afterEach(async ({ page }, info) => {
+  if (info.status === info.expectedStatus) return;
+  const lines = await page.locator('.line').allInnerTexts().catch(() => [] as string[]);
+  console.log(`conversation at failure:\n${lines.map((l) => `  ${l.replace(/\s+/g, ' ').slice(0, 200)}`).join('\n')}`);
+});
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
@@ -52,12 +63,17 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('a full interview: abba is caught, fixed, followed up, and reported on the device', async ({ page }) => {
+  test.setTimeout(180_000);
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
 
   await page.goto('/?fake=1');
   await page.getByLabel(/search problems/i).fill('longest');
   await page.getByText('Longest Substring Without Repeating Characters').first().click();
+  // Headless Chrome has no on-device model, so Setup asks for cloud-mode consent first. With the
+  // rule-only client nothing is actually sent anywhere.
+  const consent = page.getByRole('checkbox', { name: /what I say and type will be sent/i });
+  if (await consent.count()) await consent.check();
   await page.getByRole('button', { name: 'Start interview' }).last().click();
 
   // The room: start from the overlay (audio and microphone need a click).
@@ -81,6 +97,9 @@ test('a full interview: abba is caught, fixed, followed up, and reported on the 
   await expect(abba).toBeVisible({ timeout: 60_000 });
   await expect(abba).not.toContainText(/wrong/i);
 
+  // A person needs a few seconds to hear the question and change the code. Edits reported within
+  // three seconds of "I'm done" count as part of the code that was submitted (src/session/policy/done.ts).
+  await page.waitForTimeout(1_000);
   await setCode(page, FIXED);
   await say(page, "At the second b left jumps to 2, then at the last a it jumps back to 1. I'll only move left forward. I'm done.");
 
@@ -92,7 +111,7 @@ test('a full interview: abba is caught, fixed, followed up, and reported on the 
   await expect(interviewerLine(page, /how do you think it went/i)).toBeVisible({ timeout: 20_000 });
   await say(page, 'I think it went well, but I missed the abba case at first.');
   await expect(interviewerLine(page, /questions for me/i)).toBeVisible({ timeout: 20_000 });
-  await say(page, 'No, thank you.');
+  await say(page, 'No, thank you.', { last: true });
 
   // Consent dialog → keep everything on the device → the on-device report.
   await page.getByRole('button', { name: /Keep everything on this device/i }).click();

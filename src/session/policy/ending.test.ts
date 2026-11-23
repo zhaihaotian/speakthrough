@@ -311,3 +311,21 @@ describe('robustness', () => {
     expect(first).toEqual(snapshot);
   });
 });
+
+describe('a reply soon after their own last sentence', () => {
+  it('after End, the self-assessment counts even when it comes within a few seconds of their last words', () => {
+    const p = begin();
+    play(p, [said(10, 'approach', { approach: OPTIMAL, time: 'O(n)', space: 'O(k)' }), said(100, 'thinking')]);
+    expect(p.dispatch(end(100.5)).move).toBe('selfAssess');
+    // 3.5 s after the question, 3.6 s after their previous sentence.
+    const reply = p.dispatch(heard(103.6, 104, 'answer'));
+    expect(reply.move).toBe('wrapUp');
+    expect(reply.tag).toBe('self-assessment');
+  });
+
+  it('a second sentence of the self-assessment still does not answer "any questions for me?"', () => {
+    const p = atSelfAssess();
+    expect(p.dispatch(heard(310, 310.5, 'answer')).move).toBe('wrapUp');
+    expect(p.dispatch(heard(313.5, 314, 'thinking')).effects).not.toContain('finish');
+  });
+});

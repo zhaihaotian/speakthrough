@@ -87,6 +87,14 @@ export interface State {
   phase: InterviewPhase;
   pending: PendingAsk | null;
   pendingAt: number;
+  /**
+   * When the pending question reacts to something the candidate said: that utterance's heard time.
+   * null when a click or the clock raised it (End, a check-in, a time warning). Only a question
+   * that reacts to their own words can be "continued" by their next sentence.
+   */
+  pendingFor: number | null;
+  /** Heard time of the utterance being handled right now; null between utterances. */
+  handlingHeard: number | null;
   checklist: Checklist;
 
   // The interviewer's own last line, to avoid asking the same thing twice in a row.
@@ -250,6 +258,8 @@ export function createState(init: PolicyInit): State {
     phase: 'opening',
     pending: null,
     pendingAt: 0,
+    pendingFor: null,
+    handlingHeard: null,
     checklist: { hintsUsed: 0, stuckSec: 0 },
     lastSay: null,
     lastMove: null,
@@ -336,6 +346,7 @@ export function isComplexityAsk(pending: PendingAsk | null): boolean {
 export function setPending(s: State, pending: PendingAsk | null, at: number): void {
   s.pending = pending;
   s.pendingAt = at;
+  s.pendingFor = pending === null ? null : s.handlingHeard;
 }
 
 /** Marks a complexity dimension as asked for: what they state from now on is "when asked". */

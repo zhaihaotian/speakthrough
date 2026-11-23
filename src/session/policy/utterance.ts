@@ -172,8 +172,11 @@ function answerable(s: State, t: Turn): PendingAsk | null {
   if (sinceAsked < MIN_REPLY_SEC) return null;
   if (pending === 'selfAssess' || pending === 'questions') {
     // Here a stray sentence would end the interview, so the bar is higher: a clear gap after the
-    // question, and a pause since their own last sentence (or it is the same turn going on).
-    if (sinceAsked < WRAP_REPLY_SEC || t.heard - s.lastSpokeAt < SAME_TURN_SEC) return null;
+    // question, and, when the question reacted to their own words, a pause since their last
+    // sentence (or it is the same turn going on). A question raised by End or the clock cannot be
+    // "continued": their next sentence is the answer.
+    if (sinceAsked < WRAP_REPLY_SEC) return null;
+    if (s.pendingFor !== null && t.heard - s.lastSpokeAt < SAME_TURN_SEC) return null;
   }
   return pending;
 }

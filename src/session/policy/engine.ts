@@ -42,7 +42,12 @@ function handle(s: State, t: Turn, event: PolicyEvent): void {
     case 'start':
       return;
     case 'utterance':
-      onUtterance(s, t, event.info);
+      s.handlingHeard = event.heardAt;
+      try {
+        onUtterance(s, t, event.info);
+      } finally {
+        s.handlingHeard = null;
+      }
       return;
     case 'ask':
       // Ctrl+Enter or the chip: whatever the line was taken as, answer it as a question.
