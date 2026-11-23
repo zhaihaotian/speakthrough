@@ -1,0 +1,810 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Speakthrough Walkthrough</title>
+<style>
+:root {
+  --bg: #f4f5f7; --panel: #ffffff; --panel2: #f7f8fa; --border: #dfe3e8; --text: #1c2128; --muted: #5d6673;
+  --accent: #4f46e5; --accent-soft: #eef0ff;
+  --local: #0f8a5f; --local-soft: #e3f6ee; --cloud: #2563eb; --cloud-soft: #e6efff;
+  --warn: #a15c00; --warn-soft: #fff4e0; --ring: #f59e0b; --bad: #c2410c;
+  --code-bg: #fbfbfc; --k: #8b2fc9; --s: #0a7d4a; --c: #8a94a3; --n: #b45309; --b: #2563eb;
+  --cap-bg: #1f2430; --cap-text: #f3f4f6; --cap-muted: #b9c0cc;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1216; --panel: #171b21; --panel2: #1c2128; --border: #2c333c; --text: #e6e9ee; --muted: #9aa4b1;
+    --accent: #8b8cff; --accent-soft: #23264a;
+    --local: #3ccf91; --local-soft: #12322a; --cloud: #6ea2ff; --cloud-soft: #172645;
+    --warn: #f0b354; --warn-soft: #33270f; --ring: #fbbf24; --bad: #ff8a65;
+    --code-bg: #12161b; --k: #c792ea; --s: #7fd6a4; --c: #6b7684; --n: #f2a65a; --b: #82aaff;
+    --cap-bg: #262c38; --cap-text: #f3f4f6; --cap-muted: #b9c0cc;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1216; --panel: #171b21; --panel2: #1c2128; --border: #2c333c; --text: #e6e9ee; --muted: #9aa4b1;
+  --accent: #8b8cff; --accent-soft: #23264a;
+  --local: #3ccf91; --local-soft: #12322a; --cloud: #6ea2ff; --cloud-soft: #172645;
+  --warn: #f0b354; --warn-soft: #33270f; --ring: #fbbf24; --bad: #ff8a65;
+  --code-bg: #12161b; --k: #c792ea; --s: #7fd6a4; --c: #6b7684; --n: #f2a65a; --b: #82aaff;
+  --cap-bg: #262c38; --cap-text: #f3f4f6; --cap-muted: #b9c0cc;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 14px/1.5 system-ui, -apple-system, "Segoe UI", "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", sans-serif;
+  display: flex; flex-direction: column; min-height: 100vh;
+}
+button { font: inherit; color: inherit; cursor: pointer; }
+.mono { font-family: ui-monospace, "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace; }
+
+/* ---------- tour controls ---------- */
+.tourbar { display: flex; align-items: center; gap: 12px; padding: 8px 16px; flex-wrap: wrap; }
+.tourbar .brand { font-weight: 650; }
+.tourbar .brand small { color: var(--muted); font-weight: 400; margin-left: 6px; }
+.dots { display: flex; gap: 6px; flex: 1; justify-content: center; flex-wrap: wrap; }
+.dot { width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--border); background: var(--panel);
+  font-size: 12px; color: var(--muted); padding: 0; }
+.dot.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.dot.done { color: var(--text); }
+.ctl { display: flex; gap: 8px; }
+.ctl button { border: 1px solid var(--border); background: var(--panel); border-radius: 8px; padding: 5px 12px; }
+.ctl button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.ctl button:disabled { opacity: .4; cursor: default; }
+
+.caption { margin: 0 16px 10px; background: var(--cap-bg); color: var(--cap-text); border-radius: 12px; padding: 12px 18px;
+  display: grid; grid-template-columns: auto 1fr; gap: 2px 14px; align-items: start; min-height: 92px; }
+.caption .num { grid-row: span 3; font-size: 13px; color: var(--cap-muted); padding-top: 4px; white-space: nowrap; }
+.caption h2 { margin: 0; font-size: 19px; font-weight: 650; }
+.caption p { margin: 0; font-size: 15px; }
+.caption .note { color: var(--cap-muted); font-size: 13.5px; }
+.caption .note:empty { display: none; }
+
+/* ---------- app frame ---------- */
+.stage { flex: 1; display: flex; min-height: 0; padding: 0 16px 16px; }
+.app { flex: 1; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--border);
+  border-radius: 12px; overflow: hidden; min-height: 520px; position: relative; }
+.appbar { display: flex; align-items: center; gap: 14px; padding: 8px 14px; border-bottom: 1px solid var(--border); background: var(--panel2); }
+.logo { font-weight: 700; letter-spacing: .2px; }
+.logo span { color: var(--accent); }
+.appbar .ptitle { color: var(--muted); }
+.appbar .spacer { flex: 1; }
+.timer { color: var(--muted); }
+.meter { display: flex; gap: 6px; align-items: center; border-radius: 999px; padding: 3px 4px; }
+.badge { display: inline-flex; align-items: center; gap: 4px; border-radius: 999px; padding: 1px 8px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.badge.local { background: var(--local-soft); color: var(--local); }
+.badge.cloud { background: var(--cloud-soft); color: var(--cloud); }
+.badge.plain { background: var(--panel2); color: var(--muted); border: 1px solid var(--border); font-weight: 500; }
+
+.offline { display: none; background: var(--warn-soft); color: var(--warn); padding: 6px 14px; font-weight: 600; border-bottom: 1px solid var(--border); }
+.offline.show { display: block; }
+
+.cols { flex: 1; display: grid; grid-template-columns: minmax(260px, 30%) 1fr minmax(240px, 24%); min-height: 0; }
+.col { min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 10px; overflow: hidden; }
+.col + .col { border-left: 1px solid var(--border); }
+.card { border: 1px solid var(--border); border-radius: 10px; background: var(--panel); padding: 10px 12px; transition: opacity .25s, box-shadow .25s; }
+.card h3 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); font-weight: 650; }
+.problem p { margin: 0 0 6px; }
+.problem .ex { font-size: 12.5px; color: var(--muted); }
+.notes { border-style: dashed; background: var(--panel2); font-size: 12.5px; display: none; }
+.notes.show { display: block; }
+.notes ul { margin: 0; padding-left: 18px; }
+.notes .lock { color: var(--warn); font-weight: 600; font-size: 12px; margin-bottom: 4px; }
+
+.convo { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-bottom: 6px; }
+.lines { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 4px; }
+.line { border-radius: 10px; padding: 7px 10px; }
+.line .who { font-size: 11.5px; color: var(--muted); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 2px; }
+.line.you { background: var(--panel2); }
+.line.ivw { background: var(--accent-soft); }
+.line.sys { background: transparent; border: 1px dashed var(--border); color: var(--muted); font-size: 12.5px; text-align: center; padding: 4px 8px; }
+.line .tag { font-size: 11px; border: 1px solid var(--border); border-radius: 6px; padding: 0 6px; color: var(--muted); background: var(--panel); }
+.line .acts { display: flex; gap: 6px; margin-top: 4px; }
+.line .acts button { border: 1px solid var(--border); background: var(--panel); border-radius: 6px; font-size: 11.5px; padding: 1px 8px; color: var(--muted); }
+.chip { margin-top: 6px; border: 1px solid var(--accent); color: var(--accent); background: var(--panel); border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 600; }
+.chip kbd { font-family: inherit; font-size: 11px; color: var(--muted); margin-left: 4px; }
+.enter { animation: enter .45s ease-out both; }
+@keyframes enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+.editor { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.editor .tabs { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--border); background: var(--panel2); font-size: 12.5px; color: var(--muted); }
+.editor .tabs .spacer { flex: 1; }
+.editor .tabs button { border: 1px solid var(--border); background: var(--panel); border-radius: 7px; padding: 2px 10px; font-size: 12.5px; }
+.editor .tabs button[data-hl] { transition: box-shadow .25s, opacity .25s; }
+.code { flex: 1; overflow: auto; background: var(--code-bg); padding: 10px 0; font-size: 13px; line-height: 1.65; }
+.code .ln { display: flex; white-space: pre; padding-right: 12px; }
+.code .ln.new { background: var(--local-soft); animation: enter .45s ease-out both; }
+.code .no { width: 38px; text-align: right; padding-right: 12px; color: var(--c); user-select: none; flex: none; }
+.code .empty { color: var(--c); padding: 0 16px; font-style: italic; white-space: normal; }
+.k { color: var(--k); } .s { color: var(--s); } .c { color: var(--c); font-style: italic; } .n { color: var(--n); } .b { color: var(--b); }
+
+.tips { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.tiplist { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+.tip { border-radius: 8px; background: var(--panel2); padding: 7px 9px; font-size: 12.5px; }
+.tip .said { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); }
+.tip .better { color: var(--text); font-weight: 600; }
+.tip .lbl { font-size: 10.5px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); display: block; }
+.tips .empty, .hintcard .empty { color: var(--muted); font-size: 12.5px; }
+.hintdots { display: flex; gap: 6px; margin: 2px 0 4px; }
+.hintdots i { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--border); display: inline-block; }
+.hintdots i.used { background: var(--warn); border-color: var(--warn); }
+
+.micbar { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-top: 1px solid var(--border); background: var(--panel2); }
+.pill { display: inline-flex; align-items: center; gap: 8px; border-radius: 999px; padding: 4px 12px; font-weight: 600; font-size: 13px; white-space: nowrap; border: 1px solid var(--border); background: var(--panel); }
+.pill .d { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+.pill.listening .d { background: var(--local); animation: pulse 1.4s infinite; }
+.pill.speaking .d { background: var(--cloud); }
+.pill.quiet .d { background: var(--warn); }
+.bars { display: none; gap: 2px; align-items: end; height: 12px; }
+.pill.speaking .bars { display: inline-flex; }
+.pill.speaking .d { display: none; }
+.bars i { width: 3px; background: var(--cloud); border-radius: 2px; animation: bar 0.9s infinite ease-in-out; }
+.bars i:nth-child(2) { animation-delay: .15s; } .bars i:nth-child(3) { animation-delay: .3s; } .bars i:nth-child(4) { animation-delay: .45s; }
+@keyframes bar { 0%, 100% { height: 3px; } 50% { height: 12px; } }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--local) 55%, transparent); } 100% { box-shadow: 0 0 0 8px transparent; } }
+.live { flex: 1; color: var(--muted); font-style: italic; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.micbar .askbtn { border: 1px solid var(--accent); color: var(--accent); background: var(--panel); border-radius: 8px; padding: 4px 12px; font-weight: 600; white-space: nowrap; }
+.micbar .askbtn kbd { font-family: inherit; color: var(--muted); font-weight: 400; margin-left: 4px; font-size: 12px; }
+.micbar .endbtn { border: 1px solid var(--border); background: var(--panel); border-radius: 8px; padding: 4px 12px; white-space: nowrap; }
+
+.editor .tabs .ver { border: 1px solid var(--border); border-radius: 6px; padding: 0 6px; font-size: 11.5px; color: var(--muted); background: var(--panel); }
+.editor .tabs .ver:empty { display: none; }
+.editor .tabs button.submit { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.out { border-top: 1px solid var(--border); background: var(--panel2); padding: 8px 12px; font-size: 12.5px; min-height: 96px; overflow-y: auto; flex: none; }
+.out .head { font-weight: 650; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .5px; margin-bottom: 4px; font-family: system-ui, sans-serif; }
+.out .row { display: flex; gap: 10px; align-items: baseline; }
+.out .row .in { flex: 1; color: var(--text); }
+.out .row .st { font-weight: 650; white-space: nowrap; }
+.out .row .st.ok { color: var(--local); }
+.out .row .st.bad { color: var(--bad); }
+.out .row .st.slow { color: var(--warn); }
+.out .foot, .out .empty { color: var(--muted); margin-top: 4px; font-family: system-ui, sans-serif; }
+.tip.howto { background: var(--accent-soft); }
+.tip .zh { color: var(--text); }
+.tip .alt { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.pill.zh .d { background: var(--warn); animation: pulse 1.4s infinite; }
+.micbar .zhbtn { border: 1px dashed var(--warn); color: var(--warn); background: var(--panel); border-radius: 8px; padding: 4px 12px; font-weight: 600; white-space: nowrap; }
+.micbar .zhbtn kbd { font-family: inherit; color: var(--muted); font-weight: 400; margin-left: 4px; font-size: 12px; }
+.rleft { display: flex; flex-direction: column; gap: 12px; }
+.solrow { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; padding: 6px 0; border-top: 1px solid var(--border); font-size: 13px; align-items: baseline; }
+.solrow:first-of-type { border-top: 0; }
+.solrow .v { font-weight: 700; color: var(--accent); }
+.solrow .meta { color: var(--muted); }
+.solrow a { color: var(--accent); text-decoration: none; font-weight: 600; font-size: 12.5px; white-space: nowrap; }
+.sayrow .said small { display: block; font-size: 11px; }
+
+.scen { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.scen button { border: 0; background: var(--panel); padding: 4px 10px; font-size: 13px; }
+.scen button + button { border-left: 1px solid var(--border); }
+.scen button.on { background: var(--accent); color: #fff; }
+.scen-label { color: var(--muted); font-size: 13px; }
+.checkcard { border-style: dashed; background: var(--panel2); display: none; }
+.checkcard.show { display: block; }
+.checkcard .lock { color: var(--warn); font-weight: 600; font-size: 12px; margin-bottom: 4px; }
+.checks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; }
+.checks li { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; color: var(--muted); }
+.checks li.on { color: var(--text); }
+.checks .box { width: 14px; height: 14px; border: 1.5px solid var(--border); border-radius: 4px; flex: none; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; line-height: 1; color: #fff; transform: translateY(2px); }
+.checks li.on .box { background: var(--local); border-color: var(--local); }
+.checks li.fresh .box { box-shadow: 0 0 0 3px var(--ring); }
+.checks small { color: var(--muted); font-size: 11.5px; width: 100%; padding-left: 20px; }
+
+/* focus + dim */
+[data-hl] { transition: opacity .25s, box-shadow .25s; }
+.app.focus [data-hl]:not(.hl) { opacity: .38; }
+.hl { box-shadow: 0 0 0 3px var(--ring); position: relative; z-index: 1; }
+
+/* ---------- report ---------- */
+.view { display: none; flex: 1; min-height: 0; overflow-y: auto; padding: 16px; }
+.view.show { display: block; }
+.cols.hide, .micbar.hide { display: none; }
+.rhead { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.rhead h2 { margin: 0; font-size: 20px; }
+.rhead .muted { color: var(--muted); }
+.scores { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+.score { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+.score .name { font-weight: 650; }
+.score .val { font-size: 22px; font-weight: 700; }
+.score .val small { font-size: 13px; color: var(--muted); font-weight: 500; }
+.score .pips { display: flex; gap: 4px; margin: 2px 0 6px; }
+.score .pips i { flex: 1; height: 5px; border-radius: 3px; background: var(--border); }
+.score .pips i.on { background: var(--accent); }
+.score .ev { font-size: 12.5px; color: var(--muted); }
+.score .ev a { color: var(--accent); text-decoration: none; font-weight: 600; }
+.rgrid { display: grid; grid-template-columns: 1.3fr 1fr; gap: 12px; }
+.rgrid .card h3 { margin-bottom: 8px; }
+.sayrow { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 6px 0; border-top: 1px solid var(--border); font-size: 13px; }
+.sayrow:first-of-type { border-top: 0; }
+.sayrow .said { color: var(--muted); }
+.sayrow .better { font-weight: 600; }
+.hyb { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.hyb + p { margin: 0; color: var(--muted); font-size: 13px; }
+
+/* ---------- summary ---------- */
+.summary { max-width: 860px; margin: 0 auto; }
+.summary h2 { margin: 4px 0 12px; font-size: 20px; }
+.summary .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.summary ul { margin: 0; padding-left: 18px; }
+.summary li { margin: 3px 0; }
+.ok { color: var(--local); font-weight: 650; }
+.pending { color: var(--warn); font-weight: 650; }
+
+@media (max-width: 980px) {
+  .cols { grid-template-columns: 1fr; overflow-y: auto; }
+  .col + .col { border-left: 0; border-top: 1px solid var(--border); }
+  .col { overflow: visible; }
+  .lines, .tiplist { max-height: 260px; }
+  .code { max-height: 300px; }
+  .scores { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rgrid, .summary .grid { grid-template-columns: 1fr; }
+  .appbar .ptitle, .micbar .live, .micbar .zhbtn kbd { display: none; }
+}
+</style>
+</head>
+<body>
+
+<div class="tourbar">
+  <div class="brand">Speakthrough <small>交互示意（界面是英文，说明是中文）</small></div>
+  <span class="scen-label">演示两种做法（不是选项）</span>
+  <div class="scen" id="scen"></div>
+  <div class="dots" id="dots"></div>
+  <div class="ctl">
+    <button id="prev">← 上一步</button>
+    <button id="next" class="primary">下一步 →</button>
+    <button id="auto">▶ 自动播放</button>
+  </div>
+</div>
+
+<div class="caption" id="caption">
+  <div class="num" id="capnum"></div>
+  <h2 id="captitle"></h2>
+  <p id="capbody"></p>
+  <p class="note" id="capnote"></p>
+</div>
+
+<div class="stage">
+  <div class="app" id="app">
+    <div class="appbar">
+      <div class="logo">Speak<span>through</span></div>
+      <div class="ptitle">Longest Substring Without Repeating Characters · Medium · Python</div>
+      <div class="spacer"></div>
+      <div class="timer mono" id="timer">00:00 / 45:00</div>
+      <div class="meter" data-hl="meter" id="meter"></div>
+    </div>
+    <div class="offline" id="offline" data-hl="offline">You're offline. The interview continues on this device; your report will be generated when you're back online.</div>
+
+    <div class="cols" id="cols">
+      <div class="col">
+        <div class="card problem" data-hl="problem">
+          <h3>Problem</h3>
+          <p>Given a string <span class="mono">s</span>, return the length of the longest contiguous substring in which no character appears more than once.</p>
+          <div class="ex mono">"abcbdea" → 5 ("cbdea")<br>"zzzz" → 1</div>
+        </div>
+        <div class="card notes" id="notes" data-hl="notes">
+          <div class="lock">🔒 Interviewer's hidden notes · candidate can't see this（演示才显示）</div>
+          <ul>
+            <li>s may be empty → return 0 · case-sensitive · any Unicode · n ≤ 10⁵</li>
+            <li>Approaches: brute force, O(n²) → sliding window + last-seen index, O(n)</li>
+            <li>Hint ladder: ① what happens to the window on a repeat? ② track where each char was last seen ③ jump left to last_seen + 1, never backwards</li>
+            <li>12 hidden tests: examples, empty, "abba", all-same, a large input (n = 10⁵)</li>
+            <li>Follow-ups: complexity · test cases · input as a stream · allow each char at most twice</li>
+          </ul>
+        </div>
+        <div class="card convo" data-hl="transcript">
+          <h3>Conversation</h3>
+          <div class="lines" id="lines"></div>
+        </div>
+      </div>
+
+      <div class="col">
+        <div class="card editor" data-hl="code">
+          <div class="tabs">
+            <span class="mono">solution.py</span>
+            <span class="ver" id="ver" data-hl="ver"></span>
+            <span class="spacer"></span>
+            <button data-hl="run">▶ Run <span class="badge local">⚡</span></button>
+            <button class="submit" data-hl="done">I'm done</button>
+          </div>
+          <div class="code mono" id="code"></div>
+          <div class="out mono" id="out" data-hl="output"></div>
+        </div>
+      </div>
+
+      <div class="col">
+        <div class="card tips" data-hl="tips">
+          <h3>English coach</h3>
+          <div class="tiplist" id="tips"></div>
+        </div>
+        <div class="card hintcard" data-hl="hints">
+          <h3>Hints</h3>
+          <div class="hintdots" id="hintdots"></div>
+          <div class="empty" id="hinttext"></div>
+        </div>
+        <div class="card checkcard" id="checkcard" data-hl="check">
+          <div class="lock">🔒 Interviewer's checklist · demo only</div>
+          <ul class="checks" id="checks"></ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="micbar" id="micbar" data-hl="mic">
+      <span class="pill" id="pill"><span class="d"></span><span class="bars"><i></i><i></i><i></i><i></i></span><span id="pilltext"></span></span>
+      <span class="live" id="live"></span>
+      <button class="zhbtn" data-hl="zhbtn">Hold to say it in Chinese <kbd>Ctrl+Shift+Space</kbd></button>
+      <button class="askbtn">Ask <kbd>Ctrl+Enter</kbd></button>
+      <button class="endbtn">End interview</button>
+    </div>
+
+    <div class="view" id="report">
+      <div class="rhead">
+        <h2>Interview report</h2>
+        <span class="muted">Longest Substring Without Repeating Characters · <span id="rdur"></span> · pass mark is 2 on every dimension</span>
+      </div>
+      <div class="scores" id="scores"></div>
+      <div class="rgrid">
+        <div class="rleft">
+          <div class="card">
+            <h3>Your solutions</h3>
+            <div id="sols"></div>
+          </div>
+          <div class="card">
+            <h3>Say it better · English coaching (not scored)</h3>
+            <div id="sayit"></div>
+          </div>
+        </div>
+        <div class="rleft">
+          <div class="card">
+            <h3>Checklist · who covered it</h3>
+            <ul class="checks" id="rchecks"></ul>
+          </div>
+          <div class="card">
+            <h3>Where the AI ran</h3>
+            <div class="hyb" id="rhyb"></div>
+            <p id="rcloud"></p>
+            <h3 style="margin-top:12px">Next time</h3>
+            <p style="margin:0;color:var(--muted);font-size:13px" id="rnext"></p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="view" id="summary">
+      <div class="summary">
+        <h2>按你的回复，这些都定了</h2>
+        <div class="grid">
+          <div class="card">
+            <h3>产品</h3>
+            <ul>
+              <li>名字：<b>Speakthrough</b></li>
+              <li>只做 <b>Python</b>；浏览器里能 <b>Run</b>；说“写完了”或点 <b>I'm done</b> 时悄悄跑隐藏测试（11/23）</li>
+              <li><b>面试官不按剧本</b>：拿一张清单，你按什么顺序做都行，已经做过的不再问；提示一级一级给；会管时间（11/23，看了 20 场真实面试）</li>
+              <li>暴力解不强制：直接讲最优解就放行；先写暴力解也行，写完再优化（11/23）</li>
+              <li>面试官风格可选：Google 式 / 练习模式，严格 / 合作，能否运行代码（11/23）</li>
+              <li>英语建议放在<b>右侧栏</b>，最多约 15 秒一条；想不起英文就<b>按住快捷键说中文</b>，马上给英文说法（11/23）</li>
+              <li>题目：<b>经典面试题库</b>（LeetCode 那类经典题，题面用我们自己的话写）+ 粘贴你自己的题 + AI 生成</li>
+              <li>面试官声音：云端语音，断网时用电脑自带声音</li>
+              <li>还没定：视频里你出不出镜、配不配音（11/29 录视频前再说）</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>这台 Linux 的环境</h3>
+            <ul id="envlist"></ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const CODE_BRUTE = `def length_of_longest_substring(s: str) -> int:
+    best = 0
+    for i in range(len(s)):
+        seen = set()
+        for j in range(i, len(s)):
+            if s[j] in seen:
+                break
+            seen.add(s[j])
+            best = max(best, j - i + 1)
+    return best`;
+
+const CODE_PARTIAL = `def length_of_longest_substring(s: str) -> int:
+    last_seen = {}
+    best = 0
+    left = 0
+    for right, ch in enumerate(s):
+        # TODO: when do I move left?
+        last_seen[ch] = right
+        best = max(best, right - left + 1)
+    return best`;
+
+const CODE_BUGGY = `def length_of_longest_substring(s: str) -> int:
+    last_seen = {}          # char -> last index
+    best = 0
+    left = 0
+    for right, ch in enumerate(s):
+        if ch in last_seen:
+            left = last_seen[ch] + 1
+        last_seen[ch] = right
+        best = max(best, right - left + 1)
+    return best`;
+
+const CODE_FULL = `def length_of_longest_substring(s: str) -> int:
+    last_seen = {}          # char -> last index
+    best = 0
+    left = 0
+    for right, ch in enumerate(s):
+        if ch in last_seen and last_seen[ch] >= left:
+            left = last_seen[ch] + 1
+        last_seen[ch] = right
+        best = max(best, right - left + 1)
+    return best`;
+
+const DEMO_ONLY = 'The candidate never sees this panel. All results are listed in the report.';
+const OUT_RUN1 = { head: 'Run · examples + your input', rows: [['"abcbdea"', '→ 5 ✓', 'ok'], ['"zzzz"', '→ 1 ✓', 'ok'], ['"" (your input)', '→ 0 ✓', 'ok']], foot: 'Ran in this browser in 0.04 s.' };
+const OUT_SUBMIT1 = { head: 'Hidden tests · v1 · demo only', rows: [['11 tests: examples, edge cases, "abba"', '11 / 11 ✓', 'ok'], ['large input, n = 100,000', 'too slow ⏱', 'slow']], foot: DEMO_ONLY };
+const OUT_SUBMIT2 = { head: 'Hidden tests · v2 · demo only', rows: [['11 other tests', '11 / 11 ✓', 'ok'], ['"abba"', 'expected 2, got 3 ✗', 'bad']], foot: DEMO_ONLY };
+const OUT_SUBMIT3 = { head: 'Hidden tests · v2 fixed · demo only', rows: [['all 12 tests', '12 / 12 ✓', 'ok'], ['large input, n = 100,000', '0.03 s ✓', 'ok']], foot: DEMO_ONLY };
+
+const ENV = [
+  ['Chrome 158', 'ok', '已升级并重启'],
+  ['本地语音识别（英语）', 'ok', '已下载'],
+  ['本地语音识别（中文）+ 中译英模型', 'pending', '本机可以下载（11/23 查过），第一次使用时在设置页下载'],
+  ['Python 运行环境（Pyodide）', 'pending', '开发时接入，设置页预先下载'],
+  ['本地模型 Gemini Nano', 'ok', '已下载（3 分半）；实测回答澄清问题约 1 秒'],
+  ['Firebase 项目 speakthrough-ce8dc', 'ok', 'AI Logic + App Check 已开通，实测能调通'],
+  ['GitHub / Firebase 命令行', 'ok', '都已登录'],
+  ['Devpost', 'ok', '已报名（个人参赛），项目草稿已建'],
+];
+
+// Per step: hl, cap, live, notes, mic, view, offline are per-step; add, tips accumulate; hints, code, ver, out, meter, t carry over until changed.
+const OUT_DONE_A = { head: 'Hidden tests · v1 · demo only', rows: [['all 12 tests, including "abba"', '12 / 12 ✓', 'ok'], ['large input, n = 100,000', '0.03 s ✓', 'ok']], foot: DEMO_ONLY };
+
+const COMMON = [
+  { t: '00:00', mic: 'idle', meter: [0, 0], hl: [],
+    cap: ['这是面试间', "左边：题目和对话字幕。中间：写 Python 代码（Run 运行，I'm done 表示写完了）。右边：英语教练、提示，和面试官的“清单”。底部：麦克风状态。", '顶部的 A / B 只是演示用的：示意页不能真的听你说话，所以放了两段录好的例子。真实产品里没有这个选项，面试官听你实际怎么做，当场决定怎么回应。'] },
+  { t: '00:05', mic: 'speaking', meter: [0, 0], notes: true, hl: ['transcript', 'notes', 'mic', 'check'],
+    add: [{ who: 'ivw', src: 'bank', text: "Hi, thanks for joining. We have 45 minutes. Here's the problem: given a string, find the length of the longest substring with no repeating characters. Feel free to ask questions, and think out loud as you go." }],
+    cap: ['① 面试官开场：说明时长，念题', '题目来自经典题库。面试官用语音念题，同时显示字幕。', '🔒 带锁的两个框只为演示才显示：左边是隐藏笔记（约束、解法清单、提示、12 个隐藏测试、追问清单），右边是面试官的清单，记录每一项是什么时候、由谁完成的。'] },
+  { t: '00:40', mic: 'listening', meter: [2, 0], hl: ['mic', 'transcript'],
+    live: '…maybe I can keep a window and grow it to the right…',
+    add: [{ who: 'you', tag: 'thinking aloud', text: 'Okay, so I need the longest stretch of the string where no character shows up twice…' }],
+    cap: ['② 你边想边说，面试官不插话', '麦克风一直开着，你说的话实时变成字幕（底部是正在说的这句）。系统判断这是在思考，不是在问面试官，所以面试官保持安静。', '⚡ 语音识别在你电脑上完成，声音不上传；每句话由本地模型判断“是不是在问面试官”。'] },
+  { t: '01:05', mic: 'speaking', meter: [4, 0], notes: true, hl: ['transcript', 'notes', 'check'],
+    check: { clarify: 'you asked · 01:05', edge: '"" (empty) · you asked · 01:05' },
+    add: [{ who: 'you', tag: 'question', text: 'Can the string be empty? And is it case-sensitive?' },
+          { who: 'ivw', src: 'local', ms: '0.7s', text: 'Yes, it can be empty. Return 0 in that case. And yes, uppercase and lowercase count as different characters.' }],
+    cap: ['③ 你问澄清问题，面试官马上答', '面试官等你停顿约 1 秒后回答，只回答你问到的那一点，不透露解法。清单上“澄清”和“空字符串”打了勾，记作你主动做的。', '⚡ 本地模型回答，约 1 秒；不花钱，你说的话不出电脑。'] },
+  { t: '01:40', mic: 'listening', meter: [5, 0], hl: ['transcript'],
+    add: [{ who: 'you', tag: 'not sure it was a question', text: 'Hmm… what if every character is the same?', chip: true }],
+    cap: ['④ 拿不准是不是在问，就不打断', '这句可能是自言自语，也可能是在问面试官。面试官不插话，只在这句下面出现一个 “Ask the interviewer?” 按钮。', '想问就点它，或按 Ctrl+Enter（空格要留给写代码）。'] },
+];
+
+const STEPS_A = COMMON.concat([
+  { t: '02:40', mic: 'speaking', meter: [7, 0], notes: true, hl: ['transcript', 'notes', 'check'],
+    check: { approach: 'sliding window · you went straight to it · 02:40', complexity: 'O(n) time, O(k) space · you said it · 02:40' },
+    add: [{ who: 'you', tag: 'approach · optimal', text: "I think a sliding window works. I keep the last index where each character appeared, and when I see a repeat, I move the left edge past it. That's O(n) time and O(k) space." },
+          { who: 'ivw', src: 'local', ms: '0.5s', text: 'Sounds good. Go ahead and code it.' }],
+    cap: ['⑤ 直接讲最优解：面试官直接放行', '20 场真实面试里，直接讲出最优解的候选人从没被要求“先讲暴力解”。你也已经说了复杂度，清单打勾，后面不会再问。', '⚡ 本地模型对照隐藏笔记的解法清单，认出这是最优解，约 0.5 秒。'] },
+  { t: '03:20', mic: 'listening', meter: [8, 0], code: CODE_PARTIAL, hl: ['tips', 'code'],
+    add: [{ who: 'you', tag: 'thinking aloud', text: 'I will use a hash map to remember the place of every char.' }],
+    tips: [{ said: 'remember the place of every char', better: 'store the last index of each character' }],
+    cap: ['⑥ 英语建议安静地出现在右侧栏', '你开始写代码，边写边说。右侧栏不出声地给一句“稍微更地道”的说法，最多约 15 秒一条，不纠正口音。', '⚡ 本地模型改写，你的原话不上传。所有建议最后都收进报告。'] },
+  { t: '05:10', mic: 'zh', meter: [9, 0], hl: ['tips', 'mic', 'zhbtn', 'transcript', 'check'],
+    live: '左边界只能往右移，不能往回跳',
+    check: { edge: '"" · you asked · "abba" · you raised it while coding · 05:10' },
+    tips: [{ kind: 'howto', zh: '左边界只能往右移，不能往回跳', better: 'The left edge only moves forward. It never jumps back.', alt: 'Or: “Left never moves backwards.”' }],
+    add: [{ who: 'you', tag: 'edge case', text: 'The left edge only moves forward, it never jumps back. Like in "abba".' }],
+    cap: ['⑦ 想不起英文怎么说？按住快捷键说中文', '写代码时你想到 "abba" 这个坑，但不知道英文怎么说。按住 Ctrl+Shift+Space 说中文，右侧栏马上给出英文说法，你照着说一遍。面试官听不到这段中文，不扣分。', '⚡ 全在本地：Chrome 中文语音识别 → Chrome 自带的中译英模型 → 本地模型改成面试口语。你主动提了这个边界情况，清单打勾。'] },
+  { t: '07:00', mic: 'listening', meter: [10, 0], code: CODE_FULL, ver: 'v1', hl: ['code', 'transcript', 'check'],
+    check: { verify: 'traced "abba" yourself · 07:00' },
+    add: [{ who: 'you', tag: 'tracing', text: 'Let me trace "abba". At the second b, left moves to 2. At the last a, its last index is 0, which is before left, so left stays. Best is 2. Good.' }],
+    cap: ['⑧ 写完先自己走一遍例子', '真实面试里最常见的验证就是手动走例子（19 场真人面试里只有 7 场真的运行了代码）。你主动走了 "abba"，清单打勾，面试官就不用再要求。想运行也可以点 Run。', '你主动做的每一项，报告里都比被提醒后才做得分高。'] },
+  { t: '07:40', mic: 'speaking', meter: [11, 1], out: OUT_DONE_A, hl: ['code', 'done', 'output', 'transcript', 'check'],
+    check: { works: '12 / 12 on the first try · 07:40', followup: 'each character at most twice · 07:40' },
+    add: [{ who: 'you', tag: 'done coding', text: "I think I'm done." },
+          { who: 'sys', text: "I'm done · hidden tests passed silently · code sent to the cloud for a complexity check" },
+          { who: 'ivw', src: 'cloud', ms: '3.0s', text: "Nice, that's clean. Let's extend it: what if each character may appear at most twice in the window?" }],
+    cap: ['⑨ 说“写完了”：清单齐了，直接追问', '思路、复杂度、边界、走例子你都主动做了，隐藏测试也悄悄全过了，所以面试官不再补问任何一项，直接出一个变体题：每个字符最多出现两次。', '有哪项没覆盖的话，面试官会按顺序补问：走例子 → 失败的输入 → 能不能更好 → 复杂度。已经覆盖的不会再问。☁ 这一步把代码交给云端确认复杂度最优。'] },
+  { t: '09:30', mic: 'speaking', offline: true, meter: [13, 1], hl: ['offline', 'transcript', 'meter', 'check'],
+    check: { followup: 'each character at most twice · discussed, not coded · 09:30' },
+    add: [{ who: 'you', tag: 'follow-up', text: "I'd keep a count for each character instead of the last index, and move the left edge while any count is above two. Still O(n)." },
+          { who: 'ivw', src: 'local', ms: '0.6s', text: "Good. That's enough, you don't have to code it." }],
+    cap: ['⑩ 断网也能继续', '拔掉网线，追问照常进行：本地模型照样回答，面试官的声音换成电脑自带的。变体题口头讨论就够了，真实面试里也常这样。', '只有最后的报告需要联网，联网后自动生成。这是演示视频里的高光时刻。'] },
+  { t: '10:30', mic: 'speaking', meter: [15, 1], hl: ['transcript'],
+    add: [{ who: 'ivw', src: 'local', ms: '0.4s', text: "That's all I had. How do you think it went?" },
+          { who: 'you', tag: 'self-assessment', text: 'I think it went well. I explained my idea before coding and checked the tricky case.' },
+          { who: 'ivw', src: 'local', ms: '0.5s', text: 'Thanks. Your report is ready. Do you have any questions for me?' }],
+    cap: ['⑪ 收尾：先请你自评', '20 场里很多面试官都先问 “How do you think it went?”，再给反馈，最后问你有没有问题要问。', '自评也是练英语：报告会给你的自评一条更好的说法。'] },
+  { t: '11:00', view: 'report', meter: [15, 2], hl: [],
+    cap: ['⑫ 结束后：云端生成报告', '5 个维度各打 1–4 分（2 分及格），每个分数都能点回对话里的那个时间点。“清单回顾”列出每一项是你主动做的还是被问了才做的。英语部分不打分、不评价口音。', '☁ 整场只有 2 次云端 AI 调用：确认复杂度、生成报告。其余都在本地。'] },
+  { t: '11:00', view: 'summary', meter: [15, 2], hl: [],
+    cap: ['按你 11/23 的 review 改完了', "看了 20 场真实面试：面试官不按剧本，按清单回应。新增：清单、提示阶梯、时间管理、面试官风格、I'm done、说中文求助；英文建议改成最多 15 秒一条。", '切到上面的 B 看另一种顺序。详细调研见 docs/interview-research.md。'] },
+]);
+
+const STEPS_B = COMMON.concat([
+  { t: '03:00', mic: 'speaking', meter: [7, 0], notes: true, hl: ['transcript', 'notes', 'check'],
+    check: { approach: 'brute force · 03:00', complexity: 'O(n²) for the brute force · you said it · 03:00' },
+    add: [{ who: 'you', tag: 'approach · brute force', text: "The simplest way is to try every starting point and extend it until a character repeats. That's O(n²)." },
+          { who: 'ivw', src: 'local', ms: '0.6s', text: 'That works. Can you do better?' },
+          { who: 'you', tag: 'approach', text: 'Probably. Let me code the brute force first, then improve it.' },
+          { who: 'ivw', src: 'local', ms: '0.4s', text: 'Sure, go ahead.' }],
+    cap: ['⑤ 先讲暴力解：面试官问能不能更好', '真实面试里，面试官听到暴力解，通常先问 “Can you do better?”。20 场里没有一场要求把暴力解写出来。你选择先写也可以，面试官会让你写完、确认能跑，再回来要求优化。', '⚡ 本地模型对照隐藏笔记的解法清单，认出这是暴力解。'] },
+  { t: '03:40', mic: 'listening', meter: [8, 0], hl: ['tips'],
+    add: [{ who: 'you', tag: 'thinking aloud', text: 'I will use a set to remember the chars I already see.' }],
+    tips: [{ said: 'remember the chars I already see', better: "keep track of the characters I've already seen" }],
+    cap: ['⑥ 英语建议安静地出现在右侧栏', '不出声、不弹窗、不打断你。不纠正口音，只给“稍微更地道”的说法，最多约 15 秒一条。', '⚡ 本地模型改写，你的原话不上传。所有建议最后都收进报告。'] },
+  { t: '04:20', mic: 'zh', meter: [9, 0], hl: ['tips', 'mic', 'zhbtn', 'transcript'],
+    live: '一旦遇到重复的字符，就停止往右扩展',
+    tips: [{ kind: 'howto', zh: '一旦遇到重复的字符，就停止往右扩展', better: 'As soon as I hit a repeated character, I stop extending to the right.', alt: 'Or: “I stop expanding once I see a duplicate.”' }],
+    add: [{ who: 'you', tag: 'thinking aloud', text: 'As soon as I hit a repeated character, I stop extending to the right.' }],
+    cap: ['⑦ 想不起英文怎么说？按住快捷键说中文', '按住 Ctrl+Shift+Space（或底部按钮）说中文，松开后右侧栏马上出现英文说法和一个备选，你照着说一遍。这段中文面试官听不到、不回应、不扣分。', '⚡ 全在本地：Chrome 中文语音识别 → Chrome 自带的中译英模型 → 本地模型改成面试口语。不受 15 秒限制，收进报告。'] },
+  { t: '07:30', mic: 'listening', meter: [10, 0], code: CODE_BRUTE, ver: 'v1', out: OUT_RUN1, hl: ['code', 'run', 'output', 'transcript', 'check'],
+    check: { verify: 'ran the examples · 07:30' },
+    add: [{ who: 'you', tag: 'thinking aloud', text: 'Let me run the examples. Both pass, and the empty string gives 0.' }],
+    cap: ['⑧ 写完暴力解，自己点 Run 跑例子', '点 Run 会跑题目里的例子，你也可以自己加输入（这里加了空字符串）。输出、print 和报错都显示在代码下面，你自己 debug。', "⚡ Python 在浏览器里运行（Pyodide），不是 AI。代码不上传，断网也能跑。风格设成“不能运行”时，这个按钮会隐藏。"] },
+  { t: '08:10', mic: 'speaking', meter: [11, 0], out: OUT_SUBMIT1, hl: ['code', 'done', 'output', 'ver', 'transcript', 'check'],
+    check: { works: 'v1: correct, but too slow on a large input · 08:10' },
+    add: [{ who: 'you', tag: 'done coding', text: "I think I'm done." },
+          { who: 'sys', text: "I'm done · hidden tests ran silently in your browser" },
+          { who: 'ivw', src: 'local', ms: '0.6s', text: "It's correct. With up to 100,000 characters, how long would this take? Can you do better?" }],
+    cap: ['⑨ 说“写完了”：面试官对照清单，只补缺的', '面试官悄悄跑了 12 个隐藏测试：结果都对，但大输入太慢。你已经运行过例子，所以不再让你走例子，直接问 “Can you do better?”。这一版存为 v1。', '测试结果面试中不给你看（代码下方的面板只是演示），结束后报告里全部列出。'] },
+  { t: '11:00', mic: 'speaking', meter: [14, 0], hints: 1, code: CODE_PARTIAL, ver: 'v2', out: null, hl: ['transcript', 'hints', 'code', 'check'],
+    add: [{ who: 'sys', text: 'No talking or typing for 90 seconds' },
+          { who: 'ivw', src: 'local', ms: '0.5s', text: "Want to talk me through where you're stuck?" },
+          { who: 'you', tag: 'thinking aloud', text: "I'm not sure how to move the left side when I see a repeat." },
+          { who: 'ivw', src: 'local', ms: '0.6s', hint: 1, text: "Think about it this way: when you see a character that's already in your window, what has to happen to the window?" }],
+    tips: [{ said: '(90 seconds of silence)', better: '“Let me think about this for a moment.”' }],
+    cap: ['⑩ 优化时卡住了：提示一级一级给', '90 秒没说话也没改代码，面试官先问你卡在哪（这不算提示）。你说完以后，才给第 1 级提示：一个引导问题。还卡着，才会给更直接的。', '提示阶梯：确认方向 → 引导问题 → 更窄的问题 → 点名技巧 → 直接说关键一步。每用一级都记进报告。'] },
+  { t: '11:20', mic: 'speaking', slow: true, meter: [15, 0], hl: ['transcript'],
+    add: [{ who: 'you', tag: 'repeat request', text: 'Sorry, could you say that more slowly?' },
+          { who: 'ivw', src: 'replay', text: 'Replaying the hint at 0.8× speed.' }],
+    cap: ['⑪ 没听清？直接说，或点按钮', '说 “Could you repeat that?” 或 “More slowly, please” 都行。面试官每句话下面也有 Replay 和 Slower 按钮。', '面试官说的每句话都有字幕，可以反复听。这是专门照顾非母语者的设计。'] },
+  { t: '15:30', mic: 'speaking', meter: [17, 0], code: CODE_BUGGY, out: OUT_SUBMIT2, hl: ['code', 'output', 'transcript', 'check'],
+    check: { complexity: 'v2 time O(n) · you said it · 15:30', works: 'v2: failed "abba" · 15:30', verify: 'traced "abba" when asked · 15:30', edge: '"" · you asked · "abba" · caught by a hidden test' },
+    add: [{ who: 'you', tag: 'done coding', text: "Okay, I think this version is O(n), because we only go one time. I'm done." },
+          { who: 'sys', text: "I'm done · hidden tests ran silently in your browser" },
+          { who: 'ivw', src: 'local', ms: '0.5s', text: 'Let\'s try one input. What does your code return for "abba"?' },
+          { who: 'you', tag: 'tracing', text: 'At the second b, left jumps to 2. Then at the last a, left jumps back to 1. Oh, left moved backwards. It returns 3, but the answer is 2.' }],
+    tips: [{ said: 'because we only go one time', better: 'because we scan the string once' }],
+    cap: ['⑫ 隐藏测试抓到 bug：面试官不说“错了”，让你自己查', '有一个用例没过。面试官挑最短的失败输入 "abba"，问你代码会返回什么。你边走边讲，自己发现 left 往回跳了。你已经说了时间复杂度，清单打勾。', '这是“严格”风格。设成“合作”风格，面试官会更直接地指出哪一段有问题。'] },
+  { t: '17:30', mic: 'speaking', meter: [19, 1], code: CODE_FULL, out: OUT_SUBMIT3, hl: ['code', 'output', 'transcript', 'check'],
+    check: { works: 'v2: 12 / 12 · 17:30', complexity: 'O(n) time, O(k) space · space asked by the interviewer · 17:30', approach: 'brute force → sliding window · 1 hint', followup: 'input as a stream · 17:30' },
+    add: [{ who: 'you', tag: 'fix', text: "I'll only move left forward, never back. I'm done." },
+          { who: 'sys', text: "I'm done · all hidden tests passed · code sent to the cloud for a complexity check" },
+          { who: 'ivw', src: 'local', ms: '0.6s', text: 'Good. And the space complexity?' },
+          { who: 'you', tag: 'complexity', text: 'O(k) for the map, where k is the number of distinct characters.' },
+          { who: 'ivw', src: 'cloud', ms: '3.2s', text: 'Right. Follow-up: what if the string came in as a stream, too large to keep in memory?' }],
+    cap: ['⑬ 全部通过：只问还缺的，再追问', '时间复杂度你在 ⑫ 已经说过，面试官只补问空间复杂度。然后从追问清单里挑一个：输入是装不进内存的数据流怎么办。', '☁ 只有这一步把代码和题目交给云端强模型，确认复杂度已经最优、看代码质量，再决定追问哪个。'] },
+  { t: '19:00', mic: 'listening', offline: true, meter: [21, 1], hl: ['offline', 'transcript', 'meter'],
+    add: [{ who: 'you', tag: 'question', text: 'For the stream, can I assume the characters are ASCII?' },
+          { who: 'ivw', src: 'local', ms: '0.7s', text: 'Yes, assume ASCII. How would that change your memory use?' }],
+    cap: ['⑭ 断网也能继续', '拔掉网线，面试照常进行：本地模型照样回答，语音识别、Run 和隐藏测试照样工作，面试官的声音换成电脑自带的。', '只有最后的报告需要联网，联网后自动生成。这是演示视频里的高光时刻。'] },
+  { t: '21:30', mic: 'speaking', meter: [23, 1], hl: ['transcript'],
+    add: [{ who: 'ivw', src: 'local', ms: '0.4s', text: "That's all I had. How do you think it went?" },
+          { who: 'you', tag: 'self-assessment', text: 'I got there in the end, but I needed one hint, and I missed "abba" at first.' },
+          { who: 'ivw', src: 'local', ms: '0.5s', text: 'Thanks. Your report is ready. Do you have any questions for me?' }],
+    cap: ['⑮ 收尾：先请你自评', '20 场里很多面试官都先问 “How do you think it went?”，再给反馈，最后问你有没有问题要问。', '自评也是练英语：报告会给你的自评一条更好的说法。'] },
+  { t: '22:00', view: 'report', meter: [23, 2], hl: [],
+    cap: ['⑯ 结束后：云端生成报告', '5 个维度各打 1–4 分（2 分及格），每个分数都能点回对话里的那个时间点。“清单回顾”列出每一项是你主动做的还是被问了才做的；“解法演进”显示 v1 → v2。', '☁ 整场只有 2 次云端 AI 调用：检查 v2 的复杂度、生成报告。其余都在本地；跑代码和测试不算 AI 调用。'] },
+  { t: '22:00', view: 'summary', meter: [23, 2], hl: [],
+    cap: ['按你 11/23 的 review 改完了', "看了 20 场真实面试：面试官不按剧本，按清单回应。新增：清单、提示阶梯、时间管理、面试官风格、I'm done、说中文求助；英文建议改成最多 15 秒一条。", '切到上面的 A 看另一种顺序。详细调研见 docs/interview-research.md。'] },
+]);
+
+const SCORES_A = [
+  ['Clarify', 4, 'Asked about empty input and case before coding.', '01:05'],
+  ['Solve', 4, 'Went straight to the optimal approach, no hints.', '02:40'],
+  ['Code', 4, 'Correct on the first try; clear names.', '07:40'],
+  ['Verify', 4, 'Raised "abba" yourself and traced it before saying done.', '07:00'],
+  ['Communicate', 3, 'Clear plan up front; needed help with one phrase.', '05:10'],
+];
+const SOLUTIONS_A = [
+  ['v1', 'Sliding window · O(n) time, O(k) space', '12 / 12 hidden tests on the first try', '07:40'],
+  ['+', 'Follow-up: each character at most twice', 'discussed out loud, not coded', '09:30'],
+];
+const SCORES_B = [
+  ['Clarify', 4, 'Asked about empty input and case before coding.', '01:05'],
+  ['Solve', 3, 'Started with brute force, reached O(n) after one hint.', '11:00'],
+  ['Code', 3, 'Readable; v2 first let the window move backwards.', '15:30'],
+  ['Verify', 3, 'Traced "abba" when asked and fixed the bug yourself.', '15:30'],
+  ['Communicate', 3, 'Narrated steadily; went quiet when stuck.', '11:00'],
+];
+const SOLUTIONS_B = [
+  ['v1', 'Brute force · O(n²) time', '11 / 12 hidden tests · large input too slow', '08:10'],
+  ['v2', 'Sliding window · O(n) time, O(k) space', 'failed "abba" → you fixed it → 12 / 12', '17:30'],
+];
+const REPORT_A = { dur: '11:00', cloud: 'Cloud calls: one complexity check, and this report. The hidden notes came with the problem bank. Your code ran in this browser, and your voice was transcribed on this computer and never uploaded.', next: 'Try a harder problem, or switch the interviewer to the Meta format: two problems in 40 minutes.' };
+const REPORT_B = { dur: '22:00', cloud: 'Cloud calls: one complexity check of v2, and this report. The hidden notes came with the problem bank. Your code ran in this browser, and your voice was transcribed on this computer and never uploaded.', next: "Before saying “I'm done”, trace one tricky input out loud, such as \"abba\"." };
+const SCEN = {
+  A: { label: 'A 候选人直接讲最优解', steps: STEPS_A, scores: SCORES_A, solutions: SOLUTIONS_A, report: REPORT_A },
+  B: { label: 'B 候选人先讲暴力解', steps: STEPS_B, scores: SCORES_B, solutions: SOLUTIONS_B, report: REPORT_B },
+};
+const CHECK = [
+  ['clarify', 'Clarified the problem'],
+  ['approach', 'Approach agreed'],
+  ['complexity', 'Time & space complexity'],
+  ['edge', 'Edge cases covered'],
+  ['verify', 'Traced or tested by hand'],
+  ['works', 'Passes hidden tests'],
+  ['followup', 'Follow-up discussed'],
+];
+let scen = 'A', STEPS = SCEN.A.steps, SCORES = SCEN.A.scores, SOLUTIONS = SCEN.A.solutions, REPORT = SCEN.A.report;
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+function highlightPy(line) {
+  const re = /(#[^\n]*)|("[^"\n]*"|'[^'\n]*')|\b(def|return|for|in|if|and|or|not|else|elif|while|break|None|True|False)\b|\b(max|min|enumerate|len|range|str|int|dict|set)\b|\b(\d+)\b/g;
+  let out = '', last = 0, m;
+  while ((m = re.exec(line))) {
+    out += esc(line.slice(last, m.index));
+    const cls = m[1] ? 'c' : m[2] ? 's' : m[3] ? 'k' : m[4] ? 'b' : 'n';
+    out += `<span class="${cls}">${esc(m[0])}</span>`;
+    last = m.index + m[0].length;
+  }
+  return out + esc(line.slice(last));
+}
+
+function stateAt(i) {
+  const st = { lines: [], tips: [], hints: 0, code: '', ver: '', out: null, meter: [0, 0], t: '00:00', check: {} };
+  for (let k = 0; k <= i; k++) {
+    const p = STEPS[k];
+    if (p.add) st.lines = st.lines.concat(p.add);
+    if (p.tips) st.tips = st.tips.concat(p.tips);
+    if (p.check) st.check = Object.assign({}, st.check, p.check);
+    for (const key of ['hints', 'code', 'ver', 'out', 'meter', 't']) if (key in p) st[key] = p[key];
+  }
+  const cur = STEPS[i];
+  return Object.assign(st, {
+    hl: cur.hl || [], cap: cur.cap, live: cur.live || '', notes: !!cur.notes, mic: cur.mic || 'listening',
+    view: cur.view || 'room', offline: !!cur.offline, slow: !!cur.slow,
+  });
+}
+
+let step = 0, prevStep = -1, timerId = null;
+
+function render() {
+  const st = stateAt(step);
+  const prev = prevStep >= 0 && prevStep < step ? stateAt(prevStep) : null;
+  const fresh = (n, list) => prev && n >= (prev[list] ? prev[list].length : 0);
+
+  // tour controls
+  $('scen').innerHTML = Object.entries(SCEN).map(([k, v]) => `<button class="${k === scen ? 'on' : ''}" data-k="${k}">${v.label}</button>`).join('');
+  $('dots').innerHTML = STEPS.map((_, i) => `<button class="dot ${i === step ? 'on' : i < step ? 'done' : ''}" data-i="${i}" aria-label="Step ${i}">${i}</button>`).join('');
+  $('prev').disabled = step === 0;
+  $('next').disabled = step === STEPS.length - 1;
+  $('capnum').textContent = `${step} / ${STEPS.length - 1}`;
+  $('captitle').textContent = st.cap[0];
+  $('capbody').textContent = st.cap[1];
+  $('capnote').textContent = st.cap[2];
+
+  // app bar
+  $('timer').textContent = `${st.t} / 45:00`;
+  $('meter').innerHTML = `<span class="badge local">⚡ ${st.meter[0]} on-device</span><span class="badge cloud">☁ ${st.meter[1]} cloud</span>`;
+  $('offline').classList.toggle('show', st.offline);
+  $('notes').classList.toggle('show', st.notes);
+
+  // views
+  const room = st.view === 'room';
+  $('cols').classList.toggle('hide', !room);
+  $('micbar').classList.toggle('hide', !room);
+  $('report').classList.toggle('show', st.view === 'report');
+  $('summary').classList.toggle('show', st.view === 'summary');
+
+  // conversation
+  $('lines').innerHTML = st.lines.map((l, n) => {
+    const anim = fresh(n, 'lines') ? ' enter' : '';
+    const delay = anim ? ` style="animation-delay:${(n - prev.lines.length) * 0.35}s"` : '';
+    if (l.who === 'sys') return `<div class="line sys${anim}"${delay}>${esc(l.text)}</div>`;
+    if (l.who === 'you') {
+      return `<div class="line you${anim}"${delay}><div class="who">You<span class="tag">⚡ ${esc(l.tag)}</span></div>${esc(l.text)}${l.chip ? '<div><button class="chip">Ask the interviewer? <kbd>Ctrl+Enter</kbd></button></div>' : ''}</div>`;
+    }
+    const src = l.src === 'local' ? `<span class="badge local">⚡ on-device · ${l.ms}</span>`
+      : l.src === 'cloud' ? `<span class="badge cloud">☁ cloud · ${l.ms}</span>`
+      : l.src === 'bank' ? '<span class="badge plain">📚 problem bank</span>'
+      : '<span class="badge plain">↻ replay</span>';
+    const hint = l.hint ? `<span class="tag">Hint ${l.hint} of 3</span>` : '';
+    const acts = l.src === 'replay' ? '' : '<div class="acts"><button>↻ Replay</button><button>🐢 Slower</button></div>';
+    return `<div class="line ivw${anim}"${delay}><div class="who">Interviewer ${src}${hint}</div>${esc(l.text)}${acts}</div>`;
+  }).join('');
+  const lines = $('lines');
+  requestAnimationFrame(() => { lines.scrollTop = lines.scrollHeight; });
+
+  // code
+  const prevCode = prev ? prev.code.split('\n') : null;
+  $('code').innerHTML = st.code
+    ? st.code.split('\n').map((ln, n) => {
+        const isNew = prevCode && prev.code !== st.code && !prevCode.includes(ln);
+        return `<div class="ln${isNew ? ' new' : ''}"><span class="no">${n + 1}</span><span>${highlightPy(ln) || ' '}</span></div>`;
+      }).join('')
+    : '<div class="empty"># Most candidates talk through the approach first. Code appears here as you type.</div>';
+  $('ver').textContent = st.ver;
+  $('out').innerHTML = st.out
+    ? `<div class="head">${esc(st.out.head)}</div>` + st.out.rows.map(([a, b, k]) => `<div class="row"><span class="in">${esc(a)}</span><span class="st ${k}">${esc(b)}</span></div>`).join('') + (st.out.foot ? `<div class="foot">${esc(st.out.foot)}</div>` : '')
+    : '<div class="empty">▶ Run tests your code on the examples and on your own inputs. Output and errors show here.</div>';
+
+  // interviewer checklist (demo only)
+  $('checkcard').classList.toggle('show', step > 0);
+  $('checks').innerHTML = CHECK.map(([k, label]) => {
+    const v = st.check[k];
+    const isFresh = v && (!prev || prev.check[k] !== v);
+    return `<li class="${v ? 'on' : ''}${isFresh ? ' fresh' : ''}"><span class="box">${v ? '✓' : ''}</span>${label}${v ? `<small>${esc(v)}</small>` : ''}</li>`;
+  }).join('');
+
+  // coach
+  $('tips').innerHTML = st.tips.length
+    ? st.tips.slice().reverse().map((t, r) => {
+        const n = st.tips.length - 1 - r;
+        const anim = fresh(n, 'tips') ? ' enter' : '';
+        if (t.kind === 'howto') {
+          return `<div class="tip howto${anim}"><span class="lbl">How to say it · you asked in Chinese</span><div class="zh">${esc(t.zh)}</div><span class="lbl">Say</span><div class="better">${esc(t.better)}</div>${t.alt ? `<div class="alt">${esc(t.alt)}</div>` : ''}</div>`;
+        }
+        return `<div class="tip${anim}"><span class="lbl">You said</span><div class="said">${esc(t.said)}</div><span class="lbl">Try</span><div class="better">${esc(t.better)}</div></div>`;
+      }).join('')
+    : '<div class="empty">Phrasing tips show up here quietly while you talk. Stuck on a word? Hold Ctrl+Shift+Space and say it in Chinese.</div>';
+  $('hintdots').innerHTML = [1, 2, 3].map((n) => `<i class="${n <= st.hints ? 'used' : ''}"></i>`).join('');
+  $('hinttext').textContent = st.hints ? `${st.hints} of 3 used. Each hint lowers the Solve score a little.` : 'None used. After 90 quiet seconds the interviewer checks in first.';
+
+  // mic bar
+  const pill = $('pill');
+  pill.className = 'pill ' + ({ speaking: 'speaking', idle: '', zh: 'zh' }[st.mic] ?? 'listening');
+  const voice = st.offline ? 'device voice' : 'cloud voice';
+  $('pilltext').textContent = st.mic === 'speaking' ? `Interviewer speaking${st.slow ? ' · 0.8×' : ''} · ${voice}`
+    : st.mic === 'idle' ? 'Mic ready' : st.mic === 'zh' ? 'Listening in Chinese · only you see this' : 'Listening';
+  $('live').textContent = st.live ? `“${st.live}”` : '';
+
+  // report
+  $('scores').innerHTML = SCORES.map(([name, v, ev, ts]) =>
+    `<div class="score"><div class="name">${name}</div><div class="val">${v}<small> / 4</small></div><div class="pips">${[1, 2, 3, 4].map((k) => `<i class="${k <= v ? 'on' : ''}"></i>`).join('')}</div><div class="ev">${esc(ev)} <a href="#" onclick="return false">▶ ${ts}</a></div></div>`).join('');
+  $('sayit').innerHTML = st.tips.map((t) => t.kind === 'howto'
+    ? `<div class="sayrow"><div class="said">${esc(t.zh)}<small>you asked in Chinese</small></div><div class="better">${esc(t.better)}</div></div>`
+    : `<div class="sayrow"><div class="said">${esc(t.said)}</div><div class="better">${esc(t.better)}</div></div>`).join('');
+  $('sols').innerHTML = SOLUTIONS.map(([v, what, res, ts]) => `<div class="solrow"><span class="v">${v}</span><div><div>${esc(what)}</div><div class="meta">${esc(res)}</div></div><a href="#" onclick="return false">▶ ${ts}</a></div>`).join('');
+  $('rdur').textContent = REPORT.dur;
+  $('rcloud').textContent = REPORT.cloud;
+  $('rnext').textContent = REPORT.next;
+  $('rhyb').innerHTML = `<span class="badge local">⚡ ${st.meter[0]} on-device · avg 0.6s</span><span class="badge cloud">☁ ${st.meter[1]} cloud</span>`;
+  $('rchecks').innerHTML = CHECK.map(([k, label]) => {
+    const v = st.check[k];
+    return `<li class="${v ? 'on' : ''}"><span class="box">${v ? '✓' : ''}</span>${label}${v ? `<small>${esc(v)}</small>` : '<small>not covered</small>'}</li>`;
+  }).join('');
+  $('envlist').innerHTML = ENV.map(([what, s, note]) => `<li><span class="${s}">${s === 'ok' ? '✓' : '…'}</span> ${esc(what)}：${esc(note)}</li>`).join('');
+
+  // focus
+  const app = $('app');
+  app.classList.toggle('focus', st.hl.length > 0);
+  document.querySelectorAll('[data-hl]').forEach((el) => el.classList.toggle('hl', st.hl.includes(el.dataset.hl)));
+}
+
+function go(i) {
+  if (i < 0 || i >= STEPS.length) return;
+  prevStep = step; step = i; render();
+}
+$('next').onclick = () => go(step + 1);
+$('prev').onclick = () => go(step - 1);
+$('dots').onclick = (e) => { const b = e.target.closest('.dot'); if (b) go(+b.dataset.i); };
+$('scen').onclick = (e) => {
+  const b = e.target.closest('button'); if (!b || b.dataset.k === scen) return;
+  scen = b.dataset.k; ({ steps: STEPS, scores: SCORES, solutions: SOLUTIONS, report: REPORT } = SCEN[scen]);
+  prevStep = -1; step = Math.min(step, STEPS.length - 1); render();
+};
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowRight') go(step + 1);
+  if (e.key === 'ArrowLeft') go(step - 1);
+});
+$('auto').onclick = () => {
+  if (timerId) { clearInterval(timerId); timerId = null; $('auto').textContent = '▶ 自动播放'; return; }
+  if (step === STEPS.length - 1) go(0);
+  $('auto').textContent = '⏸ 暂停';
+  timerId = setInterval(() => {
+    if (step >= STEPS.length - 1) { clearInterval(timerId); timerId = null; $('auto').textContent = '▶ 自动播放'; return; }
+    go(step + 1);
+  }, 8000);
+};
+render();
+</script>
+</body>
+</html>

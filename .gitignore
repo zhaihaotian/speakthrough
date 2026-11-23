@@ -1,0 +1,18 @@
+# Secrets: App Check debug token and any local env files
+.env*.local
+.env
+
+# Build and dependencies
+node_modules/
+dist/
+coverage/
+.vite/
+
+# Firebase local state and logs
+.firebase/
+*.log
+
+# Editor / OS / local agent settings
+.DS_Store
+.vscode/
+.claude/settings.local.json

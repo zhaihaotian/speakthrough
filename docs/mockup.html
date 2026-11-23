@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Speakthrough Mockup</title>
+<style>
+:root{
+  --bg:#0f1218; --panel:#161b24; --panel2:#1c2330; --line:#2a3342; --text:#e6e9ef; --muted:#8b95a7;
+  --accent:#7c9cff; --device:#3ddc97; --cloud:#6cb8ff; --warn:#ffb547; --bad:#ff6b6b;
+  --mono: ui-monospace, "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.tabs{display:flex;gap:6px;padding:10px 16px;border-bottom:1px solid var(--line);background:#0b0e13;position:sticky;top:0;z-index:5;flex-wrap:wrap;align-items:center}
+.tabs button{background:transparent;border:1px solid var(--line);color:var(--muted);padding:6px 12px;border-radius:8px;cursor:pointer;font:inherit}
+.tabs button.on{color:var(--text);border-color:var(--accent);background:#1a2240}
+.tabs .note{margin-left:auto;color:var(--muted);font-size:12px}
+.screen{display:none;padding:16px;max-width:1280px;margin:0 auto}
+.screen.on{display:block}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+h1,h2,h3{margin:0 0 8px} h1{font-size:22px} h2{font-size:16px} h3{font-size:13px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.muted{color:var(--muted)}
+.badge{display:inline-flex;align-items:center;gap:4px;font-size:11px;padding:1px 7px;border-radius:999px;border:1px solid}
+.b-dev{color:var(--device);border-color:#1f6b4c;background:#0f2a20}
+.b-cloud{color:var(--cloud);border-color:#1f4f7a;background:#0f2133}
+.pill{display:inline-flex;align-items:center;gap:8px;padding:5px 10px;border-radius:999px;background:var(--panel2);border:1px solid var(--line);font-size:12px}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block}
+.btn{background:var(--accent);color:#0b0e13;border:0;border-radius:10px;padding:10px 16px;font-weight:700;cursor:pointer;font:inherit;font-weight:700}
+.btn.ghost{background:transparent;color:var(--text);border:1px solid var(--line);font-weight:500}
+
+/* Setup */
+.setup{display:grid;grid-template-columns:1.2fr 1fr;gap:16px}
+.opts{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+.seg span{padding:6px 10px;border:1px solid var(--line);border-radius:8px;color:var(--muted);cursor:pointer}
+.seg span.on{border-color:var(--accent);color:var(--text);background:#1a2240}
+.check{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px dashed var(--line)}
+.check:last-child{border-bottom:0}
+.check .ok{color:var(--device);font-weight:700;margin-left:auto}
+.bar{height:6px;background:var(--panel2);border-radius:99px;overflow:hidden;margin-top:6px}
+.bar i{display:block;height:100%;background:var(--device);width:100%}
+
+/* Room */
+.top{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.top .title{font-weight:700;font-size:16px}
+.steps{display:flex;gap:4px}
+.steps span{font-size:12px;padding:3px 8px;border-radius:6px;background:var(--panel2);color:var(--muted)}
+.steps span.on{background:#1a2240;color:var(--text)}
+.steps span.done{color:var(--device)}
+.room{display:grid;grid-template-columns:300px 1fr 360px;gap:12px;min-height:600px}
+.problem p{margin:6px 0}
+.hidden-notes{margin-top:12px;padding:10px;border:1px dashed #4a3a1a;border-radius:10px;background:#1d1810;color:#d9b77a;font-size:12px}
+.interviewer{display:flex;align-items:center;gap:10px;margin-top:12px}
+.avatar{width:38px;height:38px;border-radius:50%;background:linear-gradient(135deg,#7c9cff,#3ddc97);display:grid;place-items:center;font-weight:800;color:#0b0e13}
+.wave{display:flex;gap:2px;align-items:center;height:20px}
+.wave i{width:3px;background:var(--accent);border-radius:2px;height:4px;animation:w 1s infinite ease-in-out}
+.wave i:nth-child(2){animation-delay:.1s}.wave i:nth-child(3){animation-delay:.2s}.wave i:nth-child(4){animation-delay:.3s}.wave i:nth-child(5){animation-delay:.4s}
+.wave.off i{animation:none;height:4px;opacity:.4}
+@keyframes w{50%{height:18px}}
+.editor{background:#0b0e13;border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column}
+.editor .head{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);font-size:12px;color:var(--muted)}
+.status{margin-left:auto;display:flex;align-items:center;gap:6px;font-weight:600}
+pre{margin:0;padding:12px 14px;font:13px/1.6 var(--mono);color:#cdd6e4;flex:1;overflow:auto}
+.k{color:#c792ea}.f{color:#82aaff}.s{color:#c3e88d}.c{color:#5c6b82;font-style:italic}.n{color:#f78c6c}
+.ptt{display:flex;align-items:center;gap:12px;padding:10px 12px;border-top:1px solid var(--line)}
+.mic{width:42px;height:42px;border-radius:50%;background:#2a1720;border:2px solid var(--bad);display:grid;place-items:center;color:var(--bad);font-weight:800}
+.caption{flex:1;font-style:italic;color:var(--muted);min-height:20px}
+.side{display:flex;flex-direction:column;gap:12px;min-width:0}
+.transcript{flex:1;overflow:auto;max-height:360px;display:flex;flex-direction:column;gap:8px}
+.msg{padding:8px 10px;border-radius:10px;background:var(--panel2);font-size:13px}
+.msg.you{background:#1a2240;align-self:flex-end;max-width:92%}
+.msg.ai{max-width:92%}
+.msg .meta{display:flex;gap:6px;align-items:center;margin-bottom:3px;font-size:11px;color:var(--muted)}
+.coach{border-left:3px solid var(--warn)}
+.tip{font-size:13px;padding:8px 0;border-bottom:1px dashed var(--line)}
+.tip:last-child{border-bottom:0}
+.tip s{color:#d68a8a}.tip b{color:var(--device);font-weight:600}
+.hint{background:#1d1810;border:1px solid #4a3a1a;border-radius:10px;padding:10px;font-size:13px;color:#f0d29a}
+.meter{display:flex;gap:10px;align-items:center}
+.meter b{font-size:15px}
+.offline-banner{display:none;margin-bottom:10px;padding:8px 12px;border-radius:10px;background:#2a1a10;border:1px solid #6b4a1f;color:#ffcf8a;font-size:13px}
+.fade{animation:fade .35s ease}
+@keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+
+/* Report */
+.rep{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.scores{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
+.score{background:var(--panel2);border-radius:10px;padding:12px;text-align:center}
+.score b{font-size:26px;display:block}
+.timeline{position:relative;padding-left:16px}
+.timeline div{position:relative;padding:6px 0 6px 8px;font-size:13px}
+.timeline div::before{content:"";position:absolute;left:-12px;top:12px;width:8px;height:8px;border-radius:50%;background:var(--accent)}
+.timeline div.warn::before{background:var(--warn)}
+.timeline div.good::before{background:var(--device)}
+.native{font-size:13px;background:var(--panel2);border-radius:10px;padding:12px;line-height:1.6}
+.split{display:flex;height:12px;border-radius:99px;overflow:hidden;margin:8px 0}
+.split i{display:block}
+@media (max-width:1000px){.room{grid-template-columns:1fr}.setup,.rep{grid-template-columns:1fr}.scores{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<div class="tabs">
+  <button data-s="setup" class="on">1 · Setup</button>
+  <button data-s="room">2 · Interview room</button>
+  <button data-s="report">3 · Report</button>
+  <span class="note">Static mockup — illustrative data only. In the interview room, press ▶ to replay a scripted session.</span>
+</div>
+
+<!-- SETUP -->
+<section id="setup" class="screen on">
+  <div class="setup">
+    <div class="card">
+      <h1>Speakthrough</h1>
+      <p class="muted">Practice coding interviews out loud, in English, with an AI interviewer that lives on your laptop.</p>
+      <div class="opts" style="margin-top:16px">
+        <div><h3>Difficulty</h3><div class="seg"><span>Easy</span><span class="on">Medium</span><span>Hard</span></div></div>
+        <div><h3>Language</h3><div class="seg"><span class="on">Python</span><span>JavaScript</span></div></div>
+        <div><h3>Length</h3><div class="seg"><span>30 min</span><span class="on">45 min</span></div></div>
+        <div><h3>Interviewer</h3><div class="seg"><span class="on">Friendly</span><span>Strict</span></div></div>
+        <div><h3>Problem</h3><div class="seg"><span class="on">New (cloud) ☁</span><span>Built-in bank</span></div></div>
+        <div><h3>Talk mode</h3><div class="seg"><span class="on">Always listening + Ask key</span><span>Push-to-talk</span></div></div>
+      </div>
+      <div style="margin-top:20px;display:flex;gap:10px">
+        <button class="btn" onclick="go('room')">Start interview</button>
+        <button class="btn ghost">My progress</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Readiness check</h2>
+      <div class="check"><span class="badge b-dev">⚡ on-device</span> Gemini Nano (Chrome) <span class="ok">Ready</span></div>
+      <div class="check"><span class="badge b-dev">⚡ on-device</span> Speech recognition (en-US) <span class="ok">Ready</span></div>
+      <div class="check"><span class="badge b-cloud">☁ cloud</span> Gemini via Firebase AI Logic <span class="ok">Connected</span></div>
+      <div class="check">🎤 Microphone <span class="ok">Allowed</span></div>
+      <div style="margin-top:10px" class="muted">First visit: the on-device model downloads once (a few GB).
+        <div class="bar"><i></i></div></div>
+      <p class="muted" style="margin-top:14px;font-size:12px">🔒 During the interview your voice and code stay on this computer. Only the final report is generated in the cloud — and you'll see exactly what is sent first.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ROOM -->
+<section id="room" class="screen">
+  <div class="offline-banner" id="offline">📴 You're offline — the interview keeps running on-device. The full report will be generated when you reconnect.</div>
+  <div class="top">
+    <span class="title">Longest Calm Stretch</span><span class="badge" style="color:var(--warn);border-color:#6b4a1f">Medium</span>
+    <div class="steps" id="steps"><span>Clarify</span><span>Approach</span><span>Code</span><span>Test</span></div>
+    <span class="pill">⏱ <b id="clock">31:12</b></span>
+    <span class="pill meter"><span class="badge b-dev">⚡ <b id="dev">0</b> on-device</span><span class="badge b-cloud">☁ <b id="cloud">1</b> cloud</span><span class="muted">avg <b id="lat">–</b></span></span>
+    <span style="margin-left:auto;display:flex;gap:8px">
+      <button class="btn ghost" id="play">▶ Replay session</button>
+      <button class="btn ghost" id="net">Go offline</button>
+      <button class="btn" onclick="go('report')">End &amp; get report</button>
+    </span>
+  </div>
+  <div class="room">
+    <div class="card problem">
+      <h2>Problem</h2>
+      <p>A sensor logs a noise level every minute as an array <code>levels</code>. A stretch of minutes is <i>calm</i> if the difference between its loudest and quietest minute is at most <code>k</code>.</p>
+      <p>Return the length of the longest calm stretch.</p>
+      <p class="muted" style="font-size:12px">Example: levels = [4, 8, 5, 1, 7, 9], k = 6 → 3 (minutes [5, 1, 7])</p>
+      <div class="hidden-notes">🔒 <b>Interviewer notes</b> (hidden from you, held by the on-device model): constraints, edge cases, reference solution, follow-ups, a 3-step hint ladder. It only reveals what you ask about.</div>
+      <div class="interviewer"><div class="avatar">AI</div><div><b>Interviewer</b><div class="wave off" id="wave"><i></i><i></i><i></i><i></i><i></i></div></div></div>
+    </div>
+    <div class="editor">
+      <div class="head">solution.py <span class="status" id="status"><span class="dot" style="background:var(--device)"></span>On track</span></div>
+<pre id="code"><span class="k">from</span> collections <span class="k">import</span> deque
+
+<span class="k">def</span> <span class="f">longest_calm</span>(levels, k):
+    maxq, minq = deque(), deque()   <span class="c"># indices</span>
+    left = best = <span class="n">0</span>
+    <span class="k">for</span> right, x <span class="k">in</span> <span class="f">enumerate</span>(levels):
+        <span class="k">while</span> maxq <span class="k">and</span> levels[maxq[-<span class="n">1</span>]] &lt;= x: maxq.pop()
+        <span class="k">while</span> minq <span class="k">and</span> levels[minq[-<span class="n">1</span>]] &gt;= x: minq.pop()
+        maxq.append(right); minq.append(right)
+        <span class="k">while</span> levels[maxq[<span class="n">0</span>]] - levels[minq[<span class="n">0</span>]] &gt; k:
+            left += <span class="n">1</span>
+            <span class="c"># TODO: drop stale indices</span>
+        best = <span class="f">max</span>(best, right - left + <span class="n">1</span>)
+    <span class="k">return</span> best</pre>
+      <div class="ptt"><div class="mic">●</div><div class="caption" id="caption">Listening — think out loud. Press <b>Ctrl+Enter</b> to ask the interviewer.</div></div>
+    </div>
+    <div class="side">
+      <div class="card" style="display:flex;flex-direction:column;min-height:300px">
+        <h3>Conversation</h3>
+        <div class="transcript" id="transcript">
+          <div class="msg ai"><div class="meta">Interviewer <span class="badge b-cloud">☁ problem generated</span></div>Here's today's problem… Take your time, and feel free to ask questions.</div>
+        </div>
+      </div>
+      <div class="card coach">
+        <h3>English coach <span class="badge b-dev">⚡ live</span></h3>
+        <div id="tips"><div class="muted" style="font-size:12px">Phrasing tips appear here while you talk.</div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- REPORT -->
+<section id="report" class="screen">
+  <div class="top"><span class="title">Session report · Longest Calm Stretch</span><span class="badge b-cloud">☁ generated in cloud after your consent</span></div>
+  <div class="card" style="margin-bottom:16px">
+    <div class="scores">
+      <div class="score"><span class="muted">Clarify</span><b>4</b><span class="muted">/ 4</span></div>
+      <div class="score"><span class="muted">Solve</span><b>3</b><span class="muted">/ 4 · 1 hint</span></div>
+      <div class="score"><span class="muted">Code</span><b>3</b><span class="muted">/ 4</span></div>
+      <div class="score"><span class="muted">Verify</span><b>2</b><span class="muted">/ 4</span></div>
+      <div class="score"><span class="muted">Communicate</span><b>3</b><span class="muted">/ 4 · pass</span></div>
+    </div>
+    <p class="muted" style="margin:12px 0 0">Verdict: <b style="color:var(--text)">Lean hire.</b> Strong clarifying questions and a correct sliding-window idea. You started coding before stating complexity and didn't walk through a test case.</p>
+  </div>
+  <div class="rep">
+    <div class="card">
+      <h2>Key moments</h2>
+      <div class="timeline">
+        <div class="good">02:10 — Asked about empty input and negative k. Great clarification.</div>
+        <div class="good">06:40 — Proposed brute force first, then improved to a sliding window.</div>
+        <div class="warn">09:05 — Started coding without stating time complexity.</div>
+        <div class="warn">17:30 — Stuck ~2 min on shrinking the window → hint level 1 given.</div>
+        <div>24:00 — Fixed stale-index bug after a nudge.</div>
+        <div class="warn">29:50 — Ended without tracing an example.</div>
+      </div>
+      <h2 style="margin-top:16px">Hybrid summary</h2>
+      <div class="split"><i style="width:98.9%;background:var(--device)"></i><i style="width:1.1%;background:var(--cloud)"></i></div>
+      <p class="muted" style="margin:0">⚡ 184 on-device calls (avg 0.9 s) · ☁ 2 cloud calls (problem + report) · audio never uploaded</p>
+    </div>
+    <div class="card">
+      <h2>Say it better — English coaching <span class="muted" style="font-size:12px;font-weight:400">(not scored)</span></h2>
+      <div class="tip">“<s>I will use the deque for store the index</s>” → “<b>I'll keep the indices in a deque.</b>”</div>
+      <div class="tip">“<s>The complexity is O n</s>” → “<b>It runs in O of n time, since each index is pushed and popped at most once.</b>”</div>
+      <div class="tip">“<s>Wait wait, this is wrong I think</s>” → “<b>Hold on — I think there's a bug here. Let me check.</b>”</div>
+      <div class="tip">“<s>Can I ask the input can be empty?</s>” → “<b>Could the input be empty?</b>”</div>
+      <h2 style="margin-top:16px">How a fluent candidate might explain it</h2>
+      <div class="native">“My first thought is brute force: check every window, which is O of n squared. We can do better with a sliding window. I'll keep two monotonic deques — one for the max, one for the min — so I can read the window's range in constant time. Whenever the range exceeds k, I move the left pointer and drop indices that fall out of the window. Each index enters and leaves each deque once, so it's linear time and linear space. Let me trace the example to verify…”</div>
+      <div style="margin-top:14px;display:flex;gap:8px"><button class="btn">Practice again</button><button class="btn ghost">Save phrases to my phrasebook</button></div>
+    </div>
+  </div>
+</section>
+
+<script>
+const $ = s => document.querySelector(s);
+function go(id){
+  document.querySelectorAll('.screen').forEach(e=>e.classList.toggle('on', e.id===id));
+  document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on', b.dataset.s===id));
+  window.scrollTo(0,0);
+}
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>go(b.dataset.s));
+document.querySelectorAll('.seg').forEach(g=>g.querySelectorAll('span').forEach(s=>s.onclick=()=>{g.querySelectorAll('span').forEach(x=>x.classList.remove('on'));s.classList.add('on')}));
+
+let offline=false;
+$('#net').onclick=()=>{offline=!offline;$('#offline').style.display=offline?'block':'none';$('#net').textContent=offline?'Go online':'Go offline'};
+
+const script=[
+  {who:'you',t:"Can I assume the levels are integers? And could the array be empty?",step:0},
+  {who:'ai',t:"Yes, they're non-negative integers. And yes, it can be empty — return 0 in that case.",lat:0.8,step:0},
+  {tip:["Can I assume the levels is integer?","Can I assume the levels are integers?"]},
+  {who:'you',t:"OK so brute force is check every window, that's O n squared. I think sliding window with two deque for max and min.",step:1},
+  {who:'ai',t:"That sounds reasonable. What would the time complexity be?",lat:0.7,step:1},
+  {tip:["two deque for max and min","two deques — one for the max and one for the min"]},
+  {who:'you',t:"Linear, because each index push and pop one time. Let me code it.",step:2},
+  {who:'ai',t:"Sounds good, go ahead.",lat:0.5,step:2},
+  {status:['warn','Possibly stuck']},
+  {hint:"Hint 1/3 — When the window is too wide and you move left forward, what should happen to indices at the front of each deque?"},
+  {who:'you',t:"Oh right, I need to pop from the front when the index is smaller than left.",step:2},
+  {status:['ok','On track']},
+  {tip:["when the index is smaller than left","once an index falls behind the left pointer"]},
+  {who:'ai',t:"Great. Once you're done, how would you test it?",lat:0.9,step:3},
+];
+let timer=null, dev=0, lats=[];
+function addMsg(who,t,lat){
+  const d=document.createElement('div');d.className='msg '+(who==='you'?'you':'ai')+' fade';
+  const src = who==='you' ? '<span class="badge b-dev">⚡ transcribed on-device</span>' : `<span class="badge ${offline?'b-dev':'b-dev'}">⚡ on-device · ${lat}s</span>`;
+  d.innerHTML=`<div class="meta">${who==='you'?'You':'Interviewer'} ${src}</div>${t}`;
+  $('#transcript').appendChild(d);$('#transcript').scrollTop=1e6;
+}
+function bump(lat){dev+=Math.floor(3+Math.random()*6);$('#dev').textContent=dev;if(lat){lats.push(lat);$('#lat').textContent=(lats.reduce((a,b)=>a+b,0)/lats.length).toFixed(1)+'s'}}
+function setStep(i){[...$('#steps').children].forEach((s,j)=>{s.className=j<i?'done':(j===i?'on':'')})}
+function run(){
+  clearTimeout(timer);$('#transcript').innerHTML=$('#transcript').firstElementChild.outerHTML;$('#tips').innerHTML='';dev=0;lats=[];$('#dev').textContent=0;$('#lat').textContent='–';
+  let i=0;
+  const tick=()=>{
+    if(i>=script.length){$('#wave').classList.add('off');$('#caption').innerHTML='Listening — think out loud. Press <b>Ctrl+Enter</b> to ask the interviewer.';return}
+    const s=script[i++];
+    if(s.who){
+      setStep(s.step);
+      if(s.who==='you'){$('#caption').textContent='“'+s.t+'”';$('#wave').classList.add('off')}
+      else{$('#wave').classList.remove('off')}
+      addMsg(s.who,s.t,s.lat);bump(s.lat);
+    }
+    if(s.tip){const d=document.createElement('div');d.className='tip fade';d.innerHTML=`“<s>${s.tip[0]}</s>” → “<b>${s.tip[1]}</b>”`;$('#tips').prepend(d);bump()}
+    if(s.status){$('#status').innerHTML=`<span class="dot" style="background:var(--${s.status[0]==='warn'?'warn':'device'})"></span>${s.status[1]}`;bump()}
+    if(s.hint){const d=document.createElement('div');d.className='hint fade';d.innerHTML='💡 '+s.hint+' <span class="badge b-dev">⚡ on-device</span>';$('#transcript').appendChild(d);$('#transcript').scrollTop=1e6;bump(1.1)}
+    timer=setTimeout(tick, s.who==='you'?1900:1400);
+  };
+  tick();
+}
+$('#play').onclick=run;
+</script>
+</body>
+</html>
