@@ -42,20 +42,44 @@ describe('speaker: cloud voice', () => {
     expect(h.synth.spoken).toHaveLength(0);
   });
 
-  it('maps rate to playbackRate', async () => {
+  it('plays slower at the same pitch: the audio is stretched, never resampled', async () => {
     const line = h.say('Slowly now.', { rate: 0.8 });
-    await h.clock.advanceAsync(500);
-    expect(h.ctx.sources.map((s) => s.playbackRate.value)).toEqual([0.8, 0.8]);
-    // 200 ms of audio lasts 250 ms at 0.8×.
-    expect(h.ctx.sources[1]?.startedAt).toBeCloseTo(0.42 + 0.25);
-    await h.clock.advanceAsync(550);
+    await h.clock.advanceAsync(400);
+    // The voice still starts on the first chunk.
+    expect(h.speaker.state).toBe('speaking');
+    await h.clock.advanceAsync(100);
+    // playbackRate would lower the voice by about four semitones at 0.8×.
+    expect(h.ctx.sources.every((s) => s.playbackRate.value === 1)).toBe(true);
+    // 500 ms of audio lasts 625 ms at 0.8×, back to back from 0.42 s.
+    const seconds = h.ctx.sources.reduce((sum, s) => sum + (s.buffer?.duration ?? 0), 0);
+    expect(seconds).toBeCloseTo(0.625, 3);
+    const last = h.ctx.sources.at(-1);
+    expect(last?.endsAt).toBeCloseTo(0.42 + 0.625, 3);
+    await h.clock.advanceAsync(520);
+    expect(line.result()).toBeNull();
+    await h.clock.advanceAsync(30);
+    expect(line.result()).toEqual({ voice: 'cloud', interrupted: false });
+  });
+
+  it('plays a cached line slower in one seamless stretch', async () => {
+    h.say('Again, slowly.');
+    await h.clock.advanceAsync(1000);
+    const before = h.ctx.sources.length;
+    const line = h.say('Again, slowly.', { rate: 0.8 });
+    await flushMicrotasks();
+    const replay = h.ctx.sources.slice(before);
+    expect(replay.every((s) => s.playbackRate.value === 1)).toBe(true);
+    expect(replay.reduce((sum, s) => sum + (s.buffer?.duration ?? 0), 0)).toBeCloseTo(0.625, 3);
+    await h.clock.advanceAsync(700);
     expect(line.result()).toEqual({ voice: 'cloud', interrupted: false });
   });
 
   it('clamps a wild rate', async () => {
     h.say('Fast.', { rate: 40 });
-    await h.clock.advanceAsync(400);
-    expect(h.ctx.sources[0]?.playbackRate.value).toBe(2);
+    await h.clock.advanceAsync(500);
+    // At most twice as fast: 500 ms of audio in 250 ms.
+    const seconds = h.ctx.sources.reduce((sum, s) => sum + (s.buffer?.duration ?? 0), 0);
+    expect(seconds).toBeCloseTo(0.25, 3);
   });
 
   it('plays a complete WAV answer', async () => {

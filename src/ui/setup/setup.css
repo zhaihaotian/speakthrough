@@ -97,7 +97,8 @@
 .problem-row:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
 .problem-pick { position: relative; flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: 1px; padding: 6px 10px; cursor: pointer; }
 .problem-pick input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
-.problem-title { font-weight: 600; }
+/* Pasted and generated titles can hold one very long word: wrap it rather than scroll the list sideways. */
+.problem-title { font-weight: 600; overflow-wrap: anywhere; }
 .problem-row.on .problem-title { color: var(--accent); }
 .problem-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); }
 .difficulty { font-weight: 650; }
@@ -138,7 +139,7 @@
   flex: 0 1 auto; max-width: 46%; min-width: 0; display: grid; grid-template-columns: minmax(0, auto) auto;
   align-items: center; justify-content: end; gap: 6px 12px;
 }
-.setup-go-status { margin: 0; min-width: 0; font-size: 13px; text-align: right; }
+.setup-go-status { margin: 0; min-width: 0; font-size: 13px; text-align: right; overflow-wrap: anywhere; }
 .setup-go-status .badge { margin-left: 6px; }
 .setup-go-btn { padding: 9px 22px; font-size: 15px; white-space: nowrap; }
 .setup-go .notice { grid-column: 1 / -1; }

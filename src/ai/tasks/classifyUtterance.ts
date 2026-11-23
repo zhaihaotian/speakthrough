@@ -43,7 +43,7 @@ complexity: states time or space cost
 edgeCase: raises a special or tricky input
 tracing: steps through an example and says the values along the way
 startCoding: says they will start writing code now, or asks to
-thinking: thinks aloud, repeats the problem in their own words, or narrates the code they are typing; not said to the interviewer
+thinking: thinks aloud, repeats the problem in their own words, or narrates the code being typed
 done: says the solution is finished
 stuck: is stuck or asks for a hint
 repeat, slower, timeAsk, howToSay: asks the interviewer to repeat, to slow down, how much time is left, or how to say something in English
@@ -67,14 +67,12 @@ Examples:
 [waiting: nothing | coding: no] "right so the output is the two positions not the values" -> {"category":"thinking","also":[],"edgeIds":[]}
 [waiting: nothing | coding: no] "I could sort the array first and then move two pointers from both ends that is O of n log n" -> {"category":"approach","also":["complexity"],"edgeIds":[]}
 [waiting: nothing | coding: yes] "now I loop over the array and put each value into the map" -> {"category":"thinking","also":[],"edgeIds":[]}
-[waiting: nothing | coding: yes] "here I use a dictionary so the lookup is fast" -> {"category":"thinking","also":[],"edgeIds":[]}
 [waiting: nothing | coding: yes] "alright that should be everything" -> {"category":"done","also":[],"edgeIds":[]}
 [waiting: nothing | coding: no] "is it fine if I start typing the code now" -> {"category":"startCoding","also":[],"edgeIds":[]}
 [waiting: nothing | coding: yes] "I really do not see how to continue from here" -> {"category":"stuck","also":[],"edgeIds":[]}
 [waiting: nothing | coding: no] "this would take n squared steps in the worst case" -> {"category":"complexity","also":[],"edgeIds":[]}
 [waiting: the time complexity | coding: no] "it is linear because we visit every node once" -> {"category":"answer","also":["complexity"],"edgeIds":[]}
 [waiting: how they think the interview went | coding: yes] "not bad I think but I forgot to test it" -> {"category":"answer","also":[],"edgeIds":[]}
-[waiting: an answer to a follow-up question | coding: yes] "then I would keep the numbers in a heap instead" -> {"category":"answer","also":[],"edgeIds":[]}
 [waiting: an answer to a follow-up question | coding: no] "can I assume the numbers fit in memory" -> {"category":"question","also":[],"edgeIds":[]}
 [waiting: nothing | coding: yes | edge cases: empty = empty array] "what about an empty array we should return minus one there" -> {"category":"edgeCase","also":[],"edgeIds":["empty"]}
 [waiting: nothing | coding: yes] "let me check with one two three the sum becomes six so it returns true" -> {"category":"tracing","also":[],"edgeIds":[]}`;

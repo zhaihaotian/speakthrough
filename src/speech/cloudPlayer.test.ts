@@ -99,6 +99,57 @@ describe('playVoice', () => {
     expect(job.listenerCount).toBe(0);
   });
 
+  it('stretches a slower line as it arrives, back to back, and plays what was held back when the stream ends', () => {
+    const job = manualJob();
+    playVoice(ctx, job, 0.8, clock, hooks);
+    // Shorter than one stretch frame: nothing can be played yet.
+    job.push(tone(10));
+    expect(ctx.sources).toHaveLength(0);
+    expect(events).toEqual([]);
+    job.push(tone(190));
+    expect(events).toEqual(['started']);
+    job.push(tone(300));
+    job.end();
+
+    expect(ctx.sources.every((s) => s.playbackRate.value === 1)).toBe(true);
+    const seconds = ctx.sources.reduce((sum, s) => sum + (s.buffer?.duration ?? 0), 0);
+    expect(seconds).toBeCloseTo(0.5 / 0.8, 3);
+    for (let i = 1; i < ctx.sources.length; i++) {
+      expect(ctx.sources[i]?.startedAt).toBeCloseTo(ctx.sources[i - 1]?.endsAt ?? -1, 6);
+    }
+    clock.advance(20 + 625 - 1);
+    expect(events).toEqual(['started']);
+    clock.advance(2);
+    expect(events).toEqual(['started', 'ended:true']);
+    expect(clock.timerCount).toBe(0);
+  });
+
+  it('a slower line whose stream stalls before the stretcher had enough audio gives up like any stalled line', () => {
+    const job = manualJob();
+    playVoice(ctx, job, 0.8, clock, hooks);
+    job.push(tone(10));
+    expect(ctx.sources).toHaveLength(0);
+    clock.advance(2499);
+    expect(events).toEqual([]);
+    clock.advance(1);
+    // Nothing was heard: the speaker hands the line to the browser voice.
+    expect(events).toEqual(['ended:false']);
+    expect(job.listenerCount).toBe(0);
+    expect(clock.timerCount).toBe(0);
+  });
+
+  it('a slower line that is cut off plays nothing more, also not the held-back rest', () => {
+    const job = manualJob();
+    const playback = playVoice(ctx, job, 0.8, clock, hooks);
+    job.push(tone(200));
+    const scheduled = ctx.sources.length;
+    playback.stop();
+    job.push(tone(200));
+    job.end();
+    expect(ctx.sources).toHaveLength(scheduled);
+    expect(ctx.playing).toHaveLength(0);
+  });
+
   it('reports that nothing was played when the stream ends empty', () => {
     const job = manualJob();
     playVoice(ctx, job, 1, clock, hooks);

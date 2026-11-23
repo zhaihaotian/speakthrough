@@ -9,7 +9,8 @@ import { takeYourTimeLine, timeAnswerLine } from '../lines';
 import { maybeChallenge, onApproach, onStartCoding, releaseGate } from './approach';
 import { coverClarify, edgeShortLabel, recordClaims, recordEdges, recordVerify } from './checks';
 import { giveHint } from './hints';
-import { advance, onDone } from './pipeline';
+import { onDone } from './done';
+import { advance } from './pipeline';
 import {
   AFTER_ACK_SEC, ANSWER_GRACE_SEC, MIN_REPLY_SEC, SAME_TURN_SEC, WRAP_REPLY_SEC, isComplexityAsk, left, markActivity,
   setPending,
@@ -58,8 +59,10 @@ function cleanApproach(raw: unknown): ApproachMatch | null {
 }
 
 /** The info was assembled from model output: bring it to the shape the contract promises. */
-function cleanInfo(info: UtteranceInfo): UtteranceInfo {
+function cleanInfo(raw: UtteranceInfo): UtteranceInfo {
   const known = (c: unknown): c is UtteranceCategory => UTTERANCE_CATEGORIES.includes(c as UtteranceCategory);
+  // Nothing usable at all is heard as thinking aloud: a throw here would stop the interview.
+  const info: Partial<UtteranceInfo> = raw && typeof raw === 'object' ? raw : {};
   return {
     text: typeof info.text === 'string' ? info.text : '',
     category: known(info.category) ? info.category : 'thinking',
@@ -78,6 +81,22 @@ function has(info: UtteranceInfo, category: UtteranceCategory): boolean {
 /** How much was said. Only its size matters, and only up to a point (the text can be anything). */
 function wordCount(text: string): number {
   return text.slice(0, 2000).split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+}
+
+/** Words that agree to do something without doing any of it yet: "Sure.", "Okay, let me.", "Yes." */
+const GOING_ALONG: ReadonlySet<string> = new Set([
+  'sure', 'okay', 'ok', 'yes', 'yeah', 'yep', 'yup', 'alright', 'right', 'of', 'course', 'let', 'me', "let's", 'lets',
+  'see', 'so', 'um', 'uh', 'hmm', 'absolutely', 'definitely', 'certainly',
+]);
+
+/**
+ * A short yes to "walk me through it" or "any other cases?" comes before the walkthrough or the
+ * cases: it is not the reply itself, and must not close the request (or the interviewer would
+ * jump ahead just as they start). Anything with content in it still is the reply.
+ */
+function goingAlong(text: string): boolean {
+  const words = text.slice(0, 200).toLowerCase().replace(/[\u2018\u2019]/g, "'").match(/[a-z']+/g) ?? [];
+  return words.length > 0 && words.length <= 4 && words.every((w) => GOING_ALONG.has(w));
 }
 
 /** The interviewer is waiting to hear a complexity: it was asked for, questioned, or the go-ahead hangs on it. */
@@ -110,9 +129,14 @@ function tagFor(info: UtteranceInfo, effective: UtteranceCategory): string {
   return TAGS.approach;
 }
 
-export function answerQuestion(s: State, t: Turn): void {
+/**
+ * Answers a question (the controller produces the words). `aboutProblem` is false for "should I use
+ * a hash map?": that asks for approval of an idea, and is answered without counting as clarifying.
+ */
+export function answerQuestion(s: State, t: Turn, aboutProblem = true): void {
   // Questions about the problem are what "clarified" means; "how did I do?" at the end is not one.
-  if (s.phase === 'discussing' || s.phase === 'coding' || s.phase === 'afterDone') coverClarify(s, t);
+  const working = s.phase === 'discussing' || s.phase === 'coding' || s.phase === 'afterDone';
+  if (working && aboutProblem) coverClarify(s, t);
   act(s, t, 'answer');
   effect(t, 'answerQuestion');
   // The silence that ends the wrap-up starts after the answer has been spoken.
@@ -174,8 +198,9 @@ export function onUtterance(s: State, t: Turn, raw: UtteranceInfo): void {
 
   const pending = answerable(s, t);
   s.lastSpokeAt = t.heard;
-  // A check-in is a one-shot: whatever they say next, it is no longer waiting.
-  if (s.pending === 'checkIn') setPending(s, null, t.at);
+  // A check-in is a one-shot: whatever they say next, it is no longer waiting. Something said
+  // before it could be heard is not "next": their reply is still to come, and it earns the hint.
+  if (pending === 'checkIn') setPending(s, null, t.at);
   recordSideInfo(s, t, info, effective, pending);
 
   if (effective === 'timeAsk') {
@@ -183,14 +208,19 @@ export function onUtterance(s: State, t: Turn, raw: UtteranceInfo): void {
     return;
   }
   if (effective === 'question') {
-    answerQuestion(s, t);
+    // A question that also proposes an idea is about the approach, unless it names a case to handle.
+    answerQuestion(s, t, !has(info, 'approach') || info.edgeIds.length > 0);
     return;
   }
   if (s.phase === 'wrapUp') {
-    // Anything that is not a question moves the wrap-up along.
+    // Anything that is not a question moves the wrap-up along. After "any questions for me?" a
+    // line that may be one (unpunctuated questions often come out as unsure) gets the chip, not a
+    // goodbye; if nothing follows, the silence ends the interview as usual.
     if (pending === 'selfAssess') {
       t.out.tag = 'self-assessment';
       askLastQuestions(s, t);
+    } else if (effective === 'unsure') {
+      t.out.askChip = true;
     } else if (pending === 'questions') {
       finish(s, t, true);
     }
@@ -215,11 +245,13 @@ export function onUtterance(s: State, t: Turn, raw: UtteranceInfo): void {
   }
 
   switch (effective) {
-    case 'done':
-      if (onDone(s, t, true)) return;
-      // Ignored (no code yet, or already being judged): then it was only talk.
-      if (s.phase !== 'afterDone') t.out.tag = TAGS.thinking;
+    case 'done': {
+      const outcome = onDone(s, t, true);
+      if (outcome === 'judge') return;
+      // Not a submission at all (no code yet): then it was only talk.
+      if (outcome === 'ignored') t.out.tag = TAGS.thinking;
       break;
+    }
     case 'approach':
       // "It's O(n) because…" heard as an idea nobody can place is not a new idea to walk through.
       if (stated && complexityWanted(s) && !isSolid(info.approach)) break;
@@ -317,18 +349,18 @@ function onTalk(s: State, t: Turn, info: UtteranceInfo, effective: UtteranceCate
       return;
     case 'failingInput':
       // They work out what the code returns; the interviewer lets them find the bug.
-      if (!traced && effective !== 'answer') return;
+      if (!traced && (effective !== 'answer' || goingAlong(info.text))) return;
       setPending(s, null, t.at);
       if (!traced) recordVerify(s, t, `traced ${s.judge.failInput ?? 'an example'} when asked`, 'interviewer');
       return;
     case 'walkthrough':
       // An answer that is not a trace ("no, it's fine") closes the request without the credit.
-      if (!traced && effective !== 'answer') return;
+      if (!traced && (effective !== 'answer' || goingAlong(info.text))) return;
       setPending(s, null, t.at);
       if (s.phase === 'afterDone') advance(s, t, 'answer');
       return;
     case 'otherCases':
-      if (effective === 'thinking') return;
+      if (effective === 'thinking' || (goingAlong(info.text) && info.edgeIds.length === 0)) return;
       setPending(s, null, t.at);
       advance(s, t, 'answer');
       return;

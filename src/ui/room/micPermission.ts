@@ -4,7 +4,7 @@
 // Read-only: the room never asks for the permission itself (the session does, from the Start click).
 
 import { useEffect, useState } from 'react';
-import type { MicPermission } from './format';
+import type { MicPermission } from './micText';
 
 interface PermissionStatusLike {
   readonly state: string;

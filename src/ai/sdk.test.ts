@@ -196,6 +196,20 @@ describe('generate: results and errors', () => {
     expect(normalizeSdkError(same)).toBe(same);
   });
 
+  it('marks a 429 whose details name a per-day quota, so the client can skip that model', () => {
+    const quota = Object.assign(new Error('Error fetching: [429 ] Resource has been exhausted (e.g. check quota).'), {
+      name: 'FirebaseError', code: 'fetch-error',
+      customErrorData: { status: 429, errorDetails: [{ '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier' }] }] },
+    });
+    const error = normalizeSdkError(quota);
+    expect(error).toMatchObject({ kind: 'http', status: 429 });
+    expect(error.message).toMatch(/per day/);
+    const perMinute = Object.assign(new Error('[429 ] Resource has been exhausted'), {
+      name: 'FirebaseError', code: 'fetch-error', customErrorData: { status: 429, errorDetails: [{ violations: [{ quotaId: 'GenerateRequestsPerMinutePerProjectPerModel-FreeTier' }] }] },
+    });
+    expect(normalizeSdkError(perMinute).message).not.toMatch(/per day/);
+  });
+
   it('passes SDK failures on as ModelErrors', async () => {
     installLanguageModel();
     const fake = fakeSdk();

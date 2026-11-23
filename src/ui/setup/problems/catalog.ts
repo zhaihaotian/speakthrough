@@ -18,7 +18,9 @@ export function toRow(problem: Problem): ProblemRow {
     id: problem.id,
     title: problem.title,
     difficulty: problem.difficulty,
-    topics: problem.topics,
+    // Own problems come back from this browser's storage, which is not type-checked: a topic that is
+    // not a word would crash the topic menu and the search.
+    topics: problem.topics.filter((topic) => typeof topic === 'string' && topic.trim() !== ''),
     source: problem.source,
   };
 }

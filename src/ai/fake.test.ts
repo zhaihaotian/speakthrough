@@ -21,7 +21,7 @@ describe('createFakeAiClient', () => {
     const client = createFakeAiClient({ meter: recordingMeter(), sessionClock: () => 0 });
     const done = await client.run('classifyUtterance', { utterance: "I think I'm done.", recent: [], pending: null, coding: true, edgeCases: [] });
     expect(done.value.category).toBe('done');
-    const time = await client.run('answerClarification', { question: 'how much time do we have left', recent: [], statement: '', examples: [], facts: [], secLeft: 600 });
+    const time = await client.run('answerClarification', { question: 'how much time do we have left', recent: [], statement: '', examples: [], facts: [], avoid: [], secLeft: 600 });
     expect(time.value.answer).toBe('We have about 10 minutes left.');
     const reply = await client.run('interviewerReply', { move: 'goAhead', canonical: 'Sounds good. Go ahead and code it.', recent: [], strictness: 'strict' });
     expect(reply.value.text).toBe('Sounds good. Go ahead and code it.');

@@ -44,6 +44,9 @@ function voiceLine(speech: SpeechStatus, mode: 'device' | 'cloud'): string | nul
       return "Until the English speech pack is installed, your voice is turned into text by the browser's online speech service.";
     case 'online':
       return "Your voice is turned into text by the browser's online speech service, because this browser cannot do that on the device.";
+    case 'unknown':
+      // The speech module then falls back to the browser's online recogniser.
+      return "Speech recognition could not be checked, so if you speak, your voice may be turned into text by the browser's online speech service.";
     default:
       return null;
   }

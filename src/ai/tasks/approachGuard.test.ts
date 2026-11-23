@@ -58,6 +58,22 @@ describe('questions about an idea are deflected before any model', () => {
     'is recursion a good idea',
     'do you think I should use dynamic programming',
     'can I solve it with a window that moves',
+    // Outsider review: asking for the trick, a pattern or advice, or naming a plan verb.
+    'is there a trick to this',
+    'is there a pattern I should know',
+    'any suggestions',
+    'is this similar to two sum',
+    'should i store the indices',
+    'should i track the positions',
+    'should i remember where each letter was',
+    'should the window shrink when i see a repeat',
+    // The plan said in the first person inside the question (the order is "I should", not "should I").
+    'do you think i should sort the characters first',
+    'i should probably use a set right',
+    'do you want me to use a dictionary',
+    // A plan told as a thought, then a request to judge it.
+    'i was thinking of keeping a running count of the letters, is that reasonable',
+    "my idea is to restart from the next letter every time, does that sound right",
   ])('%j', (question) => {
     expect(questionKind(question, HIDDEN)).toBe('approach');
     expect(task.prefilter!(input(question))).toEqual({ answer: DEFLECTION });
@@ -119,6 +135,27 @@ describe('questions about the problem still reach the model', () => {
   });
 });
 
+describe('a question about the input that uses a technique word is still answered', () => {
+  it.each([
+    ['is the input sorted', 'Good question. Assume it is not sorted.'],
+    ['is the index zero based', 'Good question. Assume the index starts at zero.'],
+    ['are the indices zero based', 'Good question. Assume the indices start at zero.'],
+  ])('%j', (question, assumption) => {
+    expect(task.prefilter!(input(question))).toBeNull();
+    // Nothing in the notes: an assumption is the candidate's to make, not a deflection.
+    expect(task.rule!(input(question))).toEqual({ answer: UP_TO_YOU });
+    // The candidate's own word may come back in a plain answer that judges nothing.
+    expect(model(assumption, question)).toBe(assumption);
+    // Never a verdict on an idea, and never a technique word they did not use.
+    expect(model('Yes, and sorting it first would help.', question)).toBe(UP_TO_YOU);
+    expect(model('Good question. Assume a hash of each index.', question)).toBe(UP_TO_YOU);
+  });
+
+  it('an idea question with a technique word gets no echo', () => {
+    expect(model('Using a set means you remember what you have seen.', 'what if i use a set')).toBe(DEFLECTION);
+  });
+});
+
 describe('a model answer is checked before it is spoken', () => {
   it('passes a plain fact', () => {
     expect(model('Yes, it can be empty. Return 0 in that case.', 'Can the string be empty?')).toBe('Yes, it can be empty. Return 0 in that case.');
@@ -145,6 +182,12 @@ describe('a model answer is checked before it is spoken', () => {
     expect(model('Yes, any character set works, so a set of seen letters is fine.', 'what is the character set')).toBe('The string can contain any Unicode characters, including spaces, digits and symbols.');
     expect(model('Yes, a counter per letter is fine.', 'what about the letters that repeat', { facts: [] })).toBe(UP_TO_YOU);
     expect(model('Sure, counting works.', 'do I count each one', { facts: [] })).toBe(DEFLECTION);
+  });
+
+  it('an "assumption" that judges the idea is a verdict too', () => {
+    expect(model('Good question. Assume it will not simplify the problem.', 'can I modify it while I go')).toBe(UP_TO_YOU);
+    expect(model('Good question. Assume that is not necessary here.', 'can I modify it while I go')).toBe(UP_TO_YOU);
+    expect(model('That would make it easier.', 'can I modify it while I go')).toBe(UP_TO_YOU);
   });
 
   it('never lets a yes or a no answer a question about what the candidate may do', () => {

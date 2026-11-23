@@ -1,12 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { DEFAULT_ROUTING } from '@/contracts';
 import type { Readiness } from '@/contracts';
 import { ModelError } from './port';
 import { AVAILABILITY_TIMEOUT_MS, createReadinessWith } from './readiness';
 import { FakePort, ManualTimers, NEVER, testWorld } from './testing';
 import type { TestWorld } from './testing';
-
-const [LITE, FLASH] = DEFAULT_ROUTING.cloudModelChain as [string, string];
 
 let world: TestWorld;
 let port: FakePort;
@@ -68,37 +65,23 @@ describe('downloadOnDevice', () => {
 });
 
 describe('cloud', () => {
-  it('is true when a tiny cloud call succeeds, and sends no user data', async () => {
+  it('is true online with a Firebase AI instance, and spends no model request', async () => {
     port.cloud = () => 'ok';
     expect(await readiness.cloud()).toBe(true);
-    expect(port.calls.map((c) => [c.mode, c.cloudModel, c.timeoutMs, c.schema])).toEqual([['ONLY_IN_CLOUD', LITE, DEFAULT_ROUTING.cloudTimeoutMs, null]]);
+    expect(port.calls).toHaveLength(0);
     expect(timers.pending).toBe(0);
   });
 
   it('is false offline, without calling anything', async () => {
     world.state.online = false;
-    port.cloud = () => 'ok';
     expect(await readiness.cloud()).toBe(false);
+    expect(world.state.getAiCalls).toBe(0);
     expect(port.calls).toHaveLength(0);
   });
 
-  it('walks the chain when the first model is overloaded', async () => {
-    port.cloud = (model) => { if (model === LITE) throw new ModelError('http', 'high demand', 500); return 'ok'; };
-    expect(await readiness.cloud()).toBe(true);
-    expect(port.cloudAsked).toEqual([LITE, FLASH]);
-  });
-
-  it('is false when App Check rejects the call (403), without trying further', async () => {
-    port.cloud = () => { throw new ModelError('http', 'App Check', 403); };
+  it('is false when Firebase is not set up', async () => {
+    world.deps.getAi = () => { throw new Error('Firebase is not initialised'); };
     expect(await readiness.cloud()).toBe(false);
-    expect(port.cloudAsked).toEqual([LITE]);
-  });
-
-  it('is false when every model times out', async () => {
-    port.cloud = () => NEVER;
-    const pending = readiness.cloud();
-    await timers.advance(DEFAULT_ROUTING.cloudTimeoutMs * 2);
-    expect(await pending).toBe(false);
-    expect(timers.pending).toBe(0);
+    expect(port.calls).toHaveLength(0);
   });
 });

@@ -42,6 +42,15 @@ describe('privacySummary', () => {
     expect(all).toContain("online speech service");
   });
 
+  it('does not stay silent about the voice when speech recognition could not be checked', () => {
+    // The speech module then starts the browser's online recogniser, so the voice may leave the laptop.
+    for (const mode of ['device', 'cloud'] as const) {
+      const all = text({ mode, speech: 'unknown', voice: 'browser' });
+      expect(all).not.toContain('Your voice, what you type');
+      expect(all).toContain("your voice may be turned into text by the browser's online speech service");
+    }
+  });
+
   it('cloud: says plainly that words and code are sent', () => {
     const summary = privacySummary({ mode: 'cloud', speech: 'ready', voice: 'cloud' });
     expect(summary.label).toBe('Cloud mode');

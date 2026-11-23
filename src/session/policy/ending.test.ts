@@ -159,7 +159,10 @@ describe('the wrap-up', () => {
     expect(answered).toMatchObject({ move: 'answer', effects: ['answerQuestion'], checks: [] });
     expect(p.view().pending).toBe('questions');
     expect(p.dispatch({ kind: 'ask', at: 340, text: 'And how is the report scored?' }).effects).toEqual(['answerQuestion']);
-    expect(p.dispatch(said(360, 'unsure'))).toMatchObject({
+    // A line that may be a question (on-device, unpunctuated questions often come out as unsure)
+    // gets the chip rather than a goodbye; a plain "no" ends it.
+    expect(p.dispatch(said(360, 'unsure'))).toMatchObject({ move: 'silent', effects: [], askChip: true });
+    expect(p.dispatch(said(368, 'smallTalk'))).toMatchObject({
       move: 'ack', say: 'Thanks for your time. Your report is next.', effects: ['finish'], askChip: false,
     });
   });

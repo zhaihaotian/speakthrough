@@ -5,7 +5,7 @@
 import { CHECK_ITEMS } from '@/contracts';
 import type {
   Approach, ApproachMatch, Checklist, CodeReview, InterviewPhase, InterviewerMove, JudgeSummary,
-  PendingAsk, PolicyInit, PolicyView, Problem,
+  PendingAsk, PolicyInit, PolicyView, Problem, ProblemNotes,
 } from '@/contracts';
 import { checkpoints, secondsLeft } from '../clock';
 
@@ -150,6 +150,8 @@ export interface State {
     /** When the 'judge' effect went out; null when no result is awaited. */
     waitingSince: number | null;
     doneAt: number;
+    /** When the candidate said (or clicked) the "I'm done" that started the last judge. */
+    doneHeardAt: number;
     /** Where the interview was when "I'm done" came, to go back to if the tests cannot be run. */
     phaseAtDone: 'discussing' | 'coding';
     /** The code version last judged, as the controller numbers them (0 = none yet). */
@@ -201,8 +203,29 @@ function finite(value: number, fallback: number): number {
   return Number.isFinite(value) ? value : fallback;
 }
 
+/**
+ * The notes of a pasted or generated problem were written by a model. The contract says every list
+ * is there; one that is not is empty here, so a gap in the notes cannot crash the interview.
+ * (Follow-up indexes are shared with the controller, so the lists themselves are never reordered.)
+ */
+function withNotes(problem: Problem): Problem {
+  const hidden: Partial<ProblemNotes> = problem.hidden && typeof problem.hidden === 'object' ? problem.hidden : {};
+  const list = <T>(value: T[] | undefined): T[] => (Array.isArray(value) ? value : []);
+  return {
+    ...problem,
+    hidden: {
+      ...hidden,
+      approaches: list(hidden.approaches),
+      edgeCases: list(hidden.edgeCases),
+      followUps: list(hidden.followUps),
+      tests: list(hidden.tests),
+    } as ProblemNotes,
+  };
+}
+
 export function createState(init: PolicyInit): State {
-  const { problem, style, config } = init;
+  const { style, config } = init;
+  const problem = withNotes(init.problem);
   const totalSec = config.totalSec !== null && Number.isFinite(config.totalSec) && config.totalSec > 0
     ? config.totalSec : null;
   // The config can come from Remote Config, so nothing in it is trusted to have the right shape.
@@ -217,7 +240,8 @@ export function createState(init: PolicyInit): State {
       scopeCutAt: marks.scopeCutAt,
       warnAt: marks.warnAt,
       strict: style.strictness === 'strict',
-      starterLines: starter.trimEnd().split('\n').length,
+      // The controller counts non-blank lines; so does the baseline.
+      starterLines: starter.split('\n').filter((line) => line.trim() !== '').length,
       starterChars: starter.length,
     },
     now: 0,
@@ -266,7 +290,7 @@ export function createState(init: PolicyInit): State {
     hintsExhaustedSaid: false,
     clarifyCount: 0,
     judge: {
-      waitingSince: null, doneAt: 0, phaseAtDone: 'coding', version: 0, results: 0, judgedAt: 0, prevJudgedAt: 0,
+      waitingSince: null, doneAt: 0, doneHeardAt: 0, phaseAtDone: 'coding', version: 0, results: 0, judgedAt: 0, prevJudgedAt: 0,
       result: null, sizeAtDone: null,
       failKey: null, failCount: 0, failInput: null, everFailed: false, walkAsked: false, pushes: 0,
       pushedThisVersion: false, otherCasesAsked: false,

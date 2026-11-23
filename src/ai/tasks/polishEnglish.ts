@@ -58,8 +58,10 @@ const group = (m: RegExpExecArray): string => (m[1] ?? '').toLowerCase();
 /** Common learner patterns, for when no model is available: [pattern, fix, reason]. */
 const PATTERNS: [RegExp, (m: RegExpExecArray) => string, string][] = [
   [/\bmore (better|faster|bigger|smaller|easier|slower|simpler|cheaper|quicker)\b/i, (m) => group(m), 'double comparative'],
-  [/\bone time\b/i, () => 'once', 'more natural'],
-  [/\btwo times\b/i, () => 'twice', 'more natural'],
+  // Not before a comparative or "the/as" ("two times faster" is right; "twice faster" is not),
+  // and not in fixed phrases ("at one time", "one time password").
+  [/(?<!\b(?:at|for|the|a) )\bone time\b(?! (?:faster|slower|bigger|smaller|more|less|the|as|password|pad|code|fee|cost|setup|use)\b)/i, () => 'once', 'more natural'],
+  [/\btwo times\b(?! (?:faster|slower|bigger|smaller|larger|longer|shorter|more|less|the|as|that|this|[a-z]+er)\b)/i, () => 'twice', 'more natural'],
   [/\bI already (see|check|visit|use|add|store|count|solve|write|handle|sort)\b/i, (m) => `I've already ${PARTICIPLE[group(m)] ?? `${group(m)}ed`}`, 'verb tense'],
   [/\bI didn't (saw|went|found|wrote|knew|thought|got)\b/i, (m) => `I didn't ${BASE_FORM[group(m)] ?? group(m)}`, 'verb form'],
   [/\bdiscuss about\b/i, () => 'discuss', 'no preposition'],
@@ -146,6 +148,22 @@ const FUNCTION_WORDS = new Set((
   + 'and or but so if then than i we you he she they me my your our their will would can could should'
 ).split(' '));
 
+const NUMBER_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
+
+/**
+ * Words as a tip is judged: quotes around a word dropped ('b' is b) and number words as digits
+ * ("two" is 2), so a tip that only adds quotes or writes a number in digits changes nothing.
+ */
+function tipWords(text: string): string[] {
+  return words(text)
+    .map((word) => word.replace(/^'+|'+$/g, ''))
+    .filter(Boolean)
+    .map((word) => {
+      const n = NUMBER_WORDS.indexOf(word);
+      return n >= 0 ? String(n) : word;
+    });
+}
+
 function difference(from: readonly string[], minus: readonly string[]): string[] {
   const left = [...minus];
   return from.filter((word) => {
@@ -167,8 +185,8 @@ export function tipProblem(utterance: string, said: string, better: string): str
   // Sentence punctuation inside the quote: it runs from one sentence into the next.
   if (/[.!?]["'”)]?\s+\S/.test(said)) return 'said crosses a sentence';
   if (DANGLING_END.has(saidWords[saidWords.length - 1] ?? '')) return 'said cuts a clause';
-  const removed = difference(saidWords, betterWords);
-  const added = difference(betterWords, saidWords);
+  const removed = difference(tipWords(said), tipWords(better));
+  const added = difference(tipWords(better), tipWords(said));
   if (removed.length === 0 && added.length === 0) return 'better only changes punctuation or word order';
   if (removed.length <= 1 && added.length <= 1 && [...removed, ...added].every((word) => FUNCTION_WORDS.has(word))) return 'better changes one small word';
   return null;

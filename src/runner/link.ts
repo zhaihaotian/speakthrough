@@ -97,9 +97,10 @@ export function createWorkerLink(deps: LinkDeps): WorkerLink {
       case 'died': what = `The Python worker failed to start: ${settled.message}`; break;
       case 'shutdown': return settled.message;
     }
-    // The technical reason alone ("Failed to fetch ...") does not tell the user what to do about it.
+    // The technical reason alone ("Failed to fetch ...", or no text at all when the worker script
+    // could not be fetched) does not tell the user what to do: Setup shows what to do first.
     if (deps.online?.() !== false) return what;
-    return `${what.replace(/[.\s]+$/, '')}. This device is offline: connect to the internet, then try again.`;
+    return `Python could not load while this device is offline. Connect to the internet, then try again. (${what.replace(/[.\s]+$/, '')})`;
   }
 
   /** Makes `worker` the active one and follows its load. */

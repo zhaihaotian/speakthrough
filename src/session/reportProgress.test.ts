@@ -32,6 +32,17 @@ describe('report progress: words', () => {
     expect(readAttempt([{ round: 2, rounds: 3, status: 503 }])).toEqual({ attempt: 2, of: 3, reason: '503' });
     expect(readAttempt([3, 5])).toEqual({ attempt: 3, of: 5, reason: '' });
     expect(readAttempt([2])).toEqual({ attempt: 2, of: null, reason: '' });
+    // The shape the AI layer actually reports (src/ai/cloudChain.ts, AttemptInfo), with its reasons.
+    const told = (attempt: number, reason: string) => readAttempt([{ task: 'finalReport', attempt, model: 'gemini-3.8-flash', reason }]);
+    expect(told(1, '')).toEqual({ attempt: 1, of: null, reason: '' });
+    expect(attemptNote(told(2, '500 high demand') ?? { attempt: 0, of: null, reason: '' }))
+      .toBe('The cloud model is busy. Trying again (try 2)…');
+    expect(attemptNote(told(3, '429 daily limit exceeded') ?? { attempt: 0, of: null, reason: '' }))
+      .toBe('A cloud model has reached its usage limit. Trying another way (try 3)…');
+    expect(attemptNote(told(4, '429 rate limited') ?? { attempt: 0, of: null, reason: '' }))
+      .toBe('A cloud model has reached its usage limit. Trying another way (try 4)…');
+    expect(attemptNote(told(5, 'timeout no answer in time') ?? { attempt: 0, of: null, reason: '' }))
+      .toBe('The cloud model did not answer. Trying again (try 5)…');
     for (const junk of [[], [null], ['2'], [{}], [{ attempt: 0 }], [{ attempt: Number.NaN }], [-1]]) {
       expect(readAttempt(junk)).toBeNull();
     }

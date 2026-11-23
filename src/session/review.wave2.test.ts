@@ -180,6 +180,48 @@ describe('review: what the cloud voice is given', () => {
     expect(h.speaker.spoken.at(-1)).toEqual({ text: 'Okay.', opts: {} });
   });
 
+  it("a model-written line that quotes the candidate's code or words is spoken by the device voice", async () => {
+    const h = setup();
+    h.speaker.voice = 'cloud';
+    await h.start();
+    h.actions.setCode('def longest_run(s):\n    last_seen = {}\n    for i, ch in enumerate(s):\n        last_seen[ch] = i\n');
+    h.policy.on('utterance', { move: 'hint', say: 'What has to happen to your range when you see a repeat?', rephrase: 'hint', hintLevel: 2 }, { once: true });
+    h.ai.on('pickHint', () => ({ text: 'Look at how you update last_seen when a character repeats.' }));
+    await h.hear('I am stuck on the repeat.');
+    expect(h.speaker.spoken.at(-1)).toEqual({ text: 'Look at how you update last_seen when a character repeats.', opts: { localOnly: true } });
+
+    h.policy.on('utterance', { move: 'pushOptimize', say: 'That works. Can you do better?', rephrase: 'reply' }, { once: true });
+    h.ai.on('interviewerReply', () => ({ text: 'So you would scan from every index again. Can you do better?' }));
+    await h.hear('Then I would scan from every index again to check.');
+    expect(h.speaker.spoken.at(-1)?.opts).toEqual({ localOnly: true });
+    // A replay of that line stays on the device as well.
+    const id = h.view().lines.findLast((l) => l.who === 'interviewer')?.id ?? '';
+    h.actions.replay(id, 0.8);
+    await h.settle();
+    expect(h.speaker.spoken.at(-1)?.opts).toEqual({ rate: 0.8, localOnly: true });
+
+    h.policy.on('utterance', { move: 'answer', effects: ['answerQuestion'] }, { once: true });
+    h.ai.on('answerClarification', () => ({ answer: 'Yes, "aAbB" counts as four different characters.' }));
+    await h.hear('Is aAbB four different characters, so case matters?');
+    expect(h.speaker.spoken.at(-1)?.opts).toEqual({});
+
+    // A rewording in its own words goes to the usual voice.
+    h.policy.on('utterance', { move: 'pushOptimize', say: 'That works. Can you do better?', rephrase: 'reply' }, { once: true });
+    h.ai.on('interviewerReply', () => ({ text: 'That works. Could you make it faster?' }));
+    await h.hear('It checks every pair, I think.');
+    expect(h.speaker.spoken.at(-1)).toEqual({ text: 'That works. Could you make it faster?', opts: {} });
+  });
+
+  it('in cloud mode, which the candidate agreed to, the same lines may use the cloud voice', async () => {
+    const h = setup({ onDevice: 'unavailable', cloudMode: true });
+    h.ai.source = 'cloud';
+    await h.start();
+    h.policy.on('utterance', { move: 'pushOptimize', say: 'That works. Can you do better?', rephrase: 'reply' });
+    h.ai.on('interviewerReply', () => ({ text: 'So you would scan from every index again. Can you do better?' }));
+    await h.hear('Then I would scan from every index again to check.');
+    expect(h.speaker.spoken.at(-1)?.opts).toEqual({});
+  });
+
   it('recognises a quoted error whatever the spacing, and nothing else', () => {
     const judged = (error: string | null) => ({
       kind: 'judged' as const, at: 1, version: 1,
@@ -228,6 +270,15 @@ describe('review: what a reworded line may say', () => {
       'That works. Can you do better?', 'That works. Can you do better?', 'That works. Could you make it faster?',
     ]);
     expect(h.view().lines.filter((l) => l.who === 'interviewer').map((l) => l.source)).toEqual(['bank', 'bank', 'on_device']);
+  });
+
+  it('a rewording that names any well-known technique the line did not is not used either', async () => {
+    const h = setup();
+    await h.start();
+    h.policy.on('utterance', { move: 'pushOptimize', say: 'That works. Can you do better?', rephrase: 'reply' });
+    h.ai.on('interviewerReply', () => ({ text: 'That works. Could a heap make it faster?' }));
+    await h.hear('I would try every start and extend.');
+    expect(h.interviewerLines()).toEqual(['That works. Can you do better?']);
   });
 
   it('a hint may name the technique only when its rung does', async () => {
@@ -315,5 +366,36 @@ describe('review: English help stays private, whatever the wording', () => {
     expect(h.view().mic).toBe('zh');
     h.actions.zhEnd();
     await h.settle();
+  });
+});
+
+describe('review: huge and odd input', () => {
+  it('a very long typed message is handled like any other and reaches the report payload', async () => {
+    const h = setup();
+    await h.start();
+    h.policy.on('endPressed', { effects: ['finish'] });
+    const pasted = Array.from({ length: 2000 }, (_, i) => `word${i}`).join(' ');
+    h.actions.say(pasted);
+    await h.settle();
+    expect(h.policy.utterances().map((u) => u.text.length)).toEqual([pasted.length]);
+    // A tip is never a "You said" of the whole thing.
+    h.ai.on('polishEnglish', (input) => ({ said: input.utterance, better: 'shorter', why: null }));
+    h.actions.say(`${pasted} again`);
+    await h.settle();
+    expect(h.view().tips).toEqual([]);
+    h.actions.end();
+    await h.settle();
+    expect(h.view().report.payload?.transcript.filter((t) => t.who === 'you')).toHaveLength(2);
+  });
+
+  it('a final with nothing in it, or only spaces, is not a line', async () => {
+    const h = setup();
+    await h.start();
+    await h.hear('');
+    await h.hear('   \n ');
+    h.actions.say('\t');
+    await h.settle();
+    expect(h.view().lines).toEqual([]);
+    expect(h.ai.calls).toEqual([]);
   });
 });

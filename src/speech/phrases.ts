@@ -5,11 +5,16 @@
 const PHRASE_BOOST = 3;
 const MAX_PHRASES = 100;
 
-/** Trimmed, de-duplicated (ignoring case) and capped. */
+/**
+ * Trimmed, de-duplicated (ignoring case) and capped. Anything that is not text is skipped: the
+ * phrases of a generated or pasted problem come from a model or a user, not from this code.
+ */
 export function cleanPhrases(list: readonly string[]): string[] {
+  if (!Array.isArray(list)) return [];
   const seen = new Set<string>();
   const out: string[] = [];
-  for (const raw of list) {
+  for (const raw of list as readonly unknown[]) {
+    if (typeof raw !== 'string') continue;
     const phrase = raw.replace(/\s+/g, ' ').trim();
     const key = phrase.toLowerCase();
     if (!phrase || seen.has(key)) continue;

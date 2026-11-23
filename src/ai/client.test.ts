@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import { AiUnavailableError, DEFAULT_ROUTING } from '@/contracts';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AiAbortedError, AiUnavailableError, DEFAULT_ROUTING } from '@/contracts';
 import type { AiClient } from '@/contracts';
 import { createClient } from './client';
 import { ModelError } from './port';
@@ -17,11 +17,19 @@ let port: FakePort;
 let timers: ManualTimers;
 let client: AiClient;
 
+let warnings: string[];
+
 beforeEach(() => {
   world = testWorld();
   port = new FakePort();
   timers = new ManualTimers();
   client = createClient(world.deps, port, timers);
+  warnings = [];
+  vi.spyOn(console, 'warn').mockImplementation((...args: unknown[]) => { warnings.push(args.map(String).join(' ')); });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 describe('on-device task, cloud not allowed (the normal case with Gemini Nano)', () => {
@@ -172,7 +180,7 @@ describe('on-device task, cloud allowed (cloud mode)', () => {
     expect((await client.run('classifyUtterance', INPUT)).model).toBe(FLASH);
   });
 
-  it.each([400, 401, 403, 404])('does not retry HTTP %d: the rule answers', async (status) => {
+  it.each([400, 401, 403])('does not retry HTTP %d: the rule answers', async (status) => {
     port.availability = 'unavailable';
     port.cloud = () => { throw new ModelError('http', 'no', status); };
     const result = await client.run('classifyUtterance', INPUT);
@@ -180,13 +188,25 @@ describe('on-device task, cloud allowed (cloud mode)', () => {
     expect(port.cloudAsked).toEqual([LITE]);
   });
 
+  it('moves to the next model on HTTP 404, and skips the missing model from then on', async () => {
+    port.availability = 'unavailable';
+    port.cloud = (model) => { if (model === LITE) throw new ModelError('http', 'models/x is not found', 404); return REPLY; };
+    expect((await client.run('classifyUtterance', INPUT)).model).toBe(FLASH);
+    expect((await client.run('classifyUtterance', INPUT)).model).toBe(FLASH);
+    expect(port.cloudAsked).toEqual([LITE, FLASH, FLASH]);
+  });
+
   it('never rejects: the rule answers when the device and the whole chain fail', async () => {
     port.device = () => { throw new ModelError('device', 'boom'); };
     port.cloud = () => { throw new ModelError('http', 'down', 503); };
-    const result = await client.run('classifyUtterance', INPUT);
+    const pending = client.run('classifyUtterance', INPUT);
+    await timers.advance(1000);
+    const result = await pending;
     expect(result.source).toBe('rule');
-    expect(port.cloudAsked).toEqual([LITE, FLASH]);
+    // One pass over the chain, then one quick retry of the first busy model.
+    expect(port.cloudAsked).toEqual([LITE, FLASH, LITE]);
     expect(world.meter.records).toEqual([expect.objectContaining({ source: 'rule', ok: true })]);
+    expect(timers.pending).toBe(0);
   });
 
   it('offline: no cloud attempt at all', async () => {
@@ -223,8 +243,10 @@ describe('on-device task, cloud allowed (cloud mode)', () => {
     world.state.routing = routingWith({}, { classifyUtterance: 'PREFER_IN_CLOUD' });
     port.cloud = () => { throw new ModelError('http', 'down', 503); };
     port.calls = [];
-    expect((await client.run('classifyUtterance', INPUT)).source).toBe('on_device');
-    expect(port.calls.map((c) => c.mode)).toEqual(['ONLY_IN_CLOUD', 'ONLY_IN_CLOUD', 'ONLY_ON_DEVICE']);
+    const pending = client.run('classifyUtterance', INPUT);
+    await timers.advance(1000);
+    expect((await pending).source).toBe('on_device');
+    expect(port.calls.map((c) => c.mode)).toEqual(['ONLY_IN_CLOUD', 'ONLY_IN_CLOUD', 'ONLY_IN_CLOUD', 'ONLY_ON_DEVICE']);
   });
 });
 
@@ -242,9 +264,14 @@ describe('cloud-only tasks', () => {
 
   it('finalReport and generateProblem use the strong chain and the long timeout', async () => {
     port.cloud = () => 'nope';
-    await expect(client.run('generateProblem', { topic: 'arrays' })).rejects.toBeInstanceOf(AiUnavailableError);
-    expect(port.cloudAsked).toEqual(DEFAULT_ROUTING.strongModelChain);
+    const outcome = client.run('generateProblem', { topic: 'arrays' }).catch((err: unknown) => err);
+    await timers.advance(20_000);
+    expect(await outcome).toBeInstanceOf(AiUnavailableError);
+    // Unusable answers come back at once, so every round runs: four passes over the chain.
+    const chain = DEFAULT_ROUTING.strongModelChain;
+    expect(port.cloudAsked).toEqual([...chain, ...chain, ...chain, ...chain]);
     expect(new Set(port.calls.map((c) => c.timeoutMs))).toEqual(new Set([DEFAULT_ROUTING.strongTimeoutMs]));
+    expect(timers.pending).toBe(0);
   });
 
   it('rejects with AiUnavailableError when offline, without calling anything', async () => {
@@ -259,9 +286,11 @@ describe('cloud-only tasks', () => {
 
   it('rejects when the whole chain fails, and records the failure once', async () => {
     port.cloud = () => { throw new ModelError('http', 'down', 500); };
-    await expect(client.run('reviewCode', REVIEW_INPUT)).rejects.toBeInstanceOf(AiUnavailableError);
-    expect(port.cloudAsked).toEqual([LITE, FLASH]);
-    expect(world.meter.records).toEqual([expect.objectContaining({ task: 'reviewCode', source: 'cloud', model: FLASH, ok: false })]);
+    const outcome = client.run('reviewCode', REVIEW_INPUT).catch((err: unknown) => err);
+    await timers.advance(1000);
+    expect(await outcome).toBeInstanceOf(AiUnavailableError);
+    expect(port.cloudAsked).toEqual([LITE, FLASH, LITE]);
+    expect(world.meter.records).toEqual([expect.objectContaining({ task: 'reviewCode', source: 'cloud', model: LITE, ok: false })]);
   });
 
   it('does not walk the chain on a 4xx', async () => {
@@ -334,16 +363,18 @@ describe('prefilter, telemetry, cancellation', () => {
     expect(timers.pending).toBe(0);
   });
 
-  it('a cancelled cloud-only task rejects with AiUnavailableError and does not try the next model', async () => {
+  it('a cancelled cloud-only task rejects with AiAbortedError and does not try the next model', async () => {
     port.cloud = () => NEVER;
     const controller = new AbortController();
     const pending = client.run('reviewCode', REVIEW_INPUT, { signal: controller.signal });
     const outcome = pending.catch((err: unknown) => err);
     await timers.advance(10);
     controller.abort();
-    expect(await outcome).toBeInstanceOf(AiUnavailableError);
+    expect(await outcome).toBeInstanceOf(AiAbortedError);
     expect(port.cloudAsked).toEqual([LITE]);
     expect(timers.pending).toBe(0);
+    // A cancel is not a cloud failure: nothing to log.
+    expect(warnings).toEqual([]);
   });
 });
 

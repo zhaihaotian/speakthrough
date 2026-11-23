@@ -4,7 +4,7 @@ import { AppBar } from './AppBar';
 import { CoachCard } from './CoachCard';
 import { Conversation } from './Conversation';
 import { EditorCard } from './EditorCard';
-import { offlineLine } from './format';
+import { mostlyChinese, offlineLine } from './format';
 import { useRoomHotkeys, useZhHold } from './hotkeys';
 import { MicBar } from './MicBar';
 import { browserPermissions, useMicPermission } from './micPermission';
@@ -31,16 +31,44 @@ export function RoomView({ view, actions, onLeave, permissions = browserPermissi
   const gated = view.status === 'idle' || view.status === 'preparing';
   const { debug } = view;
 
+  const permission = useMicPermission(permissions);
+  // Chinese help listens through the microphone too: with the microphone blocked it cannot hear
+  // anything, so neither the button nor the key starts it (an end without a begin is a no-op).
+  const zhBlocked = permission === 'denied';
   const hold = useZhHold(
-    useCallback(() => actions.zhBegin(), [actions]),
+    useCallback(() => {
+      if (!zhBlocked) actions.zhBegin();
+    }, [actions, zhBlocked]),
     useCallback(() => actions.zhEnd(), [actions]),
   );
-  const ask = useCallback(() => {
-    if (live) actions.ask();
+  // The message box lives here so that Ask can send what is typed in it first: otherwise the
+  // interviewer would answer the line before it.
+  const [draft, setDraft] = useState('');
+  const sayInput = useRef<HTMLInputElement>(null);
+  const coachInput = useRef<HTMLInputElement>(null);
+  const ask = useCallback((withTyped: 'always' | 'ifFocused') => {
+    if (!live) return;
+    const focused = document.activeElement;
+    // Ctrl+Enter in the coach box sends that box (its button is "Ask" too); the interviewer is not involved.
+    const coach = coachInput.current;
+    if (withTyped === 'ifFocused' && coach !== null && focused === coach && coach.value.trim() !== '') {
+      coach.form?.requestSubmit();
+      return;
+    }
+    const box = sayInput.current;
+    const typed = box !== null && (withTyped === 'always' || focused === box) ? box.value.trim() : '';
+    if (typed !== '') {
+      actions.say(typed);
+      setDraft('');
+      // Chinese goes to the English coach, not into the conversation: there is nothing to answer.
+      if (mostlyChinese(typed)) return;
+    }
+    actions.ask();
   }, [actions, live]);
-  useRoomHotkeys(live, ask, hold);
-
-  const permission = useMicPermission(permissions);
+  // The shortcut, from anywhere: a half-typed message elsewhere on the screen is left alone.
+  const askByKey = useCallback(() => ask('ifFocused'), [ask]);
+  const askByButton = useCallback(() => ask('always'), [ask]);
+  useRoomHotkeys(live, askByKey, hold);
 
   // Stable, so the memoised conversation and coach cards skip the renders that are not theirs.
   const replay = useCallback(
@@ -85,17 +113,29 @@ export function RoomView({ view, actions, onLeave, permissions = browserPermissi
             <Conversation lines={view.lines} maxHints={view.hints.max} live={live} onReplay={replay} onAsk={askLine} />
           </div>
           <div className="col">
-            <EditorCard view={view} actions={actions} onAsk={ask} />
+            <EditorCard view={view} actions={actions} onAsk={askByKey} />
           </div>
           <div className="col">
-            <CoachCard tips={view.tips} live={live} onZhText={zhText} />
+            <CoachCard tips={view.tips} live={live} onZhText={zhText} inputRef={coachInput} />
             <HintsCard hints={view.hints} />
             {debug.enabled && (
               <ChecklistCard checklist={debug.checklist} lastMove={debug.lastMove} elapsedSec={view.elapsedSec} />
             )}
           </div>
         </main>
-        <MicBar view={view} actions={actions} hold={hold} permission={permission} wrapUp={wrapUp} onEnd={end} />
+        <MicBar
+          view={view}
+          actions={actions}
+          hold={hold}
+          permission={permission}
+          zhBlocked={zhBlocked}
+          draft={draft}
+          onDraft={setDraft}
+          inputRef={sayInput}
+          onAsk={askByButton}
+          wrapUp={wrapUp}
+          onEnd={end}
+        />
         {/* Below the app bar on purpose: Leave, the timer and the meter stay reachable. */}
         {gated && <StartOverlay view={view} permission={permission} onStart={() => actions.start()} />}
       </div>

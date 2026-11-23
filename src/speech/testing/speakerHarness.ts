@@ -1,7 +1,8 @@
 // Shared setup for the speaker tests: a speaker wired to a fake cloud voice, fake Web Audio and a
 // fake speechSynthesis, all on one FakeClock.
 
-import type { SpeakOpts, Speaker, SpeakerState, SpokenInfo } from '@/contracts';
+import { EMPTY_METER } from '@/contracts';
+import type { CallRecord, Meter, SpeakOpts, Speaker, SpeakerState, SpokenInfo } from '@/contracts';
 import { createSpeakerWith } from '../tts';
 import type { TtsEnv } from '../tts';
 import { pcmChunk } from './audioFixtures';
@@ -16,12 +17,41 @@ export const TWO_CHUNKS: VoiceStep[] = [
   { afterMs: 100, chunk: pcmChunk(300) },
 ];
 
+/** A meter that keeps what it is given. `onRecord` runs inside record(), like a real subscriber. */
+export interface RecordingMeter extends Meter {
+  records: CallRecord[];
+  onRecord: ((call: CallRecord) => void) | null;
+}
+
+export function createRecordingMeter(): RecordingMeter {
+  const meter: RecordingMeter = {
+    records: [],
+    onRecord: null,
+    record(call) {
+      meter.records.push(call);
+      meter.onRecord?.(call);
+    },
+    privacy: () => {},
+    snapshot: () => EMPTY_METER,
+    privacyLog: () => [],
+    subscribe: () => () => {},
+    reset: () => { meter.records = []; },
+  };
+  return meter;
+}
+
+type SpeakerDeps = Parameters<typeof createSpeakerWith>[0];
+
 export interface SpeakerHarness {
   clock: FakeClock;
   voice: FakeVoiceAi;
   ctx: FakeAudioContext;
   synth: FakeSynth;
   speaker: Speaker;
+  /** What the speaker recorded for the Hybrid meter. */
+  meter: RecordingMeter;
+  /** What the session clock says (seconds since the interview started). */
+  sessionT: number;
   /** Every state change, in order. */
   states: SpeakerState[];
   online: boolean;
@@ -29,8 +59,11 @@ export interface SpeakerHarness {
   contextsCreated: number;
   /** speak() with the result captured, so a test can check that it has (not) resolved yet. */
   say(text: string, opts?: SpeakOpts): { result: () => SpokenInfo | null };
-  /** A second speaker on the same clock and cloud voice, with parts of the environment replaced. */
-  another(overrides: Partial<TtsEnv>): Speaker;
+  /**
+   * A second speaker on the same clock, cloud voice and meter, with parts of the environment (and
+   * of its deps) replaced.
+   */
+  another(overrides: Partial<TtsEnv>, deps?: Partial<SpeakerDeps>): Speaker;
 }
 
 export function createSpeakerHarness(): SpeakerHarness {
@@ -42,6 +75,8 @@ export function createSpeakerHarness(): SpeakerHarness {
 
   const h: SpeakerHarness = {
     clock, voice, ctx, synth,
+    meter: createRecordingMeter(),
+    sessionT: 0,
     states: [],
     online: true,
     contextsCreated: 0,
@@ -51,7 +86,10 @@ export function createSpeakerHarness(): SpeakerHarness {
       void h.speaker.speak(text, opts).then((value) => { info = value; });
       return { result: () => info };
     },
-    another: (overrides) => createSpeakerWith({ ai: voice.ai, online: () => h.online }, { ...timers, ...overrides }),
+    another: (overrides, deps = {}) => createSpeakerWith(
+      { ai: voice.ai, online: () => h.online, meter: h.meter, sessionClock: () => h.sessionT, ...deps },
+      { ...timers, ...overrides },
+    ),
   };
   h.speaker = h.another({
     audioContext: () => { h.contextsCreated += 1; return ctx; },

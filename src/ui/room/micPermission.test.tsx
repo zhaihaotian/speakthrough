@@ -2,7 +2,7 @@
 import { act, cleanup, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixture } from './fixtures';
-import type { MicPermission } from './format';
+import type { MicPermission } from './micText';
 import { browserPermissions, watchMicPermission } from './micPermission';
 import type { PermissionsLike } from './micPermission';
 import { fakePermissions, renderRoom } from './testkit';

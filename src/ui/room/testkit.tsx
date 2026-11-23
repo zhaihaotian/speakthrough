@@ -6,7 +6,7 @@ import type { RenderResult } from '@testing-library/react';
 import { vi } from 'vitest';
 import type { Mock } from 'vitest';
 import type { SessionActions, SessionView } from '@/contracts';
-import type { MicPermission } from './format';
+import type { MicPermission } from './micText';
 import type { PermissionsLike } from './micPermission';
 import { RoomView } from './RoomView';
 

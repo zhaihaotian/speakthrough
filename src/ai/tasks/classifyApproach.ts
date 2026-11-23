@@ -12,6 +12,8 @@ import type { TaskSpec } from './types';
 type In = TaskIO['classifyApproach']['in'];
 
 const NONE = 'none';
+/** How many more keyword words another approach of the same tier needs to overrule the model. */
+const CLEAR_MARGIN = 3;
 const VERDICTS = ['match', 'wrong', 'unclear'] as const;
 
 const SYSTEM = `You match what a candidate said in a coding interview to a list of known approaches for the problem. The text comes from speech recognition.
@@ -92,7 +94,15 @@ export const classifyApproach: TaskSpec<'classifyApproach'> = {
     const id = looseText(out.id);
     const verdict = looseText(out.verdict).toLowerCase();
     const matched = input.approaches.find((a) => a.id.toLowerCase() === id.toLowerCase());
-    if (matched) return { id: matched.id, quality: matched.tier };
+    if (matched) {
+      // Two approaches of the same tier are easy for a small model to swap ("a hash set and two
+      // pointers" read as the last-seen map). When the candidate's own words clearly name the
+      // other one, those words win; the quality is the same either way.
+      const said = flat(input.utterance);
+      const own = score(said, matched.keywords);
+      const named = input.approaches.find((a) => a.id !== matched.id && a.tier === matched.tier && score(said, a.keywords) >= own + CLEAR_MARGIN);
+      return named ? { id: named.id, quality: named.tier } : { id: matched.id, quality: matched.tier };
+    }
     if (id && id.toLowerCase() !== NONE && id.toLowerCase() !== 'null') throw new BadOutputError(`unknown approach id "${id}"`);
     return { id: null, quality: verdict === 'wrong' ? 'wrong' : 'unclear' };
   },

@@ -45,7 +45,7 @@ describe('ReportScreen: confirm', () => {
     expect(box.textContent).toContain('Your self-assessment, as you said it');
     expect(box.textContent).toContain('The length of the interview (11:00)');
     const checks = within(box.querySelector('.rp-sentchecks') as HTMLElement).getAllByRole('listitem');
-    expect(checks.map((li) => li.querySelector('span:not(.box)')?.textContent)).toEqual([
+    expect(checks.map((li) => li.querySelector('.rp-sentrow > span')?.textContent)).toEqual([
       'Clarified the problem', 'Approach agreed', 'Time & space complexity', 'Edge cases covered',
       'Traced or tested by hand', 'Passes hidden tests', 'Follow-up discussed',
     ]);
@@ -213,7 +213,7 @@ describe('ReportScreen: generating', () => {
 
     act(() => { vi.advanceTimersByTime(30_000); });
     expect(status.textContent).toContain('Trying another cloud model (3 of 3)…');
-    expect(status.textContent).toContain('This is taking longer than usual. If the cloud model does not answer, you can retry or use the on-device report instead.');
+    expect(status.textContent).toContain('This is taking longer than usual. You can keep waiting, or use the on-device report instead.');
 
     act(() => session.set(viewFor({ state: 'generating', payload: PAYLOAD_A, note: null })));
     expect(status.textContent).not.toContain('Trying another cloud model');

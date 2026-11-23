@@ -106,6 +106,13 @@ export interface SessionCore {
   refreshMic(): void;
   /** Marks "the interviewer is working out a reply"; call the returned function when done. */
   thinking(): () => void;
+  /**
+   * Marks "the interviewer is waiting for a slow answer" (the cloud review). It shows as thinking
+   * only while the interviewer is not waiting for the candidate: once it has asked them something
+   * (the policy's `pending`), the pill listens until they have replied. Call the returned function
+   * when the answer is in.
+   */
+  waiting(): () => void;
   /** Copies the meter and the privacy log into the view. */
   syncMeter(): void;
   /** The cloud voice was given interviewer lines: one row in the privacy log, the first time. */
@@ -166,6 +173,7 @@ export function createCore(args: {
   const controller = new AbortController();
   const flags: MicFlags = { zh: false, speaking: false, userMuted: false };
   let thinkingCount = 0;
+  let waitCount = 0;
   let lineSeq = 0;
   let lastAt = 0;
   let cloudModeLogged = false;
@@ -183,9 +191,21 @@ export function createCore(args: {
     return Math.max(0, Math.floor((timers.now() - memory.startMs) / 1000));
   }
 
+  // A question the candidate has not answered yet gives them the floor: then the pill must not
+  // say that the interviewer is busy, even while the cloud review is still on its way.
+  function waitingShows(): boolean {
+    if (waitCount === 0) return false;
+    try {
+      return policy.view().pending === null;
+    } catch {
+      return true;
+    }
+  }
+
   function refreshMic(): void {
     if (!alive()) return;
-    const mic = micView({ status: store.get().status, speech: deps.speech.state, flags, thinking: thinkingCount > 0 });
+    const thinking = thinkingCount > 0 || waitingShows();
+    const mic = micView({ status: store.get().status, speech: deps.speech.state, flags, thinking });
     store.patch({ mic, speechLocal: deps.speech.local });
   }
 
@@ -202,7 +222,8 @@ export function createCore(args: {
   function syncMeter(): void {
     if (!alive()) return;
     const meter = deps.meter.snapshot();
-    // A recorded voice call is proof that lines went to the cloud voice, played or only prefetched.
+    // The Speaker records one 'speak' call per line it played with the cloud voice: proof that
+    // the interviewer's lines went to it, even for a line this session did not see played.
     if (meter.voice > 0) noteCloudVoice();
     store.patch({ meter, privacyLog: deps.meter.privacyLog() });
   }
@@ -345,6 +366,17 @@ export function createCore(args: {
         if (ended) return;
         ended = true;
         thinkingCount -= 1;
+        refreshMic();
+      };
+    },
+    waiting() {
+      let ended = false;
+      waitCount += 1;
+      refreshMic();
+      return () => {
+        if (ended) return;
+        ended = true;
+        waitCount -= 1;
         refreshMic();
       };
     },

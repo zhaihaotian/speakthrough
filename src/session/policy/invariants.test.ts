@@ -189,6 +189,10 @@ function checkSession(steps: Step[], init: PolicyInit, label: string): void {
   let lastJudge: JudgeSummary | null = null;
   let lastJudgedVersion = 0;
   let pendingSince = 0;
+  // The engine's own clock (event times never run backwards) and the last submission: when its
+  // "I'm done" was heard, whether its result came back, and whether the code changed after it.
+  let clock = 0;
+  const submission = { heard: Number.NEGATIVE_INFINITY, at: Number.NEGATIVE_INFINITY, result: false, edited: false };
   const count: Partial<Record<InterviewerMove, number>> = {};
   const covered = new Set<CheckItem>();
 
@@ -322,6 +326,16 @@ function checkSession(steps: Step[], init: PolicyInit, label: string): void {
       must(judgeOutSince === null || event.at - judgeOutSince >= 90, 'a second judge while one is running');
       judgeOutSince = event.at;
       lastJudge = null;
+    }
+    // One "I'm done" is one submission: another in the same breath, with no edit since, runs
+    // nothing. (After a result that never came, it does: that is the retry.)
+    if (Number.isFinite(event.at)) clock = Math.max(clock, event.at);
+    const heardNow = event.kind === 'utterance' && Number.isFinite(event.heardAt) ? Math.min(event.heardAt, clock) : clock;
+    if (event.kind === 'judged' && awaited && event.result !== null) submission.result = true;
+    if (event.kind === 'codeChanged' && clock > submission.at + 3) submission.edited = true;
+    if (d.effects.includes('judge')) {
+      must(!submission.result || submission.edited || heardNow - submission.heard >= 4, 'the same submission judged twice');
+      Object.assign(submission, { heard: heardNow, at: clock, result: false, edited: false });
     }
     const judgedNow: JudgeSummary | null = lastJudge;
     if (d.effects.includes('review')) {

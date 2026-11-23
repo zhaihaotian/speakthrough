@@ -83,12 +83,32 @@ async function startBuilt() {
   };
 }
 
+// Pyodide reports an interpreter that died under the code (here: on purpose, by deep recursion)
+// with these console lines. They are expected only while that case runs.
+const PYODIDE_FATAL = /Pyodide has suffered a fatal error|The cause of the fatal error was|Maximum call stack size exceeded/;
+const expected = { fatal: false, seen: 0 };
+
 function watch(page, problems) {
   page.on('pageerror', (err) => problems.push(`page error: ${err.message}`));
   page.on('console', (message) => {
-    if (message.type() === 'error') problems.push(`console error: ${message.text()} (${message.location().url})`);
+    if (message.type() !== 'error') return;
+    if (expected.fatal && PYODIDE_FATAL.test(message.text())) {
+      expected.seen += 1;
+      return;
+    }
+    problems.push(`console error: ${message.text()} (${message.location().url})`);
   });
 }
+
+const DEEP_LRU = [
+  'from functools import lru_cache',
+  'def length_of_longest_substring(s):',
+  '    @lru_cache(None)',
+  '    def depth(k):',
+  '        return 0 if k == 0 else 1 + depth(k - 1)',
+  '    return depth(5000) if s == "zzzz" else 4',
+].join('\n');
+const READS_INPUT = 'def length_of_longest_substring(s):\n    return len(input())\n';
 
 async function open(context, url, problems) {
   const page = await context.newPage();
@@ -148,6 +168,27 @@ async function exercise(mode, url) {
 
     const validated = await call('validate');
     check(validated.value.ok === true, 'the bank problem validates');
+
+    const reads = await call('runSource', READS_INPUT, []);
+    console.log(`  input(): ${reads.ms} ms; ${JSON.stringify(reads.value.cases[0]?.error?.split('\n')[0])}`);
+    check(!reads.value.timedOut && String(reads.value.cases[0]?.error).startsWith('EOFError'), 'input() ends at once with an EOFError');
+
+    // Recursion through @lru_cache overflows the browser stack long before Python's own limit and
+    // takes the interpreter down: the case must say why, and the spare must carry on at once.
+    expected.seen = 0;
+    expected.fatal = true;
+    const deep = await call('runSource', DEEP_LRU, ['"x"']);
+    const deepErrors = deep.value.cases.map((item) => item.error?.split('.')[0] ?? null);
+    console.log(`  deep @lru_cache recursion: Run returned after ${deep.ms} ms; errors ${JSON.stringify(deepErrors)}; status ${await call('status')}`);
+    check(String(deep.value.cases[1]?.error).startsWith('RecursionError: the recursion is too deep for Python in the browser'),
+      `a stack overflow is explained as too deep recursion (got ${JSON.stringify(deep.value.cases[1]?.error)})`);
+    check(deep.value.cases[0]?.output === '4' && deep.value.cases[2]?.output === '4', 'the cases before and after the crash gave their answers');
+    check(deep.ms < 1000, `the spare took over after the crash without a reload (${deep.ms} ms)`);
+    check(await call('status') === 'ready', 'the runner is ready after the crash');
+    check(await call('waitForSpare', 'ready', 30000) >= 0, 'a spare is ready again after the crash');
+    // Console messages from the worker arrive on their own schedule; by now they are in.
+    expected.fatal = false;
+    console.log(`  (Pyodide's fatal-error console lines during that case: ${expected.seen})`);
 
     await context.setOffline(true);
     const offline = await call('run', 'full', ['"offline"']);
@@ -220,7 +261,7 @@ async function exercise(mode, url) {
     console.log(`  first load offline: status ${await blocked.call('status')}; lastError: ${reason}`);
     check(failed !== null, 'preload rejects when Python cannot be downloaded');
     check(await blocked.call('status') === 'error', 'status is error when Python cannot be downloaded');
-    check(typeof reason === 'string' && reason.includes('This device is offline'), 'lastError says that the device is offline');
+    check(typeof reason === 'string' && reason.startsWith('Python could not load while this device is offline. Connect to the internet'), 'lastError says first that the device is offline and what to do');
     check(await workerCount(blocked.page, 0), `no worker is left behind after a failed load (found ${blocked.page.workers().length})`);
     await fresh.setOffline(false);
     const retried = await blocked.call('preload');

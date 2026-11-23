@@ -1,9 +1,10 @@
 // Real Pyodide, real runaway code. A timeout is wall-clock time by nature, so these tests use
 // short limits, and each has its own runner so they can wait side by side instead of in a row.
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import problemJson from '@/content/problems/longest-substring-without-repeating.json';
-import type { CodeRunner, Problem, RunnerStatus } from '@/contracts';
+import type { Problem, RunnerStatus } from '@/contracts';
+import type { RunnerClient } from './client';
 import { CODE_BRUTE, CODE_FULL, CODE_HANGS_ALWAYS, CODE_HANGS_ON_ABBA } from './fixtures/solutions';
 import { createNodeRunner } from './node';
 
@@ -15,8 +16,8 @@ const abbaIndex = tests.findIndex((test) => JSON.stringify(test.args) === '["abb
 const CASE_MS = 1200;
 const LARGE_MS = 2500;
 
-async function withRunner(body: (runner: CodeRunner) => Promise<void>): Promise<void> {
-  const runner = createNodeRunner({ limits: { caseTimeoutMs: CASE_MS, largeTimeoutMs: LARGE_MS } });
+async function withRunner(body: (runner: RunnerClient) => Promise<void>, spare = false): Promise<void> {
+  const runner = createNodeRunner({ limits: { caseTimeoutMs: CASE_MS, largeTimeoutMs: LARGE_MS }, spare });
   try {
     await body(runner);
   } finally {
@@ -82,6 +83,47 @@ describe.concurrent('node runner when code does not come back', () => {
     const after = await runner.run(CODE_FULL, problem, []);
     expect(after.cases.every((item) => item.ok)).toBe(true);
   }));
+
+  it('says the recursion is too deep when recursion through @lru_cache takes the interpreter down, and carries on', () => withRunner(async (runner) => {
+    // Far deeper than the few hundred levels the browser's stack allows through C code, so the
+    // interpreter dies here as it would in Chrome (node.ts gives the thread a browser-sized stack).
+    const deep = [
+      'from functools import lru_cache',
+      'def length_of_longest_substring(s):',
+      '    @lru_cache(None)',
+      '    def depth(k):',
+      '        return 0 if k == 0 else 1 + depth(k - 1)',
+      '    return depth(5000) if s == "zzzz" else 4',
+    ].join('\n');
+    const result = await runner.run(deep, problem, ['"x"']);
+    expect(result.fatal).toBeNull();
+    expect(result.timedOut).toBe(false);
+    expect(result.cases[0]).toMatchObject({ output: '4', error: null });
+    expect(result.cases[1]).toMatchObject({ output: null, ok: false });
+    expect(result.cases[1]?.error).toMatch(/^RecursionError: the recursion is too deep for Python in the browser/);
+    // The case after the crash ran on a fresh interpreter.
+    expect(result.cases[2]).toMatchObject({ output: '4', error: null });
+    expect(runner.status).toBe('ready');
+    const after = await runner.judge(CODE_FULL, problem);
+    expect(after).toMatchObject({ passed: 13, allPassed: true });
+  }));
+
+  it('with a spare worker, puts it in place of a killed one without loading Python again', () => withRunner(async (runner) => {
+    await runner.preload();
+    await vi.waitFor(() => expect(runner.spare).toBe('ready'), { timeout: 20_000, interval: 50 });
+    const statuses: RunnerStatus[] = [];
+    runner.onStatus((status) => statuses.push(status));
+
+    const result = await runner.run(CODE_HANGS_ON_ABBA, problem, ['"abba"', '"xyz"']);
+    expect(result.cases.map((item) => item.error)).toEqual([null, null, 'Timed out after 1.2 s', null]);
+    expect(result.cases[3]?.output).toBe('3');
+    // The case after the kill ran on the old spare, which had Python already: the spare slot is
+    // empty again, its successor still loading (a load takes far longer than the cases that were left).
+    expect(runner.spare).toBe('loading');
+    expect(statuses).toEqual(['running', 'ready']);
+    await vi.waitFor(() => expect(runner.spare).toBe('ready'), { timeout: 20_000, interval: 50 });
+    expect((await runner.run(CODE_FULL, problem, [])).cases.map((item) => item.ok)).toEqual([true, true]);
+  }, true));
 
   it('can be disposed while Python is busy and used again', () => withRunner(async (runner) => {
     await runner.preload();

@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { PRIVATE_TASKS } from '@/contracts';
 import type { CodeReview, TaskIO } from '@/contracts';
-import { closingLine, goAheadLine, openingLine, selfAssessLine, wrapUpLine } from './lines';
+import { ackFollowUpLine, closingLine, goAheadLine, openingLine, selfAssessLine, wrapUpLine } from './lines';
 import { createPolicy } from './policy';
 import { endingLines, startLines } from './prefetch';
 import { defer } from './testkit/fakes';
@@ -147,7 +147,7 @@ describe('wave 2: fetching the voice ahead', () => {
     h.policy.on('judged', { effects: ['review'] });
     h.actions.done();
     await h.settle();
-    expect(h.speaker.prefetched.slice(1)).toEqual([[selfAssessLine('finished'), wrapUpLine(), closingLine()]]);
+    expect(h.speaker.prefetched.slice(1)).toEqual([[ackFollowUpLine(), selfAssessLine('finished'), wrapUpLine(), closingLine()]]);
 
     // The wrap-up begins: everything it needs is already on its way.
     h.policy.on('utterance', { move: 'selfAssess', say: selfAssessLine('finished') }, { once: true });
@@ -224,6 +224,37 @@ describe('wave 2: the cloud review', () => {
     await h.settle();
     expect(h.view().mic).toBe('listening');
     expect(h.policy.events.at(-1)).toMatchObject({ kind: 'reviewed', version: 1, review: { optimal: true } });
+  });
+
+  it('a question from the interviewer while the review runs hands the floor back: "listening" until it is answered', async () => {
+    const h = setup();
+    await h.start();
+    h.policy.on('doneButton', { effects: ['judge'] });
+    // "All pass → cloud review; ask only the missing part of the complexity" (the policy's step 5).
+    h.policy.on('judged', { move: 'askComplexity', say: "Good. What's the time and space complexity?", effects: ['review'] });
+    const pending = defer<CodeReview>();
+    h.ai.on('reviewCode', () => pending.promise);
+    const asked = h.policy.dispatch.bind(h.policy);
+    h.policy.dispatch = (event) => {
+      const decided = asked(event);
+      // As the real policy does: it now waits for the answer, then for the review.
+      if (event.kind === 'judged') h.policy.state = { ...h.policy.state, pending: 'complexity' };
+      if (event.kind === 'utterance') h.policy.state = { ...h.policy.state, pending: null };
+      return decided;
+    };
+
+    h.actions.done();
+    await h.settle();
+    expect(h.interviewerLines()).toEqual(["Good. What's the time and space complexity?"]);
+    // The candidate has been asked something: the pill must not say the interviewer is busy.
+    expect(h.view().mic).toBe('listening');
+
+    // Answered: now the interviewer really is waiting for the review.
+    await h.hear('It is linear time and constant space.');
+    expect(h.view().mic).toBe('thinking');
+    pending.resolve({ time: 'O(n)', space: 'O(k)', optimal: true, approachId: 'window', quality: [], praise: 'Nice.' });
+    await h.settle();
+    expect(h.view().mic).toBe('listening');
   });
 
   it('a review that never comes back is given up on: the policy hears "none" and the interview goes on', async () => {

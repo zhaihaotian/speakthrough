@@ -186,7 +186,11 @@ export interface SessionDeps {
   routing: () => RoutingPolicy;
   online: () => boolean;
   onDevice: OnDeviceState;
-  /** Called once when the report (cloud or local) is ready, and again if a deferred report completes. */
+  /**
+   * Saves the session. Called when the interview ends (with the on-device report, so closing the
+   * tab at the consent dialog loses nothing) and again whenever a better report replaces it.
+   * Must be idempotent by record id.
+   */
   persist: (record: SessionRecord) => Promise<void>;
   /** Injectable clock in ms (default performance.now) and timers, so tests can drive time. */
   now?: () => number;

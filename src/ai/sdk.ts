@@ -46,13 +46,18 @@ export function normalizeSdkError(err: unknown): ModelError {
   if (err instanceof ModelError) return err;
   // SDK boundary: AIError and DOMException are read by shape, so no SDK class is needed at run time.
   const e = (typeof err === 'object' && err !== null ? err : {}) as {
-    name?: unknown; code?: unknown; message?: unknown; customErrorData?: { status?: unknown } | null;
+    name?: unknown; code?: unknown; message?: unknown; customErrorData?: { status?: unknown; errorDetails?: unknown } | null;
   };
   const message = typeof e.message === 'string' && e.message ? e.message : String(err);
   const name = typeof e.name === 'string' ? e.name : '';
   const code = typeof e.code === 'string' ? e.code : '';
   const status = e.customErrorData?.status;
-  if (typeof status === 'number') return new ModelError('http', message, status);
+  if (typeof status === 'number') {
+    // The quota that ran out is named in the details ("…PerDayPerProjectPerModel-FreeTier"), not
+    // always in the message. Only that fact is carried over; the details hold no request content.
+    const daily = status === 429 && /per_?day/i.test(safeJson(e.customErrorData?.errorDetails));
+    return new ModelError('http', daily && !/per[\s_-]?day|daily/i.test(message) ? `${message} (per day quota)` : message, status);
+  }
   if (name === 'TimeoutError' || (name === 'AbortError' && /time(?:d)?\s*out|timeout/i.test(message))) return new ModelError('timeout', message);
   if (name === 'AbortError') return new ModelError('aborted', message);
   if (code === 'response-error' || code === 'parse-failed') return new ModelError('blocked', message);
@@ -60,6 +65,14 @@ export function normalizeSdkError(err: unknown): ModelError {
   if (code === 'fetch-error' || (code === 'error' && /fetch/i.test(message)) || name === 'TypeError') return new ModelError('network', message);
   if (typeof DOMException !== 'undefined' && err instanceof DOMException) return new ModelError('device', message);
   return new ModelError('unknown', message);
+}
+
+function safeJson(value: unknown): string {
+  try {
+    return JSON.stringify(value) ?? '';
+  } catch {
+    return '';
+  }
 }
 
 function base64ToBuffer(base64: string): ArrayBuffer {

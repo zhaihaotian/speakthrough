@@ -11,6 +11,7 @@ const ReportScreen = lazy(() => import('@/ui/report').then((m) => ({ default: m.
 const HistoryScreen = lazy(() => import('@/ui/history').then((m) => ({ default: m.HistoryScreen })));
 const RoomDemo = lazy(() => import('@/ui/room/RoomDemo').then((m) => ({ default: m.RoomDemo })));
 const ReportDemo = lazy(() => import('@/ui/report/ReportDemo').then((m) => ({ default: m.ReportDemo })));
+const SetupDemo = lazy(() => import('@/ui/setup/SetupDemo').then((m) => ({ default: m.SetupDemo })));
 const Evals = lazy(() => import('@/app/Evals').then((m) => ({ default: m.Evals })));
 
 type Screen = 'setup' | 'interview' | 'history';
@@ -57,6 +58,7 @@ export function App() {
   let body;
   if (params.get('demo') === 'room') body = <RoomDemo />;
   else if (params.get('demo') === 'report') body = <ReportDemo />;
+  else if (params.get('demo') === 'setup') body = <SetupDemo />;
   else if (params.has('evals')) body = <Evals />;
   else if (screen === 'interview' && session) {
     body = <Interview session={session} onLeave={() => leave('setup')} onHistory={() => leave('history')} />;

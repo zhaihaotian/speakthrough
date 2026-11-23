@@ -116,8 +116,9 @@ export function createCodeWork(core: SessionCore, ports: Ports): CodeWork {
     const routing = deps.routing();
     // One pass over the chain plus the AI layer's one quick retry, and a margin.
     const capMs = routing.cloudTimeoutMs * (Math.max(1, routing.cloudModelChain.length) + 1) + REVIEW_SLACK_MS;
-    // The interviewer is waiting for this before it says anything: the pill shows it.
-    const done = core.thinking();
+    // The interviewer is waiting for this before it moves on: the pill shows it, unless the
+    // candidate has been asked something and the floor is theirs.
+    const done = core.waiting();
     // The privacy log and the transcript say what is known to have happened, so they are written
     // when the call settles: an answer from the cloud proves the code left this device; no answer
     // means it may or may not have.

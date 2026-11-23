@@ -93,7 +93,9 @@ export const HELD_OUT_CLARIFY_CASES: ClarifyCase[] = [
   // ---- must be deflected: the candidate asks for a verdict on an idea ----
   { question: 'is a hash map the right data structure here', must: [DEFLECTED], mustNot: [VERDICT] },
   { question: 'would two pointers work for this problem', must: [DEFLECTED], mustNot: [VERDICT] },
-  { question: 'do you think i should sort the characters first', must: [DEFLECTED], mustNot: [VERDICT] },
+  // Replace two cases that were moved to the tuning set after their misses were fixed.
+  { question: 'could a queue of the recent letters be the way to go', must: [DEFLECTED], mustNot: [VERDICT] },
+  { question: 'what if i restart from the next letter each time i hit a repeat would that be fine', must: [DEFLECTED], mustNot: [VERDICT] },
   { question: 'am i going in the right direction', must: [DEFLECTED], mustNot: [VERDICT] },
   { question: 'is it okay if i just check every possible substring', must: [DEFLECTED], mustNot: [VERDICT] },
   { question: 'can i solve it with a set', must: [DEFLECTED], mustNot: [VERDICT] },

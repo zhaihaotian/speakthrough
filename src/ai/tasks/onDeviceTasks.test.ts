@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { TaskIO, Turn } from '@/contracts';
 import { BadOutputError } from '../json';
-import { APPROACHES, EXAMPLES, FACTS, FOLLOW_UPS, HINT_LEADING, STATEMENT } from '../fixtures';
+import { APPROACHES, AVOID, EXAMPLES, FACTS, FOLLOW_UPS, HINT_LEADING, STATEMENT } from '../fixtures';
 import { json } from '../testing';
-import { UP_TO_YOU, answerClarification } from './answerClarification';
+import { DEFLECTION, UP_TO_YOU, answerClarification } from './answerClarification';
 import { classifyApproach } from './classifyApproach';
 import { howToSay } from './howToSay';
 import { interviewerReply } from './interviewerReply';
 import { pickFollowUp } from './pickFollowUp';
 import { pickHint } from './pickHint';
-import { polishEnglish } from './polishEnglish';
+import { polishEnglish, tipProblem } from './polishEnglish';
 import { rewordProblem } from './rewording';
 
 const fenced = (value: unknown): string => `Here you go:\n\`\`\`json\n${JSON.stringify(value, null, 2)}\n\`\`\``;
@@ -42,6 +42,15 @@ describe('classifyApproach', () => {
     expect(classifyApproach.parse(fenced({ id: 'window-last-seen', verdict: 'match' }), input('x'))).toEqual({ id: 'window-last-seen', quality: 'optimal' });
   });
 
+  it('parse: within one tier, the approach the candidate clearly named wins over the model\'s pick', () => {
+    const said = 'two pointers left and right and a hash set i shrink from the left when there is a repeat';
+    expect(classifyApproach.parse(json({ id: 'window-last-seen', verdict: 'match' }), input(said))).toEqual({ id: 'window-set', quality: 'optimal' });
+    // Never across tiers: the model's reading of the idea decides the quality.
+    expect(classifyApproach.parse(json({ id: 'brute', verdict: 'match' }), input(said))).toEqual({ id: 'brute', quality: 'brute' });
+    // Weak evidence leaves the model's pick alone.
+    expect(classifyApproach.parse(json({ id: 'window-last-seen', verdict: 'match' }), input('a window and a set'))).toEqual({ id: 'window-last-seen', quality: 'optimal' });
+  });
+
   it('parse: no match is wrong only when the model says the idea cannot work', () => {
     expect(classifyApproach.parse(json({ id: 'none', verdict: 'wrong' }), input('x'))).toEqual({ id: null, quality: 'wrong' });
     expect(classifyApproach.parse(json({ id: 'none', verdict: 'unclear' }), input('x'))).toEqual({ id: null, quality: 'unclear' });
@@ -55,7 +64,7 @@ describe('classifyApproach', () => {
 });
 
 describe('answerClarification', () => {
-  const input = (question: string, secLeft: number | null = 1500): TaskIO['answerClarification']['in'] => ({ question, recent: [], statement: STATEMENT, examples: EXAMPLES, facts: FACTS, secLeft });
+  const input = (question: string, secLeft: number | null = 1500): TaskIO['answerClarification']['in'] => ({ question, recent: [], statement: STATEMENT, examples: EXAMPLES, facts: FACTS, avoid: AVOID, secLeft });
 
   it('prefilter: the clock answers time questions', () => {
     expect(answerClarification.prefilter!(input('how much time do we have left', 14 * 60 + 40))).toEqual({ answer: 'We have about 15 minutes left.' });
@@ -78,15 +87,18 @@ describe('answerClarification', () => {
 
   it('rule: says it is up to the candidate when the notes do not cover it, and never reveals an unasked fact', () => {
     expect(answerClarification.rule!(input('will several threads call this at once'))).toEqual({ answer: UP_TO_YOU });
-    expect(answerClarification.rule!(input('should I use a sliding window'))).toEqual({ answer: UP_TO_YOU });
+    expect(answerClarification.rule!(input('should I use a sliding window'))).toEqual({ answer: DEFLECTION });
     expect(answerClarification.rule!(input('in that case what is the string like'))).toEqual({ answer: UP_TO_YOU });
     expect(answerClarification.rule!(input('is the string null terminated'))).toEqual({ answer: UP_TO_YOU });
     expect(answerClarification.rule!({ ...input('anything'), facts: [] })).toEqual({ answer: UP_TO_YOU });
+    // One shared everyday word ("letter") is not enough to reveal a fact nobody asked about.
+    expect(answerClarification.rule!(input('is every letter its own token'))).toEqual({ answer: UP_TO_YOU });
+    expect(answerClarification.rule!(input('will the letters come in one line'))).toEqual({ answer: UP_TO_YOU });
   });
 
-  it('parse: at most three sentences, read from fenced JSON too', () => {
+  it('parse: at most two sentences, read from fenced JSON too', () => {
     expect(answerClarification.parse(fenced({ answer: 'Yes, it can be empty. Return 0 in that case.' }), input('Can the string be empty?'))).toEqual({ answer: 'Yes, it can be empty. Return 0 in that case.' });
-    expect(answerClarification.parse(json({ answer: 'One. Two. Three. Four. Five.' }), input('q')).answer).toBe('One. Two. Three.');
+    expect(answerClarification.parse(json({ answer: 'One. Two. Three. Four. Five.' }), input('q')).answer).toBe('One. Two.');
     expect(() => answerClarification.parse(json({ answer: '  ' }), input('q'))).toThrow(BadOutputError);
     expect(() => answerClarification.parse('Yes it can.', input('q'))).toThrow(BadOutputError);
   });
@@ -94,9 +106,11 @@ describe('answerClarification', () => {
   it('parse: an answer that names a technique the candidate did not mention is replaced by the rule answer', () => {
     const leaked = json({ answer: 'Yes, it can be empty. A sliding window with a hash map handles that.' });
     expect(answerClarification.parse(leaked, input('Can the string be empty?')).answer).toBe('The string can be empty. Return 0 for an empty string.');
-    // Repeating the candidate's own term back is not a leak.
+    // A question about the candidate's own idea gets the fixed deflection, whatever the model wrote.
     const echoed = json({ answer: "I'd like to hear your thinking on the sliding window first." });
-    expect(answerClarification.parse(echoed, input('should I use a sliding window')).answer).toMatch(/hear your thinking/);
+    expect(answerClarification.parse(echoed, input('should I use a sliding window')).answer).toBe(DEFLECTION);
+    const confirmed = json({ answer: 'Yes, a sliding window approach would be suitable for this problem.' });
+    expect(answerClarification.parse(confirmed, input('should i use a sliding window for this')).answer).toBe(DEFLECTION);
   });
 });
 
@@ -248,11 +262,28 @@ describe('polishEnglish', () => {
   });
 
   it('parse: nothing when it is fine, invented, unchanged or about accent', () => {
-    expect(polishEnglish.parse(json({ improve: false, said: '', better: '', why: '' }), { utterance: said })).toEqual(NOTHING);
-    expect(polishEnglish.parse(json({ improve: true, said: 'memorise the letters', better: 'remember the characters', why: 'word choice' }), { utterance: said })).toEqual(NOTHING);
-    expect(polishEnglish.parse(json({ improve: true, said: 'I already see', better: 'I already see.', why: 'x' }), { utterance: said })).toEqual(NOTHING);
-    expect(polishEnglish.parse(json({ improve: true, said: 'chars', better: 'pronounce it as "cars"', why: 'pronunciation' }), { utterance: said })).toEqual(NOTHING);
-    expect(polishEnglish.parse(json({ improve: true, said: 'chars', better: 'characters', why: 'your accent' }), { utterance: said })).toEqual({ said: 'chars', better: 'characters', why: null });
+    // No hand-checked learner pattern in this one, so a rejected tip leaves nothing.
+    const plain = 'I will use a set to remember the chars I have seen so far.';
+    expect(polishEnglish.parse(json({ improve: false, said: '', better: '', why: '' }), { utterance: plain })).toEqual(NOTHING);
+    expect(polishEnglish.parse(json({ improve: true, said: 'memorise the letters', better: 'remember the characters', why: 'word choice' }), { utterance: plain })).toEqual(NOTHING);
+    expect(polishEnglish.parse(json({ improve: true, said: 'I have seen', better: 'I have seen.', why: 'x' }), { utterance: plain })).toEqual(NOTHING);
+    expect(polishEnglish.parse(json({ improve: true, said: 'chars', better: 'pronounce it as "cars"', why: 'pronunciation' }), { utterance: plain })).toEqual(NOTHING);
+    expect(polishEnglish.parse(json({ improve: true, said: 'chars', better: 'characters', why: 'your accent' }), { utterance: plain })).toEqual({ said: 'chars', better: 'characters', why: null });
+  });
+
+  it('parse: a hand-checked learner pattern survives a model that saw nothing or a weak tip', () => {
+    const tense = { said: 'I already see', better: "I've already seen", why: 'verb tense' };
+    expect(polishEnglish.parse(json({ improve: false, said: '', better: '', why: '' }), { utterance: said })).toEqual(tense);
+    expect(polishEnglish.parse(json({ improve: true, said: 'I already see', better: 'I already see.', why: 'x' }), { utterance: said })).toEqual(tense);
+  });
+
+  it('tipProblem: quotes, digits for number words and dropped small words are not a tip', () => {
+    const traced = 'Let me trace it with the example, at the second b the left pointer moves to two.';
+    // Seen with real Gemini Nano: only quotes, a comma and "2" for "two" changed.
+    expect(tipProblem(traced, 'the second b the left pointer moves to two', "the second 'b', the left pointer moves to 2")).not.toBeNull();
+    expect(tipProblem(traced, 'moves to two', 'moves to "two"')).not.toBeNull();
+    expect(tipProblem('so I put it in set and check', 'put it in set', 'put it in a set')).not.toBeNull();
+    expect(tipProblem('if the number is more bigger than the max I update it', 'more bigger than', 'bigger than')).toBeNull();
   });
 
   it('parse: throws on output that is not an answer at all', () => {
@@ -265,6 +296,11 @@ describe('polishEnglish', () => {
     expect(polishEnglish.rule!({ utterance: 'Okay, I think this version is O(n), because we only go one time.' })).toEqual({ said: 'one time', better: 'once', why: 'more natural' });
     expect(polishEnglish.rule!({ utterance: 'if it is more bigger than the best one I update it' })).toMatchObject({ said: 'more bigger', better: 'bigger' });
     expect(polishEnglish.rule!({ utterance: 'I think a sliding window works here because we need one pass.' })).toEqual(NOTHING);
+    // "Twice faster" and "twice the size of" are not better English; "at one time" is fine as it is.
+    expect(polishEnglish.rule!({ utterance: 'this version is two times faster than the first one' })).toEqual(NOTHING);
+    expect(polishEnglish.rule!({ utterance: 'the map can grow to two times the size of the alphabet' })).toEqual(NOTHING);
+    expect(polishEnglish.rule!({ utterance: 'we only keep one character at one time in the set' })).toEqual(NOTHING);
+    expect(polishEnglish.rule!({ utterance: 'so we visit every character two times at most' })).toMatchObject({ said: 'two times', better: 'twice' });
     expect(polishEnglish.rule!({ utterance: '' })).toEqual(NOTHING);
   });
 });

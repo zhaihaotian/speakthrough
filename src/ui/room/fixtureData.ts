@@ -162,7 +162,7 @@ export function withIds(seeds: LineSeed[]): TranscriptLine[] {
   return seeds.map((seed, i) => ({ ...seed, id: `line-${i + 1}` }));
 }
 
-export function tip(clock: string, said: string, better: string, why: string | null = null): Omit<CoachTip, 'id'> {
+export function tip(clock: string, said: string | null, better: string, why: string | null = null): Omit<CoachTip, 'id'> {
   return { t: at(clock), kind: 'tip', said, zh: null, better, alts: [], why, source: 'on_device' };
 }
 

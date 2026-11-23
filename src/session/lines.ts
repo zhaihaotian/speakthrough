@@ -94,6 +94,11 @@ export function noMoreHintsLine(): string {
 
 // ---- After "I'm done" ----
 
+/** "I'm done" pressed before anything was written: nothing to run yet. */
+export function noCodeYetLine(): string {
+  return "I don't see any code yet. Take your time.";
+}
+
 /** System line for the transcript. True in every mode: hidden tests always run in the browser. */
 export function doneNote(): string {
   return "I'm done · hidden tests ran silently in your browser";

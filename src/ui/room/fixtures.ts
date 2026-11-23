@@ -4,7 +4,7 @@
 
 import { EMPTY_METER } from '@/contracts';
 import type { CoachTip, SessionView, TranscriptLine } from '@/contracts';
-import type { MicPermission } from './format';
+import type { MicPermission } from './micText';
 import {
   CODE_BRUTE, CODE_BUGGY, CODE_FULL, CODE_PARTIAL, FIXTURE_NOTES, FIXTURE_PROBLEM, PRIVACY_JUDGE, PRIVACY_REVIEW,
   PRIVACY_RUN, PRIVACY_SPEECH, RUN_EXAMPLES, RUN_FAILING, at, check, howto, ivw, judgeAbba, meterOf, sys, tip,
@@ -149,7 +149,8 @@ const B_WRAP: LineSeed[] = [
 const TIP_A = tip('03:20', 'remember the place of every char', 'store the last index of each character', 'more precise');
 const HOWTO_A = howto('05:10', '左边界只能往右移，不能往回跳', 'The left edge only moves forward. It never jumps back.', ['Left never moves backwards.']);
 const TIP_B1 = tip('03:40', 'remember the chars I already see', "keep track of the characters I've already seen", 'tense');
-const TIP_B2 = tip('11:00', '(a long silence)', 'Let me think about this for a moment.');
+// After a long silence: nothing was said, so the tip has no "You said", only a phrase to try.
+const TIP_B2 = tip('11:00', null, 'Let me think about this for a moment.');
 const TIP_B3 = tip('15:30', 'because we only go one time', 'because we scan the string once');
 const HINT_TEXT = "Think about it this way: when you see a character that's already in your window, what has to happen to the window?";
 

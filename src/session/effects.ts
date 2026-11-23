@@ -1,10 +1,11 @@
 // Carrying out a policy decision: the checklist, the tag on the candidate's line, the system
 // note, the interviewer's line (optionally reworded on-device) and the effects the policy asked for.
 
-import type { AiSource, Checklist, Decision, PolicyEvent, TranscriptLine, UtteranceCategory } from '@/contracts';
-import { DEFLECTION, addsTechnique, avoidTerms, clarificationFacts, leaksApproach } from './clarify';
+import type { AiSource, Checklist, Decision, PolicyEvent, Problem, TranscriptLine, UtteranceCategory } from '@/contracts';
+import { DEFLECTION, addsTechnique, avoidTerms, clarificationFacts, guardTerms, safeAnswer } from './clarify';
 import type { CodeWork } from './codeWork';
 import type { SessionCore } from './core';
+import { quotesCandidate } from './echo';
 import { endingLines } from './prefetch';
 import { followOn, str } from './types';
 import type { Origin, Ports, Step } from './types';
@@ -77,9 +78,26 @@ function oneLine(text: string): string {
  * string), and code only leaves this device after every hidden test has passed.
  */
 export function quotesProgramError(event: PolicyEvent, text: string): boolean {
-  if (event.kind !== 'judged' || !event.result || typeof event.result.error !== 'string') return false;
+  if (event.kind !== 'judged' || !event.result) return false;
   const said = oneLine(text);
+  // What the candidate's code returned on a hidden test is about their code: device voice only.
+  const got = event.result.shortestFail?.got;
+  if (got && said.includes(`returns ${oneLine(got)}`)) return true;
+  if (typeof event.result.error !== 'string') return false;
   return event.result.error.split('\n').map(oneLine).some((line) => line.length >= 8 && said.includes(line));
+}
+
+/** Everything the interviewer knows in its own words: the problem, its notes, the reference. */
+function interviewerWords(problem: Problem): string {
+  const { hidden } = problem;
+  return [
+    problem.title, problem.statement, problem.spoken, problem.entry, problem.starterCode,
+    ...problem.examples.flatMap((e) => [e.input, e.output, e.explain ?? '']),
+    ...hidden.constraints.map((c) => c.fact), ...hidden.edgeCases.map((e) => e.label),
+    ...hidden.approaches.flatMap((a) => [a.name, a.summary, a.nudge ?? '']),
+    ...Object.values(hidden.hints), ...hidden.followUps.map((f) => f.ask),
+    hidden.referenceSolution,
+  ].join('\n');
 }
 
 export function createEffects(core: SessionCore, deps: EffectsDeps): Effects {
@@ -87,8 +105,22 @@ export function createEffects(core: SessionCore, deps: EffectsDeps): Effects {
   const { voice, code, ports } = deps;
   const facts = clarificationFacts(problem);
   const avoid = avoidTerms(problem);
-  /** Interviewer lines the cloud voice must never be given (see quotesProgramError). */
+  /** What no interviewer line may name unless its prewritten version does. */
+  const guarded = guardTerms(problem);
+  /** Interviewer lines the cloud voice must never be given (see quotesProgramError, quotesThem). */
   const localVoiceOnly = new Set<string>();
+  const ownWords = interviewerWords(problem);
+
+  /**
+   * True when a model-written line quotes what the candidate said or wrote. Outside cloud mode
+   * such a line is read by the device voice: their words and code do not go to the cloud voice.
+   */
+  function quotesThem(text: string, canonical: string): boolean {
+    if (core.deps.cloudMode === true) return false;
+    const view = store.get();
+    const said = view.lines.filter((l) => l.who === 'you').map((l) => l.text);
+    return quotesCandidate(text, { said, code: view.code, known: `${canonical}\n${ownWords}` });
+  }
 
   function record({ decision, event, origin, before }: Step): void {
     const checklist: Checklist = { ...memory.checklist, ...policy.view().checklist };
@@ -166,7 +198,7 @@ export function createEffects(core: SessionCore, deps: EffectsDeps): Effects {
       const text = str(result.value?.text);
       if (!acceptableRewording(text, canonical)) return bank;
       // "Keep its meaning and add no hint": a rewording that names a technique the line did not.
-      if (addsTechnique(text, canonical, avoid)) return bank;
+      if (addsTechnique(text, canonical, guarded)) return bank;
       // A rule that hands the prewritten line back did not write anything: it is still a bank line.
       if (result.source === 'rule' && text === canonical.trim()) return bank;
       return { text, source: result.source, latencyMs: result.latencyMs };
@@ -186,7 +218,8 @@ export function createEffects(core: SessionCore, deps: EffectsDeps): Effects {
     if (decision.move === 'hint') {
       store.update((view) => ({ ...view, hints: { ...view.hints, lastText: worded.text } }));
     }
-    const localOnly = quotesProgramError(event, worded.text);
+    const localOnly = quotesProgramError(event, worded.text)
+      || (worded.source !== 'bank' && quotesThem(worded.text, canonical));
     if (localOnly) localVoiceOnly.add(line.id);
     await voice.speak(worded.text, { localOnly });
   }
@@ -222,10 +255,12 @@ export function createEffects(core: SessionCore, deps: EffectsDeps): Effects {
       });
       const text = str(result?.value?.answer);
       if (result && text !== '') {
-        // The AI layer deflects "should I use …" questions itself. This is the same check again on
-        // the way out: an answer that names the approach is never shown or spoken.
-        if (leaksApproach(text, avoid)) worded = { text: DEFLECTION, source: 'bank', latencyMs: null };
-        // The interviewer never says "wrong", whoever wrote the sentence: the safe line instead.
+        // The AI layer deflects "should I use …" questions itself. This is the same rule again on
+        // the way out: an answer that names a technique, or gives a verdict on the candidate's
+        // idea, is never shown or spoken. And the interviewer never says "wrong", whoever wrote
+        // the sentence: then the safe line is used instead.
+        const leaks = safeAnswer(question, text, problem, guarded) === null;
+        if (leaks) worded = { text: DEFLECTION, source: 'bank', latencyMs: null };
         else if (!/\bwrong\b/i.test(text)) worded = { text, source: result.source, latencyMs: result.latencyMs };
       }
     } finally {
@@ -233,8 +268,10 @@ export function createEffects(core: SessionCore, deps: EffectsDeps): Effects {
     }
     await voice.waitForQuiet(origin.quietMs);
     if (!core.live()) return;
-    core.addLine({ who: 'interviewer', text: worded.text, source: worded.source, latencyMs: worded.latencyMs });
-    await voice.speak(worded.text);
+    const line = core.addLine({ who: 'interviewer', text: worded.text, source: worded.source, latencyMs: worded.latencyMs });
+    const localOnly = worded.source !== 'bank' && quotesThem(worded.text, '');
+    if (localOnly) localVoiceOnly.add(line.id);
+    await voice.speak(worded.text, { localOnly });
   }
 
   function sessionSummary(): string {

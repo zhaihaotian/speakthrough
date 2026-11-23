@@ -74,17 +74,19 @@ describe('speaker under abuse', () => {
     expect(h.synth.spoken).toHaveLength(0);
   });
 
-  it('a rate that is not a number, zero or negative still plays', async () => {
+  it('a rate that is not a number, zero or negative still plays, at normal or half speed', async () => {
     const h = createSpeakerHarness();
-    h.say('A.', { rate: Number.NaN });
-    await h.clock.advanceAsync(400);
-    expect(h.ctx.sources.at(-1)?.playbackRate.value).toBe(1);
-    h.say('B.', { rate: 0 });
-    await h.clock.advanceAsync(400);
-    expect(h.ctx.sources.at(-1)?.playbackRate.value).toBe(0.5);
-    h.say('C.', { rate: -3 });
-    await h.clock.advanceAsync(400);
-    expect(h.ctx.sources.at(-1)?.playbackRate.value).toBe(0.5);
+    const seconds = (from: number): number =>
+      h.ctx.sources.slice(from).reduce((sum, s) => sum + (s.buffer?.duration ?? 0), 0);
+    const cases: [number, number][] = [[Number.NaN, 0.5], [0, 1], [-3, 1]];
+    for (const [rate, expected] of cases) {
+      const from = h.ctx.sources.length;
+      const line = h.say(`Rate ${rate}.`, { rate });
+      await h.clock.advanceAsync(3000);
+      expect(line.result()).toEqual({ voice: 'cloud', interrupted: false });
+      expect(seconds(from)).toBeCloseTo(expected, 3);
+      expect(h.ctx.sources.slice(from).every((s) => s.playbackRate.value === 1)).toBe(true);
+    }
   });
 
   it('a very long line does not stall the browser voice and can be stopped', async () => {
@@ -190,6 +192,17 @@ describe('speech input under abuse', () => {
     expect(heard.states).toEqual([]);
     expect(FakeRecognition.instances).toHaveLength(0);
     expect(clock.timerCount).toBe(0);
+  });
+
+  it('phrases that are missing or not text are ignored; the good ones still bias recognition', async () => {
+    vi.stubGlobal('SpeechRecognitionPhrase', class { constructor(public phrase: string, public boost: number) {} });
+    const speech = createSpeechInputWith(clock);
+    // A generated or pasted problem may come without speechPhrases, or with junk in them.
+    expect(() => { speech.setPhrases(undefined as unknown as string[]); }).not.toThrow();
+    expect(() => { speech.setPhrases('hash map' as unknown as string[]); }).not.toThrow();
+    expect(() => { speech.setPhrases([42, null, ' hash   map ', { phrase: 'x' }, 'two pointers'] as unknown as string[]); }).not.toThrow();
+    const rec = await startListening(speech);
+    expect(rec.phrases.map((p) => p.phrase)).toEqual(['hash map', 'two pointers']);
   });
 
   it('a thousand phrases are cut down before they reach the recogniser', async () => {

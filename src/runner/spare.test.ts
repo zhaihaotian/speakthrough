@@ -214,6 +214,31 @@ describe('spare worker', () => {
     expect(rig.runner.spare).toBe('ready');
   });
 
+  it('takes two kills in one job with no reload and never keeps more than one spare', async () => {
+    const rig = spareRig(scripted({ runCase: () => 'hang' }));
+    await ready(rig);
+    const job = rig.runner.run('code', TINY_PROBLEM, ['"q"']);
+    await settle();
+    rig.clock.advance(CASE);
+    // The promoted spare gets the code and the next case; its successor loads meanwhile.
+    await settle();
+    expect(rig.workers[1]?.ops).toEqual(['init', 'prepare', 'runCase']);
+    expect(rig.runner.spare).toBe('ready');
+    rig.clock.advance(CASE);
+    const result = await job;
+    await settle();
+
+    expect(result.cases.map((item) => item.error)).toEqual([
+      'Timed out after 4 s', 'Timed out after 4 s', 'Not run: two cases did not finish, so the rest were skipped.',
+    ]);
+    // Two killed, one active (the second spare, promoted), one new spare: never a third live one.
+    expect(rig.workers.map((worker) => worker.terminated)).toEqual([true, true, false, false]);
+    expect(rig.workers[2]?.ops).toEqual(['init']);
+    expect(rig.runner.spare).toBe('ready');
+    expect(rig.statuses).toEqual(['idle', 'loading', 'ready', 'running', 'ready']);
+    expect(rig.clock.pending()).toBe(0);
+  });
+
   it('replaces a worker whose interpreter died on a case with the spare', async () => {
     const rig = spareRig(scripted({
       runCase: (payload) => (payload.input === '"ab"' ? { error: 'RuntimeError: memory access out of bounds', crashed: true } : undefined),

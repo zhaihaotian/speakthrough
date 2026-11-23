@@ -232,12 +232,16 @@ describe('queue and status', () => {
     ]);
   });
 
-  it('adds that the device is offline to the reason when it knows', async () => {
+  it('leads with what to do when it knows the device is offline, and keeps the technical reason last', async () => {
     const rig = createRig(scripted({ init: () => ({ error: 'Failed to fetch dynamically imported module', crashed: true }) }), undefined, { online: () => false });
-    await expect(rig.runner.preload()).rejects.toThrow('Python could not load');
+    await expect(rig.runner.preload()).rejects.toThrow('Python could not load while this device is offline.');
     expect(rig.runner.lastError).toBe(
-      'Python could not load: Failed to fetch dynamically imported module. This device is offline: connect to the internet, then try again.',
+      'Python could not load while this device is offline. Connect to the internet, then try again. '
+      + '(Python could not load: Failed to fetch dynamically imported module)',
     );
+    // A browser that cannot fetch the worker script gives no text at all.
+    const silent = createRig(scripted({ init: () => 'die' }), undefined, { online: () => false });
+    await expect(silent.runner.preload()).rejects.toThrow('Connect to the internet, then try again. (The Python worker failed to start: worker exploded)');
   });
 
   it('stops notifying after unsubscribe', async () => {

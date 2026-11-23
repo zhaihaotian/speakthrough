@@ -19,6 +19,14 @@ function useBackendUser(backend: AuthBackend): [BackendUser | null, () => void] 
 }
 
 /**
+ * The backend appends the SDK code ("… (auth/popup-blocked)") so callers can tell cases apart. It
+ * is matched on, never shown: the sentence before it already says what happened.
+ */
+function withoutCode(reason: string): string {
+  return reason.replace(/\s*\((?:auth|firebase)\/[\w-]+\)\s*$/i, '').trim();
+}
+
+/**
  * Why Google sign-in did not happen, in the user's words; null when they simply closed the window.
  * Matched on the message text so this file needs no Firebase import.
  */
@@ -31,8 +39,18 @@ export function signInProblem(reason: string): string | null {
     return 'Sign-in needs a connection, and the network did not answer. You can keep practicing as a guest and try again later.';
   }
   // The backend words its own failures as a sentence about sign-in; anything else gets a lead-in.
-  const said = /sign-in/i.test(reason) ? reason : `Sign-in did not finish: ${reason}`;
+  const plain = withoutCode(reason) || 'something went wrong';
+  const said = /sign-in/i.test(plain) ? plain : `Sign-in did not finish: ${plain}`;
   return `${said}. You can keep practicing as a guest and try again later.`;
+}
+
+/** Why sign-out did not happen, in the user's words. Same matching as signInProblem. */
+export function signOutProblem(reason: string): string {
+  if (/network/i.test(reason)) {
+    return 'Sign-out needs a connection, and the network did not answer. Try again when you are back online.';
+  }
+  const plain = withoutCode(reason) || 'something went wrong';
+  return /sign-out/i.test(plain) ? `${plain}. Try again.` : `Sign-out did not finish (${plain}). Try again.`;
 }
 
 const SYNC_NOTE = 'Syncs your scores and session details such as the problem title and date. Transcripts and code are not synced.';
@@ -67,7 +85,7 @@ function Account({ backend }: { backend: AuthBackend }) {
       )}
       {signInError && !signedIn && <Notice tone="error">{signInError}</Notice>}
       {signOut.error && signedIn && (
-        <Notice tone="error">Sign-out did not finish ({signOut.error}). Try again.</Notice>
+        <Notice tone="error">{signOutProblem(signOut.error)}</Notice>
       )}
     </div>
   );

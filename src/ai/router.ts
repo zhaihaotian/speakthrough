@@ -6,7 +6,7 @@ import { CLOUD_ONLY_TASKS, DEFAULT_ROUTING, PRIVATE_TASKS } from '@/contracts';
 import type { RoutingPolicy, RunOpts, TaskName } from '@/contracts';
 
 /** Tasks the user is not waiting on turn by turn: they get the strong models and a long timeout. */
-const STRONG_TASKS: readonly TaskName[] = ['finalReport', 'generateProblem'];
+export const STRONG_TASKS: readonly TaskName[] = ['finalReport', 'generateProblem'];
 
 export interface RouteFacts {
   online: boolean;

@@ -43,6 +43,18 @@ describe('mergeHistory', () => {
     expect(entry!.average).toBeCloseTo(2.4);
   });
 
+  it('keeps the real title of an own problem saved here, though its synced copy only says "Your own problem"', () => {
+    // Synced summaries of pasted or generated problems never carry the title (wave 2 addendum).
+    const own = { ...RECORD_A, id: 'own-1', problemId: 'pasted-1', problemTitle: 'Merge Meeting Rooms' };
+    const synced = { ...summaryFor(CLOUD_REPORT_A), id: 'own-1', problemId: 'pasted-1', problemTitle: 'Your own problem' };
+    const otherDevice = { ...synced, id: 'own-2', startedAt: synced.startedAt - 1000 };
+    const entries = mergeHistory([own], [synced, otherDevice]);
+    expect(entries.map((e) => [e.id, e.problemTitle])).toEqual([
+      ['own-1', 'Merge Meeting Rooms'],
+      ['own-2', 'Your own problem'],
+    ]);
+  });
+
   it('marks records that were never synced', () => {
     const [entry] = mergeHistory([RECORD_A_LOCAL], []);
     expect(entry).toMatchObject({ id: 'session-a-local', synced: false, source: 'local' });

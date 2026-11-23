@@ -3,7 +3,7 @@
 // are short and staged: only lines that almost every interview hears, asked for when they are near.
 
 import type { Problem } from '@/contracts';
-import { closingLine, goAheadLine, openingLine, selfAssessLine, wrapUpLine } from './lines';
+import { ackFollowUpLine, closingLine, goAheadLine, openingLine, selfAssessLine, wrapUpLine } from './lines';
 
 /** At the Start click: the opening (always spoken, word for word) and the usual go-ahead. */
 export function startLines(problem: Pick<Problem, 'spoken'>, totalSec: number | null): string[] {
@@ -11,10 +11,11 @@ export function startLines(problem: Pick<Problem, 'spoken'>, totalSec: number | 
 }
 
 /**
- * Once the end is in sight (every hidden test passed, or the wrap-up has begun): the ending.
- * `wrapping`: the self-assessment question has already been asked.
+ * Once the end is in sight (every hidden test passed, or the wrap-up has begun): the ending, and
+ * before it the acknowledgement that closes every follow-up. `wrapping`: the self-assessment
+ * question has already been asked.
  */
 export function endingLines(wrapping: boolean): string[] {
   const rest = [wrapUpLine(), closingLine()];
-  return wrapping ? rest : [selfAssessLine('finished'), ...rest];
+  return wrapping ? rest : [ackFollowUpLine(), selfAssessLine('finished'), ...rest];
 }

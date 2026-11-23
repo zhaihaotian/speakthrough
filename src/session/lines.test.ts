@@ -46,6 +46,7 @@ describe('canonical wording (docs/walkthrough.html and the brief)', () => {
     [lines.closingLine(), 'Thanks for your time. Your report is next.'],
     [lines.doneNote(), "I'm done · hidden tests ran silently in your browser"],
     [lines.askOtherCasesLine(), "Any other cases you'd test?"],
+    [lines.noCodeYetLine(), "I don't see any code yet. Take your time."],
   ])('%s', (actual, expected) => {
     expect(actual).toBe(expected);
   });
@@ -111,7 +112,7 @@ describe('house rules', () => {
     lines.askComplexityLine('both', true), lines.askComplexityLine('time', true), lines.askComplexityLine('space', true),
     lines.challengeComplexityLine('time'), lines.challengeComplexityLine('space'), lines.pushOptimizeLine(),
     lines.pushAgainLine(null), lines.takeYourTimeLine(), lines.askWalkthroughIdeaLine(), lines.checkInLine(),
-    lines.hintOnTrackLine(), lines.noMoreHintsLine(), lines.doneNote(), lines.askWalkthroughCodeLine(),
+    lines.hintOnTrackLine(), lines.noMoreHintsLine(), lines.noCodeYetLine(), lines.doneNote(), lines.askWalkthroughCodeLine(),
     lines.askFailingInputLine('"a"'), lines.pointAtBugLine('"a"', '1'), lines.pointAtBugAgainLine('"a"', '1', '2'),
     lines.pointAtBugAgainLine('"a"', '1', null), lines.stillFailingLine('"a"'), lines.someInputFailsLine(false),
     lines.someInputFailsLine(true), lines.doesNotRunLine(null), lines.doesNotRunLine('SyntaxError'),

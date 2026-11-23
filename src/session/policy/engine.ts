@@ -4,7 +4,8 @@
 import type { InterviewerMove, Policy, PolicyEvent, PolicyInit } from '@/contracts';
 import { openingLine } from '../lines';
 import { onCodeChanged } from './approach';
-import { onDone, onJudged, onReviewed, onRun } from './pipeline';
+import { onDone } from './done';
+import { onJudged, onReviewed, onRun } from './pipeline';
 import { createState, markActivity, setPending, toView } from './state';
 import type { State } from './state';
 import { onTick, syncClock } from './tick';

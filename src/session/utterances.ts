@@ -58,6 +58,8 @@ export function createPipeline(args: {
     if (!core.live()) return;
     const before = policy.view();
     const decision = policy.dispatch(event);
+    // What the interviewer waits for may have changed, and with it what the pill shows.
+    core.refreshMic();
     await args.effects().carryOut({ event, decision, origin, before });
   }
 

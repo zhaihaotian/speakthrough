@@ -80,6 +80,49 @@ describe('review: the report does not claim more than the session recorded', () 
   });
 });
 
+describe('review: a busy cloud is never a trap', () => {
+  // The AI layer may retry the report for two minutes and more. The session lets the user stop
+  // waiting (declineReport while generating); the screen must offer it, not only after a failure.
+  const mount = (view: SessionView) => {
+    const session = fakeSession(view);
+    const { services } = fakeServices();
+    render(<Provide services={services}><ReportScreen session={session.store} onAgain={() => {}} onHistory={() => {}} /></Provide>);
+    return session;
+  };
+
+  it('offers the on-device report while the cloud is still writing, and says what stopping cannot undo', () => {
+    const session = mount(viewFor({ state: 'generating', payload: PAYLOAD_A, note: 'The cloud model is busy. Trying again (2 of 3)…' }));
+    const stop = screen.getByRole('button', { name: 'Use the on-device report instead' });
+    // Honest: the approved upload may already be on its way.
+    expect(document.body.textContent).toContain('may already have been sent');
+    // The button is not inside the live region that announces progress.
+    expect(screen.getByRole('status').contains(stop)).toBe(false);
+    fireEvent.click(stop);
+    expect(session.actions.declineReport).toHaveBeenCalledTimes(1);
+    expect(session.actions.confirmReport).not.toHaveBeenCalled();
+    expect(session.actions.retryReport).not.toHaveBeenCalled();
+  });
+
+  it('does not offer it before the session has started the upload, nor while wrapping up', () => {
+    const session = mount(viewFor({ state: 'none' }));
+    expect(screen.queryByRole('button', { name: 'Use the on-device report instead' })).toBeNull();
+    act(() => session.set(viewFor({ state: 'generating', payload: PAYLOAD_A })));
+    expect(screen.getByRole('button', { name: 'Use the on-device report instead' })).toBeTruthy();
+    act(() => session.set(viewFor({ state: 'ready', report: LOCAL_REPORT_A })));
+    expect(screen.queryByRole('button', { name: 'Use the on-device report instead' })).toBeNull();
+  });
+});
+
+describe('review: a report with no scores', () => {
+  it('does not call "no scores at all" a pass', () => {
+    const { services } = fakeServices();
+    render(<Provide services={services}><ReportView report={{ ...CLOUD_REPORT_A, scores: [] }} lines={LINES_A} /></Provide>);
+    const overall = screen.getByRole('region', { name: 'Overall' });
+    expect(overall.textContent).not.toMatch(/pass mark/);
+    expect(overall.textContent).toContain('No dimension was scored in this report.');
+  });
+});
+
 describe('review: time links that land on a system note', () => {
   it('marks the line it jumped to as current, whoever the line belongs to', () => {
     const { services } = fakeServices();

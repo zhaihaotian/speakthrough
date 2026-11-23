@@ -49,6 +49,54 @@ describe('prefilter: the certain cases skip the model', () => {
   });
 });
 
+describe('prefilter: the wave-2 misses of real Gemini Nano', () => {
+  it.each([
+    'should i return the substring or only the length',
+    'does the string only have lowercase letters',
+    'can we assume the input is ascii',
+    'okay so are uppercase letters different from lowercase',
+    'one more question is the string guaranteed to be short',
+    'Should I use a sliding window here?',
+  ])('a question without its question mark is a question: %j', (utterance) => {
+    expect(task.prefilter!(input(utterance))?.category).toBe('question');
+  });
+
+  it.each([
+    'Can I start coding now?',
+    'hmm should i use a set here',
+    'what is wrong here',
+    'how long would the brute force take',
+    "I'll use a set. Does that make sense?",
+  ])('leaves %j to the model: a request, self-talk or an idea first', (utterance) => {
+    expect(task.prefilter!(input(utterance))?.category).not.toBe('question');
+  });
+
+  it('a short complexity claim is a complexity, and under a pending question an answer', () => {
+    expect(task.prefilter!(input('so this one runs in o of n log n time i think'))).toMatchObject({ category: 'complexity', time: 'O(n log n)' });
+    expect(task.prefilter!(input('so this one runs in o of n log n time i think', { pending: 'timeComplexity' }))).toMatchObject({ category: 'answer', time: 'O(n log n)' });
+    // While an idea is asked for, a claim alone is not ours to label.
+    expect(task.prefilter!(input('it is o of n', { pending: 'optimize' }))).toBeNull();
+  });
+
+  it('an explicit hint request is "stuck" without a model', () => {
+    expect(task.prefilter!(input('could you give me a small hint'))?.category).toBe('stuck');
+  });
+
+  it('a restated problem is thinking, not an idea to react to, whatever the model says', () => {
+    const restated = 'Okay, so I need the longest stretch of the string where no character shows up twice';
+    expect(task.parse(reply('approach'), input(restated)).category).toBe('thinking');
+    expect(task.parse(reply('approach'), input('so we are given a string and want the longest part with no repeat')).category).toBe('thinking');
+    // An idea said in the same breath still counts.
+    expect(task.parse(reply('approach'), input('so I need the longest part, and I will use a sliding window for it')).category).toBe('approach');
+  });
+
+  it('a self-assessment is the answer to "how do you think it went?"', () => {
+    for (const category of ['thinking', 'unsure', 'approach'] as const) {
+      expect(task.parse(reply(category), input('not bad I think but I forgot to test the empty string', { pending: 'selfAssess', coding: true })).category).toBe('answer');
+    }
+  });
+});
+
 describe('rule: the lines of the two scripted sessions', () => {
   it.each<[string, Partial<In>, UtteranceCategory]>([
     ['Okay, so I need the longest stretch of the string where no character shows up twice…', {}, 'thinking'],

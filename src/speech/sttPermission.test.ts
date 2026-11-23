@@ -36,6 +36,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe('speech input: the permission prompt', () => {
@@ -297,6 +298,53 @@ describe('speech input: the permission prompt', () => {
     rec.fireEnd();
     permission.set('granted');
     expect(speech.state).toBe('starting');
+  });
+
+  it('allowed while start() is still asking about the speech pack: one recogniser, and it is not replaced', async () => {
+    let answer: (status: AvailabilityStatus) => void = () => {};
+    vi.spyOn(FakeRecognition, 'available').mockImplementation(() => new Promise<AvailabilityStatus>((resolve) => { answer = resolve; }));
+    void speech.start();
+    await flushMicrotasks();
+    permission.set('granted');
+    answer('available');
+    await flushMicrotasks();
+    const rec = FakeRecognition.last;
+    expect(FakeRecognition.instances).toHaveLength(1);
+    clock.advance(1000);
+    rec.fireStart();
+    clock.advance(60_000);
+    expect(rec.abortCalls).toBe(0);
+    expect(speech.state).toBe('listening');
+  });
+
+  it('blocked from the address bar while the interviewer speaks: denied at once, and listening comes back after the line once allowed', async () => {
+    permission.state = 'granted';
+    const rec = await startAndWaitForPrompt();
+    rec.fireStart();
+    speech.pause('tts');
+    rec.fireEnd();
+    permission.set('denied');
+    expect(speech.state).toBe('denied');
+    permission.set('granted');
+    expect(speech.state).toBe('paused');
+    expect(FakeRecognition.instances).toHaveLength(1);
+    speech.resume('tts');
+    FakeRecognition.last.fireStart();
+    expect(FakeRecognition.instances).toHaveLength(2);
+    expect(speech.state).toBe('listening');
+  });
+
+  it('an answer that flips back and forth in one go ends in the last state, with one recogniser alive', async () => {
+    const first = await startAndWaitForPrompt();
+    permission.set('granted');
+    permission.set('denied');
+    permission.set('granted');
+    first.fireEnd();
+    clock.advance(5000);
+    expect(FakeRecognition.live).toHaveLength(1);
+    FakeRecognition.last.fireStart();
+    expect(speech.state).toBe('listening');
+    expect(heard.states.at(-1)).toBe('listening');
   });
 
   it('a stop while the browser is still answering the permission query leaves no listener behind', async () => {

@@ -176,6 +176,24 @@ describe('node runner with default limits', () => {
     expect(result.cases[0]?.ok).toBe(true);
   });
 
+  it('ends input() at once with an EOFError: nobody can type into the worker', async () => {
+    const inCall = 'def length_of_longest_substring(s):\n    return len(input())\n';
+    const ran = await runner.run(inCall, problem, []);
+    expect(ran.timedOut).toBe(false);
+    expect(ran.cases.map((item) => item.error?.split('\n')[0])).toEqual(['EOFError: EOF when reading a line', 'EOFError: EOF when reading a line']);
+    const atLoad = await runner.run('name = input()\ndef length_of_longest_substring(s):\n    return 0\n', problem, []);
+    expect(atLoad.timedOut).toBe(false);
+    expect(atLoad.fatal).toMatch(/^EOFError/);
+  });
+
+  it('runs an empty editor as "function not defined", not as a crash', async () => {
+    const ran = await runner.run('', problem, ['""']);
+    expect(ran.fatal).toContain('length_of_longest_substring is not defined');
+    const judged = await runner.judge('   \n', problem);
+    expect(judged).toMatchObject({ passed: 0, total: 13, allPassed: false, tests: [] });
+    expect(judged.fatal).toContain('is not defined');
+  });
+
   it('truncates very long output', async () => {
     const code = 'def length_of_longest_substring(s):\n    print("x" * 50000)\n    return 0\n';
     const result = await runner.run(code, problem, []);

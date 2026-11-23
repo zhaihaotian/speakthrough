@@ -39,7 +39,8 @@ export function summarizeJudge(result: JudgeResult): JudgeSummary {
       ? {
         input: fail.label,
         expected: fail.expected,
-        got: fail.got ?? (fail.error ? 'an error' : 'no result'),
+        got: fail.got ?? (fail.error?.startsWith('Timed out') ? 'nothing (it keeps running)'
+          : fail.error ? 'an error' : 'no result'),
         edgeId: fail.edgeId,
       }
       : null,

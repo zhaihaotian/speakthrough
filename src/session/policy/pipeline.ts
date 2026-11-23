@@ -1,6 +1,7 @@
 // The "I'm done" pipeline (SPEC 4.4). The hidden tests run silently; then the interviewer takes the
 // first step that still applies and skips whatever the checklist already covers, so nothing is
 // asked twice:
+// (What counts as a new "I'm done" is decided in done.ts.)
 //   0. the tests could not be run     → say nothing; the next "I'm done" judges again
 //   1. the code does not load        → ask them to check it
 //   2. not traced or run             → "Can you walk me through it with an example?"
@@ -15,14 +16,14 @@ import type { CodeReview, JudgeSummary } from '@/contracts';
 import { compareBigO } from '@/shared/bigO';
 import {
   askComplexityLine, askFailingInputLine, askOtherCasesLine, askWalkthroughCodeLine, doesNotRunLine,
-  doneNote, followUpOpener, pointAtBugAgainLine, pointAtBugLine, pushNotOptimalAgainLine, pushNotOptimalLine,
-  pushSlowLine, pushStillSlowLine, someInputFailsLine, speakable, stillDoesNotRunLine, stillFailingLine,
+  followUpOpener, pointAtBugAgainLine, pointAtBugLine, pushNotOptimalAgainLine, pushNotOptimalLine, pushSlowLine,
+  pushStillSlowLine, someInputFailsLine, speakable, stillDoesNotRunLine, stillFailingLine,
 } from '../lines';
 import { claimsConfirmed, maybeChallenge } from './approach';
 import { commitApproach, recordEdges, recordHiddenTests, recordVerify, uncoveredEdges } from './checks';
 import {
-  DIMS, JUDGE_WAIT_SEC, PUSH_AFTER_DONE_MAX, REVIEW_WAIT_SEC, STALL_AFTER_REPLY_SEC, STALL_SEC,
-  findApproach, heardAfter, markActivity, owe, quietFor, setPending, timeAllows,
+  DIMS, JUDGE_WAIT_SEC, PUSH_AFTER_DONE_MAX, REVIEW_WAIT_SEC, STALL_AFTER_REPLY_SEC, STALL_SEC, findApproach,
+  heardAfter, markActivity, owe, quietFor, setPending, timeAllows,
 } from './state';
 import type { State } from './state';
 import { ask, effect, isFresh, say, spoke } from './turn';
@@ -31,41 +32,6 @@ import { followUpOrWrap } from './wrap';
 
 /** Why `advance` is running: it only changes how the next line opens. */
 export type Trigger = 'judged' | 'reviewed' | 'answer' | 'timeout' | 'stall';
-
-/** "I'm done", spoken or the button. Returns true when the hidden tests were started. */
-export function onDone(s: State, t: Turn, spoken: boolean): boolean {
-  if (s.phase !== 'discussing' && s.phase !== 'coding' && s.phase !== 'afterDone') return false;
-  const judging = s.judge.waitingSince !== null && t.at - s.judge.waitingSince < JUDGE_WAIT_SEC;
-  if (judging) return false;
-  if (s.phase === 'afterDone' && s.judge.result && s.lastEditAt <= s.judge.judgedAt) {
-    // Same code, already judged. "Yes, I'm done" in reply to the walkthrough request declines it:
-    // go on to what the tests found, as an interviewer does when a candidate will not test further.
-    // Only a reply declines: the tail of the sentence that submitted the code, or a second click,
-    // came before the request could be heard.
-    if (s.pending === 'walkthrough' && heardAfter(t.heard, s.pendingAt)) {
-      setPending(s, null, t.at);
-      advance(s, t, 'answer');
-    }
-    return false;
-  }
-  // A spoken "done" before any code exists is a misheard sentence, not a submission.
-  if (spoken && !s.everEdited) return false;
-
-  markActivity(s, t.at);
-  effect(t, 'judge');
-  t.out.note = doneNote();
-  s.judge.phaseAtDone = s.phase === 'discussing' ? 'discussing' : 'coding';
-  s.phase = 'afterDone';
-  s.gate = null;
-  setPending(s, null, t.at);
-  s.judge.waitingSince = t.at;
-  s.judge.doneAt = t.at;
-  s.judge.result = null;
-  s.judge.sizeAtDone = s.codeSize;
-  // Whatever review was asked for belongs to the code as it was before.
-  s.review = { wantedSince: null, requestedForVersion: 0, settled: false, value: null };
-  return true;
-}
 
 /** The judge is no longer awaited and gave nothing to talk about: back to where they were. */
 function judgeLost(s: State): void {

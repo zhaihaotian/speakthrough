@@ -98,7 +98,7 @@ describe('prompt budgets, every on-device task', () => {
   const worst: { [K in (typeof PRIVATE_TASK_NAMES)[number]]: TaskIO[K]['in'] } = {
     classifyUtterance: { utterance: HUGE, recent, pending: 'followUp', coding: true, edgeCases: manyEdges },
     classifyApproach: { utterance: HUGE, recent, approaches: Array.from({ length: 40 }, (_, i) => ({ ...APPROACHES[0]!, id: `a${i}`, summary: HUGE })) },
-    answerClarification: { question: HUGE, recent, statement: HUGE, examples: Array.from({ length: 50 }, () => HUGE), facts: Array.from({ length: 200 }, (_, i) => `${FACTS[0]} ${i} ${HUGE}`), secLeft: 60 },
+    answerClarification: { question: HUGE, recent, statement: HUGE, examples: Array.from({ length: 50 }, () => HUGE), facts: Array.from({ length: 200 }, (_, i) => ({ fact: `${FACTS[0]!.fact} ${i} ${HUGE}`, keywords: [HUGE] })), avoid: Array.from({ length: 300 }, () => HUGE), secLeft: 60 },
     interviewerReply: { move: 'pushOptimize', canonical: HUGE, recent, strictness: 'collaborative' },
     pickHint: { level: 3, rung: `${HINT_LEADING} ${HUGE}`, recent, code },
     polishEnglish: { utterance: HUGE },
@@ -133,8 +133,11 @@ describe('prompt budgets, every on-device task', () => {
   });
 
   it('answerClarification is given facts, the statement and examples only', () => {
-    const prompt = TASKS.answerClarification.buildPrompt({ question: 'q?', recent: [], statement: STATEMENT, examples: EXAMPLES, facts: FACTS, secLeft: null });
-    for (const fact of FACTS) expect(prompt).toContain(fact);
+    const prompt = TASKS.answerClarification.buildPrompt({ question: 'q?', recent: [], statement: STATEMENT, examples: EXAMPLES, facts: FACTS, avoid: ['sliding window'], secLeft: null });
+    for (const { fact } of FACTS) expect(prompt).toContain(fact);
+    // The bank's keywords feed the rule only; the off-limits terms are named so the model avoids them.
+    expect(prompt).not.toContain('what should i return');
+    expect(prompt).toContain('Off limits: sliding window');
     expect(prompt).not.toMatch(/Time left/);
   });
 });

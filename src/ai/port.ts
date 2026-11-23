@@ -59,6 +59,7 @@ export type ModelErrorKind =
   | 'unavailable'  // no backend to call: no LanguageModel API, no Firebase AI instance
   | 'blocked'      // the response was blocked or empty
   | 'bad_output'   // the model answered, but not with something the task can use
+  | 'busy'         // the on-device model was taken by more urgent work for too long (deviceQueue.ts)
   | 'unknown';
 
 export class ModelError extends Error {
@@ -76,17 +77,6 @@ export class ModelError extends Error {
 export function toModelError(err: unknown): ModelError {
   if (err instanceof ModelError) return err;
   return new ModelError('unknown', err instanceof Error ? err.message : String(err));
-}
-
-/**
- * Should the next cloud model be tried after this failure? Yes for rate limits, server errors,
- * timeouts, dropped connections and unusable output. No for other 4xx answers (the same request
- * would fail the same way on every model), for a cancelled call and when there is no backend.
- */
-export function shouldTryNextModel(err: ModelError): boolean {
-  if (err.kind === 'aborted' || err.kind === 'unavailable') return false;
-  if (err.kind === 'http') return err.status === 429 || (err.status ?? 0) >= 500;
-  return true;
 }
 
 /** Clock and one-shot timer, injectable so tests never sleep. */

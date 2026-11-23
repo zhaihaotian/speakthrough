@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { OnDeviceState, Services } from '@/contracts';
+import { withDeadline } from '@/ui/components/deadline';
 import { errorText } from '@/ui/components/errorText';
 import { useMountedRef, usePolling } from '@/ui/components/hooks';
 
@@ -29,6 +30,13 @@ export interface OnDeviceModel {
 }
 
 type ModelServices = Pick<Services, 'onDevice' | 'onOnDevice' | 'refreshOnDevice' | 'readiness' | 'ai'>;
+
+/**
+ * A probe that has not answered after this long is treated as answered with whatever the app knows
+ * ('not_responding' at start-up), so the row offers Retry and cloud mode instead of spinning. The AI
+ * layer gives up sooner on its own; this only covers a probe that never settles at all.
+ */
+export const MODEL_CHECK_TIMEOUT_MS = 15000;
 
 /** How often to re-probe while a download we did not start (another tab, an earlier visit) is running. */
 const FOREIGN_DOWNLOAD_POLL_MS = 4000;
@@ -67,9 +75,10 @@ export function useOnDeviceModel(services: ModelServices): OnDeviceModel {
   /** Asks the app to look again. What is shown follows the app's state, not this answer. */
   const probe = useCallback(async (): Promise<OnDeviceState> => {
     try {
-      return await services.refreshOnDevice();
+      return await withDeadline(services.refreshOnDevice(), MODEL_CHECK_TIMEOUT_MS, 'The on-device model check');
     } catch {
-      // refreshOnDevice is not meant to reject; if it does, the last known state stays on screen.
+      // refreshOnDevice is not meant to reject or hang; if it does, the last known state stays on
+      // screen, and a late answer still reaches it through onOnDevice.
       return services.onDevice();
     }
   }, [services]);

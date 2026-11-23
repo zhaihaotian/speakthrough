@@ -1,11 +1,10 @@
 // Readiness: what the Setup screen needs to know before an interview starts. Is there an
-// on-device model, can it be downloaded, and does a cloud call get through (App Check + network)?
+// on-device model, can it be downloaded, and could a cloud call be made at all?
 
 import type { AiDeps, OnDeviceState, Readiness } from '@/contracts';
-import { callModel, withDeadline } from './attempt';
-import { realTimers, shouldTryNextModel, toModelError } from './port';
+import { withDeadline } from './attempt';
+import { realTimers } from './port';
 import type { ModelPort, Timers } from './port';
-import { resolveRoute } from './router';
 
 /** Chrome's availability() has been seen to never answer; after this long we say so. */
 export const AVAILABILITY_TIMEOUT_MS = 8000;
@@ -42,21 +41,16 @@ export function createReadinessWith(
     },
 
     async cloud(): Promise<boolean> {
+      // Cheap on purpose: a model request here would spend free-tier quota (some models allow 20
+      // a day) every time Setup opens. The app asks Firebase for an App Check token instead
+      // (Backend.cloudReachable); this answers "could a cloud call even be attempted?".
       if (!deps.online()) return false;
-      // A fixed prompt with no user data; walks the same chain as a real interactive call.
-      const route = resolveRoute('reviewCode', deps.routing(), { online: true, cloudAllowedForPrivate: false });
-      for (const cloudModel of route.cloudModels) {
-        try {
-          await callModel(port, {
-            mode: 'ONLY_IN_CLOUD', system: '', prompt: 'Reply with the single word: ok', schema: null, cloudModel,
-            timeoutMs: route.cloudTimeoutMs,
-          }, timers);
-          return true;
-        } catch (err) {
-          if (!shouldTryNextModel(toModelError(err))) return false;
-        }
+      try {
+        const ai = deps.getAi();
+        return ai !== null && ai !== undefined;
+      } catch {
+        return false;
       }
-      return false;
     },
   };
 }

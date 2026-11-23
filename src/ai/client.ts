@@ -2,17 +2,34 @@
 // the backends in order with a deadline on each, validates what comes back, falls to the task's
 // deterministic rule when no model can answer, and records what really happened.
 
-import { AiUnavailableError } from '@/contracts';
+import { AiAbortedError, AiUnavailableError } from '@/contracts';
 import type { AiClient, AiDeps, AiResult, AiSource, RunOpts, SpeechChunk, TaskIO, TaskName } from '@/contracts';
 import { callModel, withDeadline } from './attempt';
+import { CloudRun, ModelHealth, interactivePolicy, strongPolicy } from './cloudChain';
+import type { AttemptInfo } from './cloudChain';
+import { createDeviceQueue } from './deviceQueue';
+import type { QueuePriority } from './deviceQueue';
 import { CLOUD_TOKEN_CAP, HARD_TOKEN_CAP, fitPrompt } from './packer';
-import { ModelError, realTimers, shouldTryNextModel, toModelError } from './port';
-import type { ModelPort, Timers, TtsChunk } from './port';
-import { resolveRoute } from './router';
+import { ModelError, realTimers, toModelError } from './port';
+import type { GenerateRequest, ModelPort, Timers } from './port';
+import { STRONG_TASKS, resolveRoute } from './router';
 import type { Route } from './router';
 import type { JsonSchema } from './schema';
 import { TASKS } from './tasks';
 import type { TextTaskName } from './tasks';
+import { speakLine } from './voice';
+import type { VoiceStats } from './voice';
+
+/**
+ * RunOpts plus an optional progress callback, told before each cloud try of a run. Not in the
+ * contract (yet): a caller passes an object of this shape where RunOpts is expected.
+ */
+export type AiRunOpts = RunOpts & { onAttempt?: (info: AttemptInfo) => void };
+
+/** Nobody waits on these turn by turn: they take the on-device model only when it is free. */
+const BACKGROUND_TASKS: readonly TaskName[] = ['polishEnglish'];
+/** A phrasing tip that could not start within this long would arrive too late to help. */
+export const BACKGROUND_MAX_WAIT_MS = 10_000;
 
 /** 'not_responding' = Chrome's availability() did not answer in time. */
 type Availability = AvailabilityStatus | 'unsupported' | 'not_responding';
@@ -47,6 +64,10 @@ interface Trace {
   lastError?: ModelError;
 }
 
+function priorityOf(task: TaskName): QueuePriority {
+  return BACKGROUND_TASKS.includes(task) ? 'background' : 'interactive';
+}
+
 function concat(chunks: readonly SpeechChunk[]): ArrayBuffer {
   const total = chunks.reduce((sum, chunk) => sum + chunk.data.byteLength, 0);
   const out = new Uint8Array(total);
@@ -62,6 +83,10 @@ export function createClient(deps: AiDeps, port: ModelPort, timers: Timers = rea
   let cached: { value: Availability; at: number } | null = null;
   let probing: Promise<Availability> | null = null;
   let warming: Promise<void> | null = null;
+  // Gemini Nano answers one prompt at a time; this decides whose turn it is.
+  const queue = createDeviceQueue(timers);
+  // Models out of daily quota (or gone) are skipped for the rest of this page session.
+  const health = new ModelHealth();
 
   function record(task: TaskName, started: number, outcome: { source: AiSource; model?: string; fellBack?: boolean; ok: boolean }, endedAt = timers.now()): number {
     const latencyMs = Math.max(0, Math.round(endedAt - started));
@@ -101,15 +126,24 @@ export function createClient(deps: AiDeps, port: ModelPort, timers: Timers = rea
     return probing;
   }
 
-  async function viaModels(spec: LooseSpec, input: unknown, route: Route, signal: AbortSignal | undefined, trace: Trace): Promise<Outcome | null> {
+  async function viaModels(task: TextTaskName, spec: LooseSpec, input: unknown, route: Route, opts: AiRunOpts, trace: Trace): Promise<Outcome | null> {
+    const { signal } = opts;
     let prompt: string | null = null;
     // Built once, and only if some model is actually going to be called.
     const getPrompt = (): string => (prompt ??= fitPrompt(spec.system, spec.buildPrompt(input), route.cloudOnly ? CLOUD_TOKEN_CAP : HARD_TOKEN_CAP));
+    const policy = STRONG_TASKS.includes(task) ? strongPolicy(route.cloudTimeoutMs) : interactivePolicy(route.cloudTimeoutMs);
+    const cloud = new CloudRun(task, policy, health, timers, trace, opts.onAttempt);
 
-    const call = async (mode: 'ONLY_ON_DEVICE' | 'PREFER_ON_DEVICE' | 'ONLY_IN_CLOUD', cloudModel: string | null, timeoutMs: number): Promise<Outcome> => {
+    /** `onDevice`: the call will run on Gemini Nano, so it waits for its turn. */
+    const call = async (mode: 'ONLY_ON_DEVICE' | 'PREFER_ON_DEVICE' | 'ONLY_IN_CLOUD', cloudModel: string | null, timeoutMs: number, onDevice: boolean): Promise<Outcome> => {
       // The router already keeps a clamped call on the device. This is the second lock on that door.
       if (route.clamped && mode !== 'ONLY_ON_DEVICE') throw new ModelError('unavailable', 'this call is not allowed to use the cloud');
-      const result = await callModel(port, { mode, system: spec.system, prompt: getPrompt(), schema: spec.schema, cloudModel, timeoutMs }, timers, signal);
+      const request: Omit<GenerateRequest, 'signal'> = { mode, system: spec.system, prompt: getPrompt(), schema: spec.schema, cloudModel, timeoutMs };
+      const result = onDevice
+        ? await queue.run((slot) => callModel(port, request, timers, slot), {
+          priority: priorityOf(task), ...(signal ? { signal } : {}), maxWaitMs: BACKGROUND_MAX_WAIT_MS,
+        })
+        : await callModel(port, request, timers, signal);
       let value: unknown;
       try {
         value = spec.parse(result.text, input);
@@ -120,13 +154,15 @@ export function createClient(deps: AiDeps, port: ModelPort, timers: Timers = rea
       return { value, source: result.source, fellBack: result.source === 'cloud' && trace.deviceFailed, ...(model ? { model } : {}) };
     };
 
-    const deviceFailed = (err: unknown): ModelError => {
+    /** An on-device failure. A job dropped from the queue skips the cloud too: it is simply late. */
+    const deviceFailed = (err: unknown): void => {
       const error = toModelError(err);
       trace.lastError = error;
+      if (error.kind === 'busy') throw error;
+      if (error.kind === 'aborted') return;
       trace.deviceFailed = true;
       // Ask Chrome again next time instead of trusting a stale "available".
       cached = null;
-      return error;
     };
 
     const deviceOnly = async (): Promise<Outcome | null> => {
@@ -134,29 +170,15 @@ export function createClient(deps: AiDeps, port: ModelPort, timers: Timers = rea
       // side effect, or wait for one, and neither belongs in the middle of an interview.
       if ((await availability()) !== 'available') return null;
       try {
-        return await call('ONLY_ON_DEVICE', null, route.deviceTimeoutMs);
+        return await call('ONLY_ON_DEVICE', null, route.deviceTimeoutMs, true);
       } catch (err) {
         deviceFailed(err);
         return null;
       }
     };
 
-    const walkCloud = async (from: number): Promise<Outcome | null> => {
-      for (let i = from; i < route.cloudModels.length; i += 1) {
-        if (signal?.aborted) return null;
-        const model = route.cloudModels[i];
-        if (model === undefined) continue;
-        trace.lastCloudModel = model;
-        try {
-          return await call('ONLY_IN_CLOUD', model, route.cloudTimeoutMs);
-        } catch (err) {
-          const error = toModelError(err);
-          trace.lastError = error;
-          if (!shouldTryNextModel(error)) return null;
-        }
-      }
-      return null;
-    };
+    const walkCloud = (from: number): Promise<Outcome | null> =>
+      cloud.walk(route.cloudModels, from, (model, timeoutMs) => call('ONLY_IN_CLOUD', model, timeoutMs, false), signal);
 
     if (route.order === 'cloud-first') {
       const fromCloud = await walkCloud(0);
@@ -171,24 +193,27 @@ export function createClient(deps: AiDeps, port: ModelPort, timers: Timers = rea
     }
 
     let from = 0;
-    const first = route.cloudModels[0];
+    // The hybrid call's cloud leg: the first model this page session has not ruled out.
+    const firstIndex = route.cloudModels.findIndex((model) => cloud.usable(model));
+    const first = firstIndex >= 0 ? route.cloudModels[firstIndex] : undefined;
     const state = route.device === 'prefer' ? await availability() : 'unavailable';
     // The SDK asks Chrome the same question before every hybrid call. If Chrome did not answer
     // us, it will not answer the SDK either, so go straight to the cloud instead of waiting twice.
     if (route.device === 'prefer' && first !== undefined && state !== 'not_responding') {
       // Hybrid inference proper: the SDK picks on-device when the model is ready, else the cloud.
       const onDevice = state === 'available';
+      const timeoutMs = onDevice ? route.deviceTimeoutMs : cloud.begin(first);
+      if (timeoutMs === null) return null;
       try {
-        return await call('PREFER_ON_DEVICE', first, onDevice ? route.deviceTimeoutMs : route.cloudTimeoutMs);
+        return await call('PREFER_ON_DEVICE', first, timeoutMs, onDevice);
       } catch (err) {
         const error = toModelError(err);
         if (error.kind === 'aborted') { trace.lastError = error; return null; }
         // An HTTP status can only come from the cloud leg, whatever we expected.
         if (!onDevice || error.kind === 'http') {
-          trace.lastError = error;
           trace.lastCloudModel = first;
-          if (!shouldTryNextModel(error)) return null;
-          from = 1;
+          if (cloud.failed(first, error) === 'stop') return null;
+          from = firstIndex + 1;
         } else {
           // The SDK does not fall back when an on-device prompt throws or hangs. We do.
           deviceFailed(error);
@@ -198,7 +223,7 @@ export function createClient(deps: AiDeps, port: ModelPort, timers: Timers = rea
     return walkCloud(from);
   }
 
-  async function runText<K extends TextTaskName>(task: K, input: TaskIO[K]['in'], opts: RunOpts = {}): Promise<AiResult<TaskIO[K]['out']>> {
+  async function runText<K extends TextTaskName>(task: K, input: TaskIO[K]['in'], opts: AiRunOpts = {}): Promise<AiResult<TaskIO[K]['out']>> {
     const started = timers.now();
     const spec = TASKS[task] as unknown as LooseSpec | undefined;
     if (!spec) throw new AiUnavailableError(task, `Unknown AI task "${String(task)}".`);
@@ -221,7 +246,7 @@ export function createClient(deps: AiDeps, port: ModelPort, timers: Timers = rea
     let route: Route | null = null;
     try {
       route = resolveRoute(task, deps.routing(), { online: deps.online(), cloudAllowedForPrivate: deps.cloudAllowedForPrivate() }, opts);
-      const outcome = await viaModels(spec, input, route, opts.signal, trace);
+      const outcome = await viaModels(task, spec, input, route, opts, trace);
       if (outcome) return finish(outcome);
     } catch (err) {
       trace.lastError = toModelError(err);
@@ -237,106 +262,20 @@ export function createClient(deps: AiDeps, port: ModelPort, timers: Timers = rea
 
     // Only cloud-only tasks get here: they have no rule to fall back on.
     record(task, started, { source: 'cloud', ok: false, ...(trace.lastCloudModel ? { model: trace.lastCloudModel } : {}) });
-    const reason = opts.signal?.aborted ? 'the call was cancelled'
-      : !deps.online() ? 'this device is offline'
+    // The caller stopped it: not a failure, nothing to fall back on.
+    if (opts.signal?.aborted) throw new AiAbortedError(task);
+    const reason = !deps.online() ? 'this device is offline'
       : route?.clamped ? 'this call is not allowed to use the cloud'
       : trace.lastError ? trace.lastError.message
       : 'no cloud model is configured';
     throw new AiUnavailableError(task, `${task} is unavailable: ${reason}`);
   }
 
-  /**
-   * Cloud voice for one line. Yields audio as it arrives; one telemetry record per line, with the
-   * time to first audio (streamed) or to the last byte (whole).
-   */
-  async function* speak(text: string, rate: number | undefined, opts: RunOpts, measure: 'first-audio' | 'total', stats: { source: AiSource; model?: string; latencyMs: number }): AsyncGenerator<SpeechChunk> {
-    const started = timers.now();
-    let firstAt: number | null = null;
-    let recorded = false;
-    let model: string | undefined;
-    const note = (ok: boolean): void => {
-      if (recorded) return;
-      recorded = true;
-      const endedAt = measure === 'first-audio' && firstAt !== null ? firstAt : timers.now();
-      stats.latencyMs = record('speak', started, { source: stats.source, ok, ...(model ? { model } : {}) }, endedAt);
-    };
-    const unavailable = (reason: string): AiUnavailableError => {
-      note(false);
-      return new AiUnavailableError('speak', `The cloud voice is unavailable: ${reason}`);
-    };
-
-    const line = text.trim();
-    if (!line) throw unavailable('there is nothing to say');
-    const route = resolveRoute('speak', deps.routing(), { online: deps.online(), cloudAllowedForPrivate: false }, opts);
-    model = route.cloudModels[0];
-    stats.model = model;
-    if (model === undefined) throw unavailable(!deps.online() ? 'this device is offline' : route.clamped ? 'this call is device-only' : 'no voice model is configured');
-    if (opts.signal?.aborted) throw unavailable('the call was cancelled');
-
-    const controller = new AbortController();
-    const outer = opts.signal;
-    let interrupt: ((error: ModelError) => void) | null = null;
-    let cancelTimer: () => void = () => {};
-    const onAbort = (): void => {
-      controller.abort();
-      interrupt?.(new ModelError('aborted', 'the call was cancelled'));
-    };
-    outer?.addEventListener('abort', onAbort, { once: true });
-    let iterator: AsyncIterator<TtsChunk> | null = null;
-    try {
-      // A slower replay is asked for in words; the voice model follows the direction before the colon.
-      const prompt = `${rate !== undefined && rate < 0.95 ? 'Say slowly and clearly' : 'Say calmly'}: ${line}`;
-      iterator = port.ttsStream({ text: prompt, model, voice: deps.routing().ttsVoice, timeoutMs: route.cloudTimeoutMs, signal: controller.signal })[Symbol.asyncIterator]();
-      for (;;) {
-        // Cancelled while the listener was busy with the previous chunk.
-        if (outer?.aborted) throw new ModelError('aborted', 'the call was cancelled');
-        const next = iterator.next();
-        // The stream can stall between chunks; the SDK's own timeout only covers its opening.
-        const step = await new Promise<IteratorResult<TtsChunk>>((resolve, reject) => {
-          interrupt = reject;
-          cancelTimer = timers.setTimer(() => {
-            controller.abort();
-            reject(new ModelError('timeout', `no audio within ${route.cloudTimeoutMs} ms`));
-          }, route.cloudTimeoutMs);
-          next.then(resolve, reject);
-        });
-        cancelTimer();
-        interrupt = null;
-        if (step.done) break;
-        if (step.value.data.byteLength === 0) continue;
-        if (firstAt === null) {
-          firstAt = timers.now();
-          stats.source = step.value.source;
-        }
-        yield { data: step.value.data, mimeType: step.value.mimeType };
-      }
-      if (firstAt === null) throw new ModelError('blocked', 'the voice model returned no audio');
-      note(true);
-    } catch (err) {
-      const error = toModelError(err);
-      // Cancelled by the caller after audio had started: the voice worked, so it is not a failed call.
-      if (error.kind === 'aborted' && firstAt !== null) note(true);
-      throw unavailable(error.message);
-    } finally {
-      cancelTimer();
-      interrupt = null;
-      outer?.removeEventListener('abort', onAbort);
-      // Reached without a record when the listener stopped early (the candidate started talking).
-      note(firstAt !== null);
-      // Ends the network stream in that case; harmless once it has finished.
-      controller.abort();
-      try {
-        void Promise.resolve(iterator?.return?.()).catch(() => {});
-      } catch {
-        // A stream that cannot be closed has nothing left for us to release.
-      }
-    }
-  }
-
   async function runSpeak(input: TaskIO['speak']['in'], opts: RunOpts): Promise<AiResult<TaskIO['speak']['out']>> {
-    const stats: { source: AiSource; model?: string; latencyMs: number } = { source: 'cloud', latencyMs: 0 };
+    const stats: VoiceStats = { source: 'cloud', latencyMs: 0 };
     const chunks: SpeechChunk[] = [];
-    for await (const chunk of speak(input.text, input.rate, opts, 'total', stats)) chunks.push(chunk);
+    const recordSpeak = (started: number, outcome: { source: AiSource; model?: string; ok: boolean }, endedAt: number): number => record('speak', started, outcome, endedAt);
+    for await (const chunk of speakLine(deps, port, timers, health, input.text, input.rate, opts, recordSpeak, stats)) chunks.push(chunk);
     return {
       value: { audio: concat(chunks), mimeType: chunks[0]?.mimeType ?? 'audio/wav' },
       source: stats.source, latencyMs: stats.latencyMs, task: 'speak',
@@ -351,7 +290,8 @@ export function createClient(deps: AiDeps, port: ModelPort, timers: Timers = rea
     },
 
     speakStream(text: string, opts?: RunOpts): AsyncIterable<SpeechChunk> {
-      return speak(text, undefined, opts ?? {}, 'first-audio', { source: 'cloud', latencyMs: 0 });
+      // No telemetry here: the Speaker records the lines it actually plays.
+      return speakLine(deps, port, timers, health, text, undefined, opts ?? {}, null, { source: 'cloud', latencyMs: 0 });
     },
 
     warmUp(): Promise<void> {
@@ -363,7 +303,8 @@ export function createClient(deps: AiDeps, port: ModelPort, timers: Timers = rea
           // and succeed right after, so one failure gets one more try. Never the cloud.
           for (let tries = 0; tries < 2; tries += 1) {
             try {
-              await callModel(port, { mode: 'ONLY_ON_DEVICE', system: '', prompt: 'Reply with the single word: ok', schema: null, cloudModel: null, timeoutMs }, timers);
+              const request = { mode: 'ONLY_ON_DEVICE', system: '', prompt: 'Reply with the single word: ok', schema: null, cloudModel: null, timeoutMs } as const;
+              await queue.run((slot) => callModel(port, request, timers, slot), { priority: 'warmUp' });
               return;
             } catch (err) {
               if (toModelError(err).kind === 'timeout') return;

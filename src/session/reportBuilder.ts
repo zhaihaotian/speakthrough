@@ -124,8 +124,8 @@ export function buildCloudNote(facts: Pick<ReportFacts, 'cloud' | 'meter' | 'pro
     sent.push(`${modeCalls} interviewer and coaching ${modeCalls === 1 ? 'call' : 'calls'} with what you said, typed `
       + 'or wrote, because this computer has no on-device model (cloud mode)');
   }
-  // The meter counts every line the cloud voice was given, including lines fetched ahead of time
-  // and then never played. The voice is not a model call about the candidate: it is listed apart.
+  // The voice reads the interviewer's lines, not anything the candidate said: it is not a model
+  // call about the candidate, so it is listed apart from the calls above.
   if (cloud.cloudVoiceLines > 0 || facts.meter.voice > 0) {
     sent.push("the text of the interviewer's lines, to be read aloud by a cloud voice");
   }

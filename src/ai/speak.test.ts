@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import { AiUnavailableError, DEFAULT_ROUTING } from '@/contracts';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AiAbortedError, AiUnavailableError, DEFAULT_ROUTING } from '@/contracts';
 import type { AiClient, SpeechChunk } from '@/contracts';
 import { createClient } from './client';
 import { ModelError } from './port';
@@ -16,11 +16,19 @@ let port: FakePort;
 let timers: ManualTimers;
 let client: AiClient;
 
+let warnings: string[];
+
 beforeEach(() => {
   world = testWorld();
   port = new FakePort();
   timers = new ManualTimers();
   client = createClient(world.deps, port, timers);
+  warnings = [];
+  vi.spyOn(console, 'warn').mockImplementation((...args: unknown[]) => { warnings.push(args.map(String).join(' ')); });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 async function collect(stream: AsyncIterable<SpeechChunk>): Promise<SpeechChunk[]> {
@@ -30,7 +38,7 @@ async function collect(stream: AsyncIterable<SpeechChunk>): Promise<SpeechChunk[
 }
 
 describe('speakStream', () => {
-  it('yields chunks as they arrive and records time to first audio', async () => {
+  it('yields chunks as they arrive, and records nothing (the Speaker records what it plays)', async () => {
     port.tts = async function* () {
       await new Promise<void>((resolve) => { timers.setTimer(resolve, 700); });
       yield chunk(1, 2);
@@ -43,7 +51,7 @@ describe('speakStream', () => {
     expect(chunks).toEqual([{ data: bytes(1, 2), mimeType: PCM }, { data: bytes(3, 4), mimeType: PCM }]);
     expect(port.ttsRequests[0]).toMatchObject({ model: DEFAULT_ROUTING.ttsModel, voice: DEFAULT_ROUTING.ttsVoice, timeoutMs: DEFAULT_ROUTING.cloudTimeoutMs });
     expect(port.ttsRequests[0]?.text).toContain('Sounds good. Go ahead and code it.');
-    expect(world.meter.records).toEqual([{ t: 0, task: 'speak', source: 'cloud', latencyMs: 700, model: DEFAULT_ROUTING.ttsModel, ok: true }]);
+    expect(world.meter.records).toEqual([]);
     expect(timers.pending).toBe(0);
   });
 
@@ -56,7 +64,7 @@ describe('speakStream', () => {
     world.state.online = false;
     await expect(collect(client.speakStream('Hi.'))).rejects.toBeInstanceOf(AiUnavailableError);
     expect(port.ttsRequests).toHaveLength(0);
-    expect(world.meter.records).toEqual([expect.objectContaining({ task: 'speak', ok: false })]);
+    expect(world.meter.records).toEqual([]);
   });
 
   it('throws AiUnavailableError when the voice model fails, before or between chunks', async () => {
@@ -64,12 +72,23 @@ describe('speakStream', () => {
     await expect(collect(client.speakStream('Hi.'))).rejects.toBeInstanceOf(AiUnavailableError);
     port.tts = async function* () { yield chunk(1); throw new ModelError('network', 'connection lost'); };
     await expect(collect(client.speakStream('Hi.'))).rejects.toBeInstanceOf(AiUnavailableError);
-    expect(world.meter.records.map((r) => r.ok)).toEqual([false, false]);
+    expect(world.meter.records).toEqual([]);
+    // One line per failure, with the model and a short reason; never the line itself.
+    expect(warnings).toEqual([`[ai] speak ${DEFAULT_ROUTING.ttsModel} 429 rate limited`, `[ai] speak ${DEFAULT_ROUTING.ttsModel} network could not be reached`]);
+  });
+
+  it('skips a voice model that ran out of daily quota, for the rest of the page session', async () => {
+    port.tts = () => { throw new ModelError('http', 'Generate content requests per day limit exceeded on Free Tier, limit: 20', 429); };
+    await expect(collect(client.speakStream('Hi.'))).rejects.toBeInstanceOf(AiUnavailableError);
+    const error: unknown = await collect(client.speakStream('Hello again.')).catch((err: unknown) => err);
+    expect(error).toBeInstanceOf(AiUnavailableError);
+    expect((error as Error).message).toMatch(/daily limit/);
+    expect(port.ttsRequests).toHaveLength(1);
   });
 
   it('throws when the model returns no audio at all', async () => {
     port.tts = async function* () { /* nothing */ };
-    await expect(collect(client.speakStream('Hi.'))).rejects.toThrow(/no audio/);
+    await expect(collect(client.speakStream('Hi.'))).rejects.toThrow(/empty or blocked/);
   });
 
   it('throws for empty text and for a device-only call', async () => {
@@ -91,7 +110,7 @@ describe('speakStream', () => {
     expect(timers.pending).toBe(0);
   });
 
-  it('stops the request when the listener stops early, and records the call as ok', async () => {
+  it('stops the request when the listener stops early', async () => {
     let request: TtsRequest | undefined;
     let closed = false;
     port.tts = (req) => {
@@ -107,32 +126,44 @@ describe('speakStream', () => {
     await timers.advance(0);
     expect(request?.signal.aborted).toBe(true);
     expect(closed).toBe(true);
-    expect(world.meter.records).toEqual([expect.objectContaining({ task: 'speak', ok: true })]);
+    expect(world.meter.records).toEqual([]);
     expect(timers.pending).toBe(0);
   });
 
-  it('a line cancelled after audio started is not recorded as a failed call', async () => {
+  it('a line cancelled after audio started ends with AiAbortedError, not a failure', async () => {
     port.tts = () => (async function* (): AsyncGenerator<TtsChunk> { yield chunk(1); await NEVER; })();
     const controller = new AbortController();
     const heard: SpeechChunk[] = [];
     const pending = (async () => { for await (const c of client.speakStream('A long line.', { signal: controller.signal })) heard.push(c); })().catch((err: unknown) => err);
     await timers.advance(100);
     controller.abort();
-    expect(await pending).toBeInstanceOf(AiUnavailableError);
+    expect(await pending).toBeInstanceOf(AiAbortedError);
     expect(heard).toHaveLength(1);
-    expect(world.meter.records).toEqual([expect.objectContaining({ task: 'speak', source: 'cloud', ok: true })]);
+    expect(world.meter.records).toEqual([]);
+    expect(warnings).toEqual([]);
     expect(timers.pending).toBe(0);
   });
 
-  it('ends with AiUnavailableError when the caller cancels while waiting for audio', async () => {
-    port.tts = () => (async function* (): AsyncGenerator<TtsChunk> { await NEVER; })();
+  it('ends with AiAbortedError when the caller cancels while waiting for audio, and stops the request', async () => {
+    let request: TtsRequest | undefined;
+    port.tts = (req) => { request = req; return (async function* (): AsyncGenerator<TtsChunk> { await NEVER; })(); };
     const controller = new AbortController();
     const pending = collect(client.speakStream('Hi.', { signal: controller.signal })).catch((err: unknown) => err);
     await timers.advance(50);
     controller.abort();
-    expect(await pending).toBeInstanceOf(AiUnavailableError);
-    expect(world.meter.records).toEqual([expect.objectContaining({ task: 'speak', ok: false })]);
+    expect(await pending).toBeInstanceOf(AiAbortedError);
+    expect(request?.signal.aborted).toBe(true);
+    expect(world.meter.records).toEqual([]);
+    expect(warnings).toEqual([]);
     expect(timers.pending).toBe(0);
+  });
+
+  it('ends with AiAbortedError, without a request, when the signal is already aborted', async () => {
+    port.tts = async function* () { yield chunk(1); };
+    const controller = new AbortController();
+    controller.abort();
+    await expect(collect(client.speakStream('Hi.', { signal: controller.signal }))).rejects.toBeInstanceOf(AiAbortedError);
+    expect(port.ttsRequests).toHaveLength(0);
   });
 });
 
@@ -159,8 +190,9 @@ describe("run('speak')", () => {
     expect(port.ttsRequests[1]?.text).not.toMatch(/slowly/i);
   });
 
-  it('rejects with AiUnavailableError offline', async () => {
+  it('rejects with AiUnavailableError offline, and records the failed call', async () => {
     world.state.online = false;
     await expect(client.run('speak', { text: 'Hi.' })).rejects.toBeInstanceOf(AiUnavailableError);
+    expect(world.meter.records).toEqual([expect.objectContaining({ task: 'speak', ok: false })]);
   });
 });

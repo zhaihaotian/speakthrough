@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { SessionView } from '@/contracts';
-import { errorText, headphonesLine, micStartLine, modelLine, privacyLine } from './format';
-import type { MicPermission } from './format';
+import { errorText, headphonesLine, modelLine, privacyLine } from './format';
+import { micStartLine } from './micText';
+import type { MicPermission } from './micText';
 
 export interface StartOverlayProps {
   view: SessionView;

@@ -2,7 +2,7 @@
 
 The previous owner of this module was cut off by a usage limit before it could report.
 Its changes are in the working tree, uncommitted. See them with read-only git:
-`git status --short -- <your paths>` and `git diff HEAD -- <your paths>` (new files show as untracked).
+Its changes were committed as a checkpoint in `HEAD`; compare with the last commit before wave 2: `git diff 91b839b HEAD -- <your paths>` (read-only git only).
 
 It made 65 tool calls. The last 25, oldest first, show where it stopped:
 

@@ -5,6 +5,7 @@ import type { Timers } from './env';
 import { noop } from './env';
 import { pcmFrames } from './pcm';
 import type { PcmAudio } from './pcm';
+import { createStretcher, needsStretch } from './stretch';
 import type { VoiceJob } from './voiceStore';
 
 // The slice of Web Audio this module uses. A real AudioContext fits; tests pass a fake.
@@ -79,7 +80,13 @@ export function playVoice(
   hooks: CloudPlayHooks,
 ): CloudPlayback {
   const live = new Set<AudioSourceLike>();
+  // A slower (or faster) line is stretched at its own pitch. playbackRate would resample it and
+  // lower the voice by about four semitones at 0.8×.
+  const stretcher = needsStretch(rate) ? createStretcher(rate) : null;
+  const playRate = stretcher ? 1 : rate;
   let nextTime = 0;
+  /** Parts received; with the stretcher, some audio can be received before any is scheduled. */
+  let received = 0;
   let scheduled = 0;
   let streamOver = false;
   let finished = false;
@@ -128,7 +135,7 @@ export function playVoice(
     if (finished) return;
     const remainingMs = Math.max(0, nextTime - ctx.currentTime) * 1000;
     if (streamOver) watchdog = timers.setTimeout(finish, remainingMs + WATCHDOG_MARGIN_MS);
-    else if (scheduled > 0) watchdog = timers.setTimeout(finish, remainingMs + UNDERRUN_MS);
+    else if (received > 0) watchdog = timers.setTimeout(finish, remainingMs + UNDERRUN_MS);
   }
 
   function schedule(audio: PcmAudio): void {
@@ -139,12 +146,12 @@ export function playVoice(
       const buffer = toAudioBuffer(ctx, audio);
       source = ctx.createBufferSource();
       source.buffer = buffer;
-      source.playbackRate.value = rate;
+      source.playbackRate.value = playRate;
       source.connect(ctx.destination);
       // Back to back on the audio clock; after an underrun, as soon as possible.
       startAt = Math.max(ctx.currentTime + LEAD_SEC, nextTime);
       source.start(startAt);
-      nextTime = startAt + buffer.duration / rate;
+      nextTime = startAt + buffer.duration / playRate;
     } catch (err) {
       console.warn('[speech] could not schedule a voice chunk', err);
       return;
@@ -161,15 +168,44 @@ export function playVoice(
     if (scheduled === 1) hooks.started();
   }
 
+  /** One part of the line as it arrives: played at once, or first through the stretcher. */
+  function take(audio: PcmAudio): void {
+    if (finished) return;
+    received += 1;
+    if (!stretcher) {
+      schedule(audio);
+      return;
+    }
+    let pieces: PcmAudio[] = [];
+    try {
+      pieces = stretcher.push(audio);
+    } catch (err) {
+      console.warn('[speech] could not slow the voice down', err);
+    }
+    for (const piece of pieces) schedule(piece);
+    // Too little to play yet: a stream that stalls now must still give up.
+    if (pieces.length === 0) armWatchdog();
+  }
+
   function streamEnded(): void {
+    if (stretcher && !finished) {
+      // The last few milliseconds the stretcher held back for lining up the next part.
+      let rest: PcmAudio[] = [];
+      try {
+        rest = stretcher.end();
+      } catch (err) {
+        console.warn('[speech] could not slow the voice down', err);
+      }
+      for (const piece of rest) schedule(piece);
+    }
     streamOver = true;
     if (live.size === 0) finish();
     else armWatchdog();
   }
 
-  for (const part of job.parts) schedule(part);
+  for (const part of job.parts) take(part);
   if (job.status === 'loading') {
-    unsubscribe = job.subscribe({ part: schedule, end: streamEnded });
+    unsubscribe = job.subscribe({ part: take, end: streamEnded });
   } else {
     streamEnded();
   }

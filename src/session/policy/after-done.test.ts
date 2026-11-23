@@ -297,10 +297,14 @@ describe('steps 5 and 6: review, complexity, what comes next', () => {
 });
 
 describe('"I\'m done" itself', () => {
-  it('said before any code exists is not a submission; the button always is', () => {
+  it('before any code exists it is not a submission: said, it is talk; pressed, it gets a word', () => {
     const p = begin();
     expect(p.dispatch(said(30, 'done'))).toMatchObject({ move: 'silent', effects: [], note: null, tag: 'thinking aloud' });
-    const pressed = p.dispatch(done(40));
+    // The editor is read-only until the interview is live and every edit reaches the policy before
+    // the press does, so no edit at all means the starter stub is all there is.
+    expect(p.dispatch(done(40))).toMatchObject({ move: 'ack', effects: [], note: null, tag: null });
+    p.dispatch(typed(60, 3, 70));
+    const pressed = p.dispatch(done(70));
     expect(pressed).toMatchObject({ effects: ['judge'], note: "I'm done · hidden tests ran silently in your browser", tag: null });
   });
 

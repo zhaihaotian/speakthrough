@@ -47,6 +47,8 @@ function createAudioContext(): AudioContextLike | null {
 interface Line {
   /** What has actually been heard of this line so far. */
   spoke: SpokenInfo['voice'];
+  /** env.now() when speak() was called: the start of its time to first audio. */
+  askedAt: number;
   done: boolean;
   /** Silence whatever is playing; run only when the line is cut off. */
   halt: () => void;
@@ -123,6 +125,35 @@ export function createSpeakerWith(deps: SpeakerDeps, overrides: Partial<TtsEnv> 
       return fromAudioBuffer(await context.decodeAudioData(data.slice(0)));
     },
   });
+
+  /**
+   * One cloud voice line was heard: the Hybrid meter counts it under `voice`, apart from cloud
+   * inference. Browser-voice lines and prefetched lines nobody heard are never recorded.
+   */
+  function recordVoiceLine(line: Line): void {
+    if (!deps.meter) return;
+    try {
+      deps.meter.record({
+        t: sessionTime(),
+        task: 'speak',
+        source: 'cloud',
+        latencyMs: Math.max(0, Math.round(env.now() - line.askedAt)),
+        ok: true,
+      });
+    } catch (err) {
+      // Telemetry must never cost the candidate the interviewer's voice.
+      console.warn('[speech] could not record the voice line', err);
+    }
+  }
+
+  function sessionTime(): number {
+    try {
+      const t = deps.sessionClock?.() ?? 0;
+      return Number.isFinite(t) ? t : 0;
+    } catch {
+      return 0;
+    }
+  }
 
   function isOnline(): boolean {
     try {
@@ -238,7 +269,9 @@ export function createSpeakerWith(deps: SpeakerDeps, overrides: Partial<TtsEnv> 
           started: () => {
             if (line.done) return;
             line.spoke = 'cloud';
-            setState('speaking');
+            recordVoiceLine(line);
+            // A meter subscriber may have stopped the line, or spoken the next one.
+            if (!line.done) setState('speaking');
           },
           ended: (played) => {
             if (played) finish(line, false);
@@ -273,7 +306,7 @@ export function createSpeakerWith(deps: SpeakerDeps, overrides: Partial<TtsEnv> 
     const rate = Number.isFinite(requested) ? Math.min(MAX_RATE, Math.max(MIN_RATE, requested)) : 1;
 
     return new Promise<SpokenInfo>((resolve) => {
-      const line: Line = { spoke: 'none', done: false, halt: noop, cleanup: noop, resolve };
+      const line: Line = { spoke: 'none', askedAt: env.now(), done: false, halt: noop, cleanup: noop, resolve };
       current = line;
       setState('loading');
       // A state listener may already have stopped the speaker again.

@@ -185,8 +185,23 @@ export interface AiResult<O> {
   model?: string;
 }
 
+/** One cloud attempt of a long task, for progress text ("The cloud model is busy. Trying again (2 of 6)…"). */
+export interface AttemptInfo {
+  task: TaskName;
+  /** 1 for the first try. */
+  attempt: number;
+  /** Upper bound on tries, when known. */
+  of?: number;
+  model: string;
+  /** Why the previous try did not answer, e.g. "500 high demand"; '' before the first try. */
+  reason: string;
+}
+
 export interface RunOpts {
+  /** Aborting rejects the run with AiAbortedError (also for on-device tasks: the caller asked to stop). */
   signal?: AbortSignal;
+  /** Called before each cloud try of this run. */
+  onAttempt?: (info: AttemptInfo) => void;
   /** Skip the on-device model for this call. */
   forceCloud?: boolean;
   /** Never use the cloud for this call (privacy or offline). Falls back to the task's rule. */
@@ -213,7 +228,8 @@ export interface AiClient {
   /**
    * Runs one task. Records telemetry. Never rejects for on-device tasks that have a deterministic
    * fallback: on-device error → cloud (unless deviceOnly or offline) → rule. Cloud-only tasks
-   * reject with AiUnavailableError when offline or when the whole model chain fails.
+   * reject with AiUnavailableError when offline or when the whole model chain fails, and with
+   * AiAbortedError when opts.signal aborts.
    */
   run<K extends TaskName>(task: K, input: TaskIO[K]['in'], opts?: RunOpts): Promise<AiResult<TaskIO[K]['out']>>;
   /**
@@ -247,6 +263,6 @@ export interface Readiness {
   onDevice(): Promise<OnDeviceState>;
   /** Must be called from a user gesture. Progress is 0–1. Resolves when the model is ready. */
   downloadOnDevice(onProgress: (fraction: number) => void): Promise<void>;
-  /** True when a cloud call succeeds (App Check + network). */
+  /** True when Firebase is reachable and App Check issues a token. Makes no model request. */
   cloud(): Promise<boolean>;
 }

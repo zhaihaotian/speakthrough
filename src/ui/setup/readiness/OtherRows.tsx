@@ -131,7 +131,7 @@ function describeCloud({ cloud, interviewerNeedsCloud }: CloudRowProps): { tone:
         }
         : {
           tone: 'ok',
-          text: 'Firebase is reachable. Cloud Gemini is only asked later (code review, final report, new problems); this check does not test the model itself.',
+          text: 'Firebase is reachable. Cloud Gemini is only asked when needed (the natural voice, code review, the final report, new problems); this check does not test the model itself.',
         };
     default:
       return interviewerNeedsCloud

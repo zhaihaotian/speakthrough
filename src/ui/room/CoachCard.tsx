@@ -1,5 +1,5 @@
 import { memo, useState } from 'react';
-import type { FormEvent } from 'react';
+import type { FormEvent, RefObject } from 'react';
 import type { CoachTip } from '@/contracts';
 import { SourceBadge } from '@/ui/components/SourceBadge';
 
@@ -7,13 +7,15 @@ export interface CoachCardProps {
   tips: CoachTip[];
   live: boolean;
   onZhText(text: string): void;
+  /** Lets the room's Ctrl+Enter send this box while it has the focus. */
+  inputRef?: RefObject<HTMLInputElement | null>;
 }
 
 /**
  * The quiet side panel: phrasing tips while you talk, and "how to say it" cards you asked for.
  * Memoised: nothing here changes with the timer or the editor.
  */
-export const CoachCard = memo(function CoachCard({ tips, live, onZhText }: CoachCardProps) {
+export const CoachCard = memo(function CoachCard({ tips, live, onZhText, inputRef }: CoachCardProps) {
   const [draft, setDraft] = useState('');
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -41,6 +43,7 @@ export const CoachCard = memo(function CoachCard({ tips, live, onZhText }: Coach
         <label className="sr-only" htmlFor="room-coach-input">Type Chinese, or ask how to say something</label>
         <input
           id="room-coach-input"
+          ref={inputRef}
           type="text"
           value={draft}
           disabled={!live}

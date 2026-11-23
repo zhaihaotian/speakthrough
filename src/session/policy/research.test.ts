@@ -175,6 +175,10 @@ describe('4. while the candidate codes, the interviewer hardly speaks', () => {
     expect(p.view().checklist.verify?.detail).toBe('ran the examples · traced empty string yourself');
   });
 
+  // An obvious logic flaw is pointed out as it is written. The policy sees only the size of the code
+  // until "I'm done" (the hidden tests are the first look at what it does), so it cannot yet.
+  it.todo('points out an obvious logic flaw while it is being written');
+
   // "Don't worry about typing", "just assume we have it": the research's interviewers take load off
   // a candidate who is fussing over details. No classifier category says "fussing", so no rule yet.
   it.todo('takes load off a candidate who is stuck on a detail ("just assume we have it")');

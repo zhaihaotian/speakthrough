@@ -69,9 +69,11 @@ export interface ProblemValidation {
 }
 
 /**
- * run / judge / validate reject only when the runner itself cannot work (Python failed to load or
- * could not be restarted). Problems with the candidate's code or with a reference solution are
- * never rejections: they come back in `fatal`, in the per-case `error`, or in `ProblemValidation.error`.
+ * run / judge / validate reject only when the work cannot be done at all: Python failed to load or
+ * could not be restarted, or (judge only) the problem itself cannot be judged (no tests, a
+ * reference solution that does not load or hangs). Problems with the candidate's code are never
+ * rejections: they come back in `fatal` or the per-case `error`. validate() reports reference
+ * problems in `ProblemValidation.error` instead of rejecting.
  */
 export interface CodeRunner {
   readonly status: RunnerStatus;

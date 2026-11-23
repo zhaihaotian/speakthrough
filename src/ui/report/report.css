@@ -94,6 +94,9 @@
 @media (prefers-reduced-motion: reduce) { .rp-progress i { width: 100%; opacity: .5; } }
 .rp-warn { color: var(--warn); font-weight: 600; font-size: 13px; }
 .rp-choices { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 12px; }
+/* The way out of a long cloud wait: present, but quieter than the progress above it. */
+.rp-stopwait { margin-top: 20px; }
+.rp-stopwait p { font-size: 13px; margin-top: 8px; }
 .btn[aria-disabled="true"] { opacity: .45; cursor: default; }
 
 /* dialogs (upload consent, delete confirm) */
@@ -124,6 +127,7 @@
 .rp-facts > li { margin: 3px 0; }
 .rp-sentchecks { margin: 4px 0 2px; }
 .rp-sentchecks small { width: auto; padding-left: 0; }
+.rp-sentrow { display: flex; flex-wrap: wrap; gap: 0 6px; align-items: baseline; flex: 1; min-width: 0; }
 .rp-payloadbox { margin-bottom: 10px; }
 .rp-payload {
   margin: 0; max-height: 260px; overflow: auto; background: var(--code-bg); border: 1px solid var(--border);

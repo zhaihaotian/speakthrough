@@ -8,7 +8,7 @@ import { extractObject, text } from '../json';
 import { clipEnd, clipMiddle, packTurns, sections } from '../packer';
 import { obj, str } from '../schema';
 import { asSentence, contentStems, firstSentences, flat, hasPhrase, stems } from '../text';
-import { DEFLECTION, affirmLed, answerProblem, deflects, questionKind } from './approachGuard';
+import { DEFLECTION, affirmLed, answerProblem, asksAboutInput, deflects, questionKind } from './approachGuard';
 import type { HiddenNotes, QuestionKind } from './approachGuard';
 import { asksForTime } from './cues';
 import type { TaskSpec } from './types';
@@ -89,14 +89,17 @@ function bestFacts(question: string, facts: readonly Fact[]): string[] {
       specific = true;
       position = Math.min(position, askedOrder.indexOf(phrase[0] ?? ''));
     }
+    // Without a keyword, one shared word ("letter") is chance: it takes two rare ones.
+    let rare = 0;
+    let rareAt = Number.MAX_SAFE_INTEGER;
     for (const w of factStems[i] ?? []) {
       if (!askedContent.has(w)) continue;
-      const at = askedOrder.indexOf(w);
       const df = frequency.get(w) ?? 1;
       points += Math.log(1 + facts.length / df);
-      // Specific = the word is in at most a third of the facts (or there are only one or two).
-      if (df * 3 <= facts.length || facts.length <= 2) { specific = true; position = Math.min(position, at); }
+      // Rare = the word is in at most a third of the facts (or there are only one or two).
+      if (df * 3 <= facts.length || facts.length <= 2) { rare += 1; rareAt = Math.min(rareAt, askedOrder.indexOf(w)); }
     }
+    if (rare >= 2 || (rare === 1 && specific)) { specific = true; position = Math.min(position, rareAt); }
     const factFlat = flat(entry.fact);
     for (const concept of CONCEPTS) {
       const hit = concept.ask.exec(asked);
@@ -125,7 +128,8 @@ function fromNotes(input: In, kind: QuestionKind, uncovered?: string): Out {
   if (kind === 'approach') return { answer: DEFLECTION };
   const facts = bestFacts(input.question, input.facts);
   if (facts.length > 0) return { answer: facts.map(asSentence).join(' ') };
-  return { answer: uncovered ?? (kind === 'technique' ? DEFLECTION : UP_TO_YOU) };
+  // A technique word in a question about the input ("is the index zero based") is not an idea.
+  return { answer: uncovered ?? (kind === 'technique' && !asksAboutInput(input.question) ? DEFLECTION : UP_TO_YOU) };
 }
 
 function rule(input: In): Out {

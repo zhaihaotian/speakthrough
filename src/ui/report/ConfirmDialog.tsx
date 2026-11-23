@@ -78,13 +78,16 @@ export function ConfirmDialog({ payload, online, cloudMode, privacyLog, when, on
                 {summary.checklist.map((row) => (
                   <li key={row.item} className={row.state ? 'on' : undefined}>
                     <span className="box" aria-hidden="true">{row.state ? '✓' : ''}</span>
-                    <span>{row.label}</span>
-                    <small>
-                      {row.state
-                        ? [WHO_MATTERS.has(row.item) ? whoLabel(row.state.by) : null, row.state.detail, mmss(row.state.at)]
-                          .filter(Boolean).join(' · ')
-                        : 'not covered'}
-                    </small>
+                    {/* One block beside the box, so a long detail wraps under the label, not under the box. */}
+                    <span className="rp-sentrow">
+                      <span>{row.label}</span>
+                      <small>
+                        {row.state
+                          ? [WHO_MATTERS.has(row.item) ? whoLabel(row.state.by) : null, row.state.detail, mmss(row.state.at)]
+                            .filter(Boolean).join(' · ')
+                          : 'not covered'}
+                      </small>
+                    </span>
                   </li>
                 ))}
               </ul>

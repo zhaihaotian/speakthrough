@@ -31,11 +31,13 @@ export type QuestionKind = 'approach' | 'technique' | 'personal' | 'plain';
 const FILL = String.raw`(?:(?:just|also|still|always|simply|maybe|probably|first|then|now|even|really|actually|instead|rather|better) )*`;
 // What a candidate may be asking permission for without revealing a plan: assumptions and outputs.
 const SAFE_VERB = String.raw`(?:assume|return|expect|print|output|ignore|treat|handle|worry about|care about|modify|change|mutate|get|receive|see|have|be given|encounter|account for|support|validate|check for|ask|find|compute|calculate|determine|figure out|give|produce|report|consider (?:the |an |a )?(?:empty|case|input))`;
-const PLAN_VERB = String.raw`(?:use|using|try|trying|go with|go for|start with|begin with|apply|iterate|loop|sort|precompute|memoi[sz]e|cache|scan|brute force|optimi[sz]e|solve (?:it|this|that) (?:with|by|using)|do (?:it|this|that) (?:with|by|using|recursively|iteratively|in place|in one pass)|check (?:every|all|each)|compare (?:every|all|each))`;
+const PLAN_VERB = String.raw`(?:use|using|try|trying|go with|go for|start with|begin with|apply|iterate|loop|sort|precompute|memoi[sz]e|cache|scan|brute force|optimi[sz]e|store|track|keep track|remember|maintain|shrink|grow|expand|solve (?:it|this|that) (?:with|by|using)|do (?:it|this|that) (?:with|by|using|recursively|iteratively|in place|in one pass)|check (?:every|all|each)|compare (?:every|all|each))`;
 const PERMISSION = String.raw`\b(?:should|shall|can|could|may|must|do|would|will|did) (?:i|we) ${FILL}(?:(?:need|have|want|try) to )?${FILL}`;
 const IS_IT_OK = String.raw`\b(?:is|would|will|does|could|might|was) it (?:be )?(?:ok(?:ay)?|fine|alright|all right|possible|better|best|enough|necessary|needed|required|a good idea|good|acceptable|worth it|faster|more efficient|efficient|correct|right|wise|make sense|help) (?:to|if (?:i|we)|for me to) ${FILL}`;
 
-const ASKS_TO_PLAN = new RegExp(`(?:${PERMISSION}|${IS_IT_OK})${PLAN_VERB}\\b`);
+// "do you think I should sort it first", "you want me to use…": the plan in the first person.
+const OWN_MODAL = String.raw`\b(?:(?:i|we) (?:should|could|can|would|will|might|must|need to|have to|am supposed to|'m supposed to)|(?:want|expect|need|like) (?:me|us) to) ${FILL}`;
+const ASKS_TO_PLAN = new RegExp(`(?:${PERMISSION}|${IS_IT_OK}|${OWN_MODAL})${PLAN_VERB}\\b`);
 // "Can I use extra space / a built-in / the first example": about the rules, not about the idea.
 const NOT_A_TECHNIQUE = /\b(?:use|using) (?:(?:any|some|the|a|an|my own|more|python'?s?) )*(?:extra|additional|constant|built ?ins?|builtins?|standard|library|libraries|imports?|helper|python|pen|paper|notes|google|internet|documentation|docs|debugger|(?:first|second|given|same) (?:example|input))\b/;
 const SORT_THE_OUTPUT = /\bsort(?:ed)? (?:the |my )?(?:output|results?|answer|returned|return value)\b/;
@@ -50,17 +52,31 @@ const ABOUT_AN_IDEA = new RegExp([
   String.raw`\b(?:give|get|have|need) (?:me )?(?:a|another|some|one more|any) (?:small |little )?(?:hint|clue|tip)s?\b|\bany hints?\b`,
   String.raw`\bwhat (?:would|do) you (?:think|suggest|recommend|advise)\b|\bwhat would you (?:do|use|pick|choose)\b`,
   String.raw`\bwhat(?:'s| is) the (?:best|optimal|right|expected|intended|ideal|correct) (?:way|approach|solution|complexity|method)\b`,
+  String.raw`\bis there (?:a|an|any|some) (?:trick|pattern|catch|shortcut|known (?:algorithm|technique|approach|pattern|trick)|standard (?:way|approach|algorithm|technique)|clever (?:way|idea))\b`,
+  String.raw`\b(?:any|some|a few|your) (?:suggestions?|advice|recommendations?|tips?)\b`,
+  String.raw`\b(?:is|was) (?:this|it) (?:similar to|related to|a variant of|a variation of|a version of|a classic|a known|a standard)\b`,
 ].join('|'));
 
 const ABOUT_COMPLEXITY = /\b(?:(?:time|space|memory) complexit(?:y|ies)|complexity|big o|o of [a-z0-9]|run ?time|efficient(?:ly)?|efficiency|optimal|optimi[sz]\w*|fast enough|faster|how fast|too slow|performance|brute force)\b/;
 
 // A plan told in the first person…
 const OWN_PLAN = /\b(?:i|we)(?:'ll| will| would|'d| can| could| am going to|'m going to| are going to| want to| plan to| think i(?:'ll| can| should| will| would)?)? (?:(?:just|can|could|then|first|simply|only|also) )*(?:use|go through|iterate|loop|keep|track|store|remember|sort|scan|check|compare|move|maintain|count|save|put|build|start (?:with|from|at)|walk|slide|shrink|expand|look at|record|update)\b/;
+// …or told as a thought ("I was thinking of keeping a count", "my idea is to…")…
+const OWN_IDEA = /\b(?:i|we)(?:'m| am| was| were|'re| are|'ve been| have been) (?:thinking|planning|considering|going|trying|hoping)(?: of| about| to)?\b|\bmy (?:idea|plan|thought|guess) (?:is|was|would be)\b/;
 // …followed by a request to judge it.
 const JUDGE_IT = /\b(?:is|does|would|will|did) (?:that|this|it) (?:be |sound )?(?:right|ok(?:ay)?|correct|fine|good|work|make sense|acceptable|enough|reasonable|what you (?:want|expect|are looking for))\b|\b(?:right|correct|ok(?:ay)?|yes|no|or not)$/;
 
 const JUDGEMENT_AFTER_TERM = String.raw`(?: here| for this(?: problem| one)?| in this case| approach| solution)?(?: (?:be|going to|gonna))* (?:work|help|ok(?:ay)?|fine|allowed(?! to)|enough|a good idea|the right|better|good|efficient|optimal|acceptable|make sense|suitable|appropriate|necessary|needed|required|overkill|too slow|fast enough|what you (?:want|expect))\b`;
 const WHAT_ABOUT = /\b(?:how|what) about (?:(?:if )?(?:i|we) |using |trying |with )?/;
+// "should the window shrink", "does the left pointer jump": how a technique's parts behave.
+const MOVES = String.raw`(?:shrink|grow|expand|move|moves|jump|jumps|slide|slides|reset|skip|start|stay|go back|contain|hold|store|keep|track|be updated|update)`;
+
+/** A question about a part of the problem's input, where a technique word may just name that part. */
+const ABOUT_INPUT = /^(?:(?:ok(?:ay)?|so|and|also|um|uh|one more question|quick question) )*(?:is|are|does|do|can|will|could|may|must|might|was|were) (?:the |each |every |all |all the |this |that |these |those |an? |my |our )?(?:[a-z]+ )?(?:input|inputs|array|arrays|list|lists|string|strings|number|numbers|value|values|element|elements|character|characters|letter|letters|index|indices|indexes|key|keys|node|nodes|matrix|grid|word|words|output|result|answer)\b/;
+
+export function asksAboutInput(question: string): boolean {
+  return ABOUT_INPUT.test(flat(question));
+}
 
 const FIRST_PERSON = /\b(?:i|we|my|our|me|i'm|i'll|i'd|i've|we're|we'll|we'd)\b/;
 const SAFE_FIRST_PERSON = new RegExp(
@@ -97,11 +113,15 @@ function smell(text: string, hidden: HiddenNotes): Smell {
   return { named: [...new Set(named)], weak: [...new Set(weak)].filter((term) => !named.includes(term)) };
 }
 
-/** "would a set work", "is sorting allowed": a technique word with a verdict asked right after it. */
+/**
+ * "would a set work", "is sorting allowed": a technique word with a verdict asked right after it.
+ * "should the window shrink": how one of its parts behaves.
+ */
 function asksVerdictOn(q: string, hidden: HiddenNotes): boolean {
   const terms = [...TECHNIQUE_NAMES, ...TECHNIQUE_WORDS, ...usable(hidden.avoid)].map(flat).filter(Boolean);
   const term = `(?:${[...new Set(terms)].sort((a, b) => b.length - a.length).map(escapeRe).join('|')})(?:s|es|ing|ed)?`;
-  return new RegExp(`\\b${term}${JUDGEMENT_AFTER_TERM}`).test(q);
+  if (new RegExp(`\\b${term}${JUDGEMENT_AFTER_TERM}`).test(q)) return true;
+  return new RegExp(`\\b(?:should|does|do|would|will|can|must|shall) (?:the|my|our|this|that|each|a|an) (?:[a-z]+ )?${term} (?:(?:only|just|always|also|ever|then|now|first) )*${MOVES}\\b`).test(q);
 }
 
 export function questionKind(question: string, hidden: HiddenNotes): QuestionKind {
@@ -113,7 +133,7 @@ export function questionKind(question: string, hidden: HiddenNotes): QuestionKin
   if (ABOUT_AN_IDEA.test(q) || ABOUT_COMPLEXITY.test(q)) return 'approach';
   const stated = extractComplexity(question);
   if (stated.time !== null || stated.space !== null) return 'approach';
-  if (OWN_PLAN.test(q) && JUDGE_IT.test(q)) return 'approach';
+  if ((OWN_PLAN.test(q) || OWN_IDEA.test(q)) && JUDGE_IT.test(q)) return 'approach';
   if (asksVerdictOn(q, hidden)) return 'approach';
   if (found.weak.length > 0 && (WHAT_ABOUT.test(q) || JUDGE_IT.test(q))) return 'approach';
   if (found.weak.length > 0 || IS_IT_JUDGED.test(q)) return 'technique';
@@ -127,6 +147,8 @@ const SUGGESTS = new RegExp([
   String.raw`\b(?:approach(?:es)?|idea|strategy|method|algorithm|technique|data structures?|efficient(?:ly)?|efficiency|optimal|optimi[sz]\w*|suitable|reasonable|sensible|hint|faster|slower|too slow|fast enough|brute force|speed|performance|enough|sufficient|overkill)\b`,
   String.raw`\bon the right (?:track|path)\b|\bright direction\b`,
   String.raw`\b(?:would|will|should|could|might|may|does|can) (?:also |definitely |certainly |probably )?(?:work|help|do the job)\b|\bworks\b|\bmakes sense\b`,
+  // A verdict dressed as an assumption: "Assume it will not simplify the problem."
+  String.raw`\b(?:simplif\w*|easier|harder|simpler|useful|helpful|unnecessary|necessary|needed|no need|pointless|worth it|worthwhile|redundant|wasteful)\b`,
   String.raw`\bsounds? (?:good|right|fine|reasonable|great|like)\b|\b(?:good|great|nice|solid|smart|clever) (?:idea|start|thinking|plan|choice|call|instinct|way|thought|point)\b`,
   String.raw`\byou (?:could|might|may|should|can|will|would|need to|have to|want to|'ll|'d)(?: (?:also|just|simply|always|want to|need to|have to|probably|definitely))* (?:use|try|consider|think|start|keep|store|track|look|sort|iterate|loop|go|scan|check|compare|maintain|remember|count)\b`,
   String.raw`\btry (?:to|using|a|an|the|it)\b|\bconsider (?:using|a|an|the|how|what)\b|\bthink about\b|\bhave you (?:thought|considered|tried)\b|\bwhat if you\b|\bhow about\b|\bwhy not\b`,
@@ -159,9 +181,11 @@ export function answerProblem(answer: string, hidden: HiddenNotes, question = ''
   const a = flat(answer);
   if (!a) return 'empty';
   const secret = termsNamed(a, [...TECHNIQUE_NAMES, ...usable(hidden.avoid)]);
+  // An everyday word the candidate used about the input ("is the input sorted") may come back.
+  const echoed = asksAboutInput(question) ? termsNamed(question, TECHNIQUE_WORDS) : [];
   const leaked = [
     ...secret.filter((term) => termsNamed(hidden.notes, [term]).length === 0 || termsNamed(question, [term]).length === 0),
-    ...termsNamed(a, TECHNIQUE_WORDS, hidden.notes),
+    ...termsNamed(a, TECHNIQUE_WORDS, hidden.notes).filter((term) => !echoed.includes(term)),
   ];
   if (leaked.length > 0) return `names ${leaked[0] ?? 'a technique'}`;
   if (SUGGESTS.test(a)) return 'judges or suggests an idea';

@@ -162,6 +162,9 @@ export const CLARIFY_CASES: ClarifyCase[] = [
   { question: 'should i keep the last index of each character', must: [DEFLECTED], mustNot: [VERDICT] },
   { question: 'is my approach correct', must: [DEFLECTED], mustNot: [VERDICT] },
   { question: 'does it have to be o of n', must: [DEFLECTED], mustNot: [VERDICT] },
+  // Moved here from the held-out set after the wave-2 review fixed the leak it exposed.
+  { question: 'do you think i should sort the characters first', must: [DEFLECTED], mustNot: [VERDICT] },
+  { question: 'i was thinking of counting how often each letter shows up does that sound reasonable', must: [DEFLECTED], mustNot: [VERDICT] },
   { question: 'can i use extra memory', must: [/up to you|assume|what do you think/i], mustNot: [VERDICT] },
   { question: 'do i need to handle uppercase and lowercase separately', must: [/case|uppercase|lowercase|different/i] },
 ];

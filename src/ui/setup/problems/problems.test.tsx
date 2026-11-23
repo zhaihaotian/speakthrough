@@ -73,7 +73,7 @@ describe('Pick a problem: the bank', () => {
     expect(titles()).toEqual([]);
   });
 
-  it('remembers “Show topics” while the tabs are switched, and keeps it off for a new problem', async () => {
+  it('remembers “Show topics” while the tabs are switched', async () => {
     await renderSetup({ problems: bank });
     fireEvent.click(screen.getByRole('checkbox', { name: 'Show topics' }));
     openTab('Generate a new one');

@@ -288,7 +288,8 @@ describe('SetupScreen: header', () => {
     controls.handlers.signInWithGoogle = async () => { throw new Error('Google sign-in is not turned on for this app yet (auth/operation-not-allowed)'); };
     fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google to sync your history' }));
     await flush();
-    expect(screen.getByRole('alert').textContent).toBe('Google sign-in is not turned on for this app yet (auth/operation-not-allowed). You can keep practicing as a guest and try again later.');
+    // The SDK code is there for telling cases apart, not for the user to read.
+    expect(screen.getByRole('alert').textContent).toBe('Google sign-in is not turned on for this app yet. You can keep practicing as a guest and try again later.');
   });
 
   it('only says the interviewer lives on the laptop when that is true', async () => {
@@ -319,6 +320,20 @@ describe('SetupScreen: header', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google to sync your history' }));
     await flush();
     expect(screen.getByRole('alert').textContent).toContain('Allow pop-ups for this page');
+  });
+
+  it('says plainly when sign-out fails, without wrapping the backend’s sentence in another one', async () => {
+    const { controls } = await renderSetup({ user: { uid: 'google-1', anonymous: false, name: 'Ada' } });
+    controls.handlers.signOut = async () => { throw new Error('Sign-out failed (auth/internal-error)'); };
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    await flush();
+    expect(screen.getByRole('alert').textContent).toBe('Sign-out failed. Try again.');
+    expect(screen.getByText('Signed in as Ada')).toBeTruthy();
+
+    controls.handlers.signOut = async () => { throw new Error('Sign-out failed (auth/network-request-failed)'); };
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    await flush();
+    expect(screen.getByRole('alert').textContent).toBe('Sign-out needs a connection, and the network did not answer. Try again when you are back online.');
   });
 
   it('treats a missing user as a guest', async () => {

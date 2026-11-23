@@ -19,9 +19,14 @@ interface GeneratingProps {
   promise: boolean;
   /** What the session says it is doing right now (a retry after a busy cloud model), if anything. */
   note?: string | null;
+  /**
+   * Stop waiting and take the on-device report. Only while the session is uploading: the AI layer
+   * may retry a busy cloud for minutes, and nobody should have to sit through that.
+   */
+  onLocal?: () => void;
 }
 
-function Generating({ label, promise, note }: GeneratingProps) {
+function Generating({ label, promise, note, onLocal }: GeneratingProps) {
   const [sec, setSec] = useState(0);
   useEffect(() => {
     const started = Date.now();
@@ -31,20 +36,34 @@ function Generating({ label, promise, note }: GeneratingProps) {
   const progress = note?.trim() ?? '';
   const late = promise && sec > USUAL_SEC;
   return (
-    <div className="rp-panel" role="status" aria-live="polite">
-      <h2>{label}</h2>
-      <div className="rp-progress" aria-hidden="true"><i /></div>
-      {progress !== '' && <p className="rp-gennote">{progress}</p>}
-      {/* The usual time is no promise once the session reports a retry. */}
-      {promise && !late && progress === '' && <p>Usually under 30 seconds.</p>}
-      {late && (
-        <p>
-          This is taking longer than usual. If the cloud model does not answer, you can retry or use
-          the on-device report instead.
-        </p>
+    <div className="rp-panel">
+      <div role="status" aria-live="polite">
+        <h2>{label}</h2>
+        <div className="rp-progress" aria-hidden="true"><i /></div>
+        {progress !== '' && <p className="rp-gennote">{progress}</p>}
+        {/* The usual time is no promise once the session reports a retry. */}
+        {promise && !late && progress === '' && <p>Usually under 30 seconds.</p>}
+        {late && (
+          <p>
+            This is taking longer than usual.
+            {onLocal && ' You can keep waiting, or use the on-device report instead.'}
+          </p>
+        )}
+        {/* The counter is not announced every second; it is there for the eyes. */}
+        <p className="muted mono" aria-hidden="true">{mmss(sec)}</p>
+      </div>
+      {/* Outside the live region: progress updates must not re-announce the button. */}
+      {onLocal && (
+        <div className="rp-stopwait">
+          <div className="rp-choices">
+            <button type="button" className="btn" onClick={onLocal}>Use the on-device report instead</button>
+          </div>
+          <p className="muted">
+            It is shorter and made by fixed rules. What you approved may already have been sent; stopping
+            only ends the wait.
+          </p>
+        </div>
       )}
-      {/* The counter is not announced every second; it is there for the eyes. */}
-      <p className="muted mono" aria-hidden="true">{mmss(sec)}</p>
     </div>
   );
 }
@@ -150,7 +169,16 @@ export function ReportScreen({ session, onAgain, onHistory }: ReportScreenProps)
     );
   } else if (state === 'generating' || passOn) {
     // Keyed so the clock starts at zero for each wait, whatever was on screen before.
-    body = <Generating key="cloud" label="Writing your report in the cloud…" promise note={state === 'generating' ? note : null} />;
+    body = (
+      <Generating
+        key="cloud"
+        label="Writing your report in the cloud…"
+        promise
+        note={state === 'generating' ? note : null}
+        // Not while a passed-on consent is still on its way to the session (state 'confirm').
+        onLocal={state === 'generating' ? () => actions.declineReport() : undefined}
+      />
+    );
   } else if (state === 'none') {
     body = <Generating key="wrap" label="Wrapping up the interview…" promise={false} />;
   } else if (state === 'error') {

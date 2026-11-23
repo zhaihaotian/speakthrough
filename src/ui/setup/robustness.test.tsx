@@ -108,6 +108,18 @@ describe('Setup: bad data from this browser’s storage', () => {
     expect(screen.getAllByRole('radio').filter((el) => el.closest('.problem-row'))).toHaveLength(2);
   });
 
+  it('survives saved topics that are not words, and offers only real ones in the topic menu', async () => {
+    const odd = makeProblem({ id: 'own-odd', title: 'Odd Topics', source: 'pasted' });
+    await renderSetup({}, (c) => {
+      c.handlers.listProblems = async () => [{ ...odd, topics: [null, 3, '  ', 'grids'] }] as unknown as Problem[];
+    });
+    expect(screen.getByRole('radio', { name: /Odd Topics/ })).toBeTruthy();
+    const menu = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Topic' });
+    expect([...menu.options].map((o) => o.value)).toEqual(['', 'arrays', 'grids', 'hash map']);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show topics' }));
+    expect(screen.getByRole('radio', { name: /Odd Topics/ }).closest('label')?.textContent).toBe('Odd TopicsEasygridspasted');
+  });
+
   it('treats an answer that is not a list as no saved problems', async () => {
     await renderSetup({}, (c) => { c.handlers.listProblems = async () => ({ length: 3 }) as unknown as Problem[]; });
     expect(screen.queryByText('Your problems')).toBeNull();

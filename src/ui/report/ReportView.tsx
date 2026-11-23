@@ -27,6 +27,8 @@ function verdict(report: ReportViewProps['report']): string {
   const below = belowPassMark(report.scores);
   if (below.length > 0) return `Below the pass mark on ${below.map((d) => DIMENSION_LABELS[d]).join(', ')}.`;
   const scored = new Set(report.scores.map((s) => s.dimension));
+  // "At or above the pass mark on every scored dimension" would be vacuously true here.
+  if (!DIMENSIONS.some((d) => scored.has(d))) return 'No dimension was scored in this report.';
   return DIMENSIONS.every((d) => scored.has(d))
     ? 'At or above the pass mark on all five dimensions.'
     : 'At or above the pass mark on every dimension that was scored.';
