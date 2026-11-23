@@ -55,7 +55,8 @@
           "empty",
           "no characters",
           "length zero",
-          "blank"
+          "blank",
+          "nothing in it"
         ]
       },
       {
@@ -122,9 +123,15 @@
         "id": "empty",
         "label": "empty string",
         "keywords": [
-          "empty",
+          "empty string",
+          "string is empty",
+          "string be empty",
+          "string empty",
+          "input is empty",
+          "empty input",
           "no characters",
-          "length zero"
+          "length zero",
+          "zero length"
         ]
       },
       {
@@ -172,7 +179,9 @@
         "keywords": [
           "single character",
           "one character",
-          "length one"
+          "only one char",
+          "length one",
+          "length of one"
         ]
       }
     ],

@@ -30,7 +30,10 @@ function Interview({ session, onLeave, onHistory }: { session: SessionStore; onL
 
 export function App() {
   const params = useMemo(() => new URLSearchParams(window.location.search), []);
-  const services = useMemo(() => createServices({ fakeAi: params.has('fake') }), [params]);
+  const services = useMemo(
+    () => createServices({ fakeAi: params.has('fake'), simulateNoOnDevice: params.has('cloud') }),
+    [params],
+  );
   const [screen, setScreen] = useState<Screen>(window.location.hash === '#/history' ? 'history' : 'setup');
   const [session, setSession] = useState<SessionStore | null>(null);
 

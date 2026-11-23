@@ -464,10 +464,15 @@
           "track the lowest",
           "keep track of the lowest",
           "keep track of the smallest",
-          "lowest price before",
           "left pointer is the buy",
-          "move left to right",
-          "sliding window"
+          "move left to the right pointer",
+          "move the buy pointer",
+          "sliding window",
+          "store the minimum",
+          "store the lowest",
+          "update the minimum",
+          "update the lowest",
+          "update the min"
         ]
       },
       {

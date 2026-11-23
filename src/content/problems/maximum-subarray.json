@@ -281,8 +281,6 @@
           "best subarray is at the end",
           "best subarray is at the start",
           "best subarray is at the beginning",
-          "answer is at the end",
-          "answer is at the start",
           "best run is at the end",
           "best run is at the start"
         ]

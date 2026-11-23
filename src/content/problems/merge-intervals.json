@@ -476,7 +476,7 @@
       {
         "id": "line-sweep",
         "name": "sweep line over start and end events",
-        "summary": "Turn every interval into a start event and an end event, sort the events with starts before ends at the same point, and sweep with a counter of open intervals; a merged interval runs from where the counter leaves zero to where it returns to zero.",
+        "summary": "Turn each interval into a start event and an end event, sort them with starts before ends at the same point, and sweep with a counter of open intervals: a merged interval runs from where the counter leaves zero to where it is back at zero.",
         "time": "O(n log n)",
         "space": "O(n)",
         "tier": "optimal",
@@ -680,31 +680,23 @@
         "args": [
           [
             [
+              5,
+              7
+            ],
+            [
               1,
-              2
-            ],
-            [
-              4,
-              5
-            ],
-            [
-              7,
-              8
+              3
             ]
           ]
         ],
         "expected": [
           [
             1,
-            2
+            3
           ],
           [
-            4,
-            5
-          ],
-          [
-            7,
-            8
+            5,
+            7
           ]
         ],
         "edgeId": "no-overlap"

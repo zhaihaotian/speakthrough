@@ -31,7 +31,13 @@ _state = {"fn": None, "ref": None, "name": None}
 
 
 def _short(value, limit=120):
-    text = repr(value)
+    try:
+        text = repr(value)
+    except ValueError:
+        # Python refuses to print an integer with more than about 4,300 digits.
+        text = "<an integer too large to print>"
+    except Exception as exc:  # noqa: BLE001 - a candidate's own __repr__ may raise
+        text = f"<unprintable {type(value).__name__}: {type(exc).__name__}>"
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 

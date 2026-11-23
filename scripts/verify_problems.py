@@ -24,6 +24,9 @@ TIERS = ["brute", "better", "optimal"]
 FOLLOW_UP_KINDS = {"optimize", "variant", "constraint", "scale", "testing", "edge", "complexity"}
 COMPARE = {"exact", "unordered", "unorderedNested", "float"}
 BANNED = re.compile(r"leetcode|hackerrank|codeforces", re.I)
+# The interviewer never says "wrong" and never reads a line longer than this aloud (src/session/lines.ts).
+SPOKEN_MAX = 240
+SAFE_INT = 2 ** 53
 SLOW_CAP_SEC = 8
 
 
@@ -88,6 +91,14 @@ def check(problem, path):
         need(bool(c.get("id")) and bool(c.get("fact")) and len(c.get("keywords", [])) >= 1, "constraint needs id, fact, keywords")
     for key in ["leading", "narrower", "technique", "keyStep"]:
         need(bool(hidden["hints"].get(key)), f"hint ladder: missing {key}")
+    spoken = [(f"hint {k}", v) for k, v in hidden["hints"].items()]
+    spoken += [(f"nudge of {a.get('id')}", a.get("nudge", "")) for a in approaches]
+    spoken += [("follow-up", f.get("ask", "")) for f in hidden["followUps"]]
+    for where, text in spoken:
+        need(len(text) <= SPOKEN_MAX, f"{where}: {len(text)} characters; the interviewer skips lines over {SPOKEN_MAX}")
+        need(re.search(r"\bwrong\b", text, re.I) is None, f"{where}: must not contain the word 'wrong'")
+        need(re.search(r"\b(code|write|implement)\b.{0,25}\bbrute", text, re.I) is None,
+             f"{where}: must not ask the candidate to code the brute force")
     need(len(hidden["followUps"]) >= 3, "at least 3 follow-ups")
     for f in hidden["followUps"]:
         need(f.get("kind") in FOLLOW_UP_KINDS and bool(f.get("ask")) and bool(f.get("goodAnswer")), "bad follow-up")
@@ -98,7 +109,23 @@ def check(problem, path):
     need(kinds.count("large") == 1, "exactly one large test")
     need(kinds.count("edge") >= 2, "at least 2 edge tests")
     need(kinds.count("example") == len(problem["examples"]), "one 'example' test per visible example")
+    def unsafe_int(value):
+        if isinstance(value, bool):
+            return False
+        if isinstance(value, int):
+            return abs(value) >= SAFE_INT
+        if isinstance(value, list):
+            return any(unsafe_int(v) for v in value)
+        if isinstance(value, dict):
+            return any(unsafe_int(v) for v in value.values())
+        return False
+
+    for i, ex in enumerate(problem["examples"]):
+        need(not unsafe_int(ex.get("args")) and not unsafe_int(ex.get("expected")),
+             f"example {i}: integers of 2^53 or more lose precision in the browser")
     for i, t in enumerate(tests):
+        need(not unsafe_int(t.get("args")) and not unsafe_int(t.get("expected")),
+             f"test {i}: integers of 2^53 or more lose precision in the browser; use argsPy")
         need(("args" in t) != ("argsPy" in t), f"test {i}: exactly one of args / argsPy")
         need("argsPy" not in t or "expected" not in t, f"test {i}: argsPy tests take expected from the reference")
         need(t.get("kind") == "large" or "args" not in t or "expected" in t, f"test {i}: needs expected")

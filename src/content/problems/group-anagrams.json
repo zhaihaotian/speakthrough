@@ -551,8 +551,9 @@
         "args": [
           [
             "",
-            "b",
-            ""
+            "ab",
+            "",
+            "ba"
           ]
         ],
         "expected": [
@@ -561,7 +562,8 @@
             ""
           ],
           [
-            "b"
+            "ab",
+            "ba"
           ]
         ],
         "edgeId": "empty-string"
@@ -592,16 +594,16 @@
         "kind": "edge",
         "args": [
           [
-            "tea",
-            "eat",
-            "tea"
+            "ab",
+            "ba",
+            "ab"
           ]
         ],
         "expected": [
           [
-            "tea",
-            "eat",
-            "tea"
+            "ab",
+            "ba",
+            "ab"
           ]
         ],
         "edgeId": "duplicates"
@@ -720,7 +722,6 @@
             "care",
             "acre",
             "scar",
-            "arcs",
             "cars",
             "car"
           ]
@@ -733,14 +734,13 @@
           ],
           [
             "scar",
-            "arcs",
             "cars"
           ],
           [
             "car"
           ]
         ],
-        "label": "['race', 'care', 'acre', 'scar', 'arcs', 'cars', 'car']"
+        "label": "['race', 'care', 'acre', 'scar', 'cars', 'car']"
       },
       {
         "kind": "random",

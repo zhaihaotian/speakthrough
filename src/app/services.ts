@@ -51,6 +51,11 @@ export function toSummary(report: Report): SessionSummary {
 export interface CreateServicesOptions {
   /** Rule-only AI client: no model calls at all. For demos without a network and for E2E tests. */
   fakeAi?: boolean;
+  /**
+   * Behave as a machine without an on-device model (the judges' likely setup): the model state is
+   * reported as 'unsupported' and every task goes to the cloud once the user accepts cloud mode.
+   */
+  simulateNoOnDevice?: boolean;
 }
 
 export function createServices(options: CreateServicesOptions = {}): Services {
@@ -84,7 +89,8 @@ export function createServices(options: CreateServicesOptions = {}): Services {
   const archive = createLocalArchive();
 
   // ---- AI ---------------------------------------------------------------------------------
-  let onDeviceState: OnDeviceState = 'LanguageModel' in self ? 'not_responding' : 'unsupported';
+  const noOnDevice = options.simulateNoOnDevice === true;
+  let onDeviceState: OnDeviceState = !noOnDevice && 'LanguageModel' in self ? 'not_responding' : 'unsupported';
   const onDeviceListeners = new Set<(state: OnDeviceState) => void>();
   const setOnDevice = (state: OnDeviceState) => {
     if (state === onDeviceState) return;
@@ -100,7 +106,7 @@ export function createServices(options: CreateServicesOptions = {}): Services {
   // agreed to cloud mode on Setup. With a working on-device model it never does.
   const cloudAllowedForPrivate = () => onDeviceState !== 'available' && settings.cloudModeAccepted;
 
-  const ai: AiClient = options.fakeAi
+  const realAi: AiClient = options.fakeAi
     ? createFakeAiClient({ meter, sessionClock: () => sessionClock() })
     : createAiClient({
       getAi,
@@ -110,6 +116,15 @@ export function createServices(options: CreateServicesOptions = {}): Services {
       cloudAllowedForPrivate,
       sessionClock: () => sessionClock(),
     });
+  // Simulation only: skip the on-device model on every call. The privacy clamp still applies,
+  // so nothing private reaches the cloud until cloud mode is accepted.
+  const ai: AiClient = noOnDevice && !options.fakeAi
+    ? {
+      run: (task, input, opts) => realAi.run(task, input, { ...opts, forceCloud: true }),
+      speakStream: (text, opts) => realAi.speakStream(text, opts),
+      warmUp: () => Promise.resolve(),
+    }
+    : realAi;
   // The Setup screen's cloud check must not spend model quota (the free tier allows very few
   // requests a day on some models), so it asks Firebase for an App Check token instead.
   const readiness = {
@@ -126,6 +141,7 @@ export function createServices(options: CreateServicesOptions = {}): Services {
   speaker.setVoice(settings.voice);
 
   const refreshOnDevice = async (): Promise<OnDeviceState> => {
+    if (noOnDevice) return onDeviceState;
     try {
       setOnDevice(await readiness.onDevice());
     } catch {

@@ -7,8 +7,8 @@
     "stack"
   ],
   "source": "bank",
-  "statement": "Given a string `s` made of the brackets `(`, `)`, `[`, `]`, `{` and `}`, return `True` if `s` is valid and `False` otherwise. It is valid when every opening bracket is closed by a bracket of the same type, the brackets are closed in the correct order, and every closing bracket has an opening bracket to close.",
-  "spoken": "given a string of round, square and curly brackets, tell me whether it's valid: every opening bracket has to be closed by the same type of bracket, in the right order, and every closing bracket needs an opening one to close.",
+  "statement": "Given a string `s` made of the brackets `(`, `)`, `[`, `]`, `{` and `}`, return `True` if it is valid and `False` otherwise. It is valid when every opening bracket is closed by a bracket of the same type, in the correct order, and every closing bracket has an opening bracket to close.",
+  "spoken": "given a string of round, square and curly brackets, tell me whether it's valid. Every opening bracket has to be closed by the same type of bracket, in the right order, and a closing bracket always needs an opening one to close.",
   "examples": [
     {
       "args": [
@@ -486,7 +486,7 @@
       {
         "kind": "edge",
         "args": [
-          "(){}}{"
+          "))"
         ],
         "expected": false,
         "edgeId": "close-first"
