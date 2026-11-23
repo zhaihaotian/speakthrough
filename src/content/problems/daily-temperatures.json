@@ -1,0 +1,642 @@
+{
+  "id": "daily-temperatures",
+  "title": "Daily Temperatures",
+  "difficulty": "medium",
+  "topics": [
+    "arrays",
+    "stack",
+    "monotonic stack"
+  ],
+  "source": "bank",
+  "statement": "Given a list `temps` of daily temperatures, return a list of the same length in which entry `i` is the number of days you have to wait after day `i` for a warmer temperature. If no later day is warmer, entry `i` is 0.",
+  "spoken": "you're given a list of daily temperatures. For each day, tell me how many days you'd have to wait until a warmer day, or zero if a warmer day never comes.",
+  "examples": [
+    {
+      "args": [
+        [
+          61,
+          64,
+          60,
+          58,
+          63,
+          70
+        ]
+      ],
+      "expected": [
+        1,
+        4,
+        2,
+        1,
+        1,
+        0
+      ],
+      "input": "[61, 64, 60, 58, 63, 70]",
+      "output": "[1, 4, 2, 1, 1, 0]",
+      "explain": "The second day (64) waits 4 days for the 70. The last day has nothing after it."
+    },
+    {
+      "args": [
+        [
+          75,
+          71,
+          68
+        ]
+      ],
+      "expected": [
+        0,
+        0,
+        0
+      ],
+      "input": "[75, 71, 68]",
+      "output": "[0, 0, 0]",
+      "explain": "It only gets colder."
+    }
+  ],
+  "entry": "def daily_temperatures(temps: list[int]) -> list[int]",
+  "functionName": "daily_temperatures",
+  "starterCode": "def daily_temperatures(temps: list[int]) -> list[int]:\n    pass\n",
+  "compare": "exact",
+  "speechPhrases": [
+    "monotonic stack",
+    "decreasing stack",
+    "stack of indexes",
+    "push and pop",
+    "top of the stack",
+    "next warmer day",
+    "next greater element",
+    "still waiting",
+    "strictly warmer",
+    "amortized",
+    "O of n",
+    "O of n squared"
+  ],
+  "hidden": {
+    "constraints": [
+      {
+        "id": "strict",
+        "fact": "Temperatures can repeat. Warmer means strictly higher: a later day with the same temperature does not count.",
+        "keywords": [
+          "equal",
+          "same temperature",
+          "strictly",
+          "warmer or equal",
+          "at least as warm",
+          "tie",
+          "ties"
+        ]
+      },
+      {
+        "id": "none",
+        "fact": "If no later day is warmer, the answer for that day is 0. For the last day it is always 0.",
+        "keywords": [
+          "no warmer",
+          "never",
+          "last day",
+          "none",
+          "not found",
+          "what if there is no"
+        ]
+      },
+      {
+        "id": "first",
+        "fact": "It's the first warmer day after day i that counts, not the warmest one.",
+        "keywords": [
+          "first warmer",
+          "next warmer",
+          "nearest",
+          "closest",
+          "warmest",
+          "hottest"
+        ]
+      },
+      {
+        "id": "empty",
+        "fact": "The list can be empty. Return an empty list for it.",
+        "keywords": [
+          "empty",
+          "no days",
+          "no elements",
+          "length zero"
+        ]
+      },
+      {
+        "id": "values",
+        "fact": "Temperatures are integers and can be negative. Don't rely on them being in a small range.",
+        "keywords": [
+          "negative",
+          "below zero",
+          "range",
+          "integers",
+          "floats",
+          "decimal",
+          "between",
+          "how hot",
+          "how cold"
+        ]
+      },
+      {
+        "id": "size",
+        "fact": "There are at most 100,000 days.",
+        "keywords": [
+          "how many",
+          "how long",
+          "how large",
+          "how big",
+          "length",
+          "size",
+          "maximum",
+          "limit"
+        ]
+      },
+      {
+        "id": "output",
+        "fact": "Return the number of days to wait, not the warmer temperature and not its index.",
+        "keywords": [
+          "index",
+          "which day",
+          "the temperature itself",
+          "number of days",
+          "distance",
+          "what should i return"
+        ]
+      }
+    ],
+    "edgeCases": [
+      {
+        "id": "equal",
+        "label": "equal temperatures are not warmer: [70, 70, 71]",
+        "keywords": [
+          "equal temperatures",
+          "same temperature",
+          "equal values",
+          "strictly warmer",
+          "strictly greater",
+          "strictly higher",
+          "tie",
+          "ties",
+          "greater or equal",
+          "warmer or equal",
+          "plateau",
+          "repeated temperature",
+          "duplicate temperatures"
+        ]
+      },
+      {
+        "id": "decreasing",
+        "label": "temperatures only falling: every answer is 0 and every day stays on the stack",
+        "keywords": [
+          "temperatures are decreasing",
+          "temperatures keep decreasing",
+          "decreasing temperatures",
+          "falling temperatures",
+          "temperatures only fall",
+          "temperatures keep falling",
+          "only gets colder",
+          "colder every day",
+          "every day is colder",
+          "decreasing list",
+          "decreasing input",
+          "list is decreasing",
+          "input is decreasing",
+          "sorted in descending",
+          "all zeros"
+        ]
+      },
+      {
+        "id": "increasing",
+        "label": "temperatures only rising: every answer is 1 except the last",
+        "keywords": [
+          "temperatures are increasing",
+          "temperatures keep increasing",
+          "increasing temperatures",
+          "rising temperatures",
+          "temperatures only rise",
+          "temperatures keep rising",
+          "warmer every day",
+          "every day is warmer",
+          "always the next day",
+          "increasing list",
+          "increasing input",
+          "list is increasing",
+          "input is increasing",
+          "sorted in ascending",
+          "all ones"
+        ]
+      },
+      {
+        "id": "empty",
+        "label": "empty list",
+        "keywords": [
+          "empty list",
+          "empty array",
+          "empty input",
+          "list is empty",
+          "array is empty",
+          "input is empty",
+          "no days",
+          "no elements",
+          "no temperatures",
+          "length zero"
+        ]
+      },
+      {
+        "id": "single",
+        "label": "a single day",
+        "keywords": [
+          "single day",
+          "only one day",
+          "just one day",
+          "one element",
+          "single element",
+          "length one",
+          "one temperature"
+        ]
+      },
+      {
+        "id": "last-day",
+        "label": "the last day is always 0",
+        "keywords": [
+          "last day",
+          "last element",
+          "final day",
+          "end of the list"
+        ]
+      },
+      {
+        "id": "negative",
+        "label": "negative temperatures",
+        "keywords": [
+          "negative temperatures",
+          "negative numbers",
+          "negative values",
+          "temperatures are negative",
+          "below zero",
+          "less than zero",
+          "sub-zero",
+          "freezing"
+        ]
+      }
+    ],
+    "approaches": [
+      {
+        "id": "brute",
+        "name": "scan forward from every day",
+        "summary": "For each day, look at the following days one by one until a warmer one appears.",
+        "time": "O(n^2)",
+        "space": "O(1)",
+        "tier": "brute",
+        "keywords": [
+          "brute force",
+          "scan forward",
+          "look ahead",
+          "look forward",
+          "check the following days",
+          "every later day",
+          "all the later days",
+          "two loops",
+          "nested loop",
+          "inner loop",
+          "simplest way"
+        ],
+        "nudge": "For each day you scan ahead again over days you have already looked at. Can you remember something so that each day is handled only once?"
+      },
+      {
+        "id": "value-table",
+        "name": "latest day per temperature value",
+        "summary": "Walk from the last day backwards and remember, for every temperature value, the most recent day it appeared; for each day, check all the warmer values and take the nearest of those days.",
+        "time": "O(n*k)",
+        "space": "O(k)",
+        "tier": "better",
+        "keywords": [
+          "for each temperature value",
+          "every possible temperature",
+          "table of temperatures",
+          "array of size",
+          "last seen day",
+          "latest index of each temperature",
+          "bucket",
+          "range of temperatures",
+          "one slot per temperature"
+        ],
+        "nudge": "That depends on how many different temperatures there are, and I haven't promised you a small range. Can you make it independent of the values?"
+      },
+      {
+        "id": "stack",
+        "name": "stack of days still waiting",
+        "summary": "Keep a stack with the indexes of the days that are still waiting for a warmer day; each new day pops every waiting day that is colder and gives it its answer, then goes on the stack itself.",
+        "time": "O(n)",
+        "space": "O(n)",
+        "tier": "optimal",
+        "keywords": [
+          "stack",
+          "monotonic stack",
+          "decreasing stack",
+          "push",
+          "pop",
+          "top of the stack",
+          "still waiting",
+          "waiting days",
+          "unresolved",
+          "indexes on a stack",
+          "next greater element"
+        ]
+      },
+      {
+        "id": "backward-jump",
+        "name": "walk backwards and jump along known answers",
+        "summary": "Fill the answers from the last day backwards; to find the next warmer day, start at the following day and keep jumping ahead by that day's own answer until a warmer day or a dead end.",
+        "time": "O(n)",
+        "space": "O(1)",
+        "tier": "optimal",
+        "keywords": [
+          "backwards",
+          "from the end",
+          "right to left",
+          "jump",
+          "jump ahead",
+          "skip ahead",
+          "reuse the answer",
+          "already computed",
+          "use the answers"
+        ]
+      }
+    ],
+    "referenceSolution": "def daily_temperatures(temps: list[int]) -> list[int]:\n    wait = [0] * len(temps)\n    waiting = []  # indexes of days that have not seen a warmer day yet\n    for day, temp in enumerate(temps):\n        while waiting and temps[waiting[-1]] < temp:\n            earlier = waiting.pop()\n            wait[earlier] = day - earlier\n        waiting.append(day)\n    return wait\n",
+    "slowSolution": "def daily_temperatures(temps: list[int]) -> list[int]:\n    wait = [0] * len(temps)\n    for i in range(len(temps)):\n        for j in range(i + 1, len(temps)):\n            if temps[j] > temps[i]:\n                wait[i] = j - i\n                break\n    return wait\n",
+    "hints": {
+      "leading": "When a warm day comes along, which earlier days does it settle? Think about the days that are still waiting for an answer.",
+      "narrower": "Among the days that are still waiting, which one should you compare with today first: the one that has waited longest, or the most recent one?",
+      "technique": "Have you thought about a stack that holds the days still waiting for a warmer day?",
+      "keyStep": "Keep a stack of indexes of days with no answer yet. For each new day, while it is warmer than the day on top of the stack, pop that index and set its answer to the difference of the two indexes. Then push the new day."
+    },
+    "tests": [
+      {
+        "kind": "example",
+        "args": [
+          [
+            61,
+            64,
+            60,
+            58,
+            63,
+            70
+          ]
+        ],
+        "expected": [
+          1,
+          4,
+          2,
+          1,
+          1,
+          0
+        ]
+      },
+      {
+        "kind": "example",
+        "args": [
+          [
+            75,
+            71,
+            68
+          ]
+        ],
+        "expected": [
+          0,
+          0,
+          0
+        ],
+        "edgeId": "decreasing"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          []
+        ],
+        "expected": [],
+        "edgeId": "empty",
+        "label": "[] (empty)"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            50
+          ]
+        ],
+        "expected": [
+          0
+        ],
+        "edgeId": "single"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            70,
+            70,
+            71
+          ]
+        ],
+        "expected": [
+          2,
+          1,
+          0
+        ],
+        "edgeId": "equal"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            65,
+            65,
+            65,
+            65
+          ]
+        ],
+        "expected": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "edgeId": "equal"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            10,
+            20,
+            30,
+            40
+          ]
+        ],
+        "expected": [
+          1,
+          1,
+          1,
+          0
+        ],
+        "edgeId": "increasing"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            -5,
+            -10,
+            -3,
+            0,
+            -1
+          ]
+        ],
+        "expected": [
+          2,
+          1,
+          1,
+          0,
+          0
+        ],
+        "edgeId": "negative"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            70,
+            80
+          ]
+        ],
+        "expected": [
+          1,
+          0
+        ],
+        "edgeId": "last-day"
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            40,
+            35,
+            30,
+            25,
+            45
+          ]
+        ],
+        "expected": [
+          4,
+          3,
+          2,
+          1,
+          0
+        ]
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            72,
+            68,
+            68,
+            75,
+            71,
+            73,
+            73,
+            80
+          ]
+        ],
+        "expected": [
+          3,
+          2,
+          1,
+          4,
+          1,
+          2,
+          1,
+          0
+        ]
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            55,
+            60,
+            55,
+            60,
+            55,
+            60
+          ]
+        ],
+        "expected": [
+          1,
+          0,
+          1,
+          0,
+          1,
+          0
+        ]
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            30,
+            29,
+            31,
+            28,
+            27,
+            32,
+            26,
+            33
+          ]
+        ],
+        "expected": [
+          2,
+          1,
+          3,
+          2,
+          1,
+          2,
+          1,
+          0
+        ]
+      },
+      {
+        "kind": "large",
+        "argsPy": "[[6000 - 2 * (i % 2000) + rng.randint(0, 2) for i in range(100000)]]",
+        "label": "100,000 days in long cooling stretches of 2,000 days"
+      }
+    ],
+    "followUps": [
+      {
+        "kind": "complexity",
+        "ask": "There's a while loop inside your for loop. Why is the whole thing still linear?",
+        "goodAnswer": "Each day's index is pushed exactly once and popped at most once, so all the pops together are at most n, however they are spread over the iterations. That is amortized constant time per day and O(n) overall."
+      },
+      {
+        "kind": "variant",
+        "ask": "What if the days formed a cycle, so that after the last day we continue with the first one again?",
+        "goodAnswer": "Go through the list twice, using the index modulo n, and push indexes only during the first round. A day still on the stack after the second round has no warmer day anywhere. Still O(n)."
+      },
+      {
+        "kind": "constraint",
+        "ask": "Suppose the temperatures were always whole numbers between 30 and 100. Could you do it without a stack?",
+        "goodAnswer": "Walk from the last day backwards and keep, for each of the 71 possible values, the latest day it appeared. For each day, check the warmer values and take the nearest of those days. That is O(n times 71) time and a table of 71 entries, so constant extra space."
+      },
+      {
+        "kind": "scale",
+        "ask": "What if the readings arrived live, one per day, and you had to report each answer as soon as it is known?",
+        "goodAnswer": "The stack approach already works online: when a reading arrives, pop and report every waiting day it beats, then push it. Memory is the number of days still waiting, which in a long cooling stretch is all of them, so in practice you would cap how long a day may wait."
+      },
+      {
+        "kind": "testing",
+        "ask": "Which test cases would you write for this function?",
+        "goodAnswer": "Empty list, one day, all days equal, strictly rising, strictly falling, equal neighbours followed by a warmer day, negative temperatures, and a long input with long falling stretches for performance."
+      }
+    ],
+    "largeInputSpoken": "100,000 days"
+  }
+}

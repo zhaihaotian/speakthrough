@@ -1,0 +1,172 @@
+// Deterministic cues in what a candidate says. Used by the classifyUtterance prefilter (certain
+// cases only), by its rule fallback, and to keep the model's answer honest. Patterns run on
+// flat() text: lowercase, no punctuation, apostrophes kept.
+
+import type { UtteranceCategory } from '@/contracts';
+import { flat } from '../text';
+
+const LEAD_IN = String.raw`(?:(?:ok(?:ay)?|alright|all right|so|yeah|yes|yep|and|well|cool|great|good|now|then|sorry|excuse me|um|uh|hey|hi|please|wait|actually) )*`;
+
+// ---- done -----------------------------------------------------------------------------------
+
+const DONE_TAIL = new RegExp(
+  String.raw`^(.*?)(?:\b(?:i think|i believe|i guess|i feel like|i'd say|looks like|so|and|ok(?:ay)?|now|yeah|alright|well|then) )*`
+  + String.raw`\b(?:(?:i'?m|i am|we'?re|we are) (?:all |pretty much |basically |finally )?(?:done|finished)|i(?:'ve| have) finished)`
+  + String.raw`(?: (?:now|here|i think|(?:with )?(?:it|this|that|the code|my code|the coding|coding|the solution|my solution|the implementation|writing(?: the code)?)))?$`,
+);
+// "when the loop ends I'm done", "once I'm done with it": part of a plan, not an announcement.
+const CONDITIONAL = /\b(?:when|once|until|till|after|before|if|while|whether|unless|as soon as)\b/;
+
+/** True for an explicit "I'm done" / "I'm finished" that ends the utterance. */
+export function saysDone(utterance: string): boolean {
+  if (/\?\s*$/.test(utterance)) return false;
+  // Only the last sentence counts. Speech without punctuation is one long sentence, so there
+  // any conditional anywhere makes the ending uncertain, and the model decides instead.
+  const last = utterance.split(/[.!?]+/).map((part) => part.trim()).filter(Boolean).pop() ?? '';
+  const m = DONE_TAIL.exec(flat(last));
+  if (!m) return false;
+  return !CONDITIONAL.test(m[1] ?? '');
+}
+
+const DONE_LOOSE = /\b(?:that'?s it|that'?s all|that should be it|that should do it|that'?s everything|that'?s my (?:final )?(?:solution|answer|code)|i think (?:that|this|it) (?:is|'s) (?:it|all|done|finished|complete)|(?:the )?(?:code|solution) is (?:done|finished|complete|ready)|i(?:'m| am) finished|finished)$/;
+
+/** Looser endings ("that should be it") that the rule fallback takes as done. */
+export function probablyDone(utterance: string): boolean {
+  if (/\?\s*$/.test(utterance)) return false;
+  return DONE_LOOSE.test(flat(utterance));
+}
+
+// ---- requests to the interviewer ------------------------------------------------------------
+
+const REPEAT_OBJECT = String.raw`(?: (?:that|it|this|yourself|the (?:question|problem|hint|example|last (?:part|bit|thing|one|sentence))|what you (?:just )?said))?`;
+const AGAIN = String.raw`(?: (?:again|please|once more|one more time|for me))*`;
+const REPEAT: RegExp[] = [
+  new RegExp(String.raw`\b(?:can|could|would|will|may) you (?:please |just |kindly )?(?:repeat|restate)${REPEAT_OBJECT}${AGAIN}$`),
+  new RegExp(String.raw`\b(?:can|could|would|will) you (?:please )?say (?:that|it|this)(?: (?:again|once more|one more time))(?: please)?$`),
+  new RegExp(String.raw`^${LEAD_IN}(?:please )?(?:repeat|say) (?:that|it|the question)(?: again| once more| one more time)?(?: please)?$`),
+  new RegExp(String.raw`^${LEAD_IN}(?:what was that|what did you say|say again|come again|pardon|pardon me|i beg your pardon|one more time(?: please)?|again please)$`),
+  /\bi (?:didn'?t|did not|couldn'?t|could not) (?:quite |really )?(?:catch|hear|get) (?:that|you|it|the (?:question|last part|last bit))$/,
+];
+
+const SLOWER: RegExp[] = [
+  /\b(?:can|could|would|will) you (?:please )?(?:say|speak|talk|repeat|go|explain|read)(?: (?:that|it|this|the question|the problem|again|a bit|a little))* (?:more slowly|slower|slowly)\b/,
+  /\b(?:can|could|would|will) you (?:please )?slow down\b/,
+  new RegExp(String.raw`^${LEAD_IN}(?:a (?:little |bit )+)?(?:more slowly|slower|slow down|speak (?:more )?slowly|speak slower|not so fast)(?: please)?$`),
+  /\b(?:you'?re|you are|that'?s|that was|it'?s|it was) (?:speaking |talking |going )?(?:a bit |a little |way |much )?too fast\b/,
+  /\btoo fast for me\b/,
+];
+
+const TIME_ASK: RegExp[] = [
+  /\bhow much (?:more )?time (?:do (?:i|we) (?:still )?have|have (?:i|we) got|is (?:there )?(?:left|remaining)|(?:is |are )?left|remains|remaining|(?:i|we) (?:have|get|got))\b/,
+  /\bhow many (?:more )?minutes (?:do (?:i|we) (?:still )?have|are (?:there )?(?:left|remaining)|(?:is |are )?left|remaining|(?:i|we) (?:have|get|got))\b/,
+  /\bhow long do (?:i|we) (?:still )?have(?: left| for (?:this|that|the (?:interview|problem|question)))?$/,
+  /\bhow are we (?:doing )?(?:on|for) time\b/,
+  /\bhow much time$/,
+  /\bwhat'?s the time (?:left|remaining)\b/,
+];
+
+const HOW_TO_SAY: RegExp[] = [
+  /\bhow (?:do|can|would|should|could) (?:you|i|we|one) say\b/,
+  /\bhow to say\b/,
+  /\bwhat(?:'s| is) the (?:english )?(?:word|term|phrase|name|expression) for\b/,
+  /\bwhat do you call\b.*\bin english\b/,
+  /\bhow (?:do|can|should) i (?:express|phrase|put) (?:this|that|it)\b/,
+];
+
+const any = (patterns: RegExp[], text: string): boolean => patterns.some((re) => re.test(text));
+
+export const asksToRepeat = (utterance: string): boolean => any(REPEAT, flat(utterance));
+export const asksForSlower = (utterance: string): boolean => any(SLOWER, flat(utterance));
+export const asksForTime = (utterance: string): boolean => any(TIME_ASK, flat(utterance));
+export const asksHowToSay = (utterance: string): boolean => any(HOW_TO_SAY, flat(utterance));
+
+// ---- questions --------------------------------------------------------------------------------
+
+export type QuestionCue = 'direct' | 'self' | 'none';
+
+const MODAL_INVERSION = /\b(?:can|could|should|shall|may|must) (?:i|we|you|it|the|this|that|there|they|a|an|my|our|each|every|any|all)\b/;
+const AUX_START = String.raw`(?:do|does|did|is|are|was|were|will|would|am|have|has) (?:i|we|you|it|the|this|that|there|they|these|those|a|an|my|our|any|all)\b`;
+const WH_START = String.raw`(?:what (?:is|are|about|should|do|does|did|happens (?:if|when|with|to|for)|would|kind|type|size|range|exactly|can|counts)|what's|how (?:many|much|long|large|big|should|do|does|would|is|are|about|can)|which (?:one|should|of)|why (?:is|does|do|not|can't)|where (?:is|does|do|should)|who\b)`;
+// A clause start: the beginning, after sentence punctuation or a comma, or after a short lead-in.
+const CLAUSE = String.raw`(?:^|[.?!,;:]\s*|\b(?:and|but|so|also|then|or|sorry|ok(?:ay)?|wait|um|uh)[, ]+)`;
+const AUX_QUESTION = new RegExp(`${CLAUSE}(?:${AUX_START})`);
+const WH_QUESTION = new RegExp(`${CLAUSE}(?:${WH_START})`);
+const MUSING = /\bwhat if\b|\bi wonder\b|\bi'm wondering\b|\bi am wondering\b/;
+// "um" is not here on purpose: it comes before real questions too.
+const SELF_TALK = /^(?:hm+|let me (?:think|see))\b|\blet me think\b/;
+// Speaking to the interviewer by name of role: "should I…", "do you want…".
+const ADDRESSING = /\b(?:can|could|should|shall|may|do|would|will) (?:i|we|you)\b/;
+
+/**
+ * 'direct' = phrased as a question to the interviewer; 'self' = a question the candidate is
+ * asking themself ("hmm, what if…"); 'none' = not a question at all.
+ */
+export function questionCue(utterance: string): QuestionCue {
+  const lower = utterance.toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim();
+  const f = flat(utterance);
+  const marked = lower.includes('?');
+  const inverted = MODAL_INVERSION.test(f) || AUX_QUESTION.test(lower) || WH_QUESTION.test(lower);
+  // Speech recognition often drops the question mark, so "what if" and "I wonder" count on their own.
+  const musing = MUSING.test(f);
+  if (!marked && !inverted && !musing) return 'none';
+  if ((musing || SELF_TALK.test(f)) && !ADDRESSING.test(f)) return 'self';
+  return 'direct';
+}
+
+// ---- other categories -----------------------------------------------------------------------
+
+const STUCK = /\bi(?:'m| am) (?:really |kind of |a bit |a little |totally |completely |so )?(?:stuck|lost)\b|\b(?:can|could|may|would) (?:you|i) (?:please )?(?:give me|get|have) (?:a |another |some |one more )?(?:hint|clue|help)\b|\b(?:a|another|any|some) (?:small |little )?hints?\b|\bi (?:have|'ve got|got) no (?:idea|clue)\b|\bi (?:don'?t|do not) (?:really )?know (?:how|what|where)\b|\bi(?:'m| am) not (?:really |quite )?sure (?:how|what|where)\b|\bi (?:can'?t|cannot) (?:figure|think of|see how|work out)\b|\bi need (?:a |some )?(?:hint|help)\b|\bno idea\b/;
+
+const START_CODING = /\b(?:let me|let's|i'?ll|i will|i'?m going to|i am going to|i'm gonna|i want to|i'd like to|i would like to|can i|should i|i can|i'll just) (?:now |just |go ahead and |start to |start |begin to |begin )?(?:cod(?:e|ing)|writ(?:e|ing)|implement(?:ing)?|typ(?:e|ing))\b|\bstart (?:coding|writing|implementing|to code|to write)\b|\bcode (?:it|this|that) up\b|\bjump into (?:the )?cod(?:e|ing)\b/;
+
+const TRACING = /\b(?:trace|tracing|dry run)\b|\b(?:walk|step|run|go)(?:ping|ning|ing)? through (?:it|this|the code|my code|the first example|the second example|(?:an|the|one|a (?:small|quick|simple)) example|(?:a|the) test case)\b|\bat the (?:first|second|third|fourth|last|next) [a-z]+\b|\b(?:for|with|take|using|on) (?:the |this |an |my )?(?:example|input|string|array)\b.*\b(?:we get|i get|returns?|gives?|becomes?|answer is|result is|best is|moves? to|stays?|jumps? (?:to|back))\b|\b(?:it|this|that|the code) returns \d+\b/;
+
+const EDGE_CUE = /\b(?:edge case|corner case|special case|tricky case|what about|what happens (?:if|when|with)|like in|such as|for example|for instance|what if|handle the case|in the case)\b/;
+
+const APPROACH = /\b(?:my (?:idea|approach|plan|solution|first thought)|the (?:idea|approach|plan|simplest way|naive way|easiest way|brute force|straightforward way|obvious way) (?:is|would be)|(?:simplest|easiest|naive|brute force) (?:way|approach|solution)|(?:we|i) (?:can|could|should|would|will|might) (?:use|keep|try|sort|iterate|loop|maintain|store|go with|start with|do (?:it|this) (?:with|by|using))|i (?:keep|store|maintain|track|use|sort|scan|iterate over|loop over) |i'?(?:ll|d) (?:use|keep|try|sort|iterate|loop|maintain|store|go with|start with)|i(?: want| am going|'m going) to (?:use|keep|try|sort|maintain|store)|sliding window|two pointers?|hash ?(?:map|set|table)|brute force|binary search|dynamic programming|nested loops?|two loops|use (?:a|an|the) (?:set|map|stack|queue|heap|counter|dictionary|array|window))\b/;
+
+const SMALL_TALK_ATOM = String.raw`(?:ok(?:ay)?|k|sure|yes|yeah|yep|no|nope|alright|all right|got it|i see|makes sense|sounds good|thanks?(?: you)?(?: so much| very much| a lot)?|hi(?: there)?|hello|hey|good (?:morning|afternoon|evening)|nice to meet you(?: too)?|great|cool|perfect|right|fine|understood|no problem|you'?re welcome|bye|goodbye|then)`;
+const SMALL_TALK = new RegExp(`^${SMALL_TALK_ATOM}(?: ${SMALL_TALK_ATOM})*$`);
+
+// "Can you give me a moment?" is phrased as a question but asks for nothing except quiet.
+const WANTS_A_MOMENT = /\b(?:give me|i need|just|take) (?:a|one) (?:moment|second|sec|minute)\b|\bone (?:moment|second|sec)\b|\bhold on\b|\bbear with me\b/;
+
+export const asksForAMoment = (utterance: string): boolean => WANTS_A_MOMENT.test(flat(utterance));
+export const saysStuck = (utterance: string): boolean => STUCK.test(flat(utterance));
+export const saysStartCoding = (utterance: string): boolean => START_CODING.test(flat(utterance));
+export const soundsLikeTracing = (utterance: string): boolean => TRACING.test(flat(utterance));
+export const hasEdgeCue = (utterance: string): boolean => EDGE_CUE.test(flat(utterance));
+export const soundsLikeApproach = (utterance: string): boolean => APPROACH.test(flat(utterance));
+export const isSmallTalk = (utterance: string): boolean => SMALL_TALK.test(flat(utterance));
+
+// ---- plausibility ------------------------------------------------------------------------------
+
+// Categories that make the interviewer act (run the hidden tests, replay a line, give a hint).
+// A model may only choose one when the utterance has at least a word that points that way.
+const SUPPORT: Partial<Record<UtteranceCategory, RegExp>> = {
+  done: /\b(?:done|finish(?:ed)?|complete[d]?|ready|that'?s (?:it|all|everything)|that should (?:be|do|work)|all set|good to go|submit|works now)\b/,
+  stuck: /\b(?:stuck|hints?|help|clue|lost|confused|struggling|no idea|not sure|don'?t know|do not know|can'?t|cannot|how (?:to|do i|can i|should i))\b/,
+  repeat: /\b(?:repeat|again|pardon|say that|say it|what was that|what did you say|catch|hear|one more time|once more)\b/,
+  slower: /\b(?:slow|slower|slowly|fast)\b/,
+  timeAsk: /\b(?:time|minutes?|long|clock)\b/,
+  howToSay: /\b(?:say|word|english|call|express|phrase|term)\b/,
+  startCoding: /\b(?:cod(?:e|ing)|writ(?:e|ing)|implement(?:ing)?|typ(?:e|ing)|start|begin)\b/,
+};
+
+/** False when a model's label has nothing in the utterance to stand on. */
+export function plausible(category: UtteranceCategory, utterance: string): boolean {
+  const support = SUPPORT[category];
+  return support ? support.test(flat(utterance)) : true;
+}
+
+// ---- fillers ----------------------------------------------------------------------------------
+
+const FILLER = /^(?:um+|uh+|er+|erm+|ah+|hm+|mm+|like|well|so|you know|i mean|let me see|let me think)$/;
+
+/** Share of the words that are fillers ("um", "uh", "hmm"), 0–1. */
+export function fillerShare(utterance: string): number {
+  const f = flat(utterance).replace(/\b(?:you know|i mean|let me see|let me think)\b/g, 'um');
+  const tokens = f ? f.split(' ') : [];
+  if (tokens.length === 0) return 0;
+  return tokens.filter((t) => FILLER.test(t)).length / tokens.length;
+}

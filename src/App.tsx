@@ -1,11 +1,68 @@
-// Placeholder until the screens land; the lead replaces this with the real shell.
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import type { InterviewerStyle, Problem, SessionStore } from '@/contracts';
+import { ServicesProvider, useSession } from '@/app/context';
+import { ErrorBoundary } from '@/app/ErrorBoundary';
+import { createServices } from '@/app/services';
+import { SetupScreen } from '@/ui/setup';
+
+// The room pulls in the code editor; load it (and the later screens) only when needed.
+const RoomScreen = lazy(() => import('@/ui/room').then((m) => ({ default: m.RoomScreen })));
+const ReportScreen = lazy(() => import('@/ui/report').then((m) => ({ default: m.ReportScreen })));
+const HistoryScreen = lazy(() => import('@/ui/history').then((m) => ({ default: m.HistoryScreen })));
+const RoomDemo = lazy(() => import('@/ui/room/RoomDemo').then((m) => ({ default: m.RoomDemo })));
+const Evals = lazy(() => import('@/app/Evals').then((m) => ({ default: m.Evals })));
+
+type Screen = 'setup' | 'interview' | 'history';
+
+function Loading() {
+  return <p className="muted" style={{ padding: 16 }}>Loading…</p>;
+}
+
+/** Room while the interview is live; the report flow once the session has started building a report. */
+function Interview({ session, onLeave, onHistory }: { session: SessionStore; onLeave(): void; onHistory(): void }) {
+  const view = useSession(session);
+  if (view.report.state !== 'none') {
+    return <ReportScreen session={session} onAgain={onLeave} onHistory={onHistory} />;
+  }
+  return <RoomScreen session={session} onLeave={onLeave} />;
+}
+
 export function App() {
+  const params = useMemo(() => new URLSearchParams(window.location.search), []);
+  const services = useMemo(() => createServices({ fakeAi: params.has('fake') }), [params]);
+  const [screen, setScreen] = useState<Screen>(window.location.hash === '#/history' ? 'history' : 'setup');
+  const [session, setSession] = useState<SessionStore | null>(null);
+
+  useEffect(() => {
+    const hash = screen === 'history' ? '#/history' : screen === 'interview' ? '#/interview' : '#/';
+    if (window.location.hash !== hash) window.history.replaceState(null, '', hash);
+  }, [screen]);
+
+  const leave = useCallback((next: Screen) => {
+    session?.actions.dispose();
+    setSession(null);
+    setScreen(next);
+  }, [session]);
+
+  const start = useCallback((problem: Problem, style: InterviewerStyle, opts: { debug: boolean }) => {
+    services.updateSettings({ lastProblemId: problem.id, style, debug: opts.debug });
+    setSession(services.createSession(problem, style, opts));
+    setScreen('interview');
+  }, [services]);
+
+  let body;
+  if (params.get('demo') === 'room') body = <RoomDemo />;
+  else if (params.has('evals')) body = <Evals />;
+  else if (screen === 'interview' && session) {
+    body = <Interview session={session} onLeave={() => leave('setup')} onHistory={() => leave('history')} />;
+  } else if (screen === 'history') body = <HistoryScreen onBack={() => setScreen('setup')} />;
+  else body = <SetupScreen onStart={start} onHistory={() => setScreen('history')} />;
+
   return (
-    <div className="app">
-      <div className="appbar">
-        <div className="logo">Speak<span>through</span></div>
-      </div>
-      <p style={{ padding: 16 }} className="muted">Loading…</p>
-    </div>
+    <ErrorBoundary>
+      <ServicesProvider services={services}>
+        <Suspense fallback={<Loading />}>{body}</Suspense>
+      </ServicesProvider>
+    </ErrorBoundary>
   );
 }

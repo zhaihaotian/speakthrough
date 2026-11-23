@@ -1,0 +1,676 @@
+{
+  "id": "two-sum",
+  "title": "Two Sum",
+  "difficulty": "easy",
+  "topics": [
+    "arrays",
+    "hash map"
+  ],
+  "source": "bank",
+  "statement": "Given a list of integers `nums` and an integer `target`, return the indexes of the two numbers in `nums` that add up to `target`.",
+  "spoken": "given a list of integers and a target value, find the two numbers that add up to the target, and return their indexes.",
+  "examples": [
+    {
+      "args": [
+        [
+          4,
+          9,
+          2,
+          6
+        ],
+        10
+      ],
+      "expected": [
+        0,
+        3
+      ],
+      "input": "nums = [4, 9, 2, 6], target = 10",
+      "output": "[0, 3]",
+      "explain": "nums[0] + nums[3] is 4 + 6, which is 10."
+    },
+    {
+      "args": [
+        [
+          5,
+          1,
+          8,
+          3
+        ],
+        4
+      ],
+      "expected": [
+        1,
+        3
+      ],
+      "input": "nums = [5, 1, 8, 3], target = 4",
+      "output": "[1, 3]"
+    }
+  ],
+  "entry": "def two_sum(nums: list[int], target: int) -> list[int]",
+  "functionName": "two_sum",
+  "starterCode": "def two_sum(nums: list[int], target: int) -> list[int]:\n    pass\n",
+  "compare": "unordered",
+  "speechPhrases": [
+    "hash map",
+    "dictionary",
+    "complement",
+    "target minus",
+    "look up",
+    "constant time lookup",
+    "two pointers",
+    "nested loops",
+    "brute force",
+    "one pass",
+    "O of n",
+    "O of n squared"
+  ],
+  "hidden": {
+    "constraints": [
+      {
+        "id": "one-answer",
+        "fact": "Every input has exactly one solution: there is always one valid pair, and never more than one.",
+        "keywords": [
+          "no solution",
+          "no answer",
+          "no pair",
+          "no valid pair",
+          "not found",
+          "multiple",
+          "more than one",
+          "several pairs",
+          "exactly one",
+          "always a solution",
+          "always an answer",
+          "guaranteed",
+          "unique"
+        ]
+      },
+      {
+        "id": "same-element",
+        "fact": "You can't use the same element twice. The two indexes must be different.",
+        "keywords": [
+          "same element",
+          "same number twice",
+          "use it twice",
+          "use a number twice",
+          "reuse",
+          "same index",
+          "with itself"
+        ]
+      },
+      {
+        "id": "duplicates",
+        "fact": "The list can contain duplicate values, and the pair can be two equal values at different indexes.",
+        "keywords": [
+          "duplicate",
+          "duplicates",
+          "repeated",
+          "same value",
+          "equal numbers",
+          "distinct",
+          "all different"
+        ]
+      },
+      {
+        "id": "negatives",
+        "fact": "The numbers and the target can be negative, zero or positive.",
+        "keywords": [
+          "negative",
+          "zero",
+          "positive",
+          "non-negative",
+          "sign"
+        ]
+      },
+      {
+        "id": "sorted",
+        "fact": "The list is not sorted.",
+        "keywords": [
+          "sorted",
+          "in order",
+          "ordered",
+          "ascending",
+          "increasing order"
+        ]
+      },
+      {
+        "id": "size",
+        "fact": "The list is never empty: it has at least two and at most 100,000 numbers.",
+        "keywords": [
+          "how long",
+          "how large",
+          "how big",
+          "how many",
+          "size",
+          "length",
+          "empty",
+          "at least two",
+          "maximum",
+          "limit"
+        ]
+      },
+      {
+        "id": "output",
+        "fact": "Return the two indexes, counted from zero, in any order.",
+        "keywords": [
+          "which order",
+          "any order",
+          "smaller index first",
+          "zero-based",
+          "one-based",
+          "zero indexed",
+          "return the values",
+          "return the numbers",
+          "indexes or values",
+          "indices or values",
+          "what should i return"
+        ]
+      },
+      {
+        "id": "range",
+        "fact": "All values are integers that fit in 32 bits, so overflow is not a concern.",
+        "keywords": [
+          "overflow",
+          "how big are the numbers",
+          "range of values",
+          "32-bit",
+          "64-bit",
+          "floats",
+          "decimals",
+          "integers only"
+        ]
+      }
+    ],
+    "edgeCases": [
+      {
+        "id": "self-pair",
+        "label": "the target is double one element: [3, 2, 4] with target 6 must not pair 3 with itself",
+        "keywords": [
+          "with itself",
+          "same element twice",
+          "same number twice",
+          "same index twice",
+          "same index",
+          "use it twice",
+          "use the same element",
+          "use the same number",
+          "reuse the same",
+          "half of the target",
+          "half the target",
+          "exactly half",
+          "twice the number",
+          "target is double",
+          "to itself",
+          "plus itself",
+          "itself twice"
+        ]
+      },
+      {
+        "id": "duplicate-pair",
+        "label": "the pair is two equal values, like [3, 3] with target 6",
+        "keywords": [
+          "duplicate",
+          "duplicates",
+          "two equal numbers",
+          "two equal values",
+          "equal numbers",
+          "same value twice",
+          "same number appears twice",
+          "appears twice",
+          "appear twice",
+          "three and three",
+          "two threes",
+          "repeated numbers",
+          "repeated values",
+          "overwrite the index",
+          "overwrites the index",
+          "same value two times",
+          "same number two times",
+          "appears two times",
+          "contains the same value",
+          "same number more than once"
+        ]
+      },
+      {
+        "id": "negatives",
+        "label": "negative numbers and zero",
+        "keywords": [
+          "negative",
+          "negatives",
+          "negative numbers",
+          "negative number",
+          "below zero",
+          "less than zero",
+          "target is zero",
+          "target of zero",
+          "contains zero",
+          "zeros in the"
+        ]
+      },
+      {
+        "id": "two-elements",
+        "label": "the smallest input: exactly two numbers",
+        "keywords": [
+          "only two elements",
+          "only two numbers",
+          "just two elements",
+          "just two numbers",
+          "exactly two elements",
+          "exactly two numbers",
+          "length two",
+          "length is two",
+          "length of two",
+          "size two",
+          "size is two",
+          "smallest input",
+          "smallest possible input",
+          "minimum size"
+        ]
+      },
+      {
+        "id": "no-pair",
+        "label": "no valid pair (ruled out here, but worth asking about)",
+        "keywords": [
+          "no solution",
+          "no answer",
+          "no pair",
+          "no valid pair",
+          "no such pair",
+          "no two numbers",
+          "nothing adds up",
+          "no numbers add up",
+          "pair does not exist",
+          "pair doesn't exist",
+          "there is no pair",
+          "cannot find a pair",
+          "can't find a pair"
+        ]
+      }
+    ],
+    "approaches": [
+      {
+        "id": "brute",
+        "name": "brute force",
+        "summary": "Check every pair of indexes with two nested loops until a pair adds up to the target.",
+        "time": "O(n^2)",
+        "space": "O(1)",
+        "tier": "brute",
+        "keywords": [
+          "brute force",
+          "every pair",
+          "all pairs",
+          "each pair",
+          "all the pairs",
+          "all possible pairs",
+          "every possible pair",
+          "two loops",
+          "two for loops",
+          "nested loop",
+          "nested loops",
+          "nested for loops",
+          "double loop",
+          "double for loop",
+          "all the other numbers",
+          "every other number",
+          "each other number",
+          "rest of the list",
+          "rest of the array",
+          "simplest way",
+          "naive way",
+          "loop again",
+          "the remaining elements",
+          "rest of the elements",
+          "all the remaining",
+          "inner loop",
+          "naive solution",
+          "all combinations",
+          "every combination"
+        ],
+        "nudge": "For every number, you scan the rest of the list looking for its partner. Is there a quicker way to find out whether that partner is there?"
+      },
+      {
+        "id": "sort-two-pointers",
+        "name": "sort, then two pointers",
+        "summary": "Sort the numbers together with their original indexes, then move one pointer in from each end until the two values add up to the target.",
+        "time": "O(n log n)",
+        "space": "O(n)",
+        "tier": "better",
+        "keywords": [
+          "sort the array",
+          "sort the list",
+          "sort the numbers",
+          "sort it",
+          "sort first",
+          "sorted array",
+          "sorted list",
+          "sorting",
+          "after sorting",
+          "two pointers",
+          "two pointer",
+          "both ends",
+          "from each end",
+          "from both ends",
+          "left and right",
+          "left and right pointers",
+          "left pointer",
+          "right pointer",
+          "move the left",
+          "move the right",
+          "one at the start and one at the end",
+          "original indexes",
+          "original indices"
+        ],
+        "nudge": "Sorting costs you n log n, and you have to carry the original indexes along with it. Could you find each number's partner without putting the list in order first?"
+      },
+      {
+        "id": "sort-binary-search",
+        "name": "sort, then binary search",
+        "summary": "Sort the numbers with their original indexes, then for each number binary search for the value that completes the target.",
+        "time": "O(n log n)",
+        "space": "O(n)",
+        "tier": "better",
+        "keywords": [
+          "binary search",
+          "binary searching",
+          "bisect",
+          "sort the array",
+          "sort the list",
+          "sort the numbers",
+          "sort it",
+          "sort first",
+          "sorted array",
+          "sorted list",
+          "sorting",
+          "after sorting",
+          "search for the complement",
+          "search for the difference",
+          "search for target minus",
+          "log n lookup",
+          "log n search"
+        ],
+        "nudge": "You pay n log n to sort and then log n for every lookup. Do you need the order at all just to find a number's partner?"
+      },
+      {
+        "id": "hash-map",
+        "name": "hash map of values seen so far",
+        "summary": "Go through the list once, keeping a hash map from each value seen so far to its index; for each number, look up target minus that number in the map.",
+        "time": "O(n)",
+        "space": "O(n)",
+        "tier": "optimal",
+        "keywords": [
+          "hash map",
+          "hashmap",
+          "hash table",
+          "hash set",
+          "dictionary",
+          "dict",
+          "a map",
+          "the map",
+          "in the map",
+          "in my map",
+          "a set",
+          "the set",
+          "in the set",
+          "complement",
+          "target minus",
+          "seen so far",
+          "already seen",
+          "have seen",
+          "seen before",
+          "look up",
+          "lookup",
+          "look it up",
+          "one pass",
+          "single pass",
+          "value to index",
+          "store the index",
+          "number i need"
+        ]
+      }
+    ],
+    "referenceSolution": "def two_sum(nums: list[int], target: int) -> list[int]:\n    seen = {}\n    for i, x in enumerate(nums):\n        need = target - x\n        if need in seen:\n            return [seen[need], i]\n        seen[x] = i\n    return []\n",
+    "slowSolution": "def two_sum(nums: list[int], target: int) -> list[int]:\n    n = len(nums)\n    for i in range(n):\n        for j in range(i + 1, n):\n            if nums[i] + nums[j] == target:\n                return [i, j]\n    return []\n",
+    "hints": {
+      "leading": "Say you're standing on one number in the list. What exact value would its partner need to have?",
+      "narrower": "So you know exactly which value you're looking for. Do you have to search the list for it every time, or could that check be made instant?",
+      "technique": "Have you thought about a hash map from each value to its index?",
+      "keyStep": "Go through the list once. For each number, look up target minus that number in a hash map of the values you've already seen. If it's there, return the two indexes; if not, store the current number with its index and move on."
+    },
+    "tests": [
+      {
+        "kind": "example",
+        "args": [
+          [
+            4,
+            9,
+            2,
+            6
+          ],
+          10
+        ],
+        "expected": [
+          0,
+          3
+        ]
+      },
+      {
+        "kind": "example",
+        "args": [
+          [
+            5,
+            1,
+            8,
+            3
+          ],
+          4
+        ],
+        "expected": [
+          1,
+          3
+        ]
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            3,
+            2,
+            4
+          ],
+          6
+        ],
+        "expected": [
+          1,
+          2
+        ],
+        "edgeId": "self-pair"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            3,
+            3
+          ],
+          6
+        ],
+        "expected": [
+          0,
+          1
+        ],
+        "edgeId": "duplicate-pair"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            2,
+            5,
+            5,
+            11
+          ],
+          10
+        ],
+        "expected": [
+          1,
+          2
+        ],
+        "edgeId": "duplicate-pair"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            1,
+            2
+          ],
+          3
+        ],
+        "expected": [
+          0,
+          1
+        ],
+        "edgeId": "two-elements"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            -3,
+            4,
+            3,
+            90
+          ],
+          0
+        ],
+        "expected": [
+          0,
+          2
+        ],
+        "edgeId": "negatives"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            0,
+            4,
+            3,
+            0
+          ],
+          0
+        ],
+        "expected": [
+          0,
+          3
+        ],
+        "edgeId": "negatives"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            -1,
+            -2,
+            -3,
+            -4,
+            -5
+          ],
+          -8
+        ],
+        "expected": [
+          2,
+          4
+        ],
+        "edgeId": "negatives"
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            12,
+            7,
+            -5,
+            31,
+            18,
+            3
+          ],
+          25
+        ],
+        "expected": [
+          1,
+          4
+        ]
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            100,
+            40,
+            60,
+            20,
+            75,
+            10
+          ],
+          85
+        ],
+        "expected": [
+          4,
+          5
+        ]
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            8,
+            14,
+            2,
+            21,
+            5,
+            17
+          ],
+          25
+        ],
+        "expected": [
+          0,
+          5
+        ]
+      },
+      {
+        "kind": "large",
+        "argsPy": "(lambda xs, a, b: [xs[:50000] + [a, b] + xs[50000:], a + b])([4 * rng.randint(-10**8, 10**8) for _ in range(99998)], 4 * rng.randint(-10**8, 10**8) + 1, 4 * rng.randint(-10**8, 10**8) + 2)",
+        "label": "100,000 numbers with the pair in the middle"
+      }
+    ],
+    "followUps": [
+      {
+        "kind": "constraint",
+        "ask": "Suppose the list were already sorted. Could you solve it without any extra memory?",
+        "goodAnswer": "Two pointers, one at each end: if the sum is too small move the left pointer right, if it is too large move the right pointer left. O(n) time and O(1) extra space, because the order tells you which side to move."
+      },
+      {
+        "kind": "variant",
+        "ask": "What if several pairs could add up to the target, and I wanted every distinct pair of values?",
+        "goodAnswer": "Count the values in a hash map, then for each distinct value check whether target minus it is also present, treating a value paired with itself separately (it needs a count of at least two) and reporting each pair once. Or sort and use two pointers, skipping equal neighbours. O(n) or O(n log n)."
+      },
+      {
+        "kind": "scale",
+        "ask": "What if there were billions of numbers, too many to fit in memory on one machine?",
+        "goodAnswer": "The hash map no longer fits. Either sort externally on disk and run two pointers over the sorted data, or partition the numbers by a hash of the value so that a number and its complement can be matched chunk against chunk, each chunk small enough for memory. Naming the trade-off between disk passes and memory is a plus."
+      },
+      {
+        "kind": "variant",
+        "ask": "How would you extend this to three numbers that add up to the target? You don't have to code it.",
+        "goodAnswer": "Fix one number and solve two-sum on the rest: sort once, then for each first number run two pointers over the remainder, O(n^2) time. A hash map for the inner step also gives O(n^2). Duplicates need care if the triples must be distinct."
+      },
+      {
+        "kind": "testing",
+        "ask": "Which test cases would you write for this function?",
+        "goodAnswer": "A normal case, a pair made of two equal values, a target that is double an element which appears only once, negative numbers and zero, the pair at the very start and at the very end, the smallest list of two numbers, and a large input to check that it isn't quadratic."
+      }
+    ],
+    "largeInputSpoken": "100,000 numbers"
+  }
+}

@@ -1,0 +1,689 @@
+{
+  "id": "best-time-to-buy-and-sell-stock",
+  "title": "Best Time to Buy and Sell Stock",
+  "difficulty": "easy",
+  "topics": [
+    "arrays",
+    "greedy"
+  ],
+  "source": "bank",
+  "statement": "You are given a list `prices`, where `prices[i]` is the price of a stock on day `i`. You may buy one share on one day and sell it on a later day. Return the largest profit you can make.",
+  "spoken": "you get a list of stock prices, one per day. You can buy once, and sell once on a later day. What's the most profit you can make?",
+  "examples": [
+    {
+      "args": [
+        [
+          8,
+          3,
+          6,
+          2,
+          7,
+          4
+        ]
+      ],
+      "expected": 5,
+      "input": "[8, 3, 6, 2, 7, 4]",
+      "output": "5",
+      "explain": "Buy at 2 on day 3 and sell at 7 on day 4. The 8 on day 0 comes too early to sell at."
+    },
+    {
+      "args": [
+        [
+          2,
+          9,
+          1,
+          4
+        ]
+      ],
+      "expected": 7,
+      "input": "[2, 9, 1, 4]",
+      "output": "7",
+      "explain": "Buy at 2 and sell at 9. Buying at the lowest price, 1, would only make 3."
+    }
+  ],
+  "entry": "def max_profit(prices: list[int]) -> int",
+  "functionName": "max_profit",
+  "starterCode": "def max_profit(prices: list[int]) -> int:\n    pass\n",
+  "compare": "exact",
+  "speechPhrases": [
+    "minimum so far",
+    "lowest price so far",
+    "running minimum",
+    "maximum profit",
+    "buy day",
+    "sell day",
+    "one pass",
+    "single pass",
+    "nested loops",
+    "brute force",
+    "O of n",
+    "constant space"
+  ],
+  "hidden": {
+    "constraints": [
+      {
+        "id": "no-profit",
+        "fact": "You don't have to trade. If no trade makes a profit, return 0.",
+        "keywords": [
+          "no profit",
+          "only goes down",
+          "always decreasing",
+          "keeps falling",
+          "never goes up",
+          "negative profit",
+          "loss",
+          "lose money",
+          "don't trade",
+          "not trade",
+          "have to buy",
+          "must i buy",
+          "no transaction"
+        ]
+      },
+      {
+        "id": "one-trade",
+        "fact": "Only one buy and one sell, of a single share.",
+        "keywords": [
+          "how many times",
+          "multiple transactions",
+          "more than once",
+          "buy again",
+          "several trades",
+          "one transaction",
+          "how many shares",
+          "multiple shares"
+        ]
+      },
+      {
+        "id": "order",
+        "fact": "You have to buy before you sell: the sell day comes after the buy day, and there is no short selling.",
+        "keywords": [
+          "same day",
+          "sell before",
+          "sell first",
+          "short",
+          "later day",
+          "before buying",
+          "buy and sell on the same"
+        ]
+      },
+      {
+        "id": "empty",
+        "fact": "The list can be empty or hold a single price. The answer is 0 in both cases.",
+        "keywords": [
+          "empty",
+          "no prices",
+          "one price",
+          "single price",
+          "single day",
+          "only one day",
+          "at least two"
+        ]
+      },
+      {
+        "id": "values",
+        "fact": "Prices are non-negative whole numbers, and the same price can appear more than once.",
+        "keywords": [
+          "negative",
+          "non-negative",
+          "zero",
+          "integers",
+          "decimals",
+          "floats",
+          "duplicates",
+          "same price",
+          "equal prices"
+        ]
+      },
+      {
+        "id": "size",
+        "fact": "There are at most 100,000 prices.",
+        "keywords": [
+          "how long",
+          "how large",
+          "how big",
+          "how many",
+          "size",
+          "length",
+          "maximum",
+          "limit"
+        ]
+      },
+      {
+        "id": "output",
+        "fact": "Return only the profit, not the days.",
+        "keywords": [
+          "return the days",
+          "which days",
+          "indexes",
+          "indices",
+          "just the profit",
+          "only the profit",
+          "what should i return"
+        ]
+      }
+    ],
+    "edgeCases": [
+      {
+        "id": "decreasing",
+        "label": "prices only fall: the answer is 0, not a negative number",
+        "keywords": [
+          "descending",
+          "strictly decreasing",
+          "only go down",
+          "only goes down",
+          "always go down",
+          "always goes down",
+          "keep going down",
+          "keeps going down",
+          "go down every day",
+          "goes down every day",
+          "keeps falling",
+          "keep falling",
+          "keeps dropping",
+          "keep dropping",
+          "never goes up",
+          "never go up",
+          "never rises",
+          "no profit",
+          "no profit possible",
+          "negative profit",
+          "never profitable",
+          "cannot make a profit",
+          "can't make a profit",
+          "always decreasing",
+          "keeps decreasing",
+          "only decreasing",
+          "prices are decreasing",
+          "decreasing prices",
+          "monotonically decreasing",
+          "decreasing order",
+          "never increases",
+          "never increase",
+          "never goes higher",
+          "falls every day",
+          "drops every day",
+          "goes down each day",
+          "lower every day"
+        ]
+      },
+      {
+        "id": "max-before-min",
+        "label": "the highest price comes before the lowest: max minus min is not the answer",
+        "keywords": [
+          "max minus min",
+          "maximum minus minimum",
+          "max minus the min",
+          "maximum minus the minimum",
+          "highest before the lowest",
+          "highest price comes first",
+          "highest comes before",
+          "maximum before the minimum",
+          "max before the min",
+          "max comes before",
+          "max might come before",
+          "maximum comes before",
+          "minimum comes after",
+          "min comes after",
+          "lowest comes after",
+          "lowest price comes after",
+          "order matters",
+          "can't sell before",
+          "cannot sell before",
+          "sell before buying",
+          "sell before i buy",
+          "go back in time"
+        ]
+      },
+      {
+        "id": "empty",
+        "label": "empty list",
+        "keywords": [
+          "the list is empty",
+          "the array is empty",
+          "prices is empty",
+          "prices are empty",
+          "the input is empty",
+          "empty input",
+          "about an empty list",
+          "about an empty array",
+          "given an empty list",
+          "given an empty array",
+          "for an empty list",
+          "for an empty array",
+          "no prices",
+          "zero prices",
+          "length zero",
+          "length is zero"
+        ]
+      },
+      {
+        "id": "single",
+        "label": "a single price",
+        "keywords": [
+          "only one price",
+          "single price",
+          "just one price",
+          "exactly one price",
+          "only one day",
+          "single day",
+          "just one day",
+          "only one element",
+          "single element",
+          "just one element",
+          "length one",
+          "length is one",
+          "fewer than two",
+          "less than two"
+        ]
+      },
+      {
+        "id": "flat",
+        "label": "all prices equal",
+        "keywords": [
+          "all the same",
+          "all equal",
+          "all the prices are the same",
+          "prices are the same",
+          "prices are all the same",
+          "prices are equal",
+          "prices are all equal",
+          "same price every day",
+          "price never changes",
+          "prices never change",
+          "price does not change",
+          "flat",
+          "all identical",
+          "constant prices"
+        ]
+      },
+      {
+        "id": "increasing",
+        "label": "prices only rise: buy first, sell last",
+        "keywords": [
+          "ascending",
+          "strictly increasing",
+          "only go up",
+          "only goes up",
+          "always go up",
+          "always goes up",
+          "keep going up",
+          "keeps going up",
+          "keeps rising",
+          "keep rising",
+          "go up every day",
+          "goes up every day",
+          "sorted ascending",
+          "already sorted",
+          "always increasing",
+          "keeps increasing",
+          "keep increasing",
+          "only increasing",
+          "prices are increasing",
+          "increasing prices",
+          "monotonically increasing",
+          "increasing order",
+          "never decreases",
+          "never goes down"
+        ]
+      }
+    ],
+    "approaches": [
+      {
+        "id": "brute",
+        "name": "brute force",
+        "summary": "Try every pair of a buy day and a later sell day with two nested loops and keep the largest difference.",
+        "time": "O(n^2)",
+        "space": "O(1)",
+        "tier": "brute",
+        "keywords": [
+          "brute force",
+          "every pair",
+          "all pairs",
+          "every pair of days",
+          "each pair of days",
+          "every buy day",
+          "every sell day",
+          "every possible buy",
+          "two loops",
+          "two for loops",
+          "nested loop",
+          "nested loops",
+          "double loop",
+          "all later days",
+          "all the later days",
+          "every later day",
+          "each later day",
+          "all the days after",
+          "every day after",
+          "days after it",
+          "simplest way",
+          "naive way",
+          "every price that comes after",
+          "each price with every",
+          "every price after",
+          "all the prices after",
+          "all prices after",
+          "every later price",
+          "all later prices",
+          "prices after it",
+          "naive solution",
+          "all combinations",
+          "every combination"
+        ],
+        "nudge": "For every buy day, you look at all the days after it again. Can you avoid going over the same days so many times?"
+      },
+      {
+        "id": "suffix-max",
+        "name": "precomputed maximum to the right",
+        "summary": "Build a second array holding, for every day, the highest price on any later day; the answer is the best of that value minus the day's own price.",
+        "time": "O(n)",
+        "space": "O(n)",
+        "tier": "better",
+        "keywords": [
+          "suffix maximum",
+          "suffix max",
+          "max to the right",
+          "maximum to the right",
+          "maximum price to the right",
+          "max price to the right",
+          "highest price after",
+          "highest price to the right",
+          "highest later price",
+          "largest price after",
+          "precompute",
+          "second array",
+          "another array",
+          "extra array",
+          "from the right",
+          "right to left",
+          "backwards"
+        ],
+        "nudge": "That's linear time, but you're storing a whole extra array. Do you need all of those values, or would one number be enough as you go?"
+      },
+      {
+        "id": "min-so-far",
+        "name": "one pass with the lowest price so far",
+        "summary": "Go through the prices once, remembering the lowest price seen so far; at each day the best sale is that day's price minus the lowest so far, and the answer is the largest of those.",
+        "time": "O(n)",
+        "space": "O(1)",
+        "tier": "optimal",
+        "keywords": [
+          "minimum so far",
+          "min so far",
+          "minimum price so far",
+          "min price so far",
+          "lowest so far",
+          "lowest price so far",
+          "lowest price seen so far",
+          "lowest price seen",
+          "cheapest so far",
+          "cheapest price so far",
+          "smallest so far",
+          "smallest price so far",
+          "running minimum",
+          "track the minimum",
+          "keep the minimum",
+          "keep track of the minimum",
+          "minimum price",
+          "lowest price",
+          "price minus the minimum",
+          "one pass",
+          "single pass",
+          "buy pointer",
+          "two pointers",
+          "left is the buy",
+          "smallest price",
+          "smallest price i have seen",
+          "minimum i have seen",
+          "lowest i have seen",
+          "minimum seen so far",
+          "min price",
+          "cheapest day",
+          "cheapest price",
+          "cheapest day so far",
+          "lowest seen"
+        ]
+      },
+      {
+        "id": "kadane-differences",
+        "name": "maximum run of daily changes",
+        "summary": "Turn the prices into day-to-day changes and find the run of consecutive changes with the largest sum, restarting the running sum whenever it drops below zero.",
+        "time": "O(n)",
+        "space": "O(1)",
+        "tier": "optimal",
+        "keywords": [
+          "kadane",
+          "kadane's",
+          "differences",
+          "differences between consecutive",
+          "difference between consecutive",
+          "consecutive differences",
+          "day to day",
+          "daily change",
+          "daily changes",
+          "daily differences",
+          "maximum subarray",
+          "max subarray",
+          "running sum",
+          "reset to zero"
+        ]
+      }
+    ],
+    "referenceSolution": "def max_profit(prices: list[int]) -> int:\n    best = 0\n    lowest = float(\"inf\")\n    for price in prices:\n        lowest = min(lowest, price)\n        best = max(best, price - lowest)\n    return best\n",
+    "slowSolution": "def max_profit(prices: list[int]) -> int:\n    best = 0\n    n = len(prices)\n    for i in range(n):\n        for j in range(i + 1, n):\n            if prices[j] - prices[i] > best:\n                best = prices[j] - prices[i]\n    return best\n",
+    "hints": {
+      "leading": "Suppose you've already decided to sell on one particular day. Which earlier day would you want to have bought on?",
+      "narrower": "To know that, do you have to look back over all the earlier days every time, or is there one number you could carry forward as you go?",
+      "technique": "Have you thought about a single pass that keeps track of the lowest price seen so far?",
+      "keyStep": "Walk through the prices once, keeping the lowest price so far and the best profit so far. For each price, check whether selling today, at this price minus the lowest so far, beats the best profit, and then update the lowest."
+    },
+    "tests": [
+      {
+        "kind": "example",
+        "args": [
+          [
+            8,
+            3,
+            6,
+            2,
+            7,
+            4
+          ]
+        ],
+        "expected": 5,
+        "edgeId": "max-before-min"
+      },
+      {
+        "kind": "example",
+        "args": [
+          [
+            2,
+            9,
+            1,
+            4
+          ]
+        ],
+        "expected": 7
+      },
+      {
+        "kind": "edge",
+        "args": [
+          []
+        ],
+        "expected": 0,
+        "edgeId": "empty",
+        "label": "[] (empty)"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            5
+          ]
+        ],
+        "expected": 0,
+        "edgeId": "single"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            9,
+            7,
+            4,
+            3,
+            1
+          ]
+        ],
+        "expected": 0,
+        "edgeId": "decreasing"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            3,
+            3,
+            3,
+            3
+          ]
+        ],
+        "expected": 0,
+        "edgeId": "flat"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            1,
+            2,
+            3,
+            4,
+            5
+          ]
+        ],
+        "expected": 4,
+        "edgeId": "increasing"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            10,
+            2,
+            6,
+            1
+          ]
+        ],
+        "expected": 4,
+        "edgeId": "max-before-min"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            4,
+            0,
+            0,
+            5
+          ]
+        ],
+        "expected": 5
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            12,
+            15,
+            9,
+            11,
+            20,
+            6,
+            13
+          ]
+        ],
+        "expected": 11
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            5,
+            11,
+            3,
+            8,
+            2,
+            10,
+            1,
+            6
+          ]
+        ],
+        "expected": 8
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            2,
+            30,
+            1,
+            20,
+            0,
+            15
+          ]
+        ],
+        "expected": 28
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            20,
+            18,
+            19,
+            14,
+            16,
+            15,
+            17
+          ]
+        ],
+        "expected": 3
+      },
+      {
+        "kind": "large",
+        "argsPy": "[[1000000 - 5 * i + rng.randint(0, 3000) for i in range(100000)]]",
+        "label": "100,000 prices on a falling trend"
+      }
+    ],
+    "followUps": [
+      {
+        "kind": "variant",
+        "ask": "Now suppose you can buy and sell as many times as you like, holding at most one share at a time. How does that change things?",
+        "goodAnswer": "Collect every rise: whenever tomorrow's price is higher than today's, add the difference. That is the same as buying at every local low and selling at the next local high. Still O(n) time and O(1) space."
+      },
+      {
+        "kind": "variant",
+        "ask": "What would you change to return the buy day and the sell day as well?",
+        "goodAnswer": "Remember the index of the lowest price so far. Whenever the best profit improves, record that index as the buy day and the current index as the sell day. Same complexity."
+      },
+      {
+        "kind": "constraint",
+        "ask": "What if you had to hold the share for at least k days before selling?",
+        "goodAnswer": "The lowest price may only include days that are at least k days back. So when looking at day j, first fold the price of day j minus k into the running minimum, then compare. Still one pass and O(1) extra space."
+      },
+      {
+        "kind": "scale",
+        "ask": "Suppose the prices arrive as a live stream and I want the best profit so far after every new price.",
+        "goodAnswer": "The one-pass solution is already an online algorithm: it only keeps the lowest price so far and the best profit, so each new price costs O(1) and nothing else has to be stored."
+      },
+      {
+        "kind": "testing",
+        "ask": "Which test cases would you write for this function?",
+        "goodAnswer": "An empty list and a single price, prices that only fall (expect 0), prices that only rise, all prices equal, the highest price coming before the lowest so that max minus min would be wrong, and a large input for performance."
+      }
+    ],
+    "largeInputSpoken": "100,000 prices"
+  }
+}

@@ -1,0 +1,255 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { pcm16Bytes, pcmChunk, wavFile } from './testing/audioFixtures';
+import { FakeAudioBuffer } from './testing/fakeAudio';
+import { flushMicrotasks } from './testing/fakeClock';
+import { voiceDown } from './testing/fakeVoiceAi';
+import { createSpeakerHarness } from './testing/speakerHarness';
+import type { SpeakerHarness } from './testing/speakerHarness';
+
+let h: SpeakerHarness;
+
+beforeEach(() => {
+  h = createSpeakerHarness();
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+});
+
+describe('speaker: cloud voice', () => {
+  it('starts on the first chunk and schedules the next ones back to back', async () => {
+    const line = h.say('Can you walk me through it?');
+    expect(h.speaker.state).toBe('loading');
+    expect(h.voice.calls).toEqual(['Can you walk me through it?']);
+
+    await h.clock.advanceAsync(399);
+    expect(h.ctx.sources).toHaveLength(0);
+    await h.clock.advanceAsync(1);
+    expect(h.ctx.sources).toHaveLength(1);
+    expect(h.speaker.state).toBe('speaking');
+    expect(h.ctx.sources[0]?.startedAt).toBeCloseTo(0.42);
+    expect(h.ctx.sources[0]?.buffer?.sampleRate).toBe(24_000);
+    expect(h.ctx.sources[0]?.connected).toBe(true);
+
+    await h.clock.advanceAsync(100);
+    expect(h.ctx.sources).toHaveLength(2);
+    // Exactly where the first chunk ends: no gap, no overlap.
+    expect(h.ctx.sources[1]?.startedAt).toBeCloseTo(0.62);
+
+    await h.clock.advanceAsync(415);
+    expect(line.result()).toBeNull();
+    await h.clock.advanceAsync(10);
+    expect(line.result()).toEqual({ voice: 'cloud', interrupted: false });
+    expect(h.speaker.state).toBe('idle');
+    expect(h.states).toEqual(['loading', 'speaking', 'idle']);
+    expect(h.synth.spoken).toHaveLength(0);
+  });
+
+  it('maps rate to playbackRate', async () => {
+    const line = h.say('Slowly now.', { rate: 0.8 });
+    await h.clock.advanceAsync(500);
+    expect(h.ctx.sources.map((s) => s.playbackRate.value)).toEqual([0.8, 0.8]);
+    // 200 ms of audio lasts 250 ms at 0.8×.
+    expect(h.ctx.sources[1]?.startedAt).toBeCloseTo(0.42 + 0.25);
+    await h.clock.advanceAsync(550);
+    expect(line.result()).toEqual({ voice: 'cloud', interrupted: false });
+  });
+
+  it('clamps a wild rate', async () => {
+    h.say('Fast.', { rate: 40 });
+    await h.clock.advanceAsync(400);
+    expect(h.ctx.sources[0]?.playbackRate.value).toBe(2);
+  });
+
+  it('plays a complete WAV answer', async () => {
+    h.voice.fallback = [{ afterMs: 300, chunk: { data: wavFile(pcm16Bytes(new Array<number>(8000).fill(5)), { sampleRate: 16_000 }), mimeType: 'audio/wav' } }];
+    const line = h.say('One file.');
+    await h.clock.advanceAsync(300);
+    expect(h.ctx.sources[0]?.buffer).toMatchObject({ sampleRate: 16_000, length: 8000 });
+    await h.clock.advanceAsync(530);
+    expect(line.result()).toEqual({ voice: 'cloud', interrupted: false });
+  });
+
+  it('lets the browser decode a compressed answer', async () => {
+    const mp3 = new Uint8Array([0xff, 0xfb, 0x90, 0x00]).buffer;
+    h.ctx.decoded = new FakeAudioBuffer(1, 4800, 48_000);
+    h.voice.fallback = [{ afterMs: 300, chunk: { data: mp3, mimeType: 'audio/mpeg' } }];
+    const line = h.say('Compressed.');
+    await h.clock.advanceAsync(300);
+    expect(h.ctx.decodeCalls).toHaveLength(1);
+    // The chunk itself is not handed over: decodeAudioData would detach it.
+    expect(h.ctx.decodeCalls[0]).not.toBe(mp3);
+    expect(h.ctx.sources[0]?.buffer).toMatchObject({ sampleRate: 48_000, length: 4800 });
+    await h.clock.advanceAsync(130);
+    expect(line.result()).toEqual({ voice: 'cloud', interrupted: false });
+  });
+
+  it('finishes the audio it has when the stream fails midway, and does not cache the half line', async () => {
+    h.voice.fallback = [{ afterMs: 400, chunk: pcmChunk(200) }, { afterMs: 50, error: voiceDown() }];
+    const line = h.say('Half a line.');
+    await h.clock.advanceAsync(630);
+    expect(line.result()).toEqual({ voice: 'cloud', interrupted: false });
+    expect(h.synth.spoken).toHaveLength(0);
+
+    h.say('Half a line.');
+    await flushMicrotasks();
+    expect(h.voice.calls).toHaveLength(2);
+  });
+
+  it('resolves even when Chrome never fires the ended events', async () => {
+    h.ctx.fireEnded = false;
+    const line = h.say('No events.');
+    // 400 ms wait + 20 ms lead + 500 ms of audio + the safety margin.
+    await h.clock.advanceAsync(1700);
+    expect(line.result()).toBeNull();
+    await h.clock.advanceAsync(50);
+    expect(line.result()).toEqual({ voice: 'cloud', interrupted: false });
+    expect(h.speaker.state).toBe('idle');
+  });
+
+  it('cuts the line short when the stream goes silent in the middle', async () => {
+    h.voice.fallback = [{ afterMs: 400, chunk: pcmChunk(200) }, { hang: true }];
+    const line = h.say('Stalled.');
+    await h.clock.advanceAsync(3100);
+    expect(line.result()).toBeNull();
+    await h.clock.advanceAsync(50);
+    expect(line.result()).toEqual({ voice: 'cloud', interrupted: false });
+  });
+});
+
+describe('speaker: cloud to browser fallback', () => {
+  it('speaks the line with the browser voice when no cloud audio arrived within 1500 ms', async () => {
+    h.voice.fallback = [{ afterMs: 1600, chunk: pcmChunk(200) }];
+    const line = h.say('Any questions?');
+    await h.clock.advanceAsync(1499);
+    expect(h.synth.spoken).toHaveLength(0);
+    expect(h.speaker.state).toBe('loading');
+
+    await h.clock.advanceAsync(1);
+    expect(h.synth.texts).toEqual(['Any questions?']);
+    await h.clock.advanceAsync(10);
+    expect(h.speaker.state).toBe('speaking');
+
+    // The cloud audio turns up late: it must not play over the browser voice.
+    await h.clock.advanceAsync(200);
+    expect(h.ctx.sources).toHaveLength(0);
+
+    await h.clock.advanceAsync(600);
+    expect(line.result()).toEqual({ voice: 'browser', interrupted: false });
+    expect(h.states).toEqual(['loading', 'speaking', 'idle']);
+  });
+
+  it('uses the cloud voice when the first audio arrives just in time', async () => {
+    h.voice.fallback = [{ afterMs: 1499, chunk: pcmChunk(100) }];
+    const line = h.say('Just in time.');
+    await h.clock.advanceAsync(1700);
+    expect(h.synth.spoken).toHaveLength(0);
+    expect(line.result()).toEqual({ voice: 'cloud', interrupted: false });
+  });
+
+  it('keeps the late cloud audio, so the replay uses the cloud voice at once', async () => {
+    h.voice.fallback = [{ afterMs: 1600, chunk: pcmChunk(200) }];
+    h.say('Any questions?');
+    await h.clock.advanceAsync(3000);
+    expect(h.voice.calls).toHaveLength(1);
+
+    const replay = h.say('Any questions?');
+    await flushMicrotasks();
+    expect(h.voice.calls).toHaveLength(1);
+    expect(h.ctx.sources).toHaveLength(1);
+    expect(h.speaker.state).toBe('speaking');
+    await h.clock.advanceAsync(230);
+    expect(replay.result()).toEqual({ voice: 'cloud', interrupted: false });
+  });
+
+  it('goes straight to the browser voice when offline, without calling the cloud', async () => {
+    h.online = false;
+    const line = h.say('We are offline.');
+    expect(h.voice.calls).toHaveLength(0);
+    expect(h.synth.texts).toEqual(['We are offline.']);
+    await h.clock.advanceAsync(1000);
+    expect(line.result()).toEqual({ voice: 'browser', interrupted: false });
+  });
+
+  it('falls back at once when the stream fails before any audio', async () => {
+    h.voice.fallback = [{ afterMs: 200, error: voiceDown() }];
+    const line = h.say('Cloud is down.');
+    await h.clock.advanceAsync(200);
+    expect(h.synth.texts).toEqual(['Cloud is down.']);
+    await h.clock.advanceAsync(1000);
+    expect(line.result()).toEqual({ voice: 'browser', interrupted: false });
+  });
+
+  it('falls back at once when the stream ends without audio or cannot even be opened', async () => {
+    h.voice.fallback = [];
+    h.say('Empty stream.');
+    await flushMicrotasks();
+    expect(h.synth.texts).toEqual(['Empty stream.']);
+
+    h.voice.throwOnCall = voiceDown();
+    h.say('Throws on call.');
+    // The first line was cut off: the browser voice gets a moment to settle after the cancel.
+    await h.clock.advanceAsync(80);
+    expect(h.synth.texts).toEqual(['Empty stream.', 'Throws on call.']);
+  });
+
+  it('reports voice none when there is no voice at all', async () => {
+    h.online = false;
+    h.speaker = h.another({ audioContext: () => null, synth: () => null });
+    expect(await h.speaker.speak('Captions only.')).toEqual({ voice: 'none', interrupted: false });
+    expect(h.speaker.state).toBe('idle');
+  });
+
+  it('reports voice none when the browser voice cannot speak a single sentence', async () => {
+    h.online = false;
+    h.synth.behaviour = 'error';
+    const line = h.say('First. Second.');
+    await h.clock.advanceAsync(10);
+    expect(h.synth.texts).toEqual(['First.', 'Second.']);
+    expect(line.result()).toEqual({ voice: 'none', interrupted: false });
+  });
+
+  it('tolerates a speechSynthesis that throws', async () => {
+    h.online = false;
+    h.synth.behaviour = 'throw';
+    expect(await h.speaker.speak('Broken synth.')).toEqual({ voice: 'none', interrupted: false });
+  });
+});
+
+
+describe('speaker: audio context', () => {
+  it('creates the AudioContext lazily, on the first speak, and reuses it', async () => {
+    expect(h.contextsCreated).toBe(0);
+    h.speaker.setMuted(false);
+    h.speaker.setVoice('cloud');
+    expect(h.contextsCreated).toBe(0);
+    h.say('One.');
+    h.say('Two.');
+    await flushMicrotasks();
+    expect(h.contextsCreated).toBe(1);
+  });
+
+  it('resumes a suspended context and plays through it', async () => {
+    h.ctx.state = 'suspended';
+    const line = h.say('Resume me.');
+    await h.clock.advanceAsync(950);
+    expect(h.ctx.resumeCalls).toBeGreaterThan(0);
+    expect(line.result()).toEqual({ voice: 'cloud', interrupted: false });
+  });
+
+  it.each(['hang', 'reject'] as const)('falls back to the browser voice when the context stays suspended (resume: %s)', async (behaviour) => {
+    h.ctx.state = 'suspended';
+    h.ctx.resumeBehaviour = behaviour;
+    const line = h.say('No gesture yet.');
+    await h.clock.advanceAsync(400 + 250);
+    expect(h.ctx.sources).toHaveLength(0);
+    expect(h.synth.texts).toEqual(['No gesture yet.']);
+    await h.clock.advanceAsync(1000);
+    expect(line.result()).toEqual({ voice: 'browser', interrupted: false });
+  });
+
+  it('uses the browser voice when there is no Web Audio', async () => {
+    h.speaker = h.another({ audioContext: () => null, synth: () => h.synth });
+    const line = h.say('No web audio.');
+    expect(h.voice.calls).toHaveLength(0);
+    await h.clock.advanceAsync(1000);
+    expect(line.result()).toEqual({ voice: 'browser', interrupted: false });
+  });
+});

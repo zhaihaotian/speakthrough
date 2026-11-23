@@ -1,0 +1,82 @@
+// Routing: which backends a call may use, and in what order. Pure, so the privacy rules can be
+// tested exhaustively. Remote Config can change a task's mode and the model chains; it can never
+// send private data to the cloud, because the clamp here is decided before the mode is read.
+
+import { CLOUD_ONLY_TASKS, DEFAULT_ROUTING, PRIVATE_TASKS } from '@/contracts';
+import type { RoutingPolicy, RunOpts, TaskName } from '@/contracts';
+
+/** Tasks the user is not waiting on turn by turn: they get the strong models and a long timeout. */
+const STRONG_TASKS: readonly TaskName[] = ['finalReport', 'generateProblem'];
+
+export interface RouteFacts {
+  online: boolean;
+  /** True only in cloud mode: no on-device model and the user agreed on Setup. */
+  cloudAllowedForPrivate: boolean;
+}
+
+export interface Route {
+  /**
+   * 'only': ONLY_ON_DEVICE, which never makes a network request.
+   * 'prefer': PREFER_ON_DEVICE, where the SDK answers from the cloud if the model is unavailable.
+   */
+  device: 'none' | 'only' | 'prefer';
+  /** Cloud models to walk, in order. Empty means no cloud attempt at all. */
+  cloudModels: string[];
+  order: 'device-first' | 'cloud-first';
+  deviceTimeoutMs: number;
+  cloudTimeoutMs: number;
+  /** The cloud is forbidden for this call (privacy clamp or opts.deviceOnly). */
+  clamped: boolean;
+  cloudOnly: boolean;
+}
+
+function positive(value: number, fallback: number): number {
+  return Number.isFinite(value) && value > 0 ? value : fallback;
+}
+
+function chain(models: readonly string[] | undefined): string[] {
+  const out: string[] = [];
+  for (const model of models ?? []) {
+    if (typeof model === 'string' && model.trim() && !out.includes(model.trim())) out.push(model.trim());
+  }
+  return out;
+}
+
+export function resolveRoute(task: TaskName, policy: RoutingPolicy, facts: RouteFacts, opts: RunOpts = {}): Route {
+  const deviceTimeoutMs = positive(policy.onDeviceTimeoutMs, DEFAULT_ROUTING.onDeviceTimeoutMs);
+  const strong = STRONG_TASKS.includes(task);
+  const cloudTimeoutMs = strong
+    ? positive(policy.strongTimeoutMs, DEFAULT_ROUTING.strongTimeoutMs)
+    : positive(policy.cloudTimeoutMs, DEFAULT_ROUTING.cloudTimeoutMs);
+  const models = task === 'speak' ? chain([policy.ttsModel]) : chain(strong ? policy.strongModelChain : policy.cloudModelChain);
+
+  if (CLOUD_ONLY_TASKS.includes(task)) {
+    // Too hard or too long for the on-device model, whatever Remote Config says.
+    const allowed = facts.online && !opts.deviceOnly;
+    return {
+      device: 'none', cloudModels: allowed ? models : [], order: 'cloud-first', deviceTimeoutMs, cloudTimeoutMs,
+      clamped: Boolean(opts.deviceOnly), cloudOnly: true,
+    };
+  }
+
+  const clamped = Boolean(opts.deviceOnly) || (PRIVATE_TASKS.includes(task) && !facts.cloudAllowedForPrivate);
+  const base = { deviceTimeoutMs, cloudTimeoutMs, clamped, cloudOnly: false };
+  // The clamp comes first: no routing value and no option below can widen it.
+  if (clamped) return { ...base, device: 'only', cloudModels: [], order: 'device-first' };
+
+  const cloudModels = facts.online ? models : [];
+  const mode = policy.tasks[task]?.mode ?? 'PREFER_ON_DEVICE';
+  if (opts.forceCloud) return { ...base, device: 'none', cloudModels, order: 'cloud-first' };
+  switch (mode) {
+    case 'ONLY_ON_DEVICE':
+      return { ...base, device: 'only', cloudModels: [], order: 'device-first' };
+    case 'ONLY_IN_CLOUD':
+      return { ...base, device: 'none', cloudModels, order: 'cloud-first' };
+    case 'PREFER_IN_CLOUD':
+      return { ...base, device: 'only', cloudModels, order: 'cloud-first' };
+    case 'PREFER_ON_DEVICE':
+    default:
+      // Offline there is no cloud leg, so the hybrid mode would only fail slowly: ask the device alone.
+      return { ...base, device: cloudModels.length > 0 ? 'prefer' : 'only', cloudModels, order: 'device-first' };
+  }
+}

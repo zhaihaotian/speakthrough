@@ -1,0 +1,133 @@
+/* Setup screen. Tokens and base classes (.card, .badge, .btn, .appbar) come from ../theme.css. */
+
+/* Works inside the app frame (fills it) and on its own (never taller than the viewport):
+   the header and the Start bar stay put and only the middle scrolls. */
+.setup-screen {
+  flex: 1 1 auto; min-height: 0; max-height: 100dvh; display: flex; flex-direction: column;
+  overflow: hidden; background: var(--bg);
+}
+
+.setup-header { flex: none; flex-wrap: wrap; row-gap: 6px; }
+.setup-header h1 { margin: 0; font-size: 16px; }
+.setup-tagline { margin: 0; flex: 1 1 280px; min-width: 0; font-size: 13px; }
+.setup-header .spacer { flex: 0 1 0; }
+.setup-account { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.setup-account-state { font-size: 12.5px; white-space: nowrap; }
+.setup-account .notice { flex-basis: 100%; }
+
+.setup-main {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; width: 100%; max-width: 1440px; margin: 0 auto;
+  display: grid; gap: 12px; padding: 12px 16px; align-items: start;
+  grid-template-columns: minmax(300px, 1fr) minmax(360px, 1.25fr) minmax(280px, .9fr);
+}
+.setup-card { padding: 12px 14px; min-width: 0; }
+.setup-card > h2 { margin: 0 0 10px; font-size: 15px; font-weight: 650; display: flex; align-items: center; gap: 8px; }
+.setup-step {
+  width: 22px; height: 22px; border-radius: 50%; flex: none; display: inline-flex; align-items: center;
+  justify-content: center; background: var(--accent); color: #fff; font-size: 12px; font-weight: 700;
+}
+
+/* ---------- 1 · Get ready ---------- */
+.ready-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.ready-row { display: flex; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); }
+.ready-row:first-child { border-top: 0; padding-top: 0; }
+.ready-row:last-child { padding-bottom: 0; }
+.ready-row > .status-icon { margin-top: 3px; }
+.ready-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+/* Fixed head and text heights: a row keeps its size while "Checking…" turns into its real state. */
+.ready-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 28px; }
+.ready-title { font-weight: 650; }
+.ready-text { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.45; min-height: 2.9em; }
+.cloud-consent {
+  display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 8px;
+  border: 1px solid var(--cloud); background: var(--cloud-soft);
+}
+.cloud-consent-head { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
+.cloud-consent .badge.cloud { background: var(--panel); }
+.cloud-consent .check-label { font-weight: 500; }
+
+/* ---------- 2 · Pick a problem ---------- */
+.problem-browser { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; }
+.problem-filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.problem-filters select { max-width: 46%; }
+.field {
+  font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--border);
+  border-radius: 8px; padding: 6px 10px; min-width: 120px;
+}
+.problem-count { font-size: 12.5px; }
+/* A fixed height: the page does not move when saved problems arrive or a filter empties the list. */
+.problem-list {
+  position: relative; height: clamp(200px, calc(100dvh - 400px), 520px); overflow-y: auto;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--panel2); padding: 4px;
+}
+.problem-group {
+  padding: 6px 8px 2px; font-size: 11px; font-weight: 650; text-transform: uppercase;
+  letter-spacing: .6px; color: var(--muted);
+}
+.problem-row {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin: 2px 0; padding-right: 8px;
+  border: 1px solid transparent; border-radius: 7px; background: var(--panel);
+}
+.problem-row.on { border-color: var(--accent); background: var(--accent-soft); }
+.problem-row:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.problem-pick { position: relative; flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: 1px; padding: 6px 10px; cursor: pointer; }
+.problem-pick input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
+.problem-title { font-weight: 600; }
+.problem-row.on .problem-title { color: var(--accent); }
+.problem-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); }
+.difficulty { font-weight: 650; }
+.difficulty.easy { color: var(--local); }
+.difficulty.medium { color: var(--warn); }
+.difficulty.hard { color: var(--bad); }
+.problem-remove { font-size: 12.5px; font-weight: 500; color: var(--muted); }
+.problem-confirm { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12.5px; padding: 0 0 6px 10px; }
+.problem-empty { padding: 18px 10px; text-align: center; }
+.problem-added { margin-top: 10px; border-radius: 8px; }
+.problem-added:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.create-form { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; }
+.create-form textarea { width: 100%; min-height: 130px; resize: vertical; }
+.create-form input[type="text"] { width: 100%; }
+.create-label { font-weight: 650; }
+.create-progress { display: flex; flex-direction: column; gap: 6px; }
+.create-why { flex: 1 1 160px; font-size: 12.5px; }
+.fineprint { margin: 0; font-size: 12.5px; line-height: 1.45; }
+
+/* ---------- 3 · Interviewer ---------- */
+.style-options { display: flex; flex-direction: column; gap: 12px; }
+.style-more > summary { cursor: pointer; color: var(--muted); font-weight: 600; border-radius: 4px; }
+.style-more > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.style-more[open] > summary { margin-bottom: 8px; }
+
+/* ---------- Start ---------- */
+.setup-start {
+  flex: none; display: flex; align-items: center; gap: 16px; padding: 10px 16px; min-height: 72px;
+  border-top: 1px solid var(--border); background: var(--panel);
+}
+.setup-privacy { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 10px; }
+.setup-privacy p { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+.setup-privacy .badge { margin-top: 1px; }
+.setup-go { flex: none; max-width: 46%; display: flex; align-items: center; justify-content: flex-end; gap: 12px; flex-wrap: wrap; }
+.setup-go-status { margin: 0; font-size: 13px; text-align: right; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.setup-go-btn { padding: 9px 22px; font-size: 15px; }
+.setup-go .notice { flex-basis: 100%; }
+
+/* Two columns: the problem list keeps the right side, the two shorter cards stack on the left. */
+@media (max-width: 1099px) {
+  .setup-main { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); }
+  .setup-main > .setup-card:nth-child(2) { grid-row: span 2; }
+}
+
+/* One column (phones): the whole screen scrolls and Start sits at the end of the page. */
+@media (max-width: 759px) {
+  .setup-screen { overflow-y: auto; }
+  .setup-main { flex: none; overflow: visible; grid-template-columns: minmax(0, 1fr); padding: 10px; }
+  .setup-main > .setup-card:nth-child(2) { grid-row: auto; }
+  .setup-tagline { flex-basis: 100%; order: 5; }
+  .setup-account { justify-content: flex-start; }
+  .problem-list { height: 300px; }
+  .problem-filters select { max-width: none; flex: 1; }
+  .setup-start { flex-direction: column; align-items: stretch; }
+  .setup-go { max-width: none; justify-content: space-between; }
+  .setup-go-status { text-align: left; justify-content: flex-start; }
+}

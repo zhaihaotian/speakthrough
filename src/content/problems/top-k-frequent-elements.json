@@ -1,0 +1,746 @@
+{
+  "id": "top-k-frequent-elements",
+  "title": "Top K Frequent Elements",
+  "difficulty": "medium",
+  "topics": [
+    "arrays",
+    "hash map",
+    "heap"
+  ],
+  "source": "bank",
+  "statement": "Given a list of integers `nums` and an integer `k`, return the `k` values that appear most often in `nums`.",
+  "spoken": "given a list of integers and a number k, return the k values that appear most often in the list.",
+  "examples": [
+    {
+      "args": [
+        [
+          4,
+          1,
+          4,
+          2,
+          1,
+          4
+        ],
+        2
+      ],
+      "expected": [
+        4,
+        1
+      ],
+      "input": "nums = [4, 1, 4, 2, 1, 4], k = 2",
+      "output": "[4, 1]",
+      "explain": "4 appears three times and 1 appears twice. 2 appears only once."
+    },
+    {
+      "args": [
+        [
+          7,
+          7,
+          9
+        ],
+        1
+      ],
+      "expected": [
+        7
+      ],
+      "input": "nums = [7, 7, 9], k = 1",
+      "output": "[7]"
+    }
+  ],
+  "entry": "def top_k_frequent(nums: list[int], k: int) -> list[int]",
+  "functionName": "top_k_frequent",
+  "starterCode": "def top_k_frequent(nums: list[int], k: int) -> list[int]:\n    pass\n",
+  "compare": "unordered",
+  "speechPhrases": [
+    "hash map",
+    "frequency count",
+    "most frequent",
+    "top k",
+    "min heap",
+    "priority queue",
+    "heap of size k",
+    "bucket sort",
+    "quickselect",
+    "sort by frequency",
+    "O of n log k",
+    "O of n log n"
+  ],
+  "hidden": {
+    "constraints": [
+      {
+        "id": "unique",
+        "fact": "There is never a tie for the last place in the top k, so there is exactly one correct answer.",
+        "keywords": [
+          "tie",
+          "ties",
+          "tied",
+          "same frequency",
+          "same count",
+          "equal counts",
+          "equally frequent",
+          "tiebreak",
+          "tie-break",
+          "more than one answer",
+          "unique answer"
+        ]
+      },
+      {
+        "id": "order",
+        "fact": "Return the values in any order.",
+        "keywords": [
+          "order",
+          "which order",
+          "any order",
+          "sorted",
+          "most frequent first",
+          "by frequency"
+        ]
+      },
+      {
+        "id": "k-range",
+        "fact": "k is always valid: never smaller than 1 and never larger than the number of different values in the list.",
+        "keywords": [
+          "k larger",
+          "k bigger",
+          "k greater",
+          "k is zero",
+          "k be zero",
+          "valid k",
+          "more than the number of distinct",
+          "k is too",
+          "range of k",
+          "k always valid"
+        ]
+      },
+      {
+        "id": "values",
+        "fact": "The values are integers, and they can be negative.",
+        "keywords": [
+          "negative",
+          "integers",
+          "range of values",
+          "how big are the numbers",
+          "floats",
+          "strings"
+        ]
+      },
+      {
+        "id": "sorted",
+        "fact": "The list is not sorted.",
+        "keywords": [
+          "sorted",
+          "in order",
+          "ordered",
+          "grouped together",
+          "ascending"
+        ]
+      },
+      {
+        "id": "size",
+        "fact": "The list is never empty: it has at least one and at most 100,000 numbers.",
+        "keywords": [
+          "how long",
+          "how large",
+          "how big",
+          "how many",
+          "size",
+          "length",
+          "empty",
+          "maximum",
+          "limit"
+        ]
+      },
+      {
+        "id": "target",
+        "fact": "Ideally it is faster than n log n, where n is the length of the list.",
+        "keywords": [
+          "time complexity",
+          "how fast",
+          "how efficient",
+          "expected complexity",
+          "what complexity",
+          "better than n log n"
+        ]
+      },
+      {
+        "id": "output",
+        "fact": "Return the values themselves, not how often they appear.",
+        "keywords": [
+          "return the counts",
+          "frequencies too",
+          "values or counts",
+          "with their counts",
+          "just the values",
+          "what should i return"
+        ]
+      }
+    ],
+    "edgeCases": [
+      {
+        "id": "all-same",
+        "label": "every element the same: one value with frequency n (a bucket at index n has to exist)",
+        "keywords": [
+          "all the same",
+          "all identical",
+          "all equal",
+          "elements are the same",
+          "numbers are the same",
+          "values are the same",
+          "every element is the same",
+          "only one distinct",
+          "one distinct value",
+          "single distinct",
+          "only one unique",
+          "one unique value",
+          "appears n times",
+          "frequency n",
+          "frequency of n",
+          "n plus one buckets",
+          "n plus one"
+        ]
+      },
+      {
+        "id": "k-all",
+        "label": "k equals the number of distinct values: return all of them",
+        "keywords": [
+          "k equals the number",
+          "k is equal to the number",
+          "k equal to the number",
+          "k is the number of distinct",
+          "k equals",
+          "k is the same as",
+          "all distinct values",
+          "all the distinct values",
+          "every distinct value",
+          "all the distinct elements",
+          "all the unique",
+          "return everything",
+          "return all of them",
+          "k is as large as"
+        ]
+      },
+      {
+        "id": "single",
+        "label": "a single element with k = 1",
+        "keywords": [
+          "single element",
+          "only one element",
+          "just one element",
+          "only one number",
+          "just one number",
+          "single number",
+          "length one",
+          "length is one",
+          "size one"
+        ]
+      },
+      {
+        "id": "negatives",
+        "label": "negative numbers and zero as values",
+        "keywords": [
+          "negative",
+          "negatives",
+          "negative numbers",
+          "negative number",
+          "negative values",
+          "below zero",
+          "less than zero",
+          "zero as a value",
+          "value zero",
+          "value is zero"
+        ]
+      },
+      {
+        "id": "ties",
+        "label": "ties in frequency at the cut-off (ruled out here, but worth asking about)",
+        "keywords": [
+          "tie",
+          "ties",
+          "tied",
+          "a tie",
+          "tie break",
+          "tiebreak",
+          "same frequency",
+          "same frequencies",
+          "same count",
+          "same number of times",
+          "equal frequency",
+          "equal frequencies",
+          "equal counts",
+          "equally frequent"
+        ]
+      },
+      {
+        "id": "count-not-value",
+        "label": "rank by count, not by value: rare values can be numerically large",
+        "keywords": [
+          "by count not by value",
+          "not by value",
+          "largest values",
+          "biggest values",
+          "largest numbers",
+          "compare by count",
+          "compare by frequency",
+          "order by count",
+          "ordered by count",
+          "ordered by frequency",
+          "heap by frequency",
+          "heap by count",
+          "key is the count",
+          "by frequency not"
+        ]
+      }
+    ],
+    "approaches": [
+      {
+        "id": "brute-count",
+        "name": "counting each value by rescanning",
+        "summary": "For each distinct value, scan the whole list to count how often it appears, then pick the k values with the highest counts.",
+        "time": "O(n^2)",
+        "space": "O(n)",
+        "tier": "brute",
+        "keywords": [
+          "brute force",
+          "for each number count",
+          "for each value count",
+          "for each distinct number count",
+          "count each one",
+          "count how many times it appears",
+          "scan the list for each",
+          "scan the whole list",
+          "scanning the list again",
+          "scanning the list",
+          "go through the list again",
+          "loop through the list again",
+          "nested loop",
+          "nested loops",
+          "two loops",
+          "two for loops",
+          "list count",
+          "simplest way",
+          "naive way",
+          "call count",
+          "calling count",
+          "count on the list",
+          "for each unique number",
+          "for each distinct number"
+        ],
+        "nudge": "You go through the whole list again for every distinct value. Could you get all the counts in a single pass?"
+      },
+      {
+        "id": "count-sort",
+        "name": "hash map of counts, then sort",
+        "summary": "Count every value with a hash map, then sort the distinct values by their count and take the first k.",
+        "time": "O(n log n)",
+        "space": "O(n)",
+        "tier": "better",
+        "keywords": [
+          "sort by frequency",
+          "sort by count",
+          "sort by the count",
+          "sort by the frequency",
+          "sort the counts",
+          "sort the frequencies",
+          "sort the dictionary",
+          "sort the entries",
+          "sort the items",
+          "sort the keys",
+          "sort them by",
+          "sort descending",
+          "sort in descending",
+          "sorted by",
+          "then sort",
+          "most common",
+          "take the first k",
+          "first k elements",
+          "order the keys",
+          "order them by",
+          "sort the values",
+          "sort the numbers by"
+        ],
+        "nudge": "Sorting puts every distinct value in order, but you only need the top k. Do you really need the full ordering?"
+      },
+      {
+        "id": "heap",
+        "name": "hash map of counts and a heap of size k",
+        "summary": "Count every value with a hash map, then keep a min-heap of at most k entries ordered by count: push each distinct value and pop the smallest whenever the heap grows past k.",
+        "time": "O(n log k)",
+        "space": "O(n)",
+        "tier": "optimal",
+        "keywords": [
+          "heap",
+          "a heap",
+          "min heap",
+          "max heap",
+          "priority queue",
+          "heap of size k",
+          "size k heap",
+          "push and pop",
+          "pop the smallest",
+          "pop k times",
+          "heapq",
+          "heapify",
+          "n largest",
+          "nlargest",
+          "extract k times",
+          "heap ordered by",
+          "queue ordered by"
+        ]
+      },
+      {
+        "id": "bucket",
+        "name": "buckets indexed by count",
+        "summary": "Count every value with a hash map, then put each value in a bucket whose index is its count (a count is at most n), and read the buckets from the highest count down until k values are collected.",
+        "time": "O(n)",
+        "space": "O(n)",
+        "tier": "optimal",
+        "keywords": [
+          "bucket",
+          "buckets",
+          "bucket sort",
+          "index is the count",
+          "index is the frequency",
+          "indexed by count",
+          "indexed by frequency",
+          "indexed by the count",
+          "array of lists",
+          "list of lists",
+          "count as the index",
+          "frequency as the index",
+          "at most n",
+          "at most n times",
+          "from the highest count",
+          "from the highest",
+          "counting sort",
+          "position i holds",
+          "index i holds",
+          "occur i times",
+          "appear i times",
+          "occurs i times",
+          "appears i times",
+          "walk it backwards",
+          "from the back",
+          "group numbers by frequency",
+          "grouped by frequency",
+          "group by frequency",
+          "bounded by the length",
+          "bounded by n",
+          "frequency is at most",
+          "frequencies are bounded"
+        ]
+      },
+      {
+        "id": "quickselect",
+        "name": "hash map of counts and quickselect",
+        "summary": "Count every value with a hash map, then run quickselect on the distinct values to partition them around the k-th highest count.",
+        "time": "O(n)",
+        "space": "O(n)",
+        "tier": "optimal",
+        "keywords": [
+          "quickselect",
+          "quick select",
+          "partition",
+          "pivot",
+          "kth largest",
+          "kth most frequent",
+          "k th largest",
+          "selection algorithm",
+          "average linear"
+        ]
+      }
+    ],
+    "referenceSolution": "def top_k_frequent(nums: list[int], k: int) -> list[int]:\n    counts = {}\n    for x in nums:\n        counts[x] = counts.get(x, 0) + 1\n    buckets = [[] for _ in range(len(nums) + 1)]\n    for value, count in counts.items():\n        buckets[count].append(value)\n    result = []\n    for count in range(len(nums), 0, -1):\n        for value in buckets[count]:\n            result.append(value)\n            if len(result) == k:\n                return result\n    return result\n",
+    "slowSolution": "def top_k_frequent(nums: list[int], k: int) -> list[int]:\n    counted = []\n    for value in set(nums):\n        counted.append((nums.count(value), value))\n    counted.sort(reverse=True)\n    return [value for _, value in counted[:k]]\n",
+    "hints": {
+      "leading": "Split the problem in two. What do you need to know about every value before you can decide which ones make the top k?",
+      "narrower": "Once you have a count for every distinct value, do you need all of them in sorted order, or only the k with the highest counts?",
+      "technique": "Have you thought about counting with a hash map, and then using a heap of size k to pick the winners?",
+      "keyStep": "Count every value with a hash map. Then go through the distinct values with a min-heap ordered by count: push each one, and whenever the heap holds more than k entries, pop the smallest. What is left in the heap at the end is the answer."
+    },
+    "tests": [
+      {
+        "kind": "example",
+        "args": [
+          [
+            4,
+            1,
+            4,
+            2,
+            1,
+            4
+          ],
+          2
+        ],
+        "expected": [
+          4,
+          1
+        ]
+      },
+      {
+        "kind": "example",
+        "args": [
+          [
+            7,
+            7,
+            9
+          ],
+          1
+        ],
+        "expected": [
+          7
+        ]
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            5
+          ],
+          1
+        ],
+        "expected": [
+          5
+        ],
+        "edgeId": "single"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            3,
+            3,
+            3,
+            3
+          ],
+          1
+        ],
+        "expected": [
+          3
+        ],
+        "edgeId": "all-same"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            1,
+            2,
+            2,
+            3,
+            3,
+            3
+          ],
+          3
+        ],
+        "expected": [
+          1,
+          2,
+          3
+        ],
+        "edgeId": "k-all"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            -1,
+            -1,
+            -1,
+            0,
+            0,
+            2
+          ],
+          2
+        ],
+        "expected": [
+          -1,
+          0
+        ],
+        "edgeId": "negatives"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            0,
+            0,
+            0,
+            -7,
+            -7
+          ],
+          1
+        ],
+        "expected": [
+          0
+        ],
+        "edgeId": "negatives"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            1,
+            1,
+            1,
+            2,
+            2,
+            100,
+            50
+          ],
+          2
+        ],
+        "expected": [
+          1,
+          2
+        ],
+        "edgeId": "count-not-value"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            3,
+            3,
+            3,
+            1,
+            1,
+            2,
+            2,
+            2,
+            2
+          ],
+          1
+        ],
+        "expected": [
+          2
+        ],
+        "edgeId": "count-not-value"
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            5,
+            3,
+            5,
+            3,
+            5,
+            9,
+            9,
+            9,
+            9,
+            1
+          ],
+          2
+        ],
+        "expected": [
+          9,
+          5
+        ]
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            2,
+            2,
+            2,
+            2,
+            7,
+            7,
+            7,
+            4,
+            4,
+            6
+          ],
+          3
+        ],
+        "expected": [
+          2,
+          7,
+          4
+        ]
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            1,
+            1,
+            1,
+            1,
+            1,
+            2,
+            2,
+            2,
+            2,
+            3,
+            3,
+            3,
+            4,
+            4,
+            5
+          ],
+          4
+        ],
+        "expected": [
+          1,
+          2,
+          3,
+          4
+        ]
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            10,
+            20,
+            10,
+            30,
+            20,
+            10
+          ],
+          2
+        ],
+        "expected": [
+          10,
+          20
+        ]
+      },
+      {
+        "kind": "large",
+        "argsPy": "(lambda xs: [rng.sample(xs, len(xs)), 100])([v - 4000 for v in range(10000) for _ in range(9 + (v // 100) % 5 if v % 100 == 7 else 2 + v % 5)])",
+        "label": "about 40,000 numbers with 10,000 distinct values, k = 100"
+      }
+    ],
+    "followUps": [
+      {
+        "kind": "optimize",
+        "ask": "What does the step that picks the top k cost in your solution? Could that step be linear?",
+        "goodAnswer": "No value can appear more than n times, so use the count as an index: put each value in a bucket for its count and read the buckets from n downwards until k values are collected. That is O(n) overall. Quickselect on the counts is also linear on average. If the solution is already linear, explaining why is a complete answer."
+      },
+      {
+        "kind": "scale",
+        "ask": "What if the numbers arrived as an endless stream, and I could ask for the current top k at any moment?",
+        "goodAnswer": "Keep the counts in a hash map and update it on every arrival, with a structure ordered by count next to it so the top k can be read at any time. If there are too many distinct values to hold in memory, switch to an approximate summary such as a count-min sketch with a small heap, or the space-saving algorithm, and say that the result is then approximate."
+      },
+      {
+        "kind": "variant",
+        "ask": "Suppose ties were possible, and among equally frequent values the smaller value should win. What would you change?",
+        "goodAnswer": "Compare on a pair: the count first, then the value in the opposite direction. With a heap or a sort that is just a different key. With buckets, only the last bucket that gets used needs to be sorted. The overall complexity stays the same."
+      },
+      {
+        "kind": "constraint",
+        "ask": "What if you knew every value was between 0 and 255?",
+        "goodAnswer": "Count into a fixed array of 256 integers instead of a hash map, so the extra space is constant. Choosing the top k among 256 counts is constant work too, so the whole thing is one pass over the list."
+      },
+      {
+        "kind": "testing",
+        "ask": "Which test cases would you write for this function?",
+        "goodAnswer": "A single element with k equal to 1, every element the same, k equal to the number of distinct values, negative numbers and zero, frequent values that are numerically small next to rare values that are large, so that ordering by value gives the wrong answer, and a large input with many distinct values."
+      }
+    ],
+    "largeInputSpoken": "about 40,000 numbers"
+  }
+}

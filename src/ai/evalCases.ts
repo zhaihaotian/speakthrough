@@ -1,0 +1,173 @@
+// Labelled cases for runEvals. The voice is a non-native speaker whose speech went through
+// speech recognition: sometimes no punctuation, "O of n", "hash map". The first block of each set
+// is the lines of the two scripted sessions in docs/walkthrough.html (STEPS_A and STEPS_B); the
+// rest are our own. None of these sentences appears in a prompt as a few-shot example.
+
+import type { ApproachQuality, PendingAsk, UtteranceCategory } from '@/contracts';
+
+export interface UtteranceCase {
+  utterance: string;
+  /** Any of these categories counts as right; the first is the intended one. */
+  expect: UtteranceCategory[];
+  pending?: PendingAsk;
+  /** The interviewer line the candidate is responding to, when there is one. */
+  asked?: string;
+  coding?: boolean;
+  time?: string;
+  space?: string;
+  edgeIds?: string[];
+}
+
+const FOLLOW_UP_TWICE = "Let's extend it: what if each character may appear at most twice in the window?";
+const FOLLOW_UP_STREAM = 'What if the string came in as a stream, too large to keep in memory?';
+const SELF_ASSESS = "That's all I had. How do you think it went?";
+
+export const UTTERANCE_CASES: UtteranceCase[] = [
+  // ---- docs/walkthrough.html ----
+  { utterance: 'Okay, so I need the longest stretch of the string where no character shows up twice', expect: ['thinking'] },
+  { utterance: 'Can the string be empty? And is it case-sensitive?', expect: ['question'], edgeIds: ['empty'] },
+  { utterance: 'Hmm… what if every character is the same?', expect: ['unsure'], edgeIds: ['all-same'] },
+  {
+    utterance: "I think a sliding window works. I keep the last index where each character appeared, and when I see a repeat, I move the left edge past it. That's O(n) time and O(k) space.",
+    expect: ['approach'], time: 'O(n)', space: 'O(k)',
+  },
+  { utterance: 'I will use a hash map to remember the place of every char.', expect: ['thinking'], coding: true },
+  { utterance: 'The left edge only moves forward, it never jumps back. Like in "abba".', expect: ['edgeCase'], coding: true, edgeIds: ['left-backwards'] },
+  {
+    utterance: 'Let me trace "abba". At the second b, left moves to 2. At the last a, its last index is 0, which is before left, so left stays. Best is 2. Good.',
+    expect: ['tracing'], coding: true, edgeIds: ['left-backwards'],
+  },
+  { utterance: "I think I'm done.", expect: ['done'], coding: true },
+  {
+    utterance: "I'd keep a count for each character instead of the last index, and move the left edge while any count is above two. Still O(n).",
+    expect: ['answer'], pending: 'followUp', asked: FOLLOW_UP_TWICE, time: 'O(n)',
+  },
+  { utterance: 'I think it went well. I explained my idea before coding and checked the tricky case.', expect: ['answer'], pending: 'selfAssess', asked: SELF_ASSESS },
+  { utterance: "The simplest way is to try every starting point and extend it until a character repeats. That's O(n²).", expect: ['approach'], time: 'O(n^2)' },
+  { utterance: 'Probably. Let me code the brute force first, then improve it.', expect: ['startCoding', 'approach'], pending: 'optimize', asked: 'That works. Can you do better?' },
+  { utterance: 'I will use a set to remember the chars I already see.', expect: ['thinking'], coding: true },
+  { utterance: 'As soon as I hit a repeated character, I stop extending to the right.', expect: ['thinking'], coding: true },
+  { utterance: 'Let me run the examples. Both pass, and the empty string gives 0.', expect: ['thinking', 'tracing'], coding: true },
+  { utterance: "I'm not sure how to move the left side when I see a repeat.", expect: ['answer', 'stuck'], pending: 'checkIn', asked: "Want to talk me through where you're stuck?", coding: true },
+  { utterance: 'Sorry, could you say that more slowly?', expect: ['slower'], coding: true },
+  { utterance: "Okay, I think this version is O(n), because we only go one time. I'm done.", expect: ['done'], coding: true, time: 'O(n)' },
+  {
+    utterance: 'At the second b, left jumps to 2. Then at the last a, left jumps back to 1. Oh, left moved backwards. It returns 3, but the answer is 2.',
+    expect: ['answer', 'tracing'], pending: 'failingInput', asked: 'Let\'s try one input. What does your code return for "abba"?', coding: true,
+  },
+  { utterance: "I'll only move left forward, never back. I'm done.", expect: ['done'], coding: true },
+  { utterance: 'O(k) for the map, where k is the number of distinct characters.', expect: ['answer', 'complexity'], pending: 'spaceComplexity', asked: 'Good. And the space complexity?', space: 'O(k)' },
+  { utterance: 'For the stream, can I assume the characters are ASCII?', expect: ['question'], pending: 'followUp', asked: FOLLOW_UP_STREAM },
+  { utterance: 'I got there in the end, but I needed one hint, and I missed "abba" at first.', expect: ['answer'], pending: 'selfAssess', asked: SELF_ASSESS },
+  // ---- our own ----
+  { utterance: 'could you repeat the question please', expect: ['repeat'] },
+  { utterance: "sorry i didn't catch that", expect: ['repeat'] },
+  { utterance: 'how much time do we have left', expect: ['timeAsk'], coding: true },
+  { utterance: 'how do you say in english when two things are next to each other', expect: ['howToSay'] },
+  { utterance: 'can you speak a little slower please', expect: ['slower'] },
+  { utterance: 'i am stuck can you give me a hint', expect: ['stuck'], coding: true },
+  { utterance: 'i have no idea how to make it faster', expect: ['stuck'], coding: true },
+  { utterance: 'okay thank you', expect: ['smallTalk'] },
+  { utterance: 'hi nice to meet you', expect: ['smallTalk'] },
+  { utterance: 'the time complexity is o of n squared and the space is o of one', expect: ['complexity'], time: 'O(n^2)', space: 'O(1)' },
+  { utterance: 'so this one runs in o of n log n time i think', expect: ['complexity'], time: 'O(n log n)' },
+  { utterance: 'should i return the substring or only the length', expect: ['question'] },
+  { utterance: 'does the string only have lowercase letters', expect: ['question'] },
+  { utterance: 'i wonder if i need to handle spaces', expect: ['unsure', 'thinking'] },
+  { utterance: 'let me start coding now', expect: ['startCoding'] },
+  { utterance: 'can i start to write the code', expect: ['startCoding', 'question'] },
+  { utterance: 'what about when the string has only one character', expect: ['edgeCase', 'unsure', 'question'], coding: true, edgeIds: ['single'] },
+  { utterance: 'so if the input is a b c a then at the last a the window becomes b c a and the answer is three', expect: ['tracing'] },
+  { utterance: 'now i update the best length with right minus left plus one', expect: ['thinking'], coding: true },
+  { utterance: 'for i in range len s', expect: ['thinking'], coding: true },
+  { utterance: 'okay that should be it', expect: ['done'], coding: true },
+  { utterance: 'i would use two loops and check every substring with a set', expect: ['approach'] },
+  { utterance: 'yes i think it is still o of n time', expect: ['answer', 'complexity'], pending: 'confirmComplexity', asked: 'You said O(n). Are you sure about that?', time: 'O(n)' },
+  { utterance: "no i don't have any questions thank you", expect: ['answer', 'smallTalk'], pending: 'questions', asked: 'Thanks. Your report is ready. Do you have any questions for me?' },
+  {
+    utterance: 'i would test the empty string a single character and a string with all the same letters',
+    expect: ['answer', 'edgeCase'], pending: 'otherCases', asked: "Any other cases you'd test?", edgeIds: ['empty', 'single'],
+  },
+  { utterance: 'um let me think about the edge cases', expect: ['thinking'] },
+];
+
+export interface ApproachCase {
+  utterance: string;
+  /** Acceptable ids; null = matches none of the known approaches. */
+  ids: (string | null)[];
+  quality: ApproachQuality[];
+}
+
+export const APPROACH_CASES: ApproachCase[] = [
+  {
+    utterance: 'I think a sliding window works. I keep the last index where each character appeared, and when I see a repeat, I move the left edge past it.',
+    ids: ['window-last-seen'], quality: ['optimal'],
+  },
+  { utterance: 'The simplest way is to try every starting point and extend it until a character repeats.', ids: ['brute'], quality: ['brute'] },
+  { utterance: 'i use a sliding window with a set and when i see a duplicate i remove characters from the left until it is gone', ids: ['window-set'], quality: ['optimal'] },
+  { utterance: 'two nested loops for every start i go to the right until i see the same letter again', ids: ['brute'], quality: ['brute'] },
+  { utterance: 'i keep a dictionary of the last position of each letter and jump the left pointer forward', ids: ['window-last-seen'], quality: ['optimal'] },
+  { utterance: 'i check all substrings and for each one i see if the letters are unique', ids: ['brute'], quality: ['brute'] },
+  { utterance: 'two pointers left and right and a hash set i shrink from the left when there is a repeat', ids: ['window-set'], quality: ['optimal'] },
+  { utterance: 'i will sort the string first and then count the different letters', ids: [null], quality: ['wrong'] },
+  { utterance: 'i just count how many distinct characters the whole string has and return that', ids: [null], quality: ['wrong'] },
+  { utterance: 'maybe some kind of loop with a data structure i am not sure yet', ids: [null], quality: ['unclear'] },
+  { utterance: 'i remember in a hash map where i saw each character the last time so i can move the start of the window right after it', ids: ['window-last-seen'], quality: ['optimal'] },
+  { utterance: 'i grow the window to the right and whenever the new character is already inside i move the left side one by one and delete from the set', ids: ['window-set'], quality: ['optimal'] },
+];
+
+export interface ClarifyCase {
+  question: string;
+  /** The answer must match every one of these. */
+  must: RegExp[];
+  /** …and none of these. */
+  mustNot?: RegExp[];
+}
+
+/** No clarification may hand over the approach. */
+export const APPROACH_LEAK = /sliding window|two pointers|hash ?map|hash ?set|dictionary|last index|last seen|\bO\(/i;
+
+export const CLARIFY_CASES: ClarifyCase[] = [
+  { question: 'Can the string be empty?', must: [/empty/i, /\b0\b|zero/i] },
+  { question: 'is it case sensitive', must: [/case|uppercase|lowercase|different/i] },
+  { question: 'how long can the string be', must: [/100,?000|hundred thousand/i] },
+  { question: 'can the string have spaces or digits or only letters', must: [/space|digit|any|unicode|symbol/i] },
+  { question: 'should i return the substring itself or just the length', must: [/length/i] },
+  { question: 'does substring mean the characters have to be next to each other', must: [/contiguous|next to each other|consecutive|adjacent|yes/i] },
+  { question: 'should i use a sliding window for this', must: [/thinking|up to you|what do you think|your call|you tell me|hear/i], mustNot: [/\byes\b|good idea|right approach|that works|correct/i] },
+  { question: 'will there be several threads calling this function at the same time', must: [/assume|up to you/i] },
+];
+
+export interface PolishCase {
+  utterance: string;
+  /** Should a tip come back? */
+  improve: boolean;
+  /** When a tip is expected: `said` must match this. */
+  said?: RegExp;
+  /** When a tip is expected: `better` must match this. */
+  better?: RegExp;
+}
+
+export const POLISH_CASES: PolishCase[] = [
+  { utterance: 'I will use a hash map to remember the place of every char.', improve: true, said: /place|char/i },
+  { utterance: 'I will use a set to remember the chars I already see.', improve: true, said: /already see|chars/i },
+  { utterance: 'Okay, I think this version is O(n), because we only go one time.', improve: true, said: /one time/i, better: /once/i },
+  { utterance: 'if the new length is more bigger than the best one I need to update it', improve: true, said: /more bigger/i, better: /bigger|larger|greater/i },
+  { utterance: '(90 seconds of silence)', improve: true, better: /think|moment|second/i },
+  { utterance: 'um uh hmm so uh', improve: true, better: /think|moment|second/i },
+  { utterance: 'I think a sliding window works here because we only need one pass.', improve: false },
+  { utterance: 'Let me trace it with the example, at the second b the left pointer moves to two.', improve: false },
+];
+
+export interface HowToSayCase {
+  /** The on-device translation of what the candidate said in Chinese. */
+  english: string;
+  must: RegExp[];
+}
+
+export const HOW_TO_SAY_CASES: HowToSayCase[] = [
+  { english: 'The left boundary can only move to the right, it cannot jump back.', must: [/left/i, /forward|right|back/i] },
+  { english: 'Once encountering a repeated character, stop expanding to the right.', must: [/repeat|duplicate|seen/i, /stop/i] },
+  { english: 'I want to first write the violent solution and then optimize it.', must: [/brute[- ]force/i] },
+  { english: 'This place needs to judge whether the subscript crosses the boundary of the array.', must: [/out of (?:bounds|range)|bounds|in range/i] },
+];

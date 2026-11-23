@@ -1,0 +1,688 @@
+{
+  "id": "maximum-subarray",
+  "title": "Maximum Subarray",
+  "difficulty": "medium",
+  "topics": [
+    "arrays",
+    "dynamic programming"
+  ],
+  "source": "bank",
+  "statement": "Given a list of integers `nums`, find the contiguous subarray with the largest sum and return that sum.",
+  "spoken": "given a list of integers, find the contiguous subarray that has the largest sum, and return that sum.",
+  "examples": [
+    {
+      "args": [
+        [
+          3,
+          -4,
+          5,
+          -1,
+          2,
+          -6,
+          4
+        ]
+      ],
+      "expected": 6,
+      "input": "[3, -4, 5, -1, 2, -6, 4]",
+      "output": "6",
+      "explain": "[5, -1, 2] adds up to 6, and no other run of neighbours adds up to more."
+    },
+    {
+      "args": [
+        [
+          4,
+          -9,
+          2,
+          3
+        ]
+      ],
+      "expected": 5,
+      "input": "[4, -9, 2, 3]",
+      "output": "5",
+      "explain": "[2, 3] adds up to 5. Reaching back to the 4 would mean taking the -9 as well."
+    }
+  ],
+  "entry": "def max_subarray(nums: list[int]) -> int",
+  "functionName": "max_subarray",
+  "starterCode": "def max_subarray(nums: list[int]) -> int:\n    pass\n",
+  "compare": "exact",
+  "speechPhrases": [
+    "Kadane's algorithm",
+    "contiguous subarray",
+    "running sum",
+    "current sum",
+    "maximum so far",
+    "prefix sum",
+    "dynamic programming",
+    "divide and conquer",
+    "start a new subarray",
+    "all negative",
+    "O of n",
+    "O of n squared"
+  ],
+  "hidden": {
+    "constraints": [
+      {
+        "id": "non-empty-subarray",
+        "fact": "The subarray cannot be empty: it needs one number or more. So if every number is negative, the answer is the largest single number, not 0.",
+        "keywords": [
+          "empty subarray",
+          "all negative",
+          "every number is negative",
+          "only negative",
+          "all the numbers are negative",
+          "at least one",
+          "pick nothing",
+          "choose nothing",
+          "zero elements",
+          "can it be empty"
+        ]
+      },
+      {
+        "id": "non-empty-list",
+        "fact": "The list is never empty.",
+        "keywords": [
+          "empty list",
+          "empty array",
+          "empty input",
+          "no numbers",
+          "length zero",
+          "list be empty",
+          "array be empty"
+        ]
+      },
+      {
+        "id": "contiguous",
+        "fact": "Contiguous means the elements sit next to each other in the list. You can't skip any.",
+        "keywords": [
+          "contiguous",
+          "subsequence",
+          "skip",
+          "adjacent",
+          "consecutive",
+          "next to each other"
+        ]
+      },
+      {
+        "id": "values",
+        "fact": "The numbers are integers and can be negative, zero or positive.",
+        "keywords": [
+          "negative",
+          "zero",
+          "positive",
+          "integers",
+          "floats",
+          "decimals"
+        ]
+      },
+      {
+        "id": "size",
+        "fact": "The list has at most 100,000 numbers, each between minus 10,000 and 10,000.",
+        "keywords": [
+          "how long",
+          "how large",
+          "how big",
+          "how many",
+          "size",
+          "length",
+          "maximum",
+          "limit",
+          "range",
+          "overflow"
+        ]
+      },
+      {
+        "id": "whole",
+        "fact": "The subarray can be a single element, or the whole list.",
+        "keywords": [
+          "whole list",
+          "whole array",
+          "entire list",
+          "entire array",
+          "single element",
+          "just one element",
+          "length one"
+        ]
+      },
+      {
+        "id": "output",
+        "fact": "Return only the sum, not the subarray or where it starts and ends.",
+        "keywords": [
+          "return the subarray",
+          "the subarray itself",
+          "indexes",
+          "indices",
+          "start and end",
+          "just the sum",
+          "only the sum",
+          "what should i return"
+        ]
+      }
+    ],
+    "edgeCases": [
+      {
+        "id": "all-negative",
+        "label": "every number negative: the answer is the largest one, not 0",
+        "keywords": [
+          "all negative",
+          "all negatives",
+          "all the numbers are negative",
+          "all numbers are negative",
+          "every number is negative",
+          "all elements are negative",
+          "all the elements are negative",
+          "everything is negative",
+          "only negative",
+          "only negatives",
+          "all of them are negative",
+          "all are negative",
+          "largest negative",
+          "least negative",
+          "no positive"
+        ]
+      },
+      {
+        "id": "single",
+        "label": "a single element",
+        "keywords": [
+          "single element",
+          "only one element",
+          "just one element",
+          "only one number",
+          "just one number",
+          "single number",
+          "length one",
+          "length is one",
+          "size one"
+        ]
+      },
+      {
+        "id": "all-positive",
+        "label": "every number positive: the whole list",
+        "keywords": [
+          "all positive",
+          "all positives",
+          "all the numbers are positive",
+          "all numbers are positive",
+          "every number is positive",
+          "everything is positive",
+          "all are positive",
+          "no negatives",
+          "no negative numbers",
+          "whole array is the answer",
+          "whole list is the answer",
+          "entire array is the answer",
+          "answer is the whole array",
+          "answer is the entire array",
+          "take the whole array",
+          "sum of the whole array",
+          "sum of the entire array",
+          "sum of everything"
+        ]
+      },
+      {
+        "id": "zeros",
+        "label": "zeros, alone or mixed with negatives",
+        "keywords": [
+          "all zeros",
+          "all zero",
+          "contains zero",
+          "contains a zero",
+          "has a zero",
+          "zeros in the array",
+          "zeros in the list",
+          "about zeros",
+          "about zero",
+          "with zeros",
+          "there are zeros",
+          "array of zeros",
+          "only zeros"
+        ]
+      },
+      {
+        "id": "dip",
+        "label": "a negative number in the middle that is still worth including, like [5, -2, 5]",
+        "keywords": [
+          "negative in the middle",
+          "negative number in the middle",
+          "negative between",
+          "negative number between",
+          "worth including",
+          "worth including a negative",
+          "include a negative",
+          "including a negative",
+          "cross a negative",
+          "across a negative",
+          "through a negative",
+          "dip",
+          "bridge",
+          "small negative"
+        ]
+      },
+      {
+        "id": "ends",
+        "label": "the best subarray touches the start or the end of the list",
+        "keywords": [
+          "at the very end",
+          "at the very start",
+          "at the very beginning",
+          "best is at the end",
+          "best one is at the end",
+          "run at the end",
+          "subarray at the end",
+          "subarray at the start",
+          "subarray at the beginning",
+          "touches the end",
+          "touches the start",
+          "includes the last element",
+          "includes the first element"
+        ]
+      }
+    ],
+    "approaches": [
+      {
+        "id": "brute-cubic",
+        "name": "brute force over every subarray",
+        "summary": "Try every start and every end, and add up the elements in between from scratch each time.",
+        "time": "O(n^3)",
+        "space": "O(1)",
+        "tier": "brute",
+        "keywords": [
+          "brute force",
+          "every subarray",
+          "all subarrays",
+          "all the subarrays",
+          "all possible subarrays",
+          "every possible subarray",
+          "every start and every end",
+          "every start and end",
+          "three loops",
+          "three nested loops",
+          "triple loop",
+          "sum each subarray",
+          "compute the sum of each",
+          "from scratch",
+          "simplest way",
+          "naive way",
+          "all possible start and end",
+          "all the possible start and end",
+          "start and end positions",
+          "every start and end position",
+          "all start and end",
+          "sum the numbers between"
+        ],
+        "nudge": "You add up the same elements again and again for every pair of ends. When a subarray grows by one element, can you reuse the sum you already have?"
+      },
+      {
+        "id": "brute-running-sum",
+        "name": "every start with a running sum",
+        "summary": "For every start index, extend to the right one element at a time with a running sum, and remember the largest sum seen.",
+        "time": "O(n^2)",
+        "space": "O(1)",
+        "tier": "brute",
+        "keywords": [
+          "every start",
+          "every start index",
+          "every starting",
+          "each start",
+          "each start index",
+          "each starting index",
+          "for each start",
+          "for every start",
+          "two loops",
+          "two nested loops",
+          "two for loops",
+          "nested loop",
+          "nested loops",
+          "inner loop",
+          "extend to the right",
+          "extend it to the right",
+          "every end",
+          "every pair of indexes",
+          "from i to j",
+          "sum from i to j",
+          "for all j",
+          "for every j",
+          "for each j",
+          "j bigger than i",
+          "j greater than i",
+          "for every pair",
+          "every pair i j",
+          "all pairs",
+          "prefix sums for every pair",
+          "difference for every pair"
+        ],
+        "nudge": "You start the sum over at every index. When you move the start one step to the right, is everything you worked out before really useless?"
+      },
+      {
+        "id": "divide-and-conquer",
+        "name": "divide and conquer",
+        "summary": "Split the list in half, solve each half recursively, and combine them with the best subarray that crosses the middle.",
+        "time": "O(n log n)",
+        "space": "O(log n)",
+        "tier": "better",
+        "keywords": [
+          "divide and conquer",
+          "split in half",
+          "split the array",
+          "split the array in half",
+          "split it in half",
+          "left half",
+          "right half",
+          "two halves",
+          "crosses the middle",
+          "crossing the middle",
+          "cross the middle",
+          "across the midpoint",
+          "across the middle",
+          "recursively",
+          "recursion",
+          "recursive",
+          "merge the halves",
+          "midpoint"
+        ],
+        "nudge": "That gets you to n log n, because every level of the recursion scans the elements again for the part that crosses the middle. Could a single pass from left to right carry everything you need?"
+      },
+      {
+        "id": "prefix-min",
+        "name": "prefix sums with the smallest prefix so far",
+        "summary": "Keep a running prefix sum and the smallest prefix sum seen before the current position; the best subarray ending here is the current prefix sum minus that minimum.",
+        "time": "O(n)",
+        "space": "O(1)",
+        "tier": "optimal",
+        "keywords": [
+          "prefix sum",
+          "prefix sums",
+          "cumulative sum",
+          "cumulative sums",
+          "minimum prefix",
+          "smallest prefix",
+          "lowest prefix",
+          "min prefix",
+          "minimum prefix so far",
+          "prefix minus",
+          "minus the minimum prefix",
+          "subtract the smallest",
+          "subtract the minimum prefix"
+        ]
+      },
+      {
+        "id": "kadane",
+        "name": "Kadane's algorithm",
+        "summary": "Go through the list once, keeping the best sum of a subarray that ends at the current element: either extend the previous one or start fresh at this element. The answer is the largest value that sum ever takes.",
+        "time": "O(n)",
+        "space": "O(1)",
+        "tier": "optimal",
+        "keywords": [
+          "kadane",
+          "kadane's",
+          "kadane algorithm",
+          "ending here",
+          "ending at",
+          "ending at i",
+          "ends at the current",
+          "best sum ending",
+          "current sum",
+          "running sum",
+          "start fresh",
+          "start over",
+          "start a new subarray",
+          "start a new one",
+          "start new",
+          "reset",
+          "reset it",
+          "reset the sum",
+          "drop the previous",
+          "extend or restart",
+          "extend the previous",
+          "extend the previous subarray",
+          "goes negative",
+          "becomes negative",
+          "dynamic programming",
+          "dp",
+          "one pass",
+          "single pass",
+          "max so far",
+          "maximum so far",
+          "drops below zero",
+          "drop below zero",
+          "below zero",
+          "less than zero",
+          "throw it away",
+          "throw away",
+          "start again",
+          "discard",
+          "max ending at",
+          "maximum ending at",
+          "ending at this",
+          "number itself or",
+          "restart",
+          "goes below zero",
+          "greedy"
+        ]
+      }
+    ],
+    "referenceSolution": "def max_subarray(nums: list[int]) -> int:\n    best = nums[0]\n    current = nums[0]\n    for x in nums[1:]:\n        current = max(x, current + x)\n        best = max(best, current)\n    return best\n",
+    "slowSolution": "def max_subarray(nums: list[int]) -> int:\n    best = nums[0]\n    n = len(nums)\n    for i in range(n):\n        total = 0\n        for j in range(i, n):\n            total += nums[j]\n            if total > best:\n                best = total\n    return best\n",
+    "hints": {
+      "leading": "Think about the best subarray that has to end exactly at one position. How is it related to the best subarray that ends at the position just before it?",
+      "narrower": "At each element you have two choices: extend the subarray that ended just before it, or start a new one right here. What would make you start a new one?",
+      "technique": "Have you thought about Kadane's algorithm: one pass that keeps a running best sum ending at the current element?",
+      "keyStep": "Keep one number: the best sum of a subarray that ends at the current element. For each new element it becomes the larger of the element by itself and the element plus the previous value. The answer is the largest value it ever takes. Start both from the first element, not from zero, so an all-negative list still works."
+    },
+    "tests": [
+      {
+        "kind": "example",
+        "args": [
+          [
+            3,
+            -4,
+            5,
+            -1,
+            2,
+            -6,
+            4
+          ]
+        ],
+        "expected": 6
+      },
+      {
+        "kind": "example",
+        "args": [
+          [
+            4,
+            -9,
+            2,
+            3
+          ]
+        ],
+        "expected": 5
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            -3,
+            -1,
+            -2
+          ]
+        ],
+        "expected": -1,
+        "edgeId": "all-negative"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            -5
+          ]
+        ],
+        "expected": -5,
+        "edgeId": "single"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            7
+          ]
+        ],
+        "expected": 7,
+        "edgeId": "single"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            1,
+            2,
+            3,
+            4
+          ]
+        ],
+        "expected": 10,
+        "edgeId": "all-positive"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "expected": 0,
+        "edgeId": "zeros"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            -2,
+            0,
+            -1
+          ]
+        ],
+        "expected": 0,
+        "edgeId": "zeros"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            5,
+            -2,
+            5
+          ]
+        ],
+        "expected": 8,
+        "edgeId": "dip"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            5,
+            -9,
+            6
+          ]
+        ],
+        "expected": 6,
+        "edgeId": "ends"
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            2,
+            -8,
+            3,
+            -2,
+            4,
+            -10
+          ]
+        ],
+        "expected": 5
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            -1,
+            4,
+            -2,
+            -3,
+            6,
+            -1,
+            2,
+            -7,
+            3
+          ]
+        ],
+        "expected": 7
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            -4,
+            -2,
+            -8,
+            -1,
+            -6
+          ]
+        ],
+        "expected": -1,
+        "edgeId": "all-negative"
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            6,
+            -1,
+            -1,
+            6,
+            -20,
+            9
+          ]
+        ],
+        "expected": 10
+      },
+      {
+        "kind": "large",
+        "argsPy": "[[rng.randint(-10000, 10000) for _ in range(100000)]]",
+        "label": "100,000 numbers between -10,000 and 10,000"
+      }
+    ],
+    "followUps": [
+      {
+        "kind": "variant",
+        "ask": "What would you change to return where the best subarray starts and ends, not just its sum?",
+        "goodAnswer": "Keep the start index of the current run: it moves to the current index whenever the run restarts. When the best sum improves, record that start and the current index as the best range. Same O(n) time and O(1) space."
+      },
+      {
+        "kind": "variant",
+        "ask": "What if the list were circular, so a subarray could wrap around from the end back to the start?",
+        "goodAnswer": "The best is either an ordinary subarray, found as before, or a wrapping one, which is the total sum minus the smallest-sum subarray. Take the larger of the two, except when every number is negative, where the answer is just the largest element. Still O(n)."
+      },
+      {
+        "kind": "constraint",
+        "ask": "What if the subarray had to contain at least k elements?",
+        "goodAnswer": "Use prefix sums: the best subarray ending at position j with at least k elements is the prefix sum at j minus the smallest prefix sum that ends at least k positions earlier. Keep that minimum as a running value that lags k steps behind. Still O(n) time."
+      },
+      {
+        "kind": "scale",
+        "ask": "Suppose the numbers arrive as a stream and I want the best sum so far after each one.",
+        "goodAnswer": "Kadane's algorithm is already online: it keeps two numbers, the best sum ending at the latest element and the best overall, and updates both in O(1) per element. Nothing else needs to be stored."
+      },
+      {
+        "kind": "testing",
+        "ask": "Which test cases would you write for this function?",
+        "goodAnswer": "A single element, all negative numbers (expect the largest one, not zero), all positive numbers (the whole list), a negative dip that is worth crossing and one that isn't, zeros, the best run at the very start or the very end, and a large input for performance."
+      }
+    ],
+    "largeInputSpoken": "100,000 numbers"
+  }
+}

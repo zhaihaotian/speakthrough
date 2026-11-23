@@ -1,0 +1,168 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { fromAudioBuffer, playVoice, toAudioBuffer } from './cloudPlayer';
+import type { PcmAudio } from './pcm';
+import { FakeAudioBuffer, FakeAudioContext } from './testing/fakeAudio';
+import { FakeClock } from './testing/fakeClock';
+import type { VoiceJob, VoiceListener } from './voiceStore';
+
+const tone = (ms: number, sampleRate = 24_000): PcmAudio => ({
+  sampleRate,
+  channels: [new Float32Array(Math.round((sampleRate * ms) / 1000)).fill(0.25)],
+});
+
+/** A voice job the test feeds by hand. */
+function manualJob(parts: PcmAudio[] = [], status: VoiceJob['status'] = 'loading') {
+  const listeners = new Set<VoiceListener>();
+  const job = {
+    text: 'line',
+    parts,
+    status,
+    subscribe(listener: VoiceListener) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    push(audio: PcmAudio) {
+      parts.push(audio);
+      for (const l of [...listeners]) l.part(audio);
+    },
+    end(error: unknown = null) {
+      job.status = error ? 'failed' : 'done';
+      for (const l of [...listeners]) l.end(error);
+    },
+    get listenerCount() { return listeners.size; },
+  };
+  return job;
+}
+
+let clock: FakeClock;
+let ctx: FakeAudioContext;
+let events: string[];
+const hooks = {
+  started: () => { events.push('started'); },
+  ended: (played: boolean) => { events.push(`ended:${played}`); },
+};
+
+beforeEach(() => {
+  clock = new FakeClock();
+  ctx = new FakeAudioContext(clock);
+  events = [];
+});
+
+describe('PCM and AudioBuffer', () => {
+  it('copies decoded PCM into an AudioBuffer of the same rate, length and channels', () => {
+    const audio: PcmAudio = { sampleRate: 24_000, channels: [new Float32Array([0.1, 0.2, 0.3]), new Float32Array([-0.1, -0.2, -0.3])] };
+    const buffer = toAudioBuffer(ctx, audio);
+    expect(buffer).toMatchObject({ numberOfChannels: 2, sampleRate: 24_000, duration: 3 / 24_000 });
+    expect(Array.from(buffer.getChannelData(0))).toEqual(Array.from(audio.channels[0] ?? []));
+    expect(Array.from(buffer.getChannelData(1))).toEqual(Array.from(audio.channels[1] ?? []));
+  });
+
+  it('copies an AudioBuffer back to PCM without sharing its memory', () => {
+    const buffer = new FakeAudioBuffer(1, 2, 48_000);
+    buffer.getChannelData(0).set([0.5, -0.5]);
+    const audio = fromAudioBuffer(buffer);
+    expect(audio.sampleRate).toBe(48_000);
+    expect(Array.from(audio.channels[0] ?? [])).toEqual([0.5, -0.5]);
+    buffer.getChannelData(0)[0] = 0;
+    expect(audio.channels[0]?.[0]).toBe(0.5);
+  });
+});
+
+describe('playVoice', () => {
+  it('plays a finished line: all parts scheduled back to back, then ended', () => {
+    playVoice(ctx, manualJob([tone(100), tone(200)], 'done'), 1, clock, hooks);
+    expect(events).toEqual(['started']);
+    expect(ctx.sources.map((s) => s.startedAt)).toEqual([0.02, expect.closeTo(0.12)]);
+    clock.advance(315);
+    expect(events).toEqual(['started']);
+    clock.advance(10);
+    expect(events).toEqual(['started', 'ended:true']);
+    expect(ctx.sources.every((s) => !s.connected)).toBe(true);
+    expect(clock.timerCount).toBe(0);
+  });
+
+  it('keeps playing parts as they arrive and ends only when the stream is over', () => {
+    const job = manualJob();
+    playVoice(ctx, job, 1, clock, hooks);
+    expect(events).toEqual([]);
+    job.push(tone(100));
+    expect(events).toEqual(['started']);
+    clock.advance(500);
+    // Everything played, but the stream is still open.
+    expect(events).toEqual(['started']);
+    job.push(tone(100));
+    // After the underrun the next part starts as soon as it can, not in the past.
+    expect(ctx.sources[1]?.startedAt).toBeCloseTo(0.52);
+    job.end();
+    clock.advance(125);
+    expect(events).toEqual(['started', 'ended:true']);
+    expect(job.listenerCount).toBe(0);
+  });
+
+  it('reports that nothing was played when the stream ends empty', () => {
+    const job = manualJob();
+    playVoice(ctx, job, 1, clock, hooks);
+    job.end(new Error('down'));
+    expect(events).toEqual(['ended:false']);
+  });
+
+  it('stop() silences every source at once, unsubscribes and reports nothing', () => {
+    const job = manualJob([tone(100), tone(100)]);
+    const playback = playVoice(ctx, job, 1, clock, hooks);
+    clock.advance(50);
+    playback.stop();
+    playback.stop();
+    expect(ctx.playing).toHaveLength(0);
+    expect(ctx.sources.every((s) => s.stopped && !s.connected && s.onended === null)).toBe(true);
+    expect(job.listenerCount).toBe(0);
+    job.push(tone(100));
+    job.end();
+    clock.advance(10_000);
+    expect(ctx.sources).toHaveLength(2);
+    expect(events).toEqual(['started']);
+    expect(clock.timerCount).toBe(0);
+  });
+
+  it('waits for the loudspeaker to catch up before it reports the end', () => {
+    ctx.outputLatency = 0.2;
+    playVoice(ctx, manualJob([tone(100)], 'done'), 1, clock, hooks);
+    clock.advance(125);
+    expect(events).toEqual(['started']);
+    clock.advance(200);
+    expect(events).toEqual(['started', 'ended:true']);
+  });
+
+  it('never waits longer than 300 ms for the loudspeaker, and stop() cancels the wait', () => {
+    ctx.outputLatency = 5;
+    playVoice(ctx, manualJob([tone(100)], 'done'), 1, clock, hooks);
+    clock.advance(125 + 300);
+    expect(events).toEqual(['started', 'ended:true']);
+
+    events = [];
+    const playback = playVoice(ctx, manualJob([tone(100)], 'done'), 1, clock, hooks);
+    clock.advance(125);
+    playback.stop();
+    clock.advance(1000);
+    expect(events).toEqual(['started']);
+    expect(clock.timerCount).toBe(0);
+  });
+
+  it('skips a part the audio system refuses and plays the rest', () => {
+    const job = manualJob([{ sampleRate: 24_000, channels: [] }, tone(100)], 'done');
+    const createBuffer = ctx.createBuffer.bind(ctx);
+    ctx.createBuffer = (channels, length, rate) => {
+      if (channels === 0) throw new Error('NotSupportedError');
+      return createBuffer(channels, length, rate);
+    };
+    const warn = console.warn;
+    console.warn = () => {};
+    try {
+      playVoice(ctx, job, 1, clock, hooks);
+    } finally {
+      console.warn = warn;
+    }
+    expect(ctx.sources).toHaveLength(1);
+    clock.advance(125);
+    expect(events).toEqual(['started', 'ended:true']);
+  });
+});

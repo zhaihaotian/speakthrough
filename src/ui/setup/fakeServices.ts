@@ -1,0 +1,328 @@
+// Test double for the whole service bundle, with every state Setup reacts to under the test's
+// control. No test-framework imports, so any suite (or a demo page) can use it.
+
+import { AiUnavailableError, DEFAULT_ROUTING, DEFAULT_SETTINGS, EMPTY_METER } from '@/contracts';
+import type {
+  AiClient, AiResult, BackendUser, OnDeviceState, Problem, ProblemValidation, RunnerStatus, RunOpts,
+  Services, SessionStore, Settings, SpeechAvailability, TaskIO, TaskName, ZhHelpAvailability,
+} from '@/contracts';
+
+export interface Deferred<T> {
+  promise: Promise<T>;
+  resolve(value: T): void;
+  reject(reason: unknown): void;
+}
+
+export function deferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
+
+/** Embedded in every hidden string of makeProblem(), so a test can prove none of it was rendered. */
+export const HIDDEN_MARK = 'zq-hidden-zq';
+
+export function makeProblem(overrides: Partial<Problem> = {}): Problem {
+  const id = overrides.id ?? 'two-sum';
+  const tests = Array.from({ length: 8 }, (_, index) => ({
+    kind: index === 7 ? 'large' as const : index < 2 ? 'example' as const : 'edge' as const,
+    args: [[index, index + 1], index],
+    expected: [0, 1],
+    label: `${HIDDEN_MARK} test ${index}`,
+  }));
+  return {
+    id,
+    title: 'Two Sum',
+    difficulty: 'easy',
+    topics: ['arrays', 'hash map'],
+    source: 'bank',
+    statement: 'Given a list of numbers and a target, return the indices of the two numbers that add up to the target.',
+    spoken: 'given a list of numbers and a target, find the two numbers that add up to it.',
+    examples: [
+      { args: [[0, 1], 0], expected: [0, 1], input: 'nums = [0, 1], target = 0', output: '[0, 1]' },
+      { args: [[1, 2], 1], expected: [0, 1], input: 'nums = [1, 2], target = 1', output: '[0, 1]' },
+    ],
+    entry: 'def two_sum(nums: list[int], target: int) -> list[int]',
+    functionName: 'two_sum',
+    starterCode: 'def two_sum(nums: list[int], target: int) -> list[int]:\n    pass\n',
+    compare: 'exact',
+    speechPhrases: ['hash map'],
+    hidden: {
+      constraints: [{ id: 'one-answer', fact: `${HIDDEN_MARK} exactly one answer exists`, keywords: ['answer'] }],
+      edgeCases: [{ id: 'dup', label: `${HIDDEN_MARK} duplicates`, keywords: ['duplicate'] }],
+      approaches: [
+        { id: 'brute', name: `${HIDDEN_MARK} two loops`, summary: `${HIDDEN_MARK} try every pair`, time: 'O(n^2)', space: 'O(1)', tier: 'brute', keywords: ['pair'] },
+        { id: 'map', name: `${HIDDEN_MARK} hash lookup`, summary: `${HIDDEN_MARK} remember what was seen`, time: 'O(n)', space: 'O(n)', tier: 'optimal', keywords: ['map'] },
+      ],
+      referenceSolution: `# ${HIDDEN_MARK}\ndef two_sum(nums, target):\n    return [0, 1]\n`,
+      slowSolution: `# ${HIDDEN_MARK}\ndef two_sum(nums, target):\n    return [0, 1]\n`,
+      hints: {
+        leading: `${HIDDEN_MARK} leading`, narrower: `${HIDDEN_MARK} narrower`,
+        technique: `${HIDDEN_MARK} technique`, keyStep: `${HIDDEN_MARK} key step`,
+      },
+      tests,
+      followUps: [{ kind: 'variant', ask: `${HIDDEN_MARK} what if sorted`, goodAnswer: `${HIDDEN_MARK} two pointers` }],
+      largeInputSpoken: `${HIDDEN_MARK} 100,000 numbers`,
+    },
+    ...overrides,
+  };
+}
+
+export interface FakeOptions {
+  /** What the probe (refreshOnDevice) reports. Default 'available'. */
+  onDevice?: OnDeviceState;
+  /** What services.onDevice() says before the first probe returns. Defaults to `onDevice`. */
+  lastKnownOnDevice?: OnDeviceState;
+  online?: boolean;
+  settings?: Partial<Settings>;
+  problems?: Problem[];
+  /** Problems already in the local archive. */
+  ownProblems?: Problem[];
+  speech?: SpeechAvailability;
+  zh?: ZhHelpAvailability;
+  runnerStatus?: RunnerStatus;
+  cloud?: boolean;
+  user?: BackendUser | null;
+}
+
+/** Async behaviours a test can replace (assign a new function) to hold, fail or observe a step. */
+export interface FakeHandlers {
+  refreshOnDevice(): Promise<OnDeviceState>;
+  download(onProgress: (fraction: number) => void): Promise<void>;
+  cloud(): Promise<boolean>;
+  speechAvailability(): Promise<SpeechAvailability>;
+  speechInstall(): Promise<boolean>;
+  zhAvailability(): Promise<ZhHelpAvailability>;
+  zhInstall(onProgress?: (fraction: number) => void): Promise<void>;
+  preload(): Promise<void>;
+  generate(input: TaskIO['generateProblem']['in'], opts?: RunOpts): Promise<Problem>;
+  validate(problem: Problem): Promise<ProblemValidation>;
+  saveProblem(problem: Problem): Promise<void>;
+  listProblems(): Promise<Problem[]>;
+  deleteProblem(id: string): Promise<void>;
+  signInWithGoogle(): Promise<void>;
+  signOut(): Promise<void>;
+}
+
+export interface FakeCalls {
+  updateSettings: Partial<Settings>[];
+  refreshOnDevice: number;
+  download: number;
+  cloud: number;
+  speechInstall: number;
+  zhInstall: number;
+  preload: number;
+  warmUp: number;
+  generate: TaskIO['generateProblem']['in'][];
+  validate: Problem[];
+  saved: Problem[];
+  deleted: string[];
+  signIn: number;
+  signOut: number;
+}
+
+export interface FakeControls {
+  calls: FakeCalls;
+  handlers: FakeHandlers;
+  /** The local archive's content. */
+  archive: Map<string, Problem>;
+  setOnline(online: boolean): void;
+  /** Changes what the next probe reports (not what the screen already shows). */
+  setOnDevice(state: OnDeviceState): void;
+  setRunnerStatus(status: RunnerStatus): void;
+  setSpeech(availability: SpeechAvailability): void;
+  setZh(availability: ZhHelpAvailability): void;
+  setCloud(ok: boolean): void;
+  setUser(user: BackendUser | null): void;
+}
+
+export function fakeServices(options: FakeOptions = {}): { services: Services; controls: FakeControls } {
+  let probed: OnDeviceState = options.onDevice ?? 'available';
+  let lastKnown: OnDeviceState = options.lastKnownOnDevice ?? probed;
+  let online = options.online ?? true;
+  let settings: Settings = {
+    ...DEFAULT_SETTINGS, ...options.settings, style: { ...DEFAULT_SETTINGS.style, ...options.settings?.style },
+  };
+  let speech: SpeechAvailability = options.speech ?? { supported: true, onDevice: 'available' };
+  let zh: ZhHelpAvailability = options.zh ?? { speech: 'available', translator: 'available' };
+  let runnerStatus: RunnerStatus = options.runnerStatus ?? 'ready';
+  let cloudOk = options.cloud ?? true;
+  let user: BackendUser | null = options.user === undefined ? { uid: 'guest-1', anonymous: true, name: null } : options.user;
+
+  const archive = new Map<string, Problem>((options.ownProblems ?? []).map((p) => [p.id, p]));
+  const settingsListeners = new Set<(s: Settings) => void>();
+  const onlineListeners = new Set<(online: boolean) => void>();
+  const statusListeners = new Set<(status: RunnerStatus) => void>();
+  const userListeners = new Set<(user: BackendUser | null) => void>();
+
+  const setRunnerStatus = (status: RunnerStatus) => {
+    runnerStatus = status;
+    for (const cb of [...statusListeners]) cb(status);
+  };
+  const setUser = (next: BackendUser | null) => {
+    user = next;
+    for (const cb of [...userListeners]) cb(next);
+  };
+
+  const calls: FakeCalls = {
+    updateSettings: [], refreshOnDevice: 0, download: 0, cloud: 0, speechInstall: 0, zhInstall: 0, preload: 0,
+    warmUp: 0, generate: [], validate: [], saved: [], deleted: [], signIn: 0, signOut: 0,
+  };
+
+  const handlers: FakeHandlers = {
+    refreshOnDevice: async () => probed,
+    download: async (onProgress) => { onProgress(1); probed = 'available'; },
+    cloud: async () => cloudOk,
+    speechAvailability: async () => speech,
+    speechInstall: async () => { speech = { supported: true, onDevice: 'available' }; return true; },
+    zhAvailability: async () => zh,
+    zhInstall: async (onProgress) => { onProgress?.(1); zh = { speech: 'available', translator: 'available' }; },
+    preload: async () => { if (runnerStatus === 'idle' || runnerStatus === 'loading') setRunnerStatus('ready'); },
+    generate: async () => { throw new AiUnavailableError('generateProblem', 'the fake has no problem to return'); },
+    validate: async () => ({ ok: true, badTests: [], error: null }),
+    saveProblem: async (problem) => { archive.set(problem.id, problem); },
+    listProblems: async () => [...archive.values()],
+    deleteProblem: async (id) => { archive.delete(id); },
+    signInWithGoogle: async () => { setUser({ uid: 'google-1', anonymous: false, name: 'Ada' }); },
+    signOut: async () => { setUser({ uid: 'guest-2', anonymous: true, name: null }); },
+  };
+
+  const ai: AiClient = {
+    async run<K extends TaskName>(task: K, input: TaskIO[K]['in'], opts?: RunOpts): Promise<AiResult<TaskIO[K]['out']>> {
+      if (task !== 'generateProblem') throw new AiUnavailableError(task, `fakeServices does not run ${task}`);
+      const request = input as TaskIO['generateProblem']['in'];
+      calls.generate.push(request);
+      const value = await handlers.generate(request, opts);
+      // The narrowing above makes this the generateProblem output; TypeScript cannot follow it through K.
+      return { value: value as TaskIO[K]['out'], source: 'cloud', latencyMs: 1, task, model: 'fake' };
+    },
+    async *speakStream() {
+      throw new AiUnavailableError('speak', 'fakeServices has no voice');
+    },
+    async warmUp() { calls.warmUp += 1; },
+  };
+
+  const unsupported = (name: string) => (): never => {
+    throw new Error(`fakeServices: ${name} is not available in Setup tests`);
+  };
+
+  const services: Services = {
+    backend: {
+      init() {},
+      ai: () => null,
+      routing: () => DEFAULT_ROUTING,
+      refreshRouting: async () => {},
+      onRouting: () => () => {},
+      user: () => user,
+      onUser(cb) {
+        userListeners.add(cb);
+        return () => { userListeners.delete(cb); };
+      },
+      signInAnonymously: async () => {},
+      signInWithGoogle: () => { calls.signIn += 1; return handlers.signInWithGoogle(); },
+      signOut: () => { calls.signOut += 1; return handlers.signOut(); },
+      saveSummary: async () => {},
+      listSummaries: async () => [],
+    },
+    archive: {
+      saveSession: async () => {},
+      getSession: async () => undefined,
+      listSessions: async () => [],
+      deleteSession: async () => {},
+      saveProblem: (problem) => { calls.saved.push(problem); return handlers.saveProblem(problem); },
+      listProblems: () => handlers.listProblems(),
+      deleteProblem: (id) => { calls.deleted.push(id); return handlers.deleteProblem(id); },
+    },
+    meter: {
+      record() {}, privacy() {}, snapshot: () => EMPTY_METER, privacyLog: () => [], subscribe: () => () => {}, reset() {},
+    },
+    ai,
+    readiness: {
+      onDevice: () => handlers.refreshOnDevice(),
+      downloadOnDevice: (onProgress) => { calls.download += 1; return handlers.download(onProgress); },
+      cloud: () => { calls.cloud += 1; return handlers.cloud(); },
+    },
+    speech: {
+      state: 'off',
+      local: true,
+      availability: () => handlers.speechAvailability(),
+      install: () => { calls.speechInstall += 1; return handlers.speechInstall(); },
+      start: async () => {},
+      stop() {}, pause() {}, resume() {}, setPhrases() {},
+      on: () => () => {},
+    },
+    speaker: {
+      state: 'idle',
+      speak: async () => ({ voice: 'none', interrupted: false }),
+      stop() {}, setMuted() {}, setVoice() {},
+      on: () => () => {},
+    },
+    zh: {
+      availability: () => handlers.zhAvailability(),
+      install: (onProgress) => { calls.zhInstall += 1; return handlers.zhInstall(onProgress); },
+      begin: async () => {},
+      end: async () => null,
+      translate: async (text) => text,
+      isChinese: async () => false,
+      active: false,
+    },
+    runner: {
+      get status() { return runnerStatus; },
+      onStatus(cb) {
+        statusListeners.add(cb);
+        return () => { statusListeners.delete(cb); };
+      },
+      preload: () => { calls.preload += 1; return handlers.preload(); },
+      run: unsupported('runner.run'),
+      judge: unsupported('runner.judge'),
+      validate: (problem) => { calls.validate.push(problem); return handlers.validate(problem); },
+      dispose() {},
+    },
+    problems: options.problems ?? [makeProblem()],
+
+    online: () => online,
+    onOnline(cb) {
+      onlineListeners.add(cb);
+      return () => { onlineListeners.delete(cb); };
+    },
+
+    settings: () => settings,
+    updateSettings(patch) {
+      calls.updateSettings.push(patch);
+      settings = { ...settings, ...patch, style: { ...settings.style, ...patch.style } };
+      for (const cb of [...settingsListeners]) cb(settings);
+    },
+    onSettings(cb) {
+      settingsListeners.add(cb);
+      return () => { settingsListeners.delete(cb); };
+    },
+
+    onDevice: () => lastKnown,
+    async refreshOnDevice() {
+      calls.refreshOnDevice += 1;
+      lastKnown = await handlers.refreshOnDevice();
+      return lastKnown;
+    },
+
+    createSession: unsupported('createSession') as () => SessionStore,
+  };
+
+  const controls: FakeControls = {
+    calls,
+    handlers,
+    archive,
+    setOnline(next) {
+      online = next;
+      for (const cb of [...onlineListeners]) cb(next);
+    },
+    setOnDevice(state) { probed = state; },
+    setRunnerStatus,
+    setSpeech(availability) { speech = availability; },
+    setZh(availability) { zh = availability; },
+    setCloud(ok) { cloudOk = ok; },
+    setUser,
+  };
+
+  return { services, controls };
+}

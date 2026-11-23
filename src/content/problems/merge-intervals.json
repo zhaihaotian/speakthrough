@@ -1,0 +1,943 @@
+{
+  "id": "merge-intervals",
+  "title": "Merge Intervals",
+  "difficulty": "medium",
+  "topics": [
+    "arrays",
+    "sorting",
+    "intervals"
+  ],
+  "source": "bank",
+  "statement": "Given a list `intervals` where each item is a pair `[start, end]`, merge all the intervals that overlap and return the list of merged intervals.",
+  "spoken": "you get a list of intervals, each one a start and an end. Merge all the intervals that overlap, and return the merged list.",
+  "examples": [
+    {
+      "args": [
+        [
+          [
+            1,
+            4
+          ],
+          [
+            2,
+            6
+          ],
+          [
+            8,
+            10
+          ]
+        ]
+      ],
+      "expected": [
+        [
+          1,
+          6
+        ],
+        [
+          8,
+          10
+        ]
+      ],
+      "input": "[[1, 4], [2, 6], [8, 10]]",
+      "output": "[[1, 6], [8, 10]]",
+      "explain": "[1, 4] and [2, 6] overlap, so they become [1, 6]. [8, 10] overlaps nothing."
+    },
+    {
+      "args": [
+        [
+          [
+            1,
+            3
+          ],
+          [
+            2,
+            5
+          ],
+          [
+            4,
+            9
+          ]
+        ]
+      ],
+      "expected": [
+        [
+          1,
+          9
+        ]
+      ],
+      "input": "[[1, 3], [2, 5], [4, 9]]",
+      "output": "[[1, 9]]",
+      "explain": "The first two merge into [1, 5], which then overlaps [4, 9]."
+    }
+  ],
+  "entry": "def merge_intervals(intervals: list[list[int]]) -> list[list[int]]",
+  "functionName": "merge_intervals",
+  "starterCode": "def merge_intervals(intervals: list[list[int]]) -> list[list[int]]:\n    pass\n",
+  "compare": "unordered",
+  "speechPhrases": [
+    "overlapping intervals",
+    "sort by start",
+    "start and end",
+    "last merged interval",
+    "max of the ends",
+    "end point",
+    "sweep line",
+    "sorted order",
+    "nested loops",
+    "in place",
+    "O of n log n",
+    "O of n squared"
+  ],
+  "hidden": {
+    "constraints": [
+      {
+        "id": "sorted",
+        "fact": "The input is not sorted: the intervals come in no particular order.",
+        "keywords": [
+          "sorted",
+          "in order",
+          "ordered",
+          "sorted by start",
+          "already sorted",
+          "any order",
+          "input order"
+        ]
+      },
+      {
+        "id": "touching",
+        "fact": "Intervals that only touch count as overlapping: [1, 4] and [4, 5] merge into [1, 5].",
+        "keywords": [
+          "touch",
+          "touching",
+          "share an endpoint",
+          "same endpoint",
+          "end equals start",
+          "ends where",
+          "adjacent",
+          "inclusive",
+          "closed",
+          "boundary",
+          "back to back"
+        ]
+      },
+      {
+        "id": "empty",
+        "fact": "The list can be empty. Return an empty list for it.",
+        "keywords": [
+          "empty",
+          "no intervals",
+          "length zero"
+        ]
+      },
+      {
+        "id": "valid",
+        "fact": "Every interval has a start that is less than or equal to its end. A single point such as [3, 3] is allowed.",
+        "keywords": [
+          "start greater than end",
+          "start less than end",
+          "start after end",
+          "valid interval",
+          "reversed",
+          "single point",
+          "zero length",
+          "start equals end",
+          "malformed"
+        ]
+      },
+      {
+        "id": "values",
+        "fact": "Starts and ends are integers, and they can be negative.",
+        "keywords": [
+          "negative",
+          "integers",
+          "floats",
+          "decimals",
+          "timestamps",
+          "range of values",
+          "how big are the numbers"
+        ]
+      },
+      {
+        "id": "duplicates",
+        "fact": "The same interval can appear more than once.",
+        "keywords": [
+          "duplicate",
+          "duplicates",
+          "identical intervals",
+          "same interval twice",
+          "repeated"
+        ]
+      },
+      {
+        "id": "size",
+        "fact": "There are at most 20,000 intervals.",
+        "keywords": [
+          "how many",
+          "how long",
+          "how large",
+          "how big",
+          "size",
+          "length",
+          "maximum",
+          "limit"
+        ]
+      },
+      {
+        "id": "output",
+        "fact": "The output does not have to be sorted: return the merged intervals in any order. You may change the list you were given.",
+        "keywords": [
+          "output order",
+          "order of the result",
+          "sorted output",
+          "return them sorted",
+          "in place",
+          "modify the input",
+          "new list",
+          "what should i return"
+        ]
+      }
+    ],
+    "edgeCases": [
+      {
+        "id": "nested",
+        "label": "one interval entirely inside another: [[1, 10], [2, 3]] must stay [1, 10]",
+        "keywords": [
+          "inside another",
+          "inside the other",
+          "inside of another",
+          "completely inside",
+          "fully inside",
+          "entirely inside",
+          "contained in",
+          "contained inside",
+          "contains another",
+          "contains the other",
+          "contains the next",
+          "nested interval",
+          "nested intervals",
+          "covers another",
+          "covers the other",
+          "covers the next",
+          "swallows",
+          "swallowed",
+          "max of the ends",
+          "max of the two ends",
+          "maximum of the ends",
+          "larger end",
+          "bigger end",
+          "larger of the two ends",
+          "subset of",
+          "is a subset"
+        ]
+      },
+      {
+        "id": "touching",
+        "label": "intervals that only touch at an endpoint",
+        "keywords": [
+          "touch",
+          "touching",
+          "just touch",
+          "share an endpoint",
+          "share an end point",
+          "same endpoint",
+          "shared endpoint",
+          "end equals start",
+          "end equals the start",
+          "end is equal to the start",
+          "start equals the end",
+          "ends where",
+          "ends exactly where",
+          "back to back",
+          "adjacent intervals",
+          "on the boundary",
+          "meet at",
+          "same as the start of",
+          "equals the start of",
+          "equal to the start of",
+          "end is the same as the start",
+          "end of one is the start"
+        ]
+      },
+      {
+        "id": "unsorted",
+        "label": "input that is not sorted by start",
+        "keywords": [
+          "not sorted",
+          "unsorted",
+          "out of order",
+          "isn't sorted",
+          "is not sorted",
+          "not in order",
+          "random order",
+          "arbitrary order",
+          "sort first",
+          "need to sort"
+        ]
+      },
+      {
+        "id": "empty",
+        "label": "empty list",
+        "keywords": [
+          "the list is empty",
+          "the array is empty",
+          "the input is empty",
+          "intervals is empty",
+          "intervals are empty",
+          "empty input",
+          "about an empty list",
+          "about an empty array",
+          "given an empty list",
+          "given an empty array",
+          "for an empty list",
+          "for an empty array",
+          "no intervals",
+          "zero intervals",
+          "length zero",
+          "length is zero"
+        ]
+      },
+      {
+        "id": "single",
+        "label": "a single interval",
+        "keywords": [
+          "only one interval",
+          "single interval",
+          "just one interval",
+          "exactly one interval",
+          "one interval in the list",
+          "length one",
+          "length is one"
+        ]
+      },
+      {
+        "id": "no-overlap",
+        "label": "no overlaps at all",
+        "keywords": [
+          "no overlap at all",
+          "no overlaps at all",
+          "nothing overlaps",
+          "none overlap",
+          "none of them overlap",
+          "none of the intervals overlap",
+          "no intervals overlap",
+          "no two intervals overlap",
+          "all disjoint",
+          "all separate",
+          "completely disjoint",
+          "nothing to merge",
+          "nothing merges",
+          "all non overlapping"
+        ]
+      },
+      {
+        "id": "chain",
+        "label": "a chain in which everything collapses into one interval",
+        "keywords": [
+          "chain",
+          "all overlap",
+          "all of them overlap",
+          "they all overlap",
+          "everything overlaps",
+          "all the intervals overlap",
+          "merge into one",
+          "merges into one",
+          "merge into a single",
+          "one big interval",
+          "single big interval",
+          "collapse",
+          "collapses",
+          "all merge"
+        ]
+      },
+      {
+        "id": "duplicates",
+        "label": "identical intervals and single points",
+        "keywords": [
+          "duplicate",
+          "duplicates",
+          "duplicate intervals",
+          "identical intervals",
+          "same interval twice",
+          "same interval appears",
+          "exactly the same interval",
+          "single point",
+          "zero length interval"
+        ]
+      }
+    ],
+    "approaches": [
+      {
+        "id": "brute-pairwise",
+        "name": "comparing every pair",
+        "summary": "Take the intervals one at a time and compare each against all the others, or against everything merged so far, merging whenever two overlap, until nothing overlaps any more.",
+        "time": "O(n^2)",
+        "space": "O(n)",
+        "tier": "brute",
+        "keywords": [
+          "brute force",
+          "every pair",
+          "all pairs",
+          "each pair",
+          "every pair of intervals",
+          "every other interval",
+          "all the other intervals",
+          "all the others",
+          "nested loop",
+          "nested loops",
+          "two loops",
+          "two for loops",
+          "until nothing changes",
+          "until no more merges",
+          "until nothing merges",
+          "repeat until",
+          "one at a time",
+          "against all",
+          "against every",
+          "simplest way",
+          "naive way",
+          "already in the result",
+          "each interval in the result",
+          "every interval in the result",
+          "naive solution"
+        ],
+        "nudge": "Every interval gets compared with all the others, even the ones that are nowhere near it. Can you cut down which intervals you have to compare?"
+      },
+      {
+        "id": "overlap-graph",
+        "name": "graph of overlapping intervals",
+        "summary": "Treat every interval as a node, connect the intervals that overlap, and merge each connected component into one interval from its smallest start to its largest end.",
+        "time": "O(n^2)",
+        "space": "O(n^2)",
+        "tier": "brute",
+        "keywords": [
+          "graph",
+          "connected components",
+          "connected component",
+          "component",
+          "union find",
+          "disjoint set",
+          "edge between",
+          "edges between",
+          "depth first search",
+          "dfs",
+          "bfs",
+          "nodes",
+          "node"
+        ],
+        "nudge": "Just building the overlaps already means checking n squared pairs. Could you find out what merges with what without looking at every pair?"
+      },
+      {
+        "id": "sort-sweep",
+        "name": "sort by start, then one pass",
+        "summary": "Sort the intervals by start, then go through them once: if an interval starts at or before the end of the last merged interval, extend that end to the larger of the two ends; otherwise it begins a new merged interval.",
+        "time": "O(n log n)",
+        "space": "O(n)",
+        "tier": "optimal",
+        "keywords": [
+          "sort the intervals",
+          "sort them",
+          "sort it",
+          "sort by start",
+          "sort by the start",
+          "sort by start time",
+          "sort by the start time",
+          "sorted by start",
+          "sort by the first",
+          "sort first",
+          "sorting",
+          "after sorting",
+          "last merged",
+          "last interval in the result",
+          "last one in the result",
+          "previous merged interval",
+          "previous interval",
+          "compare with the last",
+          "extend the end",
+          "update the end",
+          "max of the ends",
+          "max of the two ends",
+          "one pass after",
+          "order them by",
+          "order by start",
+          "ordered by start",
+          "by the starting point",
+          "by start time",
+          "by their start",
+          "by starting time",
+          "starts before the current ends",
+          "walk through them",
+          "sort by the left",
+          "left endpoint",
+          "by the left endpoint",
+          "sort by the beginning",
+          "merge greedily"
+        ]
+      },
+      {
+        "id": "line-sweep",
+        "name": "sweep line over start and end events",
+        "summary": "Turn every interval into a start event and an end event, sort the events with starts before ends at the same point, and sweep with a counter of open intervals; a merged interval runs from where the counter leaves zero to where it returns to zero.",
+        "time": "O(n log n)",
+        "space": "O(n)",
+        "tier": "optimal",
+        "keywords": [
+          "line sweep",
+          "sweep line",
+          "sweep",
+          "events",
+          "start events",
+          "end events",
+          "start and end events",
+          "counter",
+          "open intervals",
+          "plus one",
+          "minus one",
+          "plus one and minus one",
+          "sort the starts and the ends",
+          "starts and ends separately",
+          "back to zero",
+          "start points and end points",
+          "all the starts",
+          "all the ends",
+          "starts and ends",
+          "how many intervals are open",
+          "intervals are open",
+          "number of open intervals"
+        ]
+      }
+    ],
+    "referenceSolution": "def merge_intervals(intervals: list[list[int]]) -> list[list[int]]:\n    merged = []\n    for start, end in sorted(intervals):\n        if merged and start <= merged[-1][1]:\n            merged[-1][1] = max(merged[-1][1], end)\n        else:\n            merged.append([start, end])\n    return merged\n",
+    "slowSolution": "def merge_intervals(intervals: list[list[int]]) -> list[list[int]]:\n    merged = []\n    for start, end in intervals:\n        kept = []\n        for other in merged:\n            if other[0] <= end and start <= other[1]:\n                start = min(start, other[0])\n                end = max(end, other[1])\n            else:\n                kept.append(other)\n        kept.append([start, end])\n        merged = kept\n    return merged\n",
+    "hints": {
+      "leading": "Is there a way to rearrange the input first that would make the overlapping intervals easier to find?",
+      "narrower": "Suppose the intervals were ordered by where they start. How many of the earlier intervals would you have to compare the next one with: all of them, or just one?",
+      "technique": "Have you thought about sorting by start, and then sweeping through once, merging as you go?",
+      "keyStep": "Sort the intervals by start and keep a result list. For each interval, if it starts at or before the end of the last interval in the result, set that end to the larger of the two ends. Otherwise, append it as a new interval."
+    },
+    "tests": [
+      {
+        "kind": "example",
+        "args": [
+          [
+            [
+              1,
+              4
+            ],
+            [
+              2,
+              6
+            ],
+            [
+              8,
+              10
+            ]
+          ]
+        ],
+        "expected": [
+          [
+            1,
+            6
+          ],
+          [
+            8,
+            10
+          ]
+        ]
+      },
+      {
+        "kind": "example",
+        "args": [
+          [
+            [
+              1,
+              3
+            ],
+            [
+              2,
+              5
+            ],
+            [
+              4,
+              9
+            ]
+          ]
+        ],
+        "expected": [
+          [
+            1,
+            9
+          ]
+        ],
+        "edgeId": "chain"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          []
+        ],
+        "expected": [],
+        "edgeId": "empty",
+        "label": "[] (empty)"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            [
+              5,
+              8
+            ]
+          ]
+        ],
+        "expected": [
+          [
+            5,
+            8
+          ]
+        ],
+        "edgeId": "single"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            [
+              1,
+              10
+            ],
+            [
+              2,
+              3
+            ]
+          ]
+        ],
+        "expected": [
+          [
+            1,
+            10
+          ]
+        ],
+        "edgeId": "nested"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            [
+              1,
+              4
+            ],
+            [
+              4,
+              5
+            ]
+          ]
+        ],
+        "expected": [
+          [
+            1,
+            5
+          ]
+        ],
+        "edgeId": "touching"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            [
+              7,
+              9
+            ],
+            [
+              1,
+              2
+            ],
+            [
+              8,
+              12
+            ],
+            [
+              2,
+              4
+            ]
+          ]
+        ],
+        "expected": [
+          [
+            1,
+            4
+          ],
+          [
+            7,
+            12
+          ]
+        ],
+        "edgeId": "unsorted"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            [
+              1,
+              2
+            ],
+            [
+              4,
+              5
+            ],
+            [
+              7,
+              8
+            ]
+          ]
+        ],
+        "expected": [
+          [
+            1,
+            2
+          ],
+          [
+            4,
+            5
+          ],
+          [
+            7,
+            8
+          ]
+        ],
+        "edgeId": "no-overlap"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            [
+              3,
+              3
+            ],
+            [
+              3,
+              3
+            ],
+            [
+              1,
+              1
+            ]
+          ]
+        ],
+        "expected": [
+          [
+            1,
+            1
+          ],
+          [
+            3,
+            3
+          ]
+        ],
+        "edgeId": "duplicates"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            [
+              1,
+              10
+            ],
+            [
+              2,
+              3
+            ],
+            [
+              4,
+              12
+            ]
+          ]
+        ],
+        "expected": [
+          [
+            1,
+            12
+          ]
+        ],
+        "edgeId": "nested"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            [
+              -5,
+              -2
+            ],
+            [
+              -3,
+              0
+            ],
+            [
+              1,
+              2
+            ]
+          ]
+        ],
+        "expected": [
+          [
+            -5,
+            0
+          ],
+          [
+            1,
+            2
+          ]
+        ]
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            [
+              6,
+              8
+            ],
+            [
+              1,
+              9
+            ],
+            [
+              2,
+              4
+            ],
+            [
+              4,
+              7
+            ]
+          ]
+        ],
+        "expected": [
+          [
+            1,
+            9
+          ]
+        ]
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            [
+              10,
+              13
+            ],
+            [
+              1,
+              2
+            ],
+            [
+              3,
+              5
+            ],
+            [
+              12,
+              20
+            ],
+            [
+              5,
+              5
+            ],
+            [
+              21,
+              22
+            ]
+          ]
+        ],
+        "expected": [
+          [
+            1,
+            2
+          ],
+          [
+            3,
+            5
+          ],
+          [
+            10,
+            20
+          ],
+          [
+            21,
+            22
+          ]
+        ]
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            [
+              2,
+              3
+            ],
+            [
+              2,
+              9
+            ],
+            [
+              2,
+              5
+            ],
+            [
+              10,
+              11
+            ]
+          ]
+        ],
+        "expected": [
+          [
+            2,
+            9
+          ],
+          [
+            10,
+            11
+          ]
+        ]
+      },
+      {
+        "kind": "large",
+        "argsPy": "[[[10 * i, 10 * i + rng.randint(0, 14)] for i in rng.sample(range(15000), 15000)]]",
+        "label": "15,000 shuffled intervals, most of them separate"
+      }
+    ],
+    "followUps": [
+      {
+        "kind": "variant",
+        "ask": "Say the list is already merged and sorted, and one new interval arrives. How would you add it?",
+        "goodAnswer": "Copy the intervals that end before the new one starts, then widen the new interval over every interval it overlaps, then copy the rest. One pass, O(n). Binary search can find where it goes, but shifting elements in a list is still linear."
+      },
+      {
+        "kind": "complexity",
+        "ask": "Which part of your solution dominates the running time? Could it ever be faster than n log n?",
+        "goodAnswer": "The sort dominates; the merging pass is linear. If the input already comes sorted by start, the whole thing is O(n). If the endpoints are small integers, a counting or radix sort also gets it to linear. With a general comparison sort, n log n is the limit."
+      },
+      {
+        "kind": "scale",
+        "ask": "What if the intervals kept arriving as a stream, and I could ask for the merged result at any time?",
+        "goodAnswer": "Keep the merged intervals in an ordered structure such as a balanced tree, keyed by start. For each arrival, find its neighbours in O(log n), absorb the ones it overlaps and insert the result. Every interval is inserted and removed at most once, so the cost is O(log n) amortised per arrival."
+      },
+      {
+        "kind": "constraint",
+        "ask": "Suppose intervals that only touch should not be merged, so [1, 4] and [4, 5] stay separate. What changes?",
+        "goodAnswer": "Only the comparison: merge when the next start is strictly less than the current end, instead of less than or equal. Everything else stays the same."
+      },
+      {
+        "kind": "testing",
+        "ask": "Which test cases would you write for this function?",
+        "goodAnswer": "An empty list, a single interval, no overlaps at all, everything collapsing into one, an interval fully inside another, intervals that only touch, unsorted input, duplicates, and a large input for performance."
+      }
+    ],
+    "largeInputSpoken": "15,000 intervals"
+  }
+}

@@ -1,0 +1,453 @@
+{
+  "id": "valid-palindrome",
+  "title": "Valid Palindrome",
+  "difficulty": "easy",
+  "topics": [
+    "strings",
+    "two pointers"
+  ],
+  "source": "bank",
+  "statement": "Given a string `s`, return `True` if it reads the same forwards and backwards when you look only at its letters and digits and ignore case. Otherwise return `False`.",
+  "spoken": "given a string, tell me whether it's a palindrome if you only look at the letters and digits and ignore upper and lower case.",
+  "examples": [
+    {
+      "args": [
+        "Never odd or even."
+      ],
+      "expected": true,
+      "input": "\"Never odd or even.\"",
+      "output": "True",
+      "explain": "Keeping only letters and digits, in lowercase, gives \"neveroddoreven\", which reads the same both ways."
+    },
+    {
+      "args": [
+        "No lemon, no melons"
+      ],
+      "expected": false,
+      "input": "\"No lemon, no melons\"",
+      "output": "False",
+      "explain": "It becomes \"nolemonnomelons\"; backwards that starts with an s."
+    }
+  ],
+  "entry": "def is_palindrome(s: str) -> bool",
+  "functionName": "is_palindrome",
+  "starterCode": "def is_palindrome(s: str) -> bool:\n    pass\n",
+  "compare": "exact",
+  "speechPhrases": [
+    "palindrome",
+    "two pointers",
+    "left pointer",
+    "right pointer",
+    "alphanumeric",
+    "is alnum",
+    "lowercase",
+    "skip punctuation",
+    "reverse the string",
+    "in place",
+    "O of n",
+    "constant space"
+  ],
+  "hidden": {
+    "constraints": [
+      {
+        "id": "skip",
+        "fact": "Only letters and digits are compared. Spaces, punctuation and underscores are skipped.",
+        "keywords": [
+          "space",
+          "spaces",
+          "punctuation",
+          "symbols",
+          "special characters",
+          "underscore",
+          "ignore",
+          "skip",
+          "non-alphanumeric"
+        ]
+      },
+      {
+        "id": "digits",
+        "fact": "Digits count, exactly like letters: \"1a1\" is a palindrome and \"1a2\" is not.",
+        "keywords": [
+          "digit",
+          "digits",
+          "numbers",
+          "numeric",
+          "alphanumeric"
+        ]
+      },
+      {
+        "id": "case",
+        "fact": "It is case-insensitive: an uppercase letter matches its lowercase form.",
+        "keywords": [
+          "case",
+          "uppercase",
+          "lowercase",
+          "capital"
+        ]
+      },
+      {
+        "id": "empty",
+        "fact": "The string can be empty. An empty string is a palindrome: return True.",
+        "keywords": [
+          "empty",
+          "no characters",
+          "length zero",
+          "blank"
+        ]
+      },
+      {
+        "id": "only-symbols",
+        "fact": "A string with no letters or digits at all also counts as a palindrome: return True.",
+        "keywords": [
+          "only punctuation",
+          "only spaces",
+          "only symbols",
+          "no letters",
+          "nothing left",
+          "all punctuation",
+          "no alphanumeric"
+        ]
+      },
+      {
+        "id": "charset",
+        "fact": "The string is printable ASCII only: English letters, digits, spaces and punctuation. There are no accented or non-English letters.",
+        "keywords": [
+          "unicode",
+          "ascii",
+          "accent",
+          "accented",
+          "non-english",
+          "other languages",
+          "what characters",
+          "emoji"
+        ]
+      },
+      {
+        "id": "length",
+        "fact": "The string has at most 400,000 characters.",
+        "keywords": [
+          "how long",
+          "how large",
+          "how big",
+          "length",
+          "size",
+          "maximum",
+          "limit"
+        ]
+      }
+    ],
+    "edgeCases": [
+      {
+        "id": "empty",
+        "label": "empty string",
+        "keywords": [
+          "empty",
+          "no characters",
+          "length zero"
+        ]
+      },
+      {
+        "id": "only-symbols",
+        "label": "no letters or digits at all, like \".,\": the pointers must not run past each other",
+        "keywords": [
+          "only punctuation",
+          "only spaces",
+          "only symbols",
+          "no letters",
+          "nothing left",
+          "all punctuation",
+          "no alphanumeric",
+          "out of bounds",
+          "run past",
+          "runs off the end"
+        ]
+      },
+      {
+        "id": "single",
+        "label": "a single character",
+        "keywords": [
+          "single character",
+          "one character",
+          "length one"
+        ]
+      },
+      {
+        "id": "digits",
+        "label": "digits count: \"1a2\" is not a palindrome",
+        "keywords": [
+          "with digits",
+          "contains digits",
+          "has digits",
+          "digits in the string",
+          "digits count",
+          "digits too",
+          "digits as well",
+          "only digits",
+          "all digits",
+          "digit and a letter",
+          "numeric",
+          "numbers in the string",
+          "a number in the string"
+        ]
+      },
+      {
+        "id": "mixed-case",
+        "label": "upper and lower case of the same letter match",
+        "keywords": [
+          "uppercase",
+          "lowercase",
+          "upper case",
+          "lower case",
+          "capital",
+          "mixed case",
+          "case insensitive",
+          "case-insensitive"
+        ]
+      },
+      {
+        "id": "underscore",
+        "label": "an underscore is neither a letter nor a digit: \"ab_a\"",
+        "keywords": [
+          "underscore",
+          "underscores",
+          "word character",
+          "word characters",
+          "backslash w"
+        ]
+      },
+      {
+        "id": "even-odd",
+        "label": "even and odd lengths: with an odd length the middle character has no partner",
+        "keywords": [
+          "odd length",
+          "even length",
+          "odd and even",
+          "even and odd",
+          "middle character",
+          "the middle one"
+        ]
+      }
+    ],
+    "approaches": [
+      {
+        "id": "peel-ends",
+        "name": "compare the ends and cut them off",
+        "summary": "Clean the string, then repeatedly compare its first and last characters and remove them, by slicing, popping from the front, or recursing on the middle part.",
+        "time": "O(n^2)",
+        "space": "O(n)",
+        "tier": "brute",
+        "keywords": [
+          "remove the first and last",
+          "strip the ends",
+          "cut off",
+          "chop off",
+          "peel",
+          "slice off the ends",
+          "slice the ends",
+          "pop from the front",
+          "pop the first",
+          "recursion",
+          "recursive",
+          "the middle part",
+          "substring without the ends"
+        ],
+        "nudge": "Every time you cut off the two ends, everything that's left gets copied or shifted. Can you compare the ends without removing them?"
+      },
+      {
+        "id": "clean-reverse",
+        "name": "clean, reverse and compare",
+        "summary": "Build a new string with only the letters and digits in lowercase, then check that it equals its own reverse.",
+        "time": "O(n)",
+        "space": "O(n)",
+        "tier": "better",
+        "keywords": [
+          "reverse",
+          "reversed",
+          "reverse the string",
+          "backwards copy",
+          "filter",
+          "clean",
+          "cleaned string",
+          "new string",
+          "strip out",
+          "remove the punctuation",
+          "compare with the reverse",
+          "join"
+        ],
+        "nudge": "You build a second, cleaned-up copy of the whole string before you compare anything. Can you check it without the extra copy?"
+      },
+      {
+        "id": "two-pointers",
+        "name": "two pointers moving inwards",
+        "summary": "Put one pointer at each end of the original string, skip anything that is not a letter or digit, and compare the two characters in lowercase as the pointers move towards each other.",
+        "time": "O(n)",
+        "space": "O(1)",
+        "tier": "optimal",
+        "keywords": [
+          "two pointers",
+          "two pointer",
+          "left and right",
+          "left pointer",
+          "right pointer",
+          "from both ends",
+          "from the outside in",
+          "move inward",
+          "meet in the middle",
+          "skip",
+          "in place",
+          "start and end"
+        ]
+      }
+    ],
+    "referenceSolution": "def is_palindrome(s: str) -> bool:\n    left, right = 0, len(s) - 1\n    while left < right:\n        if not s[left].isalnum():\n            left += 1\n        elif not s[right].isalnum():\n            right -= 1\n        else:\n            if s[left].lower() != s[right].lower():\n                return False\n            left += 1\n            right -= 1\n    return True\n",
+    "slowSolution": "def is_palindrome(s: str) -> bool:\n    chars = [ch.lower() for ch in s if ch.isalnum()]\n    while len(chars) > 1:\n        if chars.pop(0) != chars.pop():\n            return False\n    return True\n",
+    "hints": {
+      "leading": "Which two characters have to match first for this to be a palindrome? And which two after that?",
+      "narrower": "Do you need to build a cleaned-up copy of the string before you compare, or could you decide what to skip while you compare?",
+      "technique": "Have you thought about two pointers, one starting at each end and moving towards the middle?",
+      "keyStep": "Put one pointer at each end. Move each one inward past anything that isn't a letter or a digit, without passing the other pointer, then compare the two characters in lowercase. A mismatch means False; stop when the pointers meet."
+    },
+    "tests": [
+      {
+        "kind": "example",
+        "args": [
+          "Never odd or even."
+        ],
+        "expected": true
+      },
+      {
+        "kind": "example",
+        "args": [
+          "No lemon, no melons"
+        ],
+        "expected": false
+      },
+      {
+        "kind": "edge",
+        "args": [
+          ""
+        ],
+        "expected": true,
+        "edgeId": "empty",
+        "label": "\"\" (empty)"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          ".,"
+        ],
+        "expected": true,
+        "edgeId": "only-symbols"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          "a"
+        ],
+        "expected": true,
+        "edgeId": "single"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          "1a2"
+        ],
+        "expected": false,
+        "edgeId": "digits"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          "0P"
+        ],
+        "expected": false,
+        "edgeId": "digits"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          "Aa"
+        ],
+        "expected": true,
+        "edgeId": "mixed-case"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          "ab_a"
+        ],
+        "expected": true,
+        "edgeId": "underscore"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          "ab"
+        ],
+        "expected": false,
+        "edgeId": "even-odd"
+      },
+      {
+        "kind": "random",
+        "args": [
+          "Madam, I'm Adam"
+        ],
+        "expected": true
+      },
+      {
+        "kind": "random",
+        "args": [
+          "12 3-21"
+        ],
+        "expected": true
+      },
+      {
+        "kind": "random",
+        "args": [
+          "ab2A"
+        ],
+        "expected": false
+      },
+      {
+        "kind": "random",
+        "args": [
+          "Red rum, sir, is murder"
+        ],
+        "expected": true
+      },
+      {
+        "kind": "large",
+        "argsPy": "(lambda half: [half + half[::-1].swapcase()])(\"\".join(rng.choice(\"abcdefgXYZ01289 ._\") for _ in range(200000)))",
+        "label": "a 400,000-character palindrome with mixed case and punctuation"
+      }
+    ],
+    "followUps": [
+      {
+        "kind": "variant",
+        "ask": "Let's change it a little: you may delete at most one character. How would you check whether the string can be a palindrome then?",
+        "goodAnswer": "Use the same two pointers. At the first mismatch there are only two options: skip the left character or skip the right one. Check whether either remaining stretch between the pointers is a palindrome. Still O(n) time and O(1) space."
+      },
+      {
+        "kind": "constraint",
+        "ask": "Suppose the text could be in any language, with accented letters. What gets harder?",
+        "goodAnswer": "Deciding what counts as a letter and what 'same letter ignoring case' means. Use Unicode-aware checks and case folding instead of a plain lowercase, and normalize first, because the same accented letter can be stored as one code point or as a letter plus a combining mark. The two-pointer idea stays the same."
+      },
+      {
+        "kind": "scale",
+        "ask": "What if the text were a file of several gigabytes that doesn't fit in memory?",
+        "goodAnswer": "The two pointers only read from the two ends, so open the file twice, or seek: one buffered reader moves forward from the start and one moves backward from the end. Memory stays constant. With a forward-only stream you would have to store the first half, or settle for comparing a rolling hash of the forward and the backward reading."
+      },
+      {
+        "kind": "complexity",
+        "ask": "Your loop skips characters and compares characters. Can you convince me it's still a single pass?",
+        "goodAnswer": "Every step moves at least one of the two pointers inward and neither ever moves back, so there are at most n steps in total. O(n) time, O(1) extra space."
+      },
+      {
+        "kind": "testing",
+        "ask": "Which test cases would you write for this function?",
+        "goodAnswer": "Empty string, only punctuation, one character, even and odd lengths, mixed case, digits next to letters, an underscore, a string that fails only in the middle and one that fails only at the ends, and a long input for performance."
+      }
+    ],
+    "largeInputSpoken": "400,000 characters"
+  }
+}

@@ -1,0 +1,481 @@
+{
+  "id": "valid-anagram",
+  "title": "Valid Anagram",
+  "difficulty": "easy",
+  "topics": [
+    "strings",
+    "hash map",
+    "sorting"
+  ],
+  "source": "bank",
+  "statement": "Given two strings `s` and `t`, return `True` if `t` is an anagram of `s`, meaning `t` can be formed by rearranging all the characters of `s`. Otherwise return `False`.",
+  "spoken": "given two strings, s and t, tell me whether t is an anagram of s, that is, whether you can rearrange the characters of s to get t.",
+  "examples": [
+    {
+      "args": [
+        "stream",
+        "master"
+      ],
+      "expected": true,
+      "input": "s = \"stream\", t = \"master\"",
+      "output": "True",
+      "explain": "Both strings are made of the letters a, e, m, r, s and t, once each."
+    },
+    {
+      "args": [
+        "bird",
+        "bind"
+      ],
+      "expected": false,
+      "input": "s = \"bird\", t = \"bind\"",
+      "output": "False",
+      "explain": "`bird` has an r where `bind` has an n."
+    }
+  ],
+  "entry": "def is_anagram(s: str, t: str) -> bool",
+  "functionName": "is_anagram",
+  "starterCode": "def is_anagram(s: str, t: str) -> bool:\n    pass\n",
+  "compare": "exact",
+  "speechPhrases": [
+    "anagram",
+    "hash map",
+    "dictionary",
+    "character count",
+    "frequency count",
+    "sort both strings",
+    "same length",
+    "increment and decrement",
+    "array of twenty-six",
+    "brute force",
+    "O of n",
+    "O of n log n"
+  ],
+  "hidden": {
+    "constraints": [
+      {
+        "id": "lengths",
+        "fact": "The two strings can have different lengths. In that case the answer is False.",
+        "keywords": [
+          "same length",
+          "different length",
+          "different lengths",
+          "equal length",
+          "same size",
+          "longer",
+          "shorter"
+        ]
+      },
+      {
+        "id": "empty",
+        "fact": "Either string can be empty. Two empty strings are anagrams of each other, so return True.",
+        "keywords": [
+          "empty",
+          "no characters",
+          "length zero",
+          "blank"
+        ]
+      },
+      {
+        "id": "case",
+        "fact": "It is case-sensitive: an uppercase letter and its lowercase form are different characters.",
+        "keywords": [
+          "case",
+          "uppercase",
+          "lowercase",
+          "capital"
+        ]
+      },
+      {
+        "id": "charset",
+        "fact": "The strings can contain any Unicode characters, not only English letters: digits, punctuation and accented letters are all possible.",
+        "keywords": [
+          "unicode",
+          "ascii",
+          "letters only",
+          "only letters",
+          "lowercase letters",
+          "english letters",
+          "digits",
+          "symbols",
+          "punctuation",
+          "special characters",
+          "alphabet",
+          "what characters"
+        ]
+      },
+      {
+        "id": "spaces",
+        "fact": "Spaces count like any other character. Nothing is ignored.",
+        "keywords": [
+          "space",
+          "spaces",
+          "whitespace",
+          "ignore",
+          "skip",
+          "phrase",
+          "sentence"
+        ]
+      },
+      {
+        "id": "repeats",
+        "fact": "A character can appear more than once in a string.",
+        "keywords": [
+          "duplicate",
+          "duplicates",
+          "repeated",
+          "repeat",
+          "same letter twice",
+          "more than once",
+          "distinct",
+          "unique"
+        ]
+      },
+      {
+        "id": "length",
+        "fact": "Each string has at most 100,000 characters.",
+        "keywords": [
+          "how long",
+          "how large",
+          "how big",
+          "length",
+          "size",
+          "maximum",
+          "limit"
+        ]
+      },
+      {
+        "id": "identical",
+        "fact": "A string counts as an anagram of itself: two identical strings give True.",
+        "keywords": [
+          "identical",
+          "same string",
+          "same word",
+          "itself",
+          "exactly equal"
+        ]
+      }
+    ],
+    "edgeCases": [
+      {
+        "id": "different-lengths",
+        "label": "different lengths can never be anagrams",
+        "keywords": [
+          "different length",
+          "different lengths",
+          "same length",
+          "lengths differ",
+          "lengths are different",
+          "not the same length",
+          "one is longer",
+          "extra character"
+        ]
+      },
+      {
+        "id": "empty",
+        "label": "both strings empty",
+        "keywords": [
+          "empty string",
+          "empty strings",
+          "both empty",
+          "string is empty",
+          "strings are empty",
+          "empty input",
+          "no characters",
+          "length zero"
+        ]
+      },
+      {
+        "id": "same-letters-different-counts",
+        "label": "\"aab\" vs \"abb\": the same letters, but different counts",
+        "keywords": [
+          "same letters",
+          "same set of letters",
+          "different counts",
+          "different number of",
+          "appears twice",
+          "repeated letter",
+          "repeated character",
+          "duplicate letter",
+          "duplicate character",
+          "aab"
+        ]
+      },
+      {
+        "id": "case",
+        "label": "uppercase and lowercase are different: \"Aa\" vs \"aa\"",
+        "keywords": [
+          "uppercase",
+          "lowercase",
+          "upper case",
+          "lower case",
+          "capital",
+          "case sensitive",
+          "case-sensitive"
+        ]
+      },
+      {
+        "id": "single",
+        "label": "single characters, or two identical strings",
+        "keywords": [
+          "single character",
+          "one character",
+          "length one",
+          "identical",
+          "same string"
+        ]
+      },
+      {
+        "id": "non-letters",
+        "label": "spaces, digits or non-English characters",
+        "keywords": [
+          "whitespace",
+          "white space",
+          "space character",
+          "space characters",
+          "contains spaces",
+          "has spaces",
+          "have spaces",
+          "ignore spaces",
+          "spaces between",
+          "digits",
+          "punctuation",
+          "unicode",
+          "accent",
+          "non-english",
+          "special character",
+          "emoji"
+        ]
+      }
+    ],
+    "approaches": [
+      {
+        "id": "cross-off",
+        "name": "cross off matching characters",
+        "summary": "For each character of the first string, search the second string for a matching character and remove it; they are anagrams if every search succeeds and nothing is left over.",
+        "time": "O(n^2)",
+        "space": "O(n)",
+        "tier": "brute",
+        "keywords": [
+          "brute force",
+          "search the other string",
+          "find it in the other",
+          "look for it in t",
+          "look it up in t",
+          "remove it from t",
+          "remove it from the other",
+          "cross it off",
+          "cross out",
+          "nested loop",
+          "two loops",
+          "simplest way"
+        ],
+        "nudge": "For every character you search the other string again from the start. Can you avoid that repeated search?"
+      },
+      {
+        "id": "sort",
+        "name": "sort and compare",
+        "summary": "Sort the characters of both strings and check that the two sorted results are equal.",
+        "time": "O(n log n)",
+        "space": "O(n)",
+        "tier": "better",
+        "keywords": [
+          "sort",
+          "sorted",
+          "sorting",
+          "sort both",
+          "alphabetical order",
+          "compare the sorted",
+          "put them in order"
+        ],
+        "nudge": "Sorting puts every character in order, but you never use that order. What is the least you need to know about each string?"
+      },
+      {
+        "id": "count",
+        "name": "character counts in a hash map",
+        "summary": "Count how many times each character appears in the first string with a hash map, then take one off for each character of the second; they are anagrams if the lengths match and no count ever runs out.",
+        "time": "O(n)",
+        "space": "O(k)",
+        "tier": "optimal",
+        "keywords": [
+          "count",
+          "counts",
+          "counting",
+          "frequency",
+          "frequencies",
+          "hash map",
+          "dictionary",
+          "counter",
+          "how many times",
+          "tally",
+          "array of 26",
+          "twenty-six"
+        ]
+      }
+    ],
+    "referenceSolution": "def is_anagram(s: str, t: str) -> bool:\n    if len(s) != len(t):\n        return False\n    counts = {}\n    for ch in s:\n        counts[ch] = counts.get(ch, 0) + 1\n    for ch in t:\n        left = counts.get(ch, 0)\n        if left == 0:\n            return False\n        counts[ch] = left - 1\n    return True\n",
+    "slowSolution": "def is_anagram(s: str, t: str) -> bool:\n    rest = list(t)\n    for ch in s:\n        if ch not in rest:\n            return False\n        rest.remove(ch)\n    return not rest\n",
+    "hints": {
+      "leading": "Forget the order of the characters for a moment. What has to be the same about the two strings?",
+      "narrower": "Take a single character, say the letter e. What exactly would you compare about it in the two strings?",
+      "technique": "Have you thought about a hash map from each character to the number of times it appears?",
+      "keyStep": "Check the lengths first. Then count every character of the first string in a hash map, and walk through the second string taking one off each time. If a character is missing or its count is already zero, it's not an anagram."
+    },
+    "tests": [
+      {
+        "kind": "example",
+        "args": [
+          "stream",
+          "master"
+        ],
+        "expected": true
+      },
+      {
+        "kind": "example",
+        "args": [
+          "bird",
+          "bind"
+        ],
+        "expected": false
+      },
+      {
+        "kind": "edge",
+        "args": [
+          "",
+          ""
+        ],
+        "expected": true,
+        "edgeId": "empty",
+        "label": "\"\", \"\" (both empty)"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          "ab",
+          "abb"
+        ],
+        "expected": false,
+        "edgeId": "different-lengths"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          "abb",
+          "ab"
+        ],
+        "expected": false,
+        "edgeId": "different-lengths"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          "aab",
+          "abb"
+        ],
+        "expected": false,
+        "edgeId": "same-letters-different-counts"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          "Aa",
+          "aa"
+        ],
+        "expected": false,
+        "edgeId": "case"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          "x",
+          "x"
+        ],
+        "expected": true,
+        "edgeId": "single"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          "a b",
+          "ab"
+        ],
+        "expected": false,
+        "edgeId": "non-letters"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          "a b",
+          "a:b"
+        ],
+        "expected": false,
+        "edgeId": "non-letters"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          "résumé 42",
+          "24 émusér"
+        ],
+        "expected": true,
+        "edgeId": "non-letters"
+      },
+      {
+        "kind": "random",
+        "args": [
+          "triangle",
+          "integral"
+        ],
+        "expected": true
+      },
+      {
+        "kind": "random",
+        "args": [
+          "aadd",
+          "bbcc"
+        ],
+        "expected": false
+      },
+      {
+        "kind": "random",
+        "args": [
+          "night owl",
+          "low thing"
+        ],
+        "expected": true
+      },
+      {
+        "kind": "large",
+        "argsPy": "(lambda chars: [\"\".join(chars), \"\".join(reversed(chars))])(sorted(chr(0x4E00 + rng.randrange(400)) for _ in range(100000)))",
+        "label": "100,000 characters, grouped by character in one string and in the opposite order in the other"
+      }
+    ],
+    "followUps": [
+      {
+        "kind": "constraint",
+        "ask": "If you knew both strings contained only lowercase English letters, could you use less memory?",
+        "goodAnswer": "Yes: a fixed array of 26 counters indexed by the letter instead of a hash map, so the extra space is O(1)."
+      },
+      {
+        "kind": "variant",
+        "ask": "Now suppose I give you a list of words and want them grouped so that anagrams end up together. How would you approach that?",
+        "goodAnswer": "Give every word a key that is the same for all its anagrams, either its sorted letters or its tuple of letter counts, and collect the words in a hash map from key to list. O(n * k log k) with sorting, or O(n * k) with counts, for n words of length k."
+      },
+      {
+        "kind": "variant",
+        "ask": "What if I had a long text and a short word, and wanted every position in the text where an anagram of the word starts?",
+        "goodAnswer": "Slide a window of the word's length over the text and keep the character counts of the window, adding the character that enters and removing the one that leaves. Compare with the word's counts at each step. O(n) time instead of re-counting every window."
+      },
+      {
+        "kind": "scale",
+        "ask": "What if the two strings were huge, say two files that don't fit in memory?",
+        "goodAnswer": "Compare the sizes first. Then read each file once in chunks and update the counts; only the count table is in memory, and it is bounded by the number of distinct characters. The chunks can also be counted in parallel and the counts added up."
+      },
+      {
+        "kind": "testing",
+        "ask": "Which test cases would you write for this function?",
+        "goodAnswer": "Two empty strings, different lengths, the same letters with different counts like aab and abb, identical strings, upper versus lower case, strings with spaces or non-English characters, and a long input for performance."
+      }
+    ],
+    "largeInputSpoken": "100,000 characters in each string"
+  }
+}

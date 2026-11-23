@@ -1,0 +1,506 @@
+{
+  "id": "house-robber",
+  "title": "House Robber",
+  "difficulty": "medium",
+  "topics": [
+    "dynamic programming",
+    "arrays"
+  ],
+  "source": "bank",
+  "statement": "Houses stand in a row along a street, and `nums[i]` is the amount of money in house `i`. You cannot rob two houses that are next to each other. Return the largest total amount you can rob.",
+  "spoken": "there's a row of houses, each with some amount of money, and you can't rob two houses that are next to each other. What's the most money you can take?",
+  "examples": [
+    {
+      "args": [
+        [
+          2,
+          9,
+          4,
+          7
+        ]
+      ],
+      "expected": 16,
+      "input": "[2, 9, 4, 7]",
+      "output": "16",
+      "explain": "Rob the houses holding 9 and 7."
+    },
+    {
+      "args": [
+        [
+          6,
+          2,
+          3
+        ]
+      ],
+      "expected": 9,
+      "input": "[6, 2, 3]",
+      "output": "9"
+    }
+  ],
+  "entry": "def rob(nums: list[int]) -> int",
+  "functionName": "rob",
+  "starterCode": "def rob(nums: list[int]) -> int:\n    pass\n",
+  "compare": "exact",
+  "speechPhrases": [
+    "dynamic programming",
+    "recurrence",
+    "base case",
+    "rob or skip",
+    "adjacent houses",
+    "memoization",
+    "bottom up",
+    "top down",
+    "two variables",
+    "constant space",
+    "running maximum",
+    "O of n"
+  ],
+  "hidden": {
+    "constraints": [
+      {
+        "id": "empty",
+        "fact": "The list can be empty. With no houses the answer is 0.",
+        "keywords": [
+          "empty",
+          "no houses",
+          "zero houses",
+          "length zero"
+        ]
+      },
+      {
+        "id": "values",
+        "fact": "Every amount is a non-negative integer. Zero is possible; negative amounts are not.",
+        "keywords": [
+          "negative",
+          "zero",
+          "non-negative",
+          "positive",
+          "integers",
+          "house be empty"
+        ]
+      },
+      {
+        "id": "line",
+        "fact": "The street is a straight line. The first and the last house are not neighbours.",
+        "keywords": [
+          "circle",
+          "circular",
+          "loop",
+          "first and last",
+          "wrap around",
+          "ring"
+        ]
+      },
+      {
+        "id": "adjacent",
+        "fact": "Only houses directly next to each other are a problem. You may skip as many houses in a row as you like.",
+        "keywords": [
+          "adjacent",
+          "next to each other",
+          "skip two",
+          "skip more than one",
+          "gap",
+          "how far apart",
+          "every other"
+        ]
+      },
+      {
+        "id": "sizes",
+        "fact": "There are up to 100,000 houses, each holding at most 10,000.",
+        "keywords": [
+          "how many houses",
+          "how large",
+          "how big",
+          "how long",
+          "maximum",
+          "limit",
+          "size",
+          "length"
+        ]
+      },
+      {
+        "id": "output",
+        "fact": "Return only the total, not which houses were robbed.",
+        "keywords": [
+          "which houses",
+          "indices",
+          "indexes",
+          "just the total",
+          "only the amount",
+          "what should i return"
+        ]
+      }
+    ],
+    "edgeCases": [
+      {
+        "id": "empty",
+        "label": "no houses",
+        "keywords": [
+          "empty",
+          "no houses",
+          "zero houses",
+          "empty list"
+        ]
+      },
+      {
+        "id": "single",
+        "label": "a single house",
+        "keywords": [
+          "single house",
+          "one house",
+          "only one house",
+          "length one"
+        ]
+      },
+      {
+        "id": "two-houses",
+        "label": "two houses: take the richer one",
+        "keywords": [
+          "two houses",
+          "only two",
+          "length two",
+          "larger of the two",
+          "max of the two"
+        ]
+      },
+      {
+        "id": "skip-two",
+        "label": "the best plan can skip two houses in a row ([9, 1, 1, 9])",
+        "keywords": [
+          "skip two",
+          "two in a row",
+          "two houses in a row",
+          "not just alternating",
+          "alternating doesn't work",
+          "alternating does not work",
+          "every other house fails",
+          "nine one one nine"
+        ]
+      },
+      {
+        "id": "greedy-largest",
+        "label": "the richest house is not always part of the best plan ([5, 6, 5])",
+        "keywords": [
+          "greedy fails",
+          "greedy doesn't work",
+          "greedy does not work",
+          "greedy is wrong",
+          "richest house is not",
+          "largest house is not",
+          "neighbors add up to more",
+          "neighbours add up to more",
+          "five six five"
+        ]
+      },
+      {
+        "id": "zeros",
+        "label": "houses holding zero",
+        "keywords": [
+          "all zeros",
+          "zero money",
+          "empty houses",
+          "houses with nothing"
+        ]
+      },
+      {
+        "id": "deep-recursion",
+        "label": "a very long street: a recursive solution gets too deep",
+        "keywords": [
+          "recursion depth",
+          "recursion limit",
+          "stack overflow",
+          "too deep",
+          "maximum recursion",
+          "very long street"
+        ]
+      }
+    ],
+    "approaches": [
+      {
+        "id": "plain-recursion",
+        "name": "plain recursion",
+        "summary": "At each house either rob it and jump two houses ahead or skip it, try both by recursion and take the larger total, with nothing cached.",
+        "time": "O(2^n)",
+        "space": "O(n)",
+        "tier": "brute",
+        "keywords": [
+          "brute force",
+          "plain recursion",
+          "simple recursion",
+          "try both choices",
+          "every subset",
+          "all subsets",
+          "all combinations",
+          "every combination",
+          "decision tree",
+          "without caching"
+        ],
+        "nudge": "Your recursion works out the best total for the same stretch of street many times over. Can you avoid redoing that?"
+      },
+      {
+        "id": "memo",
+        "name": "recursion with memoization",
+        "summary": "The same rob-or-skip recursion, with the best total from each house onward stored the first time it is computed.",
+        "time": "O(n)",
+        "space": "O(n)",
+        "tier": "better",
+        "keywords": [
+          "memoization",
+          "memoize",
+          "memo",
+          "cache",
+          "lru cache",
+          "top down",
+          "top-down",
+          "store the result for each house",
+          "remember the results"
+        ],
+        "nudge": "Your recursion goes one level deeper for every house, and you store an answer for each of them. How many of those answers do you need at any one moment?"
+      },
+      {
+        "id": "dp-table",
+        "name": "bottom-up table",
+        "summary": "An array where entry i is the best total using the first i houses: the larger of entry i minus 1, and this house's money plus entry i minus 2.",
+        "time": "O(n)",
+        "space": "O(n)",
+        "tier": "better",
+        "keywords": [
+          "dp array",
+          "dp table",
+          "bottom up",
+          "bottom-up",
+          "tabulation",
+          "fill an array",
+          "fill a table",
+          "array of size n",
+          "best total up to each house"
+        ],
+        "nudge": "You keep a whole table of best totals. When you compute one entry, which earlier entries do you actually read?"
+      },
+      {
+        "id": "two-variables",
+        "name": "two rolling variables",
+        "summary": "Walk along the street keeping only the best total up to the previous house and the best up to the one before it; the new best is the larger of the first, or the second plus the current house.",
+        "time": "O(n)",
+        "space": "O(1)",
+        "tier": "optimal",
+        "keywords": [
+          "two variables",
+          "last two values",
+          "previous two",
+          "constant space",
+          "o of one space",
+          "only keep two",
+          "prev and curr",
+          "rolling variables",
+          "no array"
+        ]
+      }
+    ],
+    "referenceSolution": "def rob(nums: list[int]) -> int:\n    # prev is the best total up to the previous house, before_prev the best up to the one before it.\n    before_prev, prev = 0, 0\n    for money in nums:\n        before_prev, prev = prev, max(prev, before_prev + money)\n    return prev\n",
+    "slowSolution": "def rob(nums: list[int]) -> int:\n    # Tries every allowed set of houses. An explicit stack instead of recursion, so a long\n    # street is only slow and does not hit the recursion limit.\n    best = 0\n    stack = [(0, 0)]\n    while stack:\n        i, total = stack.pop()\n        if i >= len(nums):\n            if total > best:\n                best = total\n            continue\n        stack.append((i + 1, total))\n        stack.append((i + 2, total + nums[i]))\n    return best\n",
+    "hints": {
+      "leading": "Stand at the last house on the street. What are your two options for it?",
+      "narrower": "If you rob the last house, which houses can the rest of your plan still use? And if you skip it?",
+      "technique": "Have you thought about dynamic programming: the best total for the first few houses, built up one house at a time?",
+      "keyStep": "Walk along the street keeping two numbers: the best total up to the previous house, and the best total up to the house before that. At each house, the new best is the larger of the previous best, or this house's money plus the best from two houses back."
+    },
+    "tests": [
+      {
+        "kind": "example",
+        "args": [
+          [
+            2,
+            9,
+            4,
+            7
+          ]
+        ],
+        "expected": 16
+      },
+      {
+        "kind": "example",
+        "args": [
+          [
+            6,
+            2,
+            3
+          ]
+        ],
+        "expected": 9
+      },
+      {
+        "kind": "edge",
+        "args": [
+          []
+        ],
+        "expected": 0,
+        "edgeId": "empty",
+        "label": "[] (no houses)"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            7
+          ]
+        ],
+        "expected": 7,
+        "edgeId": "single"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            10,
+            3
+          ]
+        ],
+        "expected": 10,
+        "edgeId": "two-houses"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            9,
+            1,
+            1,
+            9
+          ]
+        ],
+        "expected": 18,
+        "edgeId": "skip-two"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            5,
+            6,
+            5
+          ]
+        ],
+        "expected": 10,
+        "edgeId": "greedy-largest"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "expected": 0,
+        "edgeId": "zeros"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            4,
+            4,
+            4,
+            4,
+            4
+          ]
+        ],
+        "expected": 12
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            7,
+            2,
+            1,
+            8,
+            3
+          ]
+        ],
+        "expected": 15
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            5,
+            1,
+            2,
+            10,
+            6,
+            2,
+            7
+          ]
+        ],
+        "expected": 22
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            8,
+            15,
+            9,
+            2,
+            14,
+            3,
+            11
+          ]
+        ],
+        "expected": 42
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            0,
+            5,
+            0,
+            0,
+            5,
+            0
+          ]
+        ],
+        "expected": 10,
+        "edgeId": "zeros"
+      },
+      {
+        "kind": "large",
+        "argsPy": "[[rng.randint(0, 10000) for _ in range(100000)]]",
+        "label": "100,000 houses with random amounts",
+        "edgeId": "deep-recursion"
+      }
+    ],
+    "followUps": [
+      {
+        "kind": "variant",
+        "ask": "Now the houses stand in a circle, so the first and the last are neighbours. How would you handle that?",
+        "goodAnswer": "The first and the last house cannot both be robbed, so run the straight-line solution twice, once without the first house and once without the last, and take the larger result. A single house needs its own check. Still O(n) time and O(1) space."
+      },
+      {
+        "kind": "variant",
+        "ask": "What would you change to return which houses to rob, not only the total?",
+        "goodAnswer": "Keep the table of best totals, then walk it backwards: if the best at a house is different from the best at the house before it, that house was robbed, so record it and jump back two. That needs O(n) space for the table."
+      },
+      {
+        "kind": "constraint",
+        "ask": "Suppose the alarm also covers the house two doors down, so there must be at least two houses between any two you rob. What changes?",
+        "goodAnswer": "The choice at each house becomes: skip it, or take it plus the best total from three houses back. So keep three rolling values instead of two. In general, a gap of k needs the last k plus one values."
+      },
+      {
+        "kind": "scale",
+        "ask": "What if the amounts arrived as a stream that is too long to store?",
+        "goodAnswer": "The two-variable solution reads each amount once, from left to right, and keeps only two numbers, so it works on a stream as it is. A table or a recursion would not."
+      },
+      {
+        "kind": "testing",
+        "ask": "Which test cases would you write for this function?",
+        "goodAnswer": "An empty list, one house, two houses, a case where the best plan skips two houses in a row such as 9, 1, 1, 9, a case where the richest house is left out such as 5, 6, 5, all zeros, all equal values, and a long list for performance."
+      }
+    ],
+    "largeInputSpoken": "100,000 houses"
+  }
+}

@@ -1,0 +1,558 @@
+{
+  "id": "word-break",
+  "title": "Word Break",
+  "difficulty": "medium",
+  "topics": [
+    "dynamic programming",
+    "strings",
+    "hash set",
+    "trie"
+  ],
+  "source": "bank",
+  "statement": "Given a string `s` and a list of words `words`, return `True` if `s` can be cut into pieces so that every piece is one of the words, and `False` otherwise.",
+  "spoken": "you're given a string and a list of words. Tell me whether the string can be cut into pieces so that every piece is a word from the list.",
+  "examples": [
+    {
+      "args": [
+        "catdogcat",
+        [
+          "cat",
+          "dog"
+        ]
+      ],
+      "expected": true,
+      "input": "s = \"catdogcat\", words = [\"cat\", \"dog\"]",
+      "output": "True",
+      "explain": "\"cat\" + \"dog\" + \"cat\"."
+    },
+    {
+      "args": [
+        "sunflowers",
+        [
+          "sun",
+          "flower"
+        ]
+      ],
+      "expected": false,
+      "input": "s = \"sunflowers\", words = [\"sun\", \"flower\"]",
+      "output": "False",
+      "explain": "The final \"s\" is left over."
+    }
+  ],
+  "entry": "def word_break(s: str, words: list[str]) -> bool",
+  "functionName": "word_break",
+  "starterCode": "def word_break(s: str, words: list[str]) -> bool:\n    pass\n",
+  "compare": "exact",
+  "speechPhrases": [
+    "dynamic programming",
+    "memoization",
+    "backtracking",
+    "prefix",
+    "suffix",
+    "substring",
+    "hash set",
+    "trie",
+    "split point",
+    "boolean array",
+    "O of n squared",
+    "O of n cubed"
+  ],
+  "hidden": {
+    "constraints": [
+      {
+        "id": "reuse",
+        "fact": "A word can be used as many times as you like.",
+        "keywords": [
+          "reuse",
+          "more than once",
+          "multiple times",
+          "use a word twice",
+          "same word again",
+          "only once",
+          "each word once"
+        ]
+      },
+      {
+        "id": "all-words",
+        "fact": "You do not have to use every word in the list.",
+        "keywords": [
+          "use every word",
+          "use all the words",
+          "all of the words",
+          "unused words",
+          "every word must"
+        ]
+      },
+      {
+        "id": "cover",
+        "fact": "The pieces must cover the whole string, in order, with no overlaps and nothing left over.",
+        "keywords": [
+          "overlap",
+          "left over",
+          "leftover",
+          "whole string",
+          "entire string",
+          "skip characters",
+          "rearrange",
+          "reorder"
+        ]
+      },
+      {
+        "id": "charset",
+        "fact": "The string and the words contain only lowercase English letters.",
+        "keywords": [
+          "lowercase",
+          "uppercase",
+          "case",
+          "spaces",
+          "punctuation",
+          "letters only",
+          "characters",
+          "unicode"
+        ]
+      },
+      {
+        "id": "non-empty",
+        "fact": "The string has at least one character, and no word in the list is empty.",
+        "keywords": [
+          "empty string",
+          "empty word",
+          "string be empty",
+          "blank",
+          "length zero"
+        ]
+      },
+      {
+        "id": "duplicates",
+        "fact": "The words in the list are all different.",
+        "keywords": [
+          "duplicate",
+          "duplicates",
+          "same word twice",
+          "distinct",
+          "unique"
+        ]
+      },
+      {
+        "id": "sizes",
+        "fact": "The string has at most 400 characters. The list has at most 1,000 words, each at most 20 characters long.",
+        "keywords": [
+          "how long",
+          "how large",
+          "how big",
+          "how many words",
+          "maximum",
+          "limit",
+          "size",
+          "length"
+        ]
+      }
+    ],
+    "edgeCases": [
+      {
+        "id": "reuse",
+        "label": "the same word used several times",
+        "keywords": [
+          "reuse",
+          "used twice",
+          "more than once",
+          "same word again",
+          "repeated word",
+          "multiple times"
+        ]
+      },
+      {
+        "id": "greedy-fails",
+        "label": "one word is a prefix of another: committing to the first match, longest or shortest, can block the split",
+        "keywords": [
+          "greedy fails",
+          "greedy doesn't work",
+          "greedy does not work",
+          "greedy is wrong",
+          "longest match fails",
+          "prefix of another word",
+          "is a prefix of another",
+          "have to backtrack",
+          "shorter word instead",
+          "longer word instead"
+        ]
+      },
+      {
+        "id": "leftover",
+        "label": "everything matches except the last few characters",
+        "keywords": [
+          "left over",
+          "leftover",
+          "last character",
+          "last few characters",
+          "remaining characters",
+          "partial word at the end",
+          "almost matches"
+        ]
+      },
+      {
+        "id": "overlap",
+        "label": "words that would have to overlap",
+        "keywords": [
+          "overlap",
+          "overlapping",
+          "share a letter",
+          "share characters"
+        ]
+      },
+      {
+        "id": "whole-word",
+        "label": "the whole string is a single word",
+        "keywords": [
+          "whole string is a word",
+          "entire string is a word",
+          "the string itself",
+          "exactly one word",
+          "single word"
+        ]
+      },
+      {
+        "id": "no-match",
+        "label": "no word fits at all, or every word is longer than the string",
+        "keywords": [
+          "no word matches",
+          "none of the words",
+          "longer than the string",
+          "shorter than every word",
+          "no match"
+        ]
+      },
+      {
+        "id": "repeated-letters",
+        "label": "a long run of one letter with a mismatch at the end: the search is exponential unless failed positions are remembered",
+        "keywords": [
+          "exponential",
+          "aaaa",
+          "all a's",
+          "repeated letters",
+          "same subproblem",
+          "blows up",
+          "worst case",
+          "dead ends",
+          "failed positions"
+        ]
+      }
+    ],
+    "approaches": [
+      {
+        "id": "backtracking",
+        "name": "plain backtracking",
+        "summary": "Try every word that matches at the start of the string, recurse on the rest and backtrack on failure, with nothing remembered between attempts.",
+        "time": "O(2^n)",
+        "space": "O(n)",
+        "tier": "brute",
+        "keywords": [
+          "brute force",
+          "backtracking",
+          "backtrack",
+          "plain recursion",
+          "simple recursion",
+          "try every prefix",
+          "try every split",
+          "every way to split",
+          "all possible splits",
+          "without caching"
+        ],
+        "nudge": "Different choices of earlier words bring your recursion to the same position in the string, and each time it solves the rest from scratch. Can you avoid that repeated work?"
+      },
+      {
+        "id": "memo",
+        "name": "recursion with memoization",
+        "summary": "The same recursion over start positions, remembering for each position whether the rest of the string can be split, so each position is solved only once.",
+        "time": "O(n^3)",
+        "space": "O(n)",
+        "tier": "optimal",
+        "keywords": [
+          "memoization",
+          "memoize",
+          "memo",
+          "cache",
+          "lru cache",
+          "top down",
+          "top-down",
+          "remember failed positions",
+          "store the result for each index"
+        ]
+      },
+      {
+        "id": "dp-table",
+        "name": "bottom-up table over positions",
+        "summary": "A true/false table where position i is true if some earlier true position j has the piece from j to i in the word set; position 0 is true and the answer is the last position. Counting the cost of cutting and hashing each piece, that is cubic.",
+        "time": "O(n^3)",
+        "space": "O(n)",
+        "tier": "optimal",
+        "keywords": [
+          "dynamic programming",
+          "dp array",
+          "dp table",
+          "bottom up",
+          "bottom-up",
+          "boolean array",
+          "boolean table",
+          "reachable positions",
+          "prefix can be split",
+          "every split point"
+        ]
+      },
+      {
+        "id": "bfs",
+        "name": "breadth-first search over positions",
+        "summary": "Treat each position in the string as a node, with an edge from i to j when the piece from i to j is a word, and search from 0 to the end with a visited set.",
+        "time": "O(n^3)",
+        "space": "O(n)",
+        "tier": "optimal",
+        "keywords": [
+          "breadth-first search",
+          "breadth first search",
+          "bfs",
+          "queue",
+          "positions as nodes",
+          "graph of positions",
+          "visited set",
+          "reach the end"
+        ]
+      },
+      {
+        "id": "trie",
+        "name": "table with a trie",
+        "summary": "Put the words into a trie; from every reachable position walk the trie along the string and mark each position where a word ends as reachable.",
+        "time": "O(n*k+m*k)",
+        "space": "O(n+m*k)",
+        "tier": "optimal",
+        "keywords": [
+          "trie",
+          "prefix tree",
+          "walk the trie",
+          "character by character",
+          "tree of words",
+          "children"
+        ]
+      }
+    ],
+    "referenceSolution": "def word_break(s: str, words: list[str]) -> bool:\n    known = set(words)\n    n = len(s)\n    # reachable[i] is True when the first i characters can be cut into words.\n    reachable = [False] * (n + 1)\n    reachable[0] = True\n    for end in range(1, n + 1):\n        for start in range(end):\n            if reachable[start] and s[start:end] in known:\n                reachable[end] = True\n                break\n    return reachable[n]\n",
+    "slowSolution": "def word_break(s: str, words: list[str]) -> bool:\n    # Tries every word at every position and remembers nothing about positions that failed.\n    def can_split(start):\n        if start == len(s):\n            return True\n        for word in words:\n            if s.startswith(word, start) and can_split(start + len(word)):\n                return True\n        return False\n\n    return can_split(0)\n",
+    "hints": {
+      "leading": "Suppose the string can be split. Look at the last piece of that split: what must be true about everything before it?",
+      "narrower": "Does whether the rest of the string can be split depend on which words you used to get there, or only on the position where the rest begins?",
+      "technique": "Have you thought about dynamic programming over the positions in the string?",
+      "keyStep": "Keep a true-or-false value for every position, meaning that the string up to that position can be split into words. Position zero is true. A later position becomes true if there is an earlier true position such that the piece between the two is a word. The answer is the value at the end of the string."
+    },
+    "tests": [
+      {
+        "kind": "example",
+        "args": [
+          "catdogcat",
+          [
+            "cat",
+            "dog"
+          ]
+        ],
+        "expected": true,
+        "label": "\"catdogcat\" with [\"cat\", \"dog\"]",
+        "edgeId": "reuse"
+      },
+      {
+        "kind": "example",
+        "args": [
+          "sunflowers",
+          [
+            "sun",
+            "flower"
+          ]
+        ],
+        "expected": false,
+        "label": "\"sunflowers\" with [\"sun\", \"flower\"]",
+        "edgeId": "leftover"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          "a",
+          [
+            "a"
+          ]
+        ],
+        "expected": true,
+        "label": "\"a\" with [\"a\"]"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          "apple",
+          [
+            "pie",
+            "apple"
+          ]
+        ],
+        "expected": true,
+        "label": "\"apple\" with [\"pie\", \"apple\"]",
+        "edgeId": "whole-word"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          "seashell",
+          [
+            "seas",
+            "sea",
+            "shell"
+          ]
+        ],
+        "expected": true,
+        "label": "\"seashell\" with [\"seas\", \"sea\", \"shell\"]",
+        "edgeId": "greedy-fails"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          "bedbath",
+          [
+            "be",
+            "bed",
+            "bath"
+          ]
+        ],
+        "expected": true,
+        "label": "\"bedbath\" with [\"be\", \"bed\", \"bath\"]",
+        "edgeId": "greedy-fails"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          "carsandoor",
+          [
+            "car",
+            "cars",
+            "and",
+            "sand",
+            "door"
+          ]
+        ],
+        "expected": false,
+        "label": "\"carsandoor\" with [\"car\", \"cars\", \"and\", \"sand\", \"door\"]",
+        "edgeId": "leftover"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          "pants",
+          [
+            "pan",
+            "ants"
+          ]
+        ],
+        "expected": false,
+        "label": "\"pants\" with [\"pan\", \"ants\"]",
+        "edgeId": "overlap"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          "do",
+          [
+            "dog",
+            "door"
+          ]
+        ],
+        "expected": false,
+        "label": "\"do\" with [\"dog\", \"door\"]",
+        "edgeId": "no-match"
+      },
+      {
+        "kind": "random",
+        "args": [
+          "catsanddogs",
+          [
+            "cat",
+            "cats",
+            "and",
+            "sand",
+            "dogs"
+          ]
+        ],
+        "expected": true,
+        "label": "\"catsanddogs\" with [\"cat\", \"cats\", \"and\", \"sand\", \"dogs\"]"
+      },
+      {
+        "kind": "random",
+        "args": [
+          "aaaaaaaa",
+          [
+            "aaa",
+            "aaaaa"
+          ]
+        ],
+        "expected": true,
+        "label": "\"aaaaaaaa\" with [\"aaa\", \"aaaaa\"]",
+        "edgeId": "reuse"
+      },
+      {
+        "kind": "random",
+        "args": [
+          "aaaaaaa",
+          [
+            "aaa",
+            "aaaaa"
+          ]
+        ],
+        "expected": false,
+        "label": "\"aaaaaaa\" with [\"aaa\", \"aaaaa\"]"
+      },
+      {
+        "kind": "random",
+        "args": [
+          "rainbowsend",
+          [
+            "rain",
+            "bow",
+            "rainbow",
+            "bows",
+            "send",
+            "end"
+          ]
+        ],
+        "expected": true,
+        "label": "\"rainbowsend\" with [\"rain\", \"bow\", \"rainbow\", \"bows\", \"send\", \"end\"]"
+      },
+      {
+        "kind": "large",
+        "argsPy": "[\"a\" * 399 + \"b\", [\"a\" * i for i in range(2, 12)]]",
+        "label": "399 a's followed by one b, with the words \"aa\" up to eleven a's",
+        "edgeId": "repeated-letters"
+      }
+    ],
+    "followUps": [
+      {
+        "kind": "variant",
+        "ask": "What would you change to return one actual split, not only true or false?",
+        "goodAnswer": "For every reachable position, remember the earlier position it was reached from. If the end is reachable, follow those links back from the end to the start and read off the pieces in reverse. Same complexity."
+      },
+      {
+        "kind": "variant",
+        "ask": "What if I wanted every possible way to split the string, not just a yes or no?",
+        "goodAnswer": "Backtracking from each position, memoizing the list of splits for each suffix, after first using the true/false table to skip positions that cannot reach the end. The number of splits can be exponential, for example a string of a's with the words a and aa, so no algorithm can beat the size of the output."
+      },
+      {
+        "kind": "scale",
+        "ask": "What if the list had several hundred thousand words?",
+        "goodAnswer": "Keep the words in a hash set so a lookup does not depend on how many words there are, and only try piece lengths up to the longest word. Or build a trie and walk it forward from each reachable position, stopping as soon as no word continues: that is O(n times the longest word) once the trie is built."
+      },
+      {
+        "kind": "constraint",
+        "ask": "Suppose each word may be used at most once. Does your approach still work?",
+        "goodAnswer": "No. Whether the rest can be split now depends on which words are already used, so the position alone is not enough state. The state needs the set of used words, which is exponential in the number of words in the worst case, so it is only practical for a small list."
+      },
+      {
+        "kind": "testing",
+        "ask": "Which test cases would you write for this function?",
+        "goodAnswer": "A word used more than once, a word that is a prefix of another where the first match is the wrong one, a string that matches except for its last characters, the whole string as one word, no word fitting at all, words that would need to overlap, and a long run of one letter ending in a mismatch, for performance."
+      }
+    ],
+    "largeInputSpoken": "a string of 400 characters"
+  }
+}

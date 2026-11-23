@@ -1,0 +1,539 @@
+{
+  "id": "trapping-rain-water",
+  "title": "Trapping Rain Water",
+  "difficulty": "hard",
+  "topics": [
+    "arrays",
+    "two pointers",
+    "stack",
+    "dynamic programming"
+  ],
+  "source": "bank",
+  "statement": "The list `heights` describes a row of bars standing side by side, each one unit wide: `heights[i]` is the height of bar `i`. After it rains, water collects in the dips between the bars. Return the total number of units of water that stay trapped.",
+  "spoken": "you get a list of bar heights; the bars stand side by side and each is one unit wide. After it rains, water collects in the dips between the bars. How many units of water are trapped in total?",
+  "examples": [
+    {
+      "args": [
+        [
+          3,
+          0,
+          2,
+          0,
+          4
+        ]
+      ],
+      "expected": 7,
+      "input": "[3, 0, 2, 0, 4]",
+      "output": "7",
+      "explain": "Between the bars of height 3 and 4 the water stands at height 3: 3 + 1 + 3 units."
+    },
+    {
+      "args": [
+        [
+          1,
+          0,
+          2,
+          1,
+          0,
+          1,
+          3
+        ]
+      ],
+      "expected": 5,
+      "input": "[1, 0, 2, 1, 0, 1, 3]",
+      "output": "5"
+    }
+  ],
+  "entry": "def trap(heights: list[int]) -> int",
+  "functionName": "trap",
+  "starterCode": "def trap(heights: list[int]) -> int:\n    pass\n",
+  "compare": "exact",
+  "speechPhrases": [
+    "two pointers",
+    "left max",
+    "right max",
+    "prefix maximum",
+    "suffix maximum",
+    "monotonic stack",
+    "running maximum",
+    "water level",
+    "bounded by",
+    "elevation map",
+    "constant space",
+    "O of n"
+  ],
+  "hidden": {
+    "constraints": [
+      {
+        "id": "empty",
+        "fact": "The list can be empty. Then no water is trapped and the answer is 0.",
+        "keywords": [
+          "empty",
+          "no bars",
+          "length zero"
+        ]
+      },
+      {
+        "id": "values",
+        "fact": "Heights are non-negative integers. A height of zero means there is no bar at that position.",
+        "keywords": [
+          "negative",
+          "non-negative",
+          "zero height",
+          "height of zero",
+          "integers",
+          "floats",
+          "decimals"
+        ]
+      },
+      {
+        "id": "open-ends",
+        "fact": "There are no walls beyond the two ends of the list, so water runs off at both sides.",
+        "keywords": [
+          "ends",
+          "outside",
+          "beyond",
+          "walls on the sides",
+          "runs off",
+          "spill",
+          "boundary",
+          "edges",
+          "left of the first",
+          "right of the last"
+        ]
+      },
+      {
+        "id": "width",
+        "fact": "Every bar is exactly one unit wide, so one unit of height above one bar is one unit of water.",
+        "keywords": [
+          "width",
+          "how wide",
+          "unit",
+          "area",
+          "volume"
+        ]
+      },
+      {
+        "id": "sizes",
+        "fact": "There are up to 100,000 bars, each at most 100,000 high.",
+        "keywords": [
+          "how many bars",
+          "how large",
+          "how big",
+          "how long",
+          "maximum",
+          "limit",
+          "size",
+          "length"
+        ]
+      },
+      {
+        "id": "output",
+        "fact": "Return one number, the total. You do not need the amount above each bar.",
+        "keywords": [
+          "per bar",
+          "each position",
+          "just the total",
+          "only the total",
+          "what should i return"
+        ]
+      }
+    ],
+    "edgeCases": [
+      {
+        "id": "empty",
+        "label": "empty list",
+        "keywords": [
+          "empty",
+          "no bars",
+          "empty list"
+        ]
+      },
+      {
+        "id": "too-short",
+        "label": "fewer than three bars cannot hold water",
+        "keywords": [
+          "fewer than three",
+          "less than three",
+          "one bar",
+          "two bars",
+          "single bar",
+          "at least three"
+        ]
+      },
+      {
+        "id": "monotonic",
+        "label": "heights only rising or only falling: nothing is trapped",
+        "keywords": [
+          "increasing",
+          "decreasing",
+          "ascending",
+          "descending",
+          "staircase",
+          "sorted",
+          "only goes up",
+          "only goes down",
+          "monotonic"
+        ]
+      },
+      {
+        "id": "flat",
+        "label": "all bars the same height",
+        "keywords": [
+          "flat",
+          "all the same",
+          "all equal",
+          "same height",
+          "plateau"
+        ]
+      },
+      {
+        "id": "open-ends",
+        "label": "water runs off at both ends: zeros or low bars at the edges hold nothing",
+        "keywords": [
+          "runs off",
+          "spills",
+          "falls off",
+          "no wall at the end",
+          "first and last bar",
+          "zeros at the ends",
+          "zeros at the edges"
+        ]
+      },
+      {
+        "id": "inner-peak",
+        "label": "a lower peak inside a bigger basin is under water: the level comes from the tallest bars on both sides, not the nearest ones",
+        "keywords": [
+          "inner peak",
+          "smaller peak",
+          "under water",
+          "underwater",
+          "submerged",
+          "nested",
+          "not the nearest",
+          "not just the neighbors",
+          "not just the neighbours",
+          "tallest on both sides"
+        ]
+      },
+      {
+        "id": "equal-walls",
+        "label": "walls of equal height, and flat basin floors",
+        "keywords": [
+          "equal walls",
+          "equal heights",
+          "walls of the same height",
+          "ties",
+          "flat bottom",
+          "duplicates"
+        ]
+      }
+    ],
+    "approaches": [
+      {
+        "id": "scan-both-sides",
+        "name": "scan left and right for every bar",
+        "summary": "For each bar, scan everything to its left and everything to its right for the tallest bar on each side; the water above it is the smaller of the two minus its own height.",
+        "time": "O(n^2)",
+        "space": "O(1)",
+        "tier": "brute",
+        "keywords": [
+          "brute force",
+          "for each bar scan",
+          "for every bar scan",
+          "scan left and right",
+          "scan both sides",
+          "look left and look right",
+          "scan the whole array for each",
+          "nested loop",
+          "two nested loops",
+          "inner loop"
+        ],
+        "nudge": "For every bar you scan the whole left side and the whole right side again to find the tallest bars. Could you avoid recomputing those from scratch?"
+      },
+      {
+        "id": "prefix-suffix-max",
+        "name": "precomputed left and right maximums",
+        "summary": "Precompute two arrays, the tallest bar from the left up to each position and the tallest from the right, then add up the smaller of the two minus the height at every position.",
+        "time": "O(n)",
+        "space": "O(n)",
+        "tier": "better",
+        "keywords": [
+          "prefix max",
+          "suffix max",
+          "prefix maximum",
+          "suffix maximum",
+          "left max array",
+          "right max array",
+          "two arrays",
+          "two extra arrays",
+          "precompute",
+          "precomputed",
+          "dynamic programming"
+        ],
+        "nudge": "You store the tallest bar to the left and the tallest bar to the right for every single position. Do you need all of those values at the same time?"
+      },
+      {
+        "id": "monotonic-stack",
+        "name": "monotonic stack",
+        "summary": "Keep a stack of bar indexes with decreasing heights; when a taller bar arrives, pop the dip below it and add the layer of water between the new bar and the bar left on the stack.",
+        "time": "O(n)",
+        "space": "O(n)",
+        "tier": "better",
+        "keywords": [
+          "stack",
+          "monotonic stack",
+          "decreasing stack",
+          "push the index",
+          "pop from the stack",
+          "pop while",
+          "layer by layer",
+          "horizontal layers"
+        ],
+        "nudge": "Your stack can grow until it holds every bar. Could you get the answer with only a constant amount of extra memory?"
+      },
+      {
+        "id": "two-pointers",
+        "name": "two pointers",
+        "summary": "Move two pointers inward from both ends with a running maximum for each side; always advance the side with the lower bar and add that side's maximum minus the bar's height.",
+        "time": "O(n)",
+        "space": "O(1)",
+        "tier": "optimal",
+        "keywords": [
+          "two pointers",
+          "two pointer",
+          "left pointer",
+          "right pointer",
+          "from both ends",
+          "move inward",
+          "move the smaller side",
+          "left max and right max",
+          "running maximum",
+          "constant space"
+        ]
+      }
+    ],
+    "referenceSolution": "def trap(heights: list[int]) -> int:\n    left, right = 0, len(heights) - 1\n    left_max = right_max = 0\n    water = 0\n    while left < right:\n        # The side with the lower bar is limited by its own running maximum: the other side\n        # is known to have a bar at least as tall.\n        if heights[left] < heights[right]:\n            if heights[left] > left_max:\n                left_max = heights[left]\n            else:\n                water += left_max - heights[left]\n            left += 1\n        else:\n            if heights[right] > right_max:\n                right_max = heights[right]\n            else:\n                water += right_max - heights[right]\n            right -= 1\n    return water\n",
+    "slowSolution": "def trap(heights: list[int]) -> int:\n    water = 0\n    for i in range(len(heights)):\n        # Scans the whole left part and the whole right part again for every bar.\n        tallest_left = max(heights[:i + 1])\n        tallest_right = max(heights[i:])\n        water += min(tallest_left, tallest_right) - heights[i]\n    return water\n",
+    "hints": {
+      "leading": "Pick one bar and think only about it. What decides how high the water stands above that one bar?",
+      "narrower": "Is the water level above a bar decided only by the bars right next to it, or do bars farther away matter too?",
+      "technique": "Have you thought about two pointers moving in from both ends, each remembering the tallest bar it has passed?",
+      "keyStep": "The water above a bar is the smaller of the tallest bar to its left and the tallest bar to its right, minus its own height. Keep a pointer at each end with a running maximum for its side, and always advance the pointer at the lower bar: for that bar its own side's maximum is the limit, so you can add that maximum minus the bar's height right away."
+    },
+    "tests": [
+      {
+        "kind": "example",
+        "args": [
+          [
+            3,
+            0,
+            2,
+            0,
+            4
+          ]
+        ],
+        "expected": 7,
+        "edgeId": "inner-peak"
+      },
+      {
+        "kind": "example",
+        "args": [
+          [
+            1,
+            0,
+            2,
+            1,
+            0,
+            1,
+            3
+          ]
+        ],
+        "expected": 5
+      },
+      {
+        "kind": "edge",
+        "args": [
+          []
+        ],
+        "expected": 0,
+        "edgeId": "empty",
+        "label": "[] (no bars)"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            4,
+            2
+          ]
+        ],
+        "expected": 0,
+        "edgeId": "too-short"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            1,
+            2,
+            3,
+            4,
+            5
+          ]
+        ],
+        "expected": 0,
+        "edgeId": "monotonic"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            5,
+            4,
+            3,
+            2,
+            1
+          ]
+        ],
+        "expected": 0,
+        "edgeId": "monotonic"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            3,
+            3,
+            3
+          ]
+        ],
+        "expected": 0,
+        "edgeId": "flat"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            5,
+            1,
+            3,
+            1,
+            5
+          ]
+        ],
+        "expected": 10,
+        "edgeId": "inner-peak"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            0,
+            0,
+            4,
+            0,
+            2,
+            0,
+            0
+          ]
+        ],
+        "expected": 2,
+        "edgeId": "open-ends"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            3,
+            1,
+            1,
+            3
+          ]
+        ],
+        "expected": 4,
+        "edgeId": "equal-walls"
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            6,
+            1,
+            4,
+            0,
+            2,
+            5,
+            3,
+            1,
+            4
+          ]
+        ],
+        "expected": 17
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            2,
+            0,
+            1,
+            7,
+            1,
+            0,
+            3
+          ]
+        ],
+        "expected": 8
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            5,
+            0,
+            5,
+            0,
+            0,
+            5
+          ]
+        ],
+        "expected": 15,
+        "edgeId": "equal-walls"
+      },
+      {
+        "kind": "large",
+        "argsPy": "[[abs(i - 50000) + rng.randint(0, 5000) for i in range(100000)]]",
+        "label": "100,000 bars forming one wide, bumpy valley"
+      }
+    ],
+    "followUps": [
+      {
+        "kind": "variant",
+        "ask": "How would you extend this to a two-dimensional height map, where water can also drain away over the edges of the grid?",
+        "goodAnswer": "Start with the border cells in a min-heap. Repeatedly take the lowest cell on the boundary and look at its unvisited neighbours: a neighbour lower than the current level holds the difference, and it joins the boundary at the higher of the two heights. That is O(n times m times the log of n times m)."
+      },
+      {
+        "kind": "constraint",
+        "ask": "Suppose the heights arrive one at a time and you can read them only once, from left to right. Which approach still works?",
+        "goodAnswer": "Two pointers needs both ends, so it does not. A stack of decreasing bars works: each new bar pops the lower bars before it and adds the water it closes off, layer by layer. O(n) time, and the stack can hold up to n bars."
+      },
+      {
+        "kind": "constraint",
+        "ask": "What if heights could be negative, like ground below sea level?",
+        "goodAnswer": "The rule stays the same: the smaller of the tallest bar on each side, minus the bar's own height. But the running maximums must start from the first and the last bar, not from zero, otherwise the zero acts like an invisible wall at each end."
+      },
+      {
+        "kind": "scale",
+        "ask": "What if the list is too long for one machine and is split into chunks on several machines?",
+        "goodAnswer": "The water above a bar only depends on the tallest bar anywhere to its left and anywhere to its right. So each chunk first reports its own maximum; from those you work out, for every chunk, the tallest bar in all the chunks before it and after it; then each chunk computes its water on its own, with those two numbers as starting maximums."
+      },
+      {
+        "kind": "testing",
+        "ask": "Which test cases would you write for this function?",
+        "goodAnswer": "An empty list, one or two bars, heights only rising, only falling, all equal, a single basin, a basin with a lower peak inside it, the tallest bar in the middle, zeros at both ends, walls of equal height, and a long input for performance."
+      }
+    ],
+    "largeInputSpoken": "100,000 bars"
+  }
+}

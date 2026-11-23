@@ -1,0 +1,836 @@
+{
+  "id": "k-closest-points-to-origin",
+  "title": "K Closest Points to Origin",
+  "difficulty": "medium",
+  "topics": [
+    "heap",
+    "sorting",
+    "geometry",
+    "quickselect"
+  ],
+  "source": "bank",
+  "statement": "Given a list of points on a plane, `points`, where each point is `[x, y]`, and an integer `k`, return the `k` points that are closest to the origin `(0, 0)`. You may return them in any order.",
+  "spoken": "you're given a list of points on a plane, each as an x and a y, and a number k. Return the k points closest to the origin, in any order.",
+  "examples": [
+    {
+      "args": [
+        [
+          [
+            1,
+            3
+          ],
+          [
+            -2,
+            2
+          ],
+          [
+            5,
+            -1
+          ]
+        ],
+        1
+      ],
+      "expected": [
+        [
+          -2,
+          2
+        ]
+      ],
+      "input": "points = [[1,3],[-2,2],[5,-1]], k = 1",
+      "output": "[[-2,2]]",
+      "explain": "[-2, 2] is about 2.83 away from the origin; the other two are about 3.16 and 5.10 away."
+    },
+    {
+      "args": [
+        [
+          [
+            3,
+            3
+          ],
+          [
+            5,
+            -1
+          ],
+          [
+            -2,
+            4
+          ],
+          [
+            0,
+            1
+          ]
+        ],
+        2
+      ],
+      "expected": [
+        [
+          0,
+          1
+        ],
+        [
+          3,
+          3
+        ]
+      ],
+      "input": "points = [[3,3],[5,-1],[-2,4],[0,1]], k = 2",
+      "output": "[[0,1],[3,3]]"
+    }
+  ],
+  "entry": "def k_closest(points: list[list[int]], k: int) -> list[list[int]]",
+  "functionName": "k_closest",
+  "starterCode": "def k_closest(points: list[list[int]], k: int) -> list[list[int]]:\n    pass\n",
+  "compare": "unordered",
+  "speechPhrases": [
+    "max heap",
+    "min heap",
+    "priority queue",
+    "squared distance",
+    "Euclidean distance",
+    "square root",
+    "quickselect",
+    "partition",
+    "pivot",
+    "sort by distance",
+    "O of n log k",
+    "O of n log n"
+  ],
+  "hidden": {
+    "constraints": [
+      {
+        "id": "distance",
+        "fact": "Use the ordinary straight-line distance, the Euclidean distance.",
+        "keywords": [
+          "euclidean",
+          "manhattan",
+          "straight line",
+          "which distance",
+          "what distance",
+          "how is distance",
+          "how do you measure"
+        ]
+      },
+      {
+        "id": "k-range",
+        "fact": "k is at least 1 and never more than the number of points.",
+        "keywords": [
+          "k larger than",
+          "k greater than",
+          "k bigger than",
+          "k is zero",
+          "k be zero",
+          "more than the number of points",
+          "fewer than k points",
+          "k valid"
+        ]
+      },
+      {
+        "id": "ties",
+        "fact": "If several points are tied for the last place, any of them is accepted.",
+        "keywords": [
+          "tie",
+          "ties",
+          "tied",
+          "same distance",
+          "equal distance",
+          "equally far",
+          "equidistant"
+        ]
+      },
+      {
+        "id": "order",
+        "fact": "The result can be in any order. It does not have to be sorted by distance.",
+        "keywords": [
+          "order",
+          "sorted",
+          "sort the result",
+          "closest first"
+        ]
+      },
+      {
+        "id": "duplicates",
+        "fact": "The same point can appear more than once, and each copy counts as its own point.",
+        "keywords": [
+          "duplicate",
+          "duplicates",
+          "same point twice",
+          "repeated points",
+          "identical points"
+        ]
+      },
+      {
+        "id": "coordinates",
+        "fact": "Coordinates are integers between minus 10,000 and 10,000, so they can be negative or zero.",
+        "keywords": [
+          "negative",
+          "integers",
+          "floats",
+          "decimals",
+          "range of the coordinates",
+          "how large are the coordinates",
+          "zero"
+        ]
+      },
+      {
+        "id": "size",
+        "fact": "There is at least one point, and at most 100,000.",
+        "keywords": [
+          "how many points",
+          "how large",
+          "how big",
+          "maximum",
+          "limit",
+          "size",
+          "empty list",
+          "no points"
+        ]
+      },
+      {
+        "id": "output",
+        "fact": "Return the points themselves, as [x, y] pairs, not their distances or their indexes.",
+        "keywords": [
+          "return the distances",
+          "indexes",
+          "indices",
+          "the points themselves",
+          "what should i return"
+        ]
+      }
+    ],
+    "edgeCases": [
+      {
+        "id": "k-equals-n",
+        "label": "k equals the number of points: return all of them",
+        "keywords": [
+          "k equals n",
+          "k is n",
+          "k equal to the number of points",
+          "k is the length",
+          "all the points",
+          "every point"
+        ]
+      },
+      {
+        "id": "negative-coordinates",
+        "label": "negative coordinates: the sign must not matter",
+        "keywords": [
+          "negative",
+          "negative coordinates",
+          "minus",
+          "absolute value",
+          "all four quadrants",
+          "squaring removes the sign"
+        ]
+      },
+      {
+        "id": "duplicates",
+        "label": "the same point more than once",
+        "keywords": [
+          "duplicate",
+          "duplicates",
+          "same point twice",
+          "repeated point",
+          "identical points"
+        ]
+      },
+      {
+        "id": "origin",
+        "label": "a point at the origin itself",
+        "keywords": [
+          "origin itself",
+          "zero zero",
+          "at the origin",
+          "distance zero",
+          "distance of zero"
+        ]
+      },
+      {
+        "id": "not-manhattan",
+        "label": "straight-line distance, not the sum of |x| and |y|",
+        "keywords": [
+          "manhattan",
+          "x plus y",
+          "sum of the coordinates",
+          "euclidean",
+          "straight-line"
+        ]
+      },
+      {
+        "id": "ties",
+        "label": "points at equal distances",
+        "keywords": [
+          "tie",
+          "ties",
+          "tied",
+          "same distance",
+          "equal distance",
+          "equally far",
+          "equidistant"
+        ]
+      },
+      {
+        "id": "large-coordinates",
+        "label": "large coordinates: compare squared distances, no square root needed",
+        "keywords": [
+          "square root",
+          "sqrt",
+          "squared distance",
+          "without the root",
+          "floating point",
+          "precision",
+          "large coordinates"
+        ]
+      }
+    ],
+    "approaches": [
+      {
+        "id": "repeated-min",
+        "name": "repeated scan for the closest",
+        "summary": "Scan all the points to find the closest one, remove it, and repeat k times.",
+        "time": "O(n*k)",
+        "space": "O(n)",
+        "tier": "brute",
+        "keywords": [
+          "brute force",
+          "scan k times",
+          "k passes",
+          "pass k times",
+          "find the minimum",
+          "find the closest then remove",
+          "remove the closest",
+          "one at a time",
+          "then the next closest",
+          "selection"
+        ],
+        "nudge": "Each of your k passes goes over every remaining point again. Can you get the k closest without looking at the whole list k times?"
+      },
+      {
+        "id": "sort",
+        "name": "sort by distance",
+        "summary": "Compute the squared distance of every point, sort all the points by it, and return the first k.",
+        "time": "O(n log n)",
+        "space": "O(n)",
+        "tier": "better",
+        "keywords": [
+          "sort",
+          "sorting",
+          "sort by distance",
+          "sort all the points",
+          "sort the points",
+          "sorted",
+          "take the first k",
+          "first k after sorting",
+          "slice the first k"
+        ],
+        "nudge": "Sorting puts all n points in order, but you only need the k closest, and their order doesn't matter. Is there less work that would be enough?"
+      },
+      {
+        "id": "heapify-all",
+        "name": "min-heap of all the points",
+        "summary": "Build a min-heap of all n points by distance and pop the closest one k times.",
+        "time": "O(n+k log n)",
+        "space": "O(n)",
+        "tier": "better",
+        "keywords": [
+          "min heap",
+          "min-heap",
+          "heapify",
+          "heapify all",
+          "push all the points",
+          "all the points in a heap",
+          "pop k times",
+          "pop the smallest"
+        ],
+        "nudge": "That heap holds all n points at once. If you only ever need k of them, could the heap be smaller?"
+      },
+      {
+        "id": "max-heap",
+        "name": "max-heap of size k",
+        "summary": "Go through the points keeping a max-heap of the k closest seen so far; when a point is closer than the farthest one in the heap, it replaces it.",
+        "time": "O(n log k)",
+        "space": "O(k)",
+        "tier": "optimal",
+        "keywords": [
+          "max heap",
+          "max-heap",
+          "heap of size k",
+          "size k",
+          "keep only k",
+          "farthest on top",
+          "pop the farthest",
+          "evict the farthest",
+          "negate the distance",
+          "n log k"
+        ]
+      },
+      {
+        "id": "quickselect",
+        "name": "quickselect",
+        "summary": "Partition the points around a pivot distance as in quicksort and continue only in the side that contains position k, until the first k positions hold the answer; linear time on average, quadratic in the worst case.",
+        "time": "O(n)",
+        "space": "O(1)",
+        "tier": "optimal",
+        "keywords": [
+          "quickselect",
+          "quick select",
+          "partition",
+          "pivot",
+          "like quicksort",
+          "k-th smallest",
+          "kth smallest",
+          "selection algorithm",
+          "linear on average"
+        ]
+      }
+    ],
+    "referenceSolution": "import heapq\n\n\ndef k_closest(points: list[list[int]], k: int) -> list[list[int]]:\n    # A max-heap of the k closest points so far. heapq is a min-heap, so squared distances are\n    # stored negated: the farthest of the k is then at heap[0].\n    heap = []\n    for x, y in points:\n        dist = x * x + y * y\n        if len(heap) < k:\n            heapq.heappush(heap, (-dist, x, y))\n        elif dist < -heap[0][0]:\n            heapq.heapreplace(heap, (-dist, x, y))\n    return [[x, y] for _, x, y in heap]\n",
+    "slowSolution": "def k_closest(points: list[list[int]], k: int) -> list[list[int]]:\n    remaining = list(points)\n    result = []\n    for _ in range(k):\n        # One full pass over everything that is left, to find the single closest point.\n        best = 0\n        best_dist = remaining[0][0] ** 2 + remaining[0][1] ** 2\n        for i in range(1, len(remaining)):\n            dist = remaining[i][0] ** 2 + remaining[i][1] ** 2\n            if dist < best_dist:\n                best, best_dist = i, dist\n        result.append(remaining.pop(best))\n    return result\n",
+    "hints": {
+      "leading": "You only need the k closest points, and in any order. Does that let you do less work than putting every point in order?",
+      "narrower": "Suppose you go through the points holding on to the best k you have seen so far. When a new point arrives, which one of those k do you need to compare it with?",
+      "technique": "Have you thought about a heap that never holds more than k points?",
+      "keyStep": "Keep a max-heap of at most k points ordered by squared distance, so the farthest of the k is on top. Push each new point while the heap has fewer than k; after that, if the new point is closer than the top, replace the top with it. What is left in the heap at the end is the answer."
+    },
+    "tests": [
+      {
+        "kind": "example",
+        "args": [
+          [
+            [
+              1,
+              3
+            ],
+            [
+              -2,
+              2
+            ],
+            [
+              5,
+              -1
+            ]
+          ],
+          1
+        ],
+        "expected": [
+          [
+            -2,
+            2
+          ]
+        ],
+        "label": "points = [[1,3],[-2,2],[5,-1]], k = 1"
+      },
+      {
+        "kind": "example",
+        "args": [
+          [
+            [
+              3,
+              3
+            ],
+            [
+              5,
+              -1
+            ],
+            [
+              -2,
+              4
+            ],
+            [
+              0,
+              1
+            ]
+          ],
+          2
+        ],
+        "expected": [
+          [
+            0,
+            1
+          ],
+          [
+            3,
+            3
+          ]
+        ],
+        "label": "points = [[3,3],[5,-1],[-2,4],[0,1]], k = 2"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            [
+              1,
+              2
+            ],
+            [
+              -3,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          3
+        ],
+        "expected": [
+          [
+            1,
+            2
+          ],
+          [
+            -3,
+            0
+          ],
+          [
+            0,
+            0
+          ]
+        ],
+        "label": "points = [[1,2],[-3,0],[0,0]], k = 3",
+        "edgeId": "k-equals-n"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            [
+              4,
+              -7
+            ]
+          ],
+          1
+        ],
+        "expected": [
+          [
+            4,
+            -7
+          ]
+        ],
+        "label": "points = [[4,-7]], k = 1"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            [
+              -5,
+              -5
+            ],
+            [
+              1,
+              1
+            ],
+            [
+              6,
+              0
+            ]
+          ],
+          1
+        ],
+        "expected": [
+          [
+            1,
+            1
+          ]
+        ],
+        "label": "points = [[-5,-5],[1,1],[6,0]], k = 1",
+        "edgeId": "negative-coordinates"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            [
+              1,
+              1
+            ],
+            [
+              2,
+              2
+            ],
+            [
+              1,
+              1
+            ],
+            [
+              3,
+              0
+            ]
+          ],
+          2
+        ],
+        "expected": [
+          [
+            1,
+            1
+          ],
+          [
+            1,
+            1
+          ]
+        ],
+        "label": "points = [[1,1],[2,2],[1,1],[3,0]], k = 2",
+        "edgeId": "duplicates"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            [
+              0,
+              0
+            ],
+            [
+              1,
+              0
+            ],
+            [
+              0,
+              -2
+            ]
+          ],
+          1
+        ],
+        "expected": [
+          [
+            0,
+            0
+          ]
+        ],
+        "label": "points = [[0,0],[1,0],[0,-2]], k = 1",
+        "edgeId": "origin"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            [
+              0,
+              5
+            ],
+            [
+              3,
+              3
+            ],
+            [
+              6,
+              6
+            ]
+          ],
+          1
+        ],
+        "expected": [
+          [
+            3,
+            3
+          ]
+        ],
+        "label": "points = [[0,5],[3,3],[6,6]], k = 1",
+        "edgeId": "not-manhattan"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            [
+              10000,
+              10000
+            ],
+            [
+              -10000,
+              9999
+            ],
+            [
+              9999,
+              -9999
+            ]
+          ],
+          1
+        ],
+        "expected": [
+          [
+            9999,
+            -9999
+          ]
+        ],
+        "label": "points = [[10000,10000],[-10000,9999],[9999,-9999]], k = 1",
+        "edgeId": "large-coordinates"
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            [
+              2,
+              -1
+            ],
+            [
+              -4,
+              3
+            ],
+            [
+              1,
+              1
+            ],
+            [
+              0,
+              -6
+            ],
+            [
+              5,
+              5
+            ],
+            [
+              -3,
+              -3
+            ]
+          ],
+          3
+        ],
+        "expected": [
+          [
+            1,
+            1
+          ],
+          [
+            2,
+            -1
+          ],
+          [
+            -3,
+            -3
+          ]
+        ],
+        "label": "points = [[2,-1],[-4,3],[1,1],[0,-6],[5,5],[-3,-3]], k = 3"
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            [
+              7,
+              1
+            ],
+            [
+              -2,
+              -2
+            ],
+            [
+              3,
+              -4
+            ],
+            [
+              0,
+              9
+            ]
+          ],
+          3
+        ],
+        "expected": [
+          [
+            7,
+            1
+          ],
+          [
+            -2,
+            -2
+          ],
+          [
+            3,
+            -4
+          ]
+        ],
+        "label": "points = [[7,1],[-2,-2],[3,-4],[0,9]], k = 3"
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            [
+              9,
+              9
+            ],
+            [
+              8,
+              -8
+            ],
+            [
+              -7,
+              7
+            ],
+            [
+              6,
+              0
+            ],
+            [
+              0,
+              -5
+            ],
+            [
+              4,
+              3
+            ],
+            [
+              -1,
+              -2
+            ]
+          ],
+          4
+        ],
+        "expected": [
+          [
+            -1,
+            -2
+          ],
+          [
+            0,
+            -5
+          ],
+          [
+            4,
+            3
+          ],
+          [
+            6,
+            0
+          ]
+        ],
+        "label": "points = [[9,9],[8,-8],[-7,7],[6,0],[0,-5],[4,3],[-1,-2]], k = 4",
+        "edgeId": "ties"
+      },
+      {
+        "kind": "large",
+        "argsPy": "[list({x * x + y * y: [x, y] for x, y in ((rng.randint(-10000, 10000), rng.randint(-10000, 10000)) for _ in range(100000))}.values()), 300]",
+        "label": "about 100,000 random points, all at different distances, k = 300"
+      }
+    ],
+    "followUps": [
+      {
+        "kind": "optimize",
+        "ask": "Can you get the average running time down to linear?",
+        "goodAnswer": "Quickselect: partition the points around a randomly chosen pivot distance and continue only in the side that contains position k. That is O(n) on average and O(n squared) in the worst case with unlucky pivots, and it needs all the points in memory at once."
+      },
+      {
+        "kind": "scale",
+        "ask": "What if the points arrive as an endless stream, and at any moment I can ask for the k closest so far?",
+        "goodAnswer": "Keep the max-heap of size k. Each new point costs O(log k), memory stays O(k), and the heap always holds the current answer. Sorting or quickselect would need every point stored."
+      },
+      {
+        "kind": "scale",
+        "ask": "What if there are far too many points for one machine?",
+        "goodAnswer": "Split the points across machines, let each one find its own k closest with a size-k heap, then merge those short lists and take the k closest among them. Any point in the overall answer is also in its own machine's top k, so nothing is lost."
+      },
+      {
+        "kind": "constraint",
+        "ask": "Suppose I do want the result sorted from nearest to farthest. What does that cost?",
+        "goodAnswer": "Sort only the k results at the end, which adds O(k log k), or pop the heap k times and reverse the list. The total is O(n log k) plus O(k log k)."
+      },
+      {
+        "kind": "testing",
+        "ask": "Which test cases would you write for this function?",
+        "goodAnswer": "k equal to 1, k equal to the number of points, negative coordinates, duplicate points, a point at the origin, a case where the straight-line order differs from the order by x plus y, large coordinates, and a large input for performance. A tie for the last place needs a check that accepts any valid answer."
+      }
+    ],
+    "largeInputSpoken": "100,000 points"
+  }
+}

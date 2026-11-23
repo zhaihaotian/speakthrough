@@ -1,0 +1,689 @@
+{
+  "id": "three-sum",
+  "title": "Three Sum",
+  "difficulty": "medium",
+  "topics": [
+    "arrays",
+    "sorting",
+    "two pointers"
+  ],
+  "source": "bank",
+  "statement": "Given a list of integers `nums`, return all the unique triplets of numbers from the list that add up to zero. Each triplet should appear in the result only once.",
+  "spoken": "given a list of integers, find all the unique triplets of numbers that add up to zero. Each triplet should appear only once in your answer.",
+  "examples": [
+    {
+      "args": [
+        [
+          -3,
+          1,
+          2,
+          -1,
+          0,
+          4
+        ]
+      ],
+      "expected": [
+        [
+          -3,
+          -1,
+          4
+        ],
+        [
+          -3,
+          1,
+          2
+        ],
+        [
+          -1,
+          0,
+          1
+        ]
+      ],
+      "input": "[-3, 1, 2, -1, 0, 4]",
+      "output": "[[-3, -1, 4], [-3, 1, 2], [-1, 0, 1]]"
+    },
+    {
+      "args": [
+        [
+          2,
+          -1,
+          -1,
+          2,
+          -1
+        ]
+      ],
+      "expected": [
+        [
+          -1,
+          -1,
+          2
+        ]
+      ],
+      "input": "[2, -1, -1, 2, -1]",
+      "output": "[[-1, -1, 2]]",
+      "explain": "Several choices of positions give -1, -1, 2, but it is listed only once."
+    }
+  ],
+  "entry": "def three_sum(nums: list[int]) -> list[list[int]]",
+  "functionName": "three_sum",
+  "starterCode": "def three_sum(nums: list[int]) -> list[list[int]]:\n    pass\n",
+  "compare": "unorderedNested",
+  "speechPhrases": [
+    "triplet",
+    "sort the array",
+    "two pointers",
+    "left pointer",
+    "right pointer",
+    "skip duplicates",
+    "two sum",
+    "hash set",
+    "fix the first number",
+    "three nested loops",
+    "O of n squared",
+    "O of n cubed"
+  ],
+  "hidden": {
+    "constraints": [
+      {
+        "id": "unsorted",
+        "fact": "The input list is not sorted; the numbers come in no particular order.",
+        "keywords": [
+          "sorted",
+          "is it sorted",
+          "already sorted",
+          "in order",
+          "ascending",
+          "input order",
+          "unsorted"
+        ]
+      },
+      {
+        "id": "duplicates",
+        "fact": "The list can contain duplicate values. A triplet may use equal values, like two -1s, as long as they come from different positions.",
+        "keywords": [
+          "duplicate",
+          "duplicates",
+          "repeated",
+          "same number twice",
+          "same value",
+          "distinct",
+          "unique numbers"
+        ]
+      },
+      {
+        "id": "reuse",
+        "fact": "You can't use the same position twice. With [-2, 1, 4], 1 + 1 - 2 does not count.",
+        "keywords": [
+          "reuse",
+          "same element",
+          "use a number twice",
+          "same index",
+          "same position",
+          "more than once"
+        ]
+      },
+      {
+        "id": "order",
+        "fact": "The output does not need to be sorted: any order is fine, both for the list of triplets and for the numbers inside a triplet.",
+        "keywords": [
+          "order",
+          "sorted",
+          "sort the output",
+          "ordering"
+        ]
+      },
+      {
+        "id": "none",
+        "fact": "If there are fewer than three numbers, or no triplet adds up to zero, return an empty list.",
+        "keywords": [
+          "empty",
+          "fewer than three",
+          "less than three",
+          "no triplet",
+          "no solution",
+          "none",
+          "nothing"
+        ]
+      },
+      {
+        "id": "size",
+        "fact": "The list has at most 1,000 numbers.",
+        "keywords": [
+          "how many",
+          "how long",
+          "how large",
+          "how big",
+          "length",
+          "size",
+          "maximum",
+          "limit"
+        ]
+      },
+      {
+        "id": "values",
+        "fact": "The values are integers between minus one million and one million. They can be negative, zero or positive.",
+        "keywords": [
+          "negative",
+          "zero",
+          "range",
+          "integers",
+          "floats",
+          "decimal",
+          "overflow",
+          "how large are the values"
+        ]
+      },
+      {
+        "id": "output",
+        "fact": "Return the values themselves, not their indexes.",
+        "keywords": [
+          "index",
+          "indexes",
+          "indices",
+          "positions",
+          "values or",
+          "what should i return"
+        ]
+      }
+    ],
+    "edgeCases": [
+      {
+        "id": "too-few",
+        "label": "fewer than three numbers",
+        "keywords": [
+          "fewer than three",
+          "less than three",
+          "empty",
+          "one element",
+          "two elements",
+          "not enough"
+        ]
+      },
+      {
+        "id": "all-zeros",
+        "label": "all zeros: [0, 0, 0, 0] gives exactly one triplet",
+        "keywords": [
+          "all zeros",
+          "all zero",
+          "three zeros",
+          "zero zero zero",
+          "only zeros"
+        ]
+      },
+      {
+        "id": "duplicates",
+        "label": "repeated values must not put the same triplet in the answer twice",
+        "keywords": [
+          "duplicate triplet",
+          "duplicate triplets",
+          "same triplet twice",
+          "skip duplicates",
+          "skip the duplicates",
+          "skip equal",
+          "repeated values",
+          "duplicates in the result",
+          "avoid duplicates",
+          "deduplicate"
+        ]
+      },
+      {
+        "id": "no-solution",
+        "label": "no triplet adds up to zero, for example all positive numbers",
+        "keywords": [
+          "no triplet",
+          "no solution",
+          "nothing adds up",
+          "empty result",
+          "all positive",
+          "all negative"
+        ]
+      },
+      {
+        "id": "reuse",
+        "label": "the same position must not be used twice: [-2, 1, 4] has no triplet",
+        "keywords": [
+          "same element twice",
+          "reuse",
+          "same index",
+          "same position",
+          "use it twice"
+        ]
+      }
+    ],
+    "approaches": [
+      {
+        "id": "brute",
+        "name": "three nested loops",
+        "summary": "Try every combination of three positions with three nested loops, and keep the triplets that add up to zero in a set of sorted tuples to drop duplicates.",
+        "time": "O(n^3)",
+        "space": "O(1)",
+        "tier": "brute",
+        "keywords": [
+          "brute force",
+          "three loops",
+          "three nested loops",
+          "triple loop",
+          "check every triplet",
+          "try every triplet",
+          "every possible triplet",
+          "all possible triplets",
+          "every combination",
+          "all combinations",
+          "try every",
+          "simplest way"
+        ],
+        "nudge": "With three nested loops you test about n cubed combinations. Once you have picked two of the numbers, is there really any choice left for the third?"
+      },
+      {
+        "id": "pair-binary-search",
+        "name": "sort, then binary search for the third number",
+        "summary": "Sort the list; for every pair of positions, binary search the rest of the list for the value that brings the sum to zero.",
+        "time": "O(n^2 log n)",
+        "space": "O(n)",
+        "tier": "better",
+        "keywords": [
+          "binary search",
+          "binary search for the third",
+          "search for the third",
+          "bisect",
+          "sort then search",
+          "sorted so i can search",
+          "n squared log n"
+        ],
+        "nudge": "For every pair you start a fresh search for the third number. With the list sorted, do you really have to start from scratch each time?"
+      },
+      {
+        "id": "hash-set",
+        "name": "fix one number, then two sum with a hash set",
+        "summary": "For each first number, solve a two-sum on the rest of the list with a hash set of the values seen so far, and collect the triplets as sorted tuples in a set so none repeats.",
+        "time": "O(n^2)",
+        "space": "O(n)",
+        "tier": "optimal",
+        "keywords": [
+          "hash set",
+          "hash map",
+          "two sum",
+          "complement",
+          "seen set",
+          "have i seen",
+          "look up the negative",
+          "negative of the sum",
+          "set of values",
+          "dictionary"
+        ]
+      },
+      {
+        "id": "sort-two-pointers",
+        "name": "sort, then two pointers",
+        "summary": "Sort the list; for each first number, move two pointers inwards from both ends of the remaining part, and skip over equal values so no triplet repeats.",
+        "time": "O(n^2)",
+        "space": "O(n)",
+        "tier": "optimal",
+        "keywords": [
+          "sort",
+          "sorted",
+          "sort the array",
+          "sort the list",
+          "two pointers",
+          "two pointer",
+          "left and right",
+          "left pointer",
+          "right pointer",
+          "from both ends",
+          "move inward",
+          "skip duplicates"
+        ]
+      }
+    ],
+    "referenceSolution": "def three_sum(nums: list[int]) -> list[list[int]]:\n    nums = sorted(nums)\n    n = len(nums)\n    result = []\n    for i in range(n - 2):\n        if nums[i] > 0:\n            break\n        if i > 0 and nums[i] == nums[i - 1]:\n            continue\n        lo, hi = i + 1, n - 1\n        while lo < hi:\n            total = nums[i] + nums[lo] + nums[hi]\n            if total < 0:\n                lo += 1\n            elif total > 0:\n                hi -= 1\n            else:\n                result.append([nums[i], nums[lo], nums[hi]])\n                lo += 1\n                hi -= 1\n                while lo < hi and nums[lo] == nums[lo - 1]:\n                    lo += 1\n                while lo < hi and nums[hi] == nums[hi + 1]:\n                    hi -= 1\n    return result\n",
+    "slowSolution": "def three_sum(nums: list[int]) -> list[list[int]]:\n    found = set()\n    n = len(nums)\n    for i in range(n):\n        for j in range(i + 1, n):\n            for k in range(j + 1, n):\n                if nums[i] + nums[j] + nums[k] == 0:\n                    found.add(tuple(sorted((nums[i], nums[j], nums[k]))))\n    return [list(triplet) for triplet in found]\n",
+    "hints": {
+      "leading": "Suppose you've already fixed one of the three numbers. What problem is left for the other two?",
+      "narrower": "Once one number is fixed, you need two numbers with a known sum. Have you seen a way to find such a pair faster than checking every pair?",
+      "technique": "Have you thought about sorting the list first, and then using two pointers from both ends for the remaining pair?",
+      "keyStep": "Sort the list. For each first number, run two pointers inward over the rest. If the sum is negative, move the left one up; if positive, the right one down; if zero, record it and move both past equal values. Skip repeated first numbers."
+    },
+    "tests": [
+      {
+        "kind": "example",
+        "args": [
+          [
+            -3,
+            1,
+            2,
+            -1,
+            0,
+            4
+          ]
+        ],
+        "expected": [
+          [
+            -3,
+            -1,
+            4
+          ],
+          [
+            -3,
+            1,
+            2
+          ],
+          [
+            -1,
+            0,
+            1
+          ]
+        ]
+      },
+      {
+        "kind": "example",
+        "args": [
+          [
+            2,
+            -1,
+            -1,
+            2,
+            -1
+          ]
+        ],
+        "expected": [
+          [
+            -1,
+            -1,
+            2
+          ]
+        ],
+        "edgeId": "duplicates"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          []
+        ],
+        "expected": [],
+        "edgeId": "too-few",
+        "label": "[] (empty)"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            0,
+            0
+          ]
+        ],
+        "expected": [],
+        "edgeId": "too-few"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "expected": [
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "edgeId": "all-zeros"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        ],
+        "expected": [
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "edgeId": "all-zeros"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            -1,
+            -1,
+            -1,
+            2,
+            2
+          ]
+        ],
+        "expected": [
+          [
+            -1,
+            -1,
+            2
+          ]
+        ],
+        "edgeId": "duplicates"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            -2,
+            -2,
+            4,
+            1,
+            1
+          ]
+        ],
+        "expected": [
+          [
+            -2,
+            -2,
+            4
+          ],
+          [
+            -2,
+            1,
+            1
+          ]
+        ],
+        "edgeId": "duplicates"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            -2,
+            1,
+            4
+          ]
+        ],
+        "expected": [],
+        "edgeId": "reuse"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            1,
+            2,
+            3,
+            4
+          ]
+        ],
+        "expected": [],
+        "edgeId": "no-solution"
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            -2,
+            0,
+            1,
+            1,
+            2
+          ]
+        ],
+        "expected": [
+          [
+            -2,
+            0,
+            2
+          ],
+          [
+            -2,
+            1,
+            1
+          ]
+        ]
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            3,
+            -2,
+            1,
+            0,
+            -1,
+            2,
+            -3
+          ]
+        ],
+        "expected": [
+          [
+            -3,
+            0,
+            3
+          ],
+          [
+            -3,
+            1,
+            2
+          ],
+          [
+            -2,
+            -1,
+            3
+          ],
+          [
+            -2,
+            0,
+            2
+          ],
+          [
+            -1,
+            0,
+            1
+          ]
+        ]
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            -5,
+            2,
+            3,
+            2,
+            3,
+            -5,
+            0,
+            0,
+            0,
+            5
+          ]
+        ],
+        "expected": [
+          [
+            -5,
+            0,
+            5
+          ],
+          [
+            -5,
+            2,
+            3
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ]
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            1000000,
+            -999999,
+            -1,
+            0,
+            -1000000,
+            999999
+          ]
+        ],
+        "expected": [
+          [
+            -999999,
+            -1,
+            1000000
+          ],
+          [
+            -1000000,
+            0,
+            1000000
+          ],
+          [
+            -999999,
+            0,
+            999999
+          ]
+        ]
+      },
+      {
+        "kind": "large",
+        "argsPy": "[[rng.randint(-1000, 1000) for _ in range(1000)]]",
+        "label": "1,000 numbers between -1,000 and 1,000, some repeated"
+      }
+    ],
+    "followUps": [
+      {
+        "kind": "variant",
+        "ask": "Let's change it: instead of exactly zero, I want the triplet whose sum is closest to a given target. What changes?",
+        "goodAnswer": "Keep the sort and the two pointers. For each first number, move the pointers the same way, but remember the sum with the smallest distance to the target instead of collecting exact matches; no duplicate handling is needed. Still O(n squared)."
+      },
+      {
+        "kind": "variant",
+        "ask": "How would you extend this to four numbers that add up to zero?",
+        "goodAnswer": "Add one more outer loop and run the two-pointer step inside, which gives O(n cubed). In general, k numbers reduce to a two-pointer step under k minus two nested loops, with the same skipping of equal values at every level."
+      },
+      {
+        "kind": "constraint",
+        "ask": "Suppose all the values were known to lie between minus one hundred and one hundred, but the list were very long. Could you take advantage of that?",
+        "goodAnswer": "Count how often each value occurs, then loop over pairs of distinct values a and b with a at most b, compute the third value, and check the counts to make sure enough copies exist. The work depends on the size of the value range squared, not on the length of the list, after one linear pass for counting."
+      },
+      {
+        "kind": "scale",
+        "ask": "What if the list had a million numbers?",
+        "goodAnswer": "n squared is then about ten to the twelfth steps, too slow on one machine, and no algorithm much faster than quadratic is known for the general problem. After sorting, each choice of the first number is independent, so the outer loop can be split across cores or machines. If the values are in a small range, counting helps much more."
+      },
+      {
+        "kind": "testing",
+        "ask": "Which test cases would you write for this function?",
+        "goodAnswer": "Fewer than three numbers, all zeros, a list with no solution such as all positives, repeated values that could produce the same triplet twice, a case that would only work by reusing one element, a mix with several triplets, and a larger input for performance."
+      }
+    ],
+    "largeInputSpoken": "1,000 numbers"
+  }
+}

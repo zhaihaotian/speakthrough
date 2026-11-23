@@ -1,0 +1,549 @@
+{
+  "id": "minimum-window-substring",
+  "title": "Minimum Window Substring",
+  "difficulty": "hard",
+  "topics": [
+    "strings",
+    "sliding window",
+    "hash map"
+  ],
+  "source": "bank",
+  "statement": "Given two strings `s` and `t`, return the length of the shortest contiguous substring of `s` that contains every character of `t`, including repeats: a character that appears twice in `t` must appear at least twice in the substring. If no substring of `s` qualifies, return 0.",
+  "spoken": "given two strings, s and t, find the shortest substring of s that contains every character of t, counting repeated characters. Return its length, or zero if there is no such substring.",
+  "examples": [
+    {
+      "args": [
+        "azbycxbac",
+        "abc"
+      ],
+      "expected": 3,
+      "input": "s = \"azbycxbac\", t = \"abc\"",
+      "output": "3",
+      "explain": "\"bac\" at the end is the shortest substring with an a, a b and a c."
+    },
+    {
+      "args": [
+        "banana",
+        "ann"
+      ],
+      "expected": 3,
+      "input": "s = \"banana\", t = \"ann\"",
+      "output": "3",
+      "explain": "`t` has two n's, so the window needs two as well: \"nan\"."
+    },
+    {
+      "args": [
+        "hello",
+        "low"
+      ],
+      "expected": 0,
+      "input": "s = \"hello\", t = \"low\"",
+      "output": "0",
+      "explain": "There is no w in `s`."
+    }
+  ],
+  "entry": "def min_window_length(s: str, t: str) -> int",
+  "functionName": "min_window_length",
+  "starterCode": "def min_window_length(s: str, t: str) -> int:\n    pass\n",
+  "compare": "exact",
+  "speechPhrases": [
+    "sliding window",
+    "minimum window",
+    "left pointer",
+    "right pointer",
+    "expand the window",
+    "shrink the window",
+    "hash map",
+    "character count",
+    "frequency map",
+    "still missing",
+    "O of n",
+    "O of n squared"
+  ],
+  "hidden": {
+    "constraints": [
+      {
+        "id": "repeats",
+        "fact": "`t` can contain duplicates, and they count: if `t` has two a's, the window needs at least two a's.",
+        "keywords": [
+          "duplicate",
+          "duplicates",
+          "repeated",
+          "twice",
+          "same character",
+          "multiple times",
+          "more than once"
+        ]
+      },
+      {
+        "id": "order",
+        "fact": "The characters can be in any order inside the window, and the window may contain other characters as well.",
+        "keywords": [
+          "order",
+          "any order",
+          "same order",
+          "extra characters",
+          "other characters",
+          "in between",
+          "subsequence"
+        ]
+      },
+      {
+        "id": "none",
+        "fact": "If no window exists, return 0. That includes the case where `t` is longer than `s`.",
+        "keywords": [
+          "no window",
+          "not possible",
+          "impossible",
+          "no such",
+          "doesn't exist",
+          "does not exist",
+          "longer than",
+          "not found"
+        ]
+      },
+      {
+        "id": "empty",
+        "fact": "`s` can be empty, and then the answer is 0. `t` always has at least one character.",
+        "keywords": [
+          "empty",
+          "no characters",
+          "length zero",
+          "blank"
+        ]
+      },
+      {
+        "id": "case",
+        "fact": "It is case-sensitive: uppercase and lowercase letters are different characters.",
+        "keywords": [
+          "case",
+          "uppercase",
+          "lowercase",
+          "capital"
+        ]
+      },
+      {
+        "id": "charset",
+        "fact": "Both strings can contain any Unicode characters, including digits, spaces and symbols.",
+        "keywords": [
+          "unicode",
+          "ascii",
+          "letters only",
+          "only letters",
+          "digits",
+          "spaces",
+          "symbols",
+          "special characters",
+          "alphabet",
+          "what characters"
+        ]
+      },
+      {
+        "id": "length",
+        "fact": "`s` has at most 100,000 characters and `t` at most 1,000.",
+        "keywords": [
+          "how long",
+          "how large",
+          "how big",
+          "length",
+          "size",
+          "maximum",
+          "limit"
+        ]
+      },
+      {
+        "id": "output",
+        "fact": "Return only the length. You don't need the substring itself, so it doesn't matter which one you find when several are equally short.",
+        "keywords": [
+          "return the substring",
+          "the string itself",
+          "just the length",
+          "only the length",
+          "which one",
+          "several",
+          "tie",
+          "ties",
+          "more than one",
+          "what should i return"
+        ]
+      }
+    ],
+    "edgeCases": [
+      {
+        "id": "repeats-in-t",
+        "label": "`t` has repeated characters: \"aa\" needs two a's in the window",
+        "keywords": [
+          "repeated",
+          "duplicate",
+          "duplicates",
+          "twice",
+          "two a's",
+          "same character twice",
+          "multiple copies",
+          "more than once"
+        ]
+      },
+      {
+        "id": "t-longer",
+        "label": "`t` is longer than `s`",
+        "keywords": [
+          "t is longer",
+          "longer than s",
+          "t longer",
+          "s is shorter",
+          "shorter than t"
+        ]
+      },
+      {
+        "id": "no-window",
+        "label": "a character of `t` does not appear in `s` at all",
+        "keywords": [
+          "not in s",
+          "doesn't appear",
+          "does not appear",
+          "no window",
+          "no valid window",
+          "not present",
+          "no answer",
+          "return zero"
+        ]
+      },
+      {
+        "id": "whole",
+        "label": "the whole string is the only window",
+        "keywords": [
+          "whole string",
+          "entire string",
+          "all of s",
+          "the full string"
+        ]
+      },
+      {
+        "id": "surplus",
+        "label": "spare copies inside the window: \"aaxb\" with \"ab\"",
+        "keywords": [
+          "extra copies",
+          "spare copies",
+          "more than needed",
+          "more than required",
+          "surplus",
+          "too many of",
+          "negative count",
+          "below zero",
+          "counted twice"
+        ]
+      },
+      {
+        "id": "single",
+        "label": "`s` and `t` are the same single character",
+        "keywords": [
+          "single character",
+          "one character",
+          "length one",
+          "same string",
+          "identical"
+        ]
+      },
+      {
+        "id": "empty",
+        "label": "empty `s`",
+        "keywords": [
+          "empty string",
+          "empty s",
+          "s is empty",
+          "string is empty",
+          "empty input",
+          "no characters",
+          "length zero"
+        ]
+      },
+      {
+        "id": "case",
+        "label": "uppercase and lowercase are different characters",
+        "keywords": [
+          "uppercase",
+          "lowercase",
+          "upper case",
+          "lower case",
+          "capital",
+          "case sensitive",
+          "case-sensitive"
+        ]
+      }
+    ],
+    "approaches": [
+      {
+        "id": "every-substring",
+        "name": "check every substring",
+        "summary": "Look at every substring of `s`, count its characters from scratch, and keep the shortest one that covers `t`.",
+        "time": "O(n^3)",
+        "space": "O(k)",
+        "tier": "brute",
+        "keywords": [
+          "brute force",
+          "every substring",
+          "all substrings",
+          "each substring",
+          "check each one",
+          "count each substring",
+          "generate all",
+          "try every",
+          "simplest way"
+        ],
+        "nudge": "You count every substring from scratch, although neighbouring substrings differ by a single character. Can you reuse the work?"
+      },
+      {
+        "id": "every-start",
+        "name": "extend from every start",
+        "summary": "For each starting index, extend to the right while updating the counts, stop as soon as the window covers `t`, and keep the shortest such window.",
+        "time": "O(n^2)",
+        "space": "O(k)",
+        "tier": "better",
+        "keywords": [
+          "every starting",
+          "every start",
+          "each starting",
+          "each start",
+          "for every start",
+          "from each position",
+          "extend to the right",
+          "start over from the next",
+          "restart from the next",
+          "two loops",
+          "nested loop",
+          "inner loop"
+        ],
+        "nudge": "For every new start you throw the window away and build it again, although it overlaps almost completely with the previous one. Can you keep it?"
+      },
+      {
+        "id": "binary-search-length",
+        "name": "binary search on the window length",
+        "summary": "Binary search the answer: for a guessed length, slide a window of exactly that size across `s` and check whether any position covers `t`.",
+        "time": "O(n log n)",
+        "space": "O(k)",
+        "tier": "better",
+        "keywords": [
+          "binary search",
+          "binary search on the length",
+          "guess the length",
+          "fixed size window",
+          "fixed-size window",
+          "window of size",
+          "search on the answer",
+          "monotonic"
+        ],
+        "nudge": "Each guess of the length costs you a full pass over the string. Can you find the answer without guessing the length first?"
+      },
+      {
+        "id": "window-compare-tables",
+        "name": "sliding window that compares the count tables",
+        "summary": "Slide a window with two pointers, and after every move compare the window's whole count table with the table for `t` to see whether the window covers it.",
+        "time": "O(n*k)",
+        "space": "O(k)",
+        "tier": "better",
+        "keywords": [
+          "compare the two maps",
+          "compare the dictionaries",
+          "compare the counts",
+          "compare both maps",
+          "compare the whole map",
+          "check all the counts",
+          "check every character of t",
+          "loop over the map",
+          "helper to check",
+          "is valid function"
+        ],
+        "nudge": "You compare the whole count table after every move. Can you tell that the window is complete without checking every character again?"
+      },
+      {
+        "id": "sliding-window",
+        "name": "sliding window with a count of what is missing",
+        "summary": "Count what `t` needs in a hash map and keep one number for how many characters are still missing; move the right end forward, and whenever nothing is missing, move the left end forward to shrink the window while recording its length.",
+        "time": "O(n+m)",
+        "space": "O(k)",
+        "tier": "optimal",
+        "keywords": [
+          "sliding window",
+          "window",
+          "two pointers",
+          "expand",
+          "shrink",
+          "contract",
+          "left pointer",
+          "right pointer",
+          "move the left",
+          "missing count",
+          "how many are missing",
+          "formed",
+          "need map",
+          "have and need"
+        ]
+      }
+    ],
+    "referenceSolution": "def min_window_length(s: str, t: str) -> int:\n    need = {}\n    for ch in t:\n        need[ch] = need.get(ch, 0) + 1\n    missing = len(t)  # characters of t the window still lacks, counting repeats\n    best = 0\n    left = 0\n    for right, ch in enumerate(s):\n        if ch in need:\n            if need[ch] > 0:\n                missing -= 1\n            need[ch] -= 1  # negative means the window has spare copies\n        while missing == 0:\n            size = right - left + 1\n            if best == 0 or size < best:\n                best = size\n            out = s[left]\n            if out in need:\n                need[out] += 1\n                if need[out] > 0:\n                    missing += 1\n            left += 1\n    return best\n",
+    "slowSolution": "def min_window_length(s: str, t: str) -> int:\n    need = {}\n    for ch in t:\n        need[ch] = need.get(ch, 0) + 1\n    best = 0\n    for i in range(len(s)):\n        have = {}\n        missing = len(t)\n        for j in range(i, len(s)):\n            ch = s[j]\n            if ch in need:\n                have[ch] = have.get(ch, 0) + 1\n                if have[ch] <= need[ch]:\n                    missing -= 1\n                    if missing == 0:\n                        if best == 0 or j - i + 1 < best:\n                            best = j - i + 1\n                        break\n    return best\n",
+    "hints": {
+      "leading": "Suppose you already have one window that contains everything in t. What can you do with it to look for a shorter one?",
+      "narrower": "Once a window covers t, do you have to throw it away and start again from the next position, or can you keep most of it?",
+      "technique": "Have you thought about a sliding window with two pointers, plus a count of the characters you still need?",
+      "keyStep": "Count what t needs in a hash map, plus one number for how many characters are still missing. Advance the right end one step at a time. While nothing is missing, record the length and advance the left end, giving its character back."
+    },
+    "tests": [
+      {
+        "kind": "example",
+        "args": [
+          "azbycxbac",
+          "abc"
+        ],
+        "expected": 3
+      },
+      {
+        "kind": "example",
+        "args": [
+          "banana",
+          "ann"
+        ],
+        "expected": 3,
+        "edgeId": "repeats-in-t"
+      },
+      {
+        "kind": "example",
+        "args": [
+          "hello",
+          "low"
+        ],
+        "expected": 0,
+        "edgeId": "no-window"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          "",
+          "a"
+        ],
+        "expected": 0,
+        "edgeId": "empty",
+        "label": "s = \"\" (empty), t = \"a\""
+      },
+      {
+        "kind": "edge",
+        "args": [
+          "a",
+          "a"
+        ],
+        "expected": 1,
+        "edgeId": "single"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          "a",
+          "aa"
+        ],
+        "expected": 0,
+        "edgeId": "t-longer"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          "abca",
+          "aa"
+        ],
+        "expected": 4,
+        "edgeId": "repeats-in-t"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          "aaxb",
+          "ab"
+        ],
+        "expected": 3,
+        "edgeId": "surplus"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          "bca",
+          "abc"
+        ],
+        "expected": 3,
+        "edgeId": "whole"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          "aBc",
+          "b"
+        ],
+        "expected": 0,
+        "edgeId": "case"
+      },
+      {
+        "kind": "random",
+        "args": [
+          "acbdccdbaa",
+          "abc"
+        ],
+        "expected": 3
+      },
+      {
+        "kind": "random",
+        "args": [
+          "bbaac",
+          "aba"
+        ],
+        "expected": 3
+      },
+      {
+        "kind": "random",
+        "args": [
+          "xyyzyzyx",
+          "xyz"
+        ],
+        "expected": 3
+      },
+      {
+        "kind": "random",
+        "args": [
+          "aaabbbccc",
+          "abc"
+        ],
+        "expected": 5
+      },
+      {
+        "kind": "large",
+        "argsPy": "[\"\".join(\"c\" if i % 997 == 0 else rng.choice(\"ab\") for i in range(100000)), \"a\" * 200 + \"b\" * 200 + \"c\"]",
+        "label": "100,000 characters, a 401-character t, and only long windows"
+      }
+    ],
+    "followUps": [
+      {
+        "kind": "variant",
+        "ask": "What would you change to return the substring itself instead of its length?",
+        "goodAnswer": "Remember the start index together with the best length whenever the window improves, and slice once at the end. If several windows are equally short, say which one you return, for example the leftmost. Same complexity."
+      },
+      {
+        "kind": "complexity",
+        "ask": "The left pointer moves inside the loop over the right pointer. Why is the total still linear?",
+        "goodAnswer": "Both pointers only ever move forward, so each one makes at most n steps over the whole run: about 2n steps in total, plus one pass over t to build the counts. Each step is a constant-time map update."
+      },
+      {
+        "kind": "constraint",
+        "ask": "Suppose s is huge and t is tiny, so most characters of s don't appear in t at all. Can you speed it up?",
+        "goodAnswer": "First collect only the positions of s whose character occurs in t, then slide the window over that filtered list of positions and characters. The pointers then skip the irrelevant stretches, and the work depends on the number of relevant characters."
+      },
+      {
+        "kind": "scale",
+        "ask": "What if s arrived as a stream that is too long to keep in memory?",
+        "goodAnswer": "The right end only moves forward, so it can follow the stream. What has to be kept is the current window, or just a queue of the positions and characters inside it that matter for t, because the left end still has to give characters back. Memory is bounded by the current window, not by the whole stream."
+      },
+      {
+        "kind": "testing",
+        "ask": "Which test cases would you write for this function?",
+        "goodAnswer": "An empty s, t longer than s, a character of t missing from s, repeated characters in t, spare copies of a needed character inside the window, the whole string as the only window, the best window at the very start and at the very end, upper versus lower case, and a long input for performance."
+      }
+    ],
+    "largeInputSpoken": "100,000 characters"
+  }
+}

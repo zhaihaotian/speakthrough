@@ -1,0 +1,107 @@
+rules_version = '2';
+
+// ===============================================================
+// Data model
+// ===============================================================
+//
+// users/{uid}                        one document per signed-in user (anonymous or Google)
+//   anonymous   bool       required   true while the account is still a guest account
+//   updatedAt   timestamp  required   server time of the write
+//
+// users/{uid}/sessions/{sessionId}   one SessionSummary per finished practice session
+//   id            string  required   equals the document id; at most 128 characters
+//   problemId     string  required   1-128 characters; cannot change after creation
+//   problemTitle  string  required   1-200 characters
+//   startedAt     number  required   epoch milliseconds; cannot change after creation
+//   durationSec   number  required   0-86400
+//   scores        map     required   exactly {clarify, solve, code, verify, communicate}, each an int 1-4
+//   hintsUsed     int     required   0-100
+//   hybrid        map     required   exactly {onDevice: int, cloud: int, avgOnDeviceMs: number or null}
+//   source        string  required   'cloud' or 'local'
+//
+// A session document holds scores and metadata only. The key lists below are closed, so a
+// transcript, code or any other field cannot be stored, by this app or by anyone else.
+// The same checks run on the client in src/firebase/summary.ts.
+//
+// Access: a user reads and writes only the documents under their own uid. Nothing is public.
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    function isCount(value, max) {
+      return value is int && value >= 0 && value <= max;
+    }
+
+    function isScore(value) {
+      return value is int && value >= 1 && value <= 4;
+    }
+
+    function validScores(scores) {
+      return scores is map
+        && scores.keys().hasOnly(['clarify', 'solve', 'code', 'verify', 'communicate'])
+        && scores.keys().hasAll(['clarify', 'solve', 'code', 'verify', 'communicate'])
+        && isScore(scores.clarify)
+        && isScore(scores.solve)
+        && isScore(scores.code)
+        && isScore(scores.verify)
+        && isScore(scores.communicate);
+    }
+
+    function validHybrid(hybrid) {
+      return hybrid is map
+        && hybrid.keys().hasOnly(['onDevice', 'cloud', 'avgOnDeviceMs'])
+        && hybrid.keys().hasAll(['onDevice', 'cloud', 'avgOnDeviceMs'])
+        && isCount(hybrid.onDevice, 100000)
+        && isCount(hybrid.cloud, 100000)
+        && (hybrid.avgOnDeviceMs == null
+          || (hybrid.avgOnDeviceMs is number && hybrid.avgOnDeviceMs >= 0 && hybrid.avgOnDeviceMs <= 600000));
+    }
+
+    function validSummary(data, sessionId) {
+      return data.keys().hasOnly(['id', 'problemId', 'problemTitle', 'startedAt', 'durationSec', 'scores', 'hintsUsed', 'hybrid', 'source'])
+        && data.keys().hasAll(['id', 'problemId', 'problemTitle', 'startedAt', 'durationSec', 'scores', 'hintsUsed', 'hybrid', 'source'])
+        && data.id is string && data.id == sessionId && data.id.size() <= 128
+        && data.problemId is string && data.problemId.size() >= 1 && data.problemId.size() <= 128
+        && data.problemTitle is string && data.problemTitle.size() >= 1 && data.problemTitle.size() <= 200
+        && data.startedAt is number && data.startedAt >= 1 && data.startedAt <= 4102444800000
+        && data.durationSec is number && data.durationSec >= 0 && data.durationSec <= 86400
+        && validScores(data.scores)
+        && isCount(data.hintsUsed, 100)
+        && validHybrid(data.hybrid)
+        && data.source in ['cloud', 'local'];
+    }
+
+    function validProfile(data) {
+      return data.keys().hasOnly(['anonymous', 'updatedAt'])
+        && data.keys().hasAll(['anonymous', 'updatedAt'])
+        && data.anonymous is bool
+        && data.updatedAt == request.time;
+    }
+
+    match /users/{uid} {
+      allow read, delete: if isOwner(uid);
+      allow create, update: if isOwner(uid) && validProfile(request.resource.data);
+
+      match /sessions/{sessionId} {
+        allow read, delete: if isOwner(uid);
+        allow create: if isOwner(uid) && validSummary(request.resource.data, sessionId);
+        // A session is saved again when its deferred report completes: the scores may change,
+        // which session it is may not.
+        allow update: if isOwner(uid)
+          && validSummary(request.resource.data, sessionId)
+          && request.resource.data.problemId == resource.data.problemId
+          && request.resource.data.startedAt == resource.data.startedAt;
+      }
+    }
+
+    // Everything else is closed.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

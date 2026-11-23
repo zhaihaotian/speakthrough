@@ -1,0 +1,699 @@
+{
+  "id": "course-schedule",
+  "title": "Course Schedule",
+  "difficulty": "medium",
+  "topics": [
+    "graphs",
+    "topological sort",
+    "depth-first search",
+    "breadth-first search"
+  ],
+  "source": "bank",
+  "statement": "There are `num_courses` courses, numbered from 0 to `num_courses - 1`. Each pair `[a, b]` in `prerequisites` means that course `b` must be finished before course `a` can be taken. Return `True` if all the courses can be finished, and `False` otherwise.",
+  "spoken": "there are some courses, numbered from zero, and a list of prerequisite pairs: a pair a, b means you have to finish course b before you can take course a. Tell me whether it's possible to finish all the courses.",
+  "examples": [
+    {
+      "args": [
+        4,
+        [
+          [
+            1,
+            0
+          ],
+          [
+            2,
+            1
+          ],
+          [
+            3,
+            1
+          ]
+        ]
+      ],
+      "expected": true,
+      "input": "num_courses = 4, prerequisites = [[1,0],[2,1],[3,1]]",
+      "output": "True",
+      "explain": "Take course 0, then 1, then 2 and 3."
+    },
+    {
+      "args": [
+        3,
+        [
+          [
+            0,
+            1
+          ],
+          [
+            1,
+            2
+          ],
+          [
+            2,
+            0
+          ]
+        ]
+      ],
+      "expected": false,
+      "input": "num_courses = 3, prerequisites = [[0,1],[1,2],[2,0]]",
+      "output": "False",
+      "explain": "Each of the three courses is waiting for another one."
+    }
+  ],
+  "entry": "def can_finish(num_courses: int, prerequisites: list[list[int]]) -> bool",
+  "functionName": "can_finish",
+  "starterCode": "def can_finish(num_courses: int, prerequisites: list[list[int]]) -> bool:\n    pass\n",
+  "compare": "exact",
+  "speechPhrases": [
+    "directed graph",
+    "cycle detection",
+    "topological sort",
+    "depth-first search",
+    "breadth-first search",
+    "in-degree",
+    "adjacency list",
+    "prerequisite",
+    "visited set",
+    "recursion stack",
+    "queue",
+    "O of V plus E"
+  ],
+  "hidden": {
+    "constraints": [
+      {
+        "id": "direction",
+        "fact": "In a pair [a, b], b is the prerequisite: b has to be finished before a.",
+        "keywords": [
+          "which one first",
+          "which comes first",
+          "direction",
+          "order of the pair",
+          "a before b",
+          "b before a",
+          "which is the prerequisite"
+        ]
+      },
+      {
+        "id": "no-prereqs",
+        "fact": "The list of pairs can be empty. Then every course can be taken and the answer is True.",
+        "keywords": [
+          "empty list",
+          "no prerequisites",
+          "no pairs",
+          "list be empty"
+        ]
+      },
+      {
+        "id": "unlisted",
+        "fact": "Some courses may not appear in any pair. They have no requirements and can always be taken.",
+        "keywords": [
+          "not in the list",
+          "don't appear",
+          "do not appear",
+          "not mentioned",
+          "no requirements",
+          "isolated",
+          "disconnected"
+        ]
+      },
+      {
+        "id": "duplicates",
+        "fact": "The same pair can appear more than once. It is still just one requirement.",
+        "keywords": [
+          "duplicate",
+          "duplicates",
+          "same pair twice",
+          "repeated pair",
+          "appear more than once"
+        ]
+      },
+      {
+        "id": "self",
+        "fact": "A course can list itself as its own prerequisite. Such a course can never be taken, so the answer is False.",
+        "keywords": [
+          "itself",
+          "self loop",
+          "own prerequisite",
+          "a equals b",
+          "same course in a pair"
+        ]
+      },
+      {
+        "id": "parallel",
+        "fact": "You can take as many courses at the same time as you like. Only the order matters.",
+        "keywords": [
+          "at the same time",
+          "per semester",
+          "in parallel",
+          "one at a time",
+          "how many at once",
+          "simultaneously"
+        ]
+      },
+      {
+        "id": "valid",
+        "fact": "Every number in a pair is a valid course number, from 0 to num_courses minus 1.",
+        "keywords": [
+          "valid",
+          "out of range",
+          "invalid course",
+          "unknown course",
+          "doesn't exist",
+          "does not exist"
+        ]
+      },
+      {
+        "id": "sizes",
+        "fact": "There is at least one course. There can be up to 30,000 courses and 120,000 pairs.",
+        "keywords": [
+          "how many courses",
+          "how many pairs",
+          "how large",
+          "how big",
+          "maximum",
+          "limit",
+          "size",
+          "zero courses"
+        ]
+      }
+    ],
+    "edgeCases": [
+      {
+        "id": "no-prereqs",
+        "label": "no prerequisites at all",
+        "keywords": [
+          "no prerequisites",
+          "empty list",
+          "no pairs",
+          "no edges"
+        ]
+      },
+      {
+        "id": "self-loop",
+        "label": "a course that requires itself",
+        "keywords": [
+          "requires itself",
+          "itself",
+          "self loop",
+          "self-loop",
+          "own prerequisite"
+        ]
+      },
+      {
+        "id": "two-cycle",
+        "label": "two courses that require each other",
+        "keywords": [
+          "require each other",
+          "depend on each other",
+          "each other",
+          "mutual",
+          "cycle of two"
+        ]
+      },
+      {
+        "id": "shared-prereq",
+        "label": "a course reached along two different paths is not a cycle (the diamond shape)",
+        "keywords": [
+          "diamond",
+          "two different paths",
+          "two paths",
+          "shared prerequisite",
+          "visited twice",
+          "visited but not on the current path",
+          "already finished",
+          "not every revisit is a cycle"
+        ]
+      },
+      {
+        "id": "separate-group",
+        "label": "a cycle among courses that are not connected to course 0",
+        "keywords": [
+          "disconnected",
+          "separate component",
+          "separate group",
+          "not connected",
+          "not reachable from",
+          "start from every course",
+          "every course as a start",
+          "multiple components"
+        ]
+      },
+      {
+        "id": "duplicate-pairs",
+        "label": "the same pair listed twice",
+        "keywords": [
+          "duplicate",
+          "duplicates",
+          "same pair twice",
+          "repeated pair"
+        ]
+      },
+      {
+        "id": "unlisted",
+        "label": "courses that appear in no pair",
+        "keywords": [
+          "no requirements",
+          "isolated",
+          "not in any pair",
+          "don't appear",
+          "do not appear",
+          "on their own"
+        ]
+      }
+    ],
+    "approaches": [
+      {
+        "id": "round-simulation",
+        "name": "round-by-round simulation",
+        "summary": "Repeat in rounds: go through every course that is not finished yet, take the ones whose prerequisites are all finished, and stop when a round takes nothing; it is possible if every course got taken.",
+        "time": "O(n^2+n*m)",
+        "space": "O(n)",
+        "tier": "brute",
+        "keywords": [
+          "brute force",
+          "simulate",
+          "simulation",
+          "round by round",
+          "semester by semester",
+          "each round",
+          "repeat until nothing changes",
+          "check every course again",
+          "keep looping",
+          "courses i can take now"
+        ],
+        "nudge": "Every round checks all the remaining courses again, even though most of them are still waiting for the same thing. Can you avoid rechecking everything each time?"
+      },
+      {
+        "id": "search-from-every-course",
+        "name": "a fresh search from every course",
+        "summary": "For each course, follow its prerequisites with a new search that remembers nothing from earlier searches, and report a cycle if the search comes back to the course it started from.",
+        "time": "O(n^2+n*m)",
+        "space": "O(n+m)",
+        "tier": "brute",
+        "keywords": [
+          "brute force",
+          "for each course",
+          "from every course",
+          "fresh search",
+          "separate search",
+          "new search for each",
+          "comes back to itself",
+          "back to the start",
+          "reach itself",
+          "check every course separately"
+        ],
+        "nudge": "Each search starts from scratch, so the same courses get explored over and over. Could a later search reuse what an earlier one already worked out?"
+      },
+      {
+        "id": "dfs-three-states",
+        "name": "depth-first search with three states",
+        "summary": "Depth-first search over the prerequisite graph, marking each course as unvisited, in progress or done; meeting an in-progress course means a cycle, and done courses are never searched again.",
+        "time": "O(n+m)",
+        "space": "O(n+m)",
+        "tier": "optimal",
+        "keywords": [
+          "depth-first search",
+          "depth first search",
+          "dfs",
+          "three states",
+          "three colors",
+          "white gray black",
+          "in progress",
+          "currently visiting",
+          "on the current path",
+          "recursion stack",
+          "back edge",
+          "cycle detection"
+        ]
+      },
+      {
+        "id": "kahn",
+        "name": "topological sort with in-degrees",
+        "summary": "Count the prerequisites of each course, start a queue with the courses that have none, and each time a course is taken lower the counts of the courses that depend on it; it is possible exactly when every course gets taken.",
+        "time": "O(n+m)",
+        "space": "O(n+m)",
+        "tier": "optimal",
+        "keywords": [
+          "topological sort",
+          "topological order",
+          "in-degree",
+          "indegree",
+          "in degree",
+          "kahn",
+          "queue",
+          "breadth-first search",
+          "bfs",
+          "zero prerequisites",
+          "count reaches zero"
+        ]
+      }
+    ],
+    "referenceSolution": "from collections import deque\n\n\ndef can_finish(num_courses: int, prerequisites: list[list[int]]) -> bool:\n    # unlocks[b] lists the courses that wait for b; waiting_on[a] counts the prerequisites a still needs.\n    unlocks = [[] for _ in range(num_courses)]\n    waiting_on = [0] * num_courses\n    for course, needed in prerequisites:\n        unlocks[needed].append(course)\n        waiting_on[course] += 1\n    ready = deque(c for c in range(num_courses) if waiting_on[c] == 0)\n    taken = 0\n    while ready:\n        done = ready.popleft()\n        taken += 1\n        for course in unlocks[done]:\n            waiting_on[course] -= 1\n            if waiting_on[course] == 0:\n                ready.append(course)\n    # Courses on a cycle never reach zero, so they are never taken.\n    return taken == num_courses\n",
+    "slowSolution": "def can_finish(num_courses: int, prerequisites: list[list[int]]) -> bool:\n    needs = [[] for _ in range(num_courses)]\n    for course, needed in prerequisites:\n        needs[course].append(needed)\n    done = [False] * num_courses\n    remaining = num_courses\n    while remaining:\n        # One round: look at every unfinished course again and take those whose prerequisites are all done.\n        ready = [c for c in range(num_courses) if not done[c] and all(done[p] for p in needs[c])]\n        if not ready:\n            return False\n        for c in ready:\n            done[c] = True\n        remaining -= len(ready)\n    return True\n",
+    "hints": {
+      "leading": "When would it be impossible to finish? Try to describe the smallest set of courses and prerequisites that can never be completed.",
+      "narrower": "Draw each course as a dot and each prerequisite as an arrow between two dots. What shape in that drawing makes the schedule impossible?",
+      "technique": "Have you thought about treating this as a directed graph and looking for a cycle, with a depth-first search or a topological sort?",
+      "keyStep": "Count how many prerequisites each course still has, and put every course with none into a queue. Take courses off the queue one at a time; for each course that depends on the one you took, lower its count, and add it to the queue when the count reaches zero. If every course gets taken, the answer is true; any course left over is stuck in a cycle."
+    },
+    "tests": [
+      {
+        "kind": "example",
+        "args": [
+          4,
+          [
+            [
+              1,
+              0
+            ],
+            [
+              2,
+              1
+            ],
+            [
+              3,
+              1
+            ]
+          ]
+        ],
+        "expected": true,
+        "label": "4 courses, [[1,0],[2,1],[3,1]]"
+      },
+      {
+        "kind": "example",
+        "args": [
+          3,
+          [
+            [
+              0,
+              1
+            ],
+            [
+              1,
+              2
+            ],
+            [
+              2,
+              0
+            ]
+          ]
+        ],
+        "expected": false,
+        "label": "3 courses, [[0,1],[1,2],[2,0]]"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          3,
+          []
+        ],
+        "expected": true,
+        "label": "3 courses, no prerequisites",
+        "edgeId": "no-prereqs"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          2,
+          [
+            [
+              1,
+              1
+            ]
+          ]
+        ],
+        "expected": false,
+        "label": "2 courses, [[1,1]]",
+        "edgeId": "self-loop"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          2,
+          [
+            [
+              0,
+              1
+            ],
+            [
+              1,
+              0
+            ]
+          ]
+        ],
+        "expected": false,
+        "label": "2 courses, [[0,1],[1,0]]",
+        "edgeId": "two-cycle"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          4,
+          [
+            [
+              1,
+              0
+            ],
+            [
+              2,
+              0
+            ],
+            [
+              3,
+              1
+            ],
+            [
+              3,
+              2
+            ]
+          ]
+        ],
+        "expected": true,
+        "label": "4 courses, [[1,0],[2,0],[3,1],[3,2]]",
+        "edgeId": "shared-prereq"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          5,
+          [
+            [
+              1,
+              0
+            ],
+            [
+              3,
+              2
+            ],
+            [
+              4,
+              3
+            ],
+            [
+              2,
+              4
+            ]
+          ]
+        ],
+        "expected": false,
+        "label": "5 courses, [[1,0],[3,2],[4,3],[2,4]]",
+        "edgeId": "separate-group"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          3,
+          [
+            [
+              1,
+              0
+            ],
+            [
+              1,
+              0
+            ],
+            [
+              2,
+              1
+            ]
+          ]
+        ],
+        "expected": true,
+        "label": "3 courses, [[1,0],[1,0],[2,1]]",
+        "edgeId": "duplicate-pairs"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          6,
+          [
+            [
+              5,
+              4
+            ]
+          ]
+        ],
+        "expected": true,
+        "label": "6 courses, [[5,4]]",
+        "edgeId": "unlisted"
+      },
+      {
+        "kind": "random",
+        "args": [
+          4,
+          [
+            [
+              0,
+              3
+            ],
+            [
+              3,
+              2
+            ],
+            [
+              2,
+              1
+            ]
+          ]
+        ],
+        "expected": true,
+        "label": "4 courses, [[0,3],[3,2],[2,1]]"
+      },
+      {
+        "kind": "random",
+        "args": [
+          5,
+          [
+            [
+              1,
+              0
+            ],
+            [
+              2,
+              1
+            ],
+            [
+              3,
+              2
+            ],
+            [
+              4,
+              3
+            ],
+            [
+              1,
+              4
+            ]
+          ]
+        ],
+        "expected": false,
+        "label": "5 courses, [[1,0],[2,1],[3,2],[4,3],[1,4]]"
+      },
+      {
+        "kind": "random",
+        "args": [
+          6,
+          [
+            [
+              1,
+              0
+            ],
+            [
+              2,
+              0
+            ],
+            [
+              3,
+              1
+            ],
+            [
+              3,
+              2
+            ],
+            [
+              4,
+              3
+            ],
+            [
+              5,
+              3
+            ],
+            [
+              5,
+              0
+            ]
+          ]
+        ],
+        "expected": true,
+        "label": "6 courses, [[1,0],[2,0],[3,1],[3,2],[4,3],[5,3],[5,0]]",
+        "edgeId": "shared-prereq"
+      },
+      {
+        "kind": "random",
+        "args": [
+          6,
+          [
+            [
+              1,
+              0
+            ],
+            [
+              2,
+              1
+            ],
+            [
+              3,
+              2
+            ],
+            [
+              4,
+              2
+            ],
+            [
+              5,
+              4
+            ],
+            [
+              2,
+              5
+            ]
+          ]
+        ],
+        "expected": false,
+        "label": "6 courses, [[1,0],[2,1],[3,2],[4,2],[5,4],[2,5]]"
+      },
+      {
+        "kind": "large",
+        "argsPy": "[30000, [[c, (c // 100 + 1) * 100 + rng.randrange(100)] for c in range(29900) for _ in range(4)]]",
+        "label": "30,000 courses in 300 levels, four prerequisites each, no cycle"
+      }
+    ],
+    "followUps": [
+      {
+        "kind": "variant",
+        "ask": "What would you change to return an actual order in which to take the courses?",
+        "goodAnswer": "With the queue approach, the order in which courses leave the queue is a valid order. With depth-first search, add each course to the order when it is finished, so its prerequisites come before it. Return an empty list when there is a cycle. Still O(courses plus pairs)."
+      },
+      {
+        "kind": "variant",
+        "ask": "Say you can take as many courses as you like each semester. What is the smallest number of semesters you need?",
+        "goodAnswer": "It is the length of the longest chain of prerequisites. Process the queue one level at a time and count the levels, or compute for each course one plus the largest value among its prerequisites. Still O(courses plus pairs)."
+      },
+      {
+        "kind": "edge",
+        "ask": "If it is not possible, how would you tell the student which courses are the problem?",
+        "goodAnswer": "After the queue approach, every course that still has a positive count is on a cycle or depends on one. With depth-first search, when an in-progress course is met again, the courses on the current path from that course onward form the cycle."
+      },
+      {
+        "kind": "scale",
+        "ask": "Suppose prerequisites are added one at a time, and after each one I ask whether the schedule is still possible. What would you do?",
+        "goodAnswer": "Rerunning the full check costs O(courses plus pairs) for every addition. Better: a new pair a, b creates a cycle only if b already depends on a, directly or indirectly, so search from b through its prerequisites looking for a. The worst case is the same, but usually only a small part of the graph is touched."
+      },
+      {
+        "kind": "testing",
+        "ask": "Which test cases would you write for this function?",
+        "goodAnswer": "No prerequisites, a course that requires itself, two courses that require each other, a long chain, a diamond where one course is reached along two paths and there is no cycle, a cycle among courses not connected to course 0, the same pair listed twice, and a large input."
+      }
+    ],
+    "largeInputSpoken": "30,000 courses and about 120,000 prerequisite pairs"
+  }
+}

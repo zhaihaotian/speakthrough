@@ -1,0 +1,139 @@
+/* Report screen and ReportView. Layout classes (.view, .rhead, .scores, .score, .rgrid, .sayrow,
+   .solrow, .checks, .hyb) come from theme.css; these rules add what the walkthrough did not have.
+   Everything is prefixed rp- so it cannot collide with another screen's stylesheet. */
+
+.rp-screen > main:focus { outline: none; }
+.rp-report { max-width: 1180px; margin: 0 auto; }
+.rp-report .card h3 { margin-bottom: 8px; }
+.rp-report .card p { margin: 0 0 6px; }
+.rp-report .card p:last-child { margin-bottom: 0; }
+
+/* header */
+.rp-report .rhead { align-items: center; margin-bottom: 4px; }
+.rp-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.rp-sub { margin: 0 0 12px; font-size: 13px; display: flex; flex-wrap: wrap; gap: 2px 18px; }
+.rp-copied { color: var(--local); font-weight: 600; font-size: 12.5px; }
+.rp-note, .rp-banner, .rp-manual {
+  border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; margin: 0 0 12px; font-size: 13px;
+}
+.rp-note { background: var(--panel2); color: var(--muted); }
+.rp-banner { background: var(--warn-soft); color: var(--warn); display: flex; gap: 12px; align-items: center; flex-wrap: wrap; font-weight: 600; }
+.rp-banner p { margin: 0; flex: 1; min-width: 220px; }
+.rp-manual { background: var(--panel2); display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.rp-manual p { margin: 0; }
+.rp-manual textarea { width: 100%; font-size: 12px; resize: vertical; }
+
+/* time links: real buttons that read as the walkthrough's "▶ 07:40" links */
+.rp-tlink {
+  border: 0; background: transparent; padding: 0 2px; border-radius: 4px;
+  color: var(--accent); font-weight: 600; font-size: 12px; white-space: nowrap;
+}
+.rp-tlink:hover { text-decoration: underline; }
+.rp-stamp { color: var(--muted); font-size: 12px; white-space: nowrap; }
+
+/* scores and the overall line */
+.rp-below { color: var(--bad); font-size: 12px; font-weight: 600; margin-bottom: 4px; }
+.rp-overall { margin-bottom: 12px; font-size: 13.5px; }
+.rp-overall p:first-of-type { font-weight: 600; }
+
+/* disclosure buttons (code, payload, per-task counts, transcript) */
+.rp-toggle {
+  border: 1px solid var(--border); background: var(--panel); border-radius: 6px;
+  padding: 1px 8px; font-size: 12px; color: var(--muted); margin-top: 4px;
+}
+.rp-toggle:hover { color: var(--text); }
+.rp-disclosed { margin-top: 8px; }
+
+/* solutions */
+.rp-solmain { min-width: 0; }
+.solrow .meta.rp-pass { color: var(--local); }
+.solrow .meta.rp-fail { color: var(--warn); }
+.rp-code { flex: none; max-height: 340px; border: 1px solid var(--border); border-radius: 8px; font-size: 12.5px; }
+.rp-empty { color: var(--muted); font-size: 13px; }
+
+/* coaching */
+.rp-why { display: block; font-size: 11.5px; font-weight: 400; color: var(--muted); }
+.rp-fluent { font-size: 13.5px; line-height: 1.6; }
+.rp-listen { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; font-size: 12.5px; }
+.rp-listen .btn { padding: 3px 12px; }
+.rp-text { color: var(--muted); font-size: 13px; }
+.rp-quote { margin: 0; padding-left: 10px; border-left: 3px solid var(--border); color: var(--muted); font-size: 13px; }
+
+/* checklist */
+.rp-report .checks small, .rp-sentchecks small { display: flex; gap: 6px; flex-wrap: wrap; align-items: baseline; }
+.rp-who { font-weight: 600; }
+.rp-who.own { color: var(--local); }
+.rp-who.asked { color: var(--warn); }
+.rp-foot { color: var(--muted); font-size: 12px; margin-top: 8px !important; }
+
+/* where the AI ran */
+.rp-tasks table { border-collapse: collapse; font-size: 12.5px; width: 100%; }
+.rp-tasks th, .rp-tasks td { text-align: right; padding: 2px 6px; border-top: 1px solid var(--border); font-weight: 400; }
+.rp-tasks thead th { color: var(--muted); border-top: 0; font-size: 11.5px; }
+.rp-tasks th:first-child { text-align: left; padding-left: 0; }
+.rp-tasks td { font-variant-numeric: tabular-nums; }
+
+/* transcript */
+.rp-transcript { margin-top: 12px; }
+.rp-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.rp-lines .line { scroll-margin: 80px; }
+.rp-lines .line:focus { outline: none; }
+.rp-lines .line.rp-hit { box-shadow: 0 0 0 2px var(--ring); }
+
+/* stages that are not the report: waiting, failure */
+.rp-panel { max-width: 560px; margin: 8vh auto 0; text-align: center; }
+.rp-panel h2 { margin: 0 0 10px; font-size: 20px; }
+.rp-panel p { margin: 0 0 8px; }
+.rp-errtext { overflow-wrap: anywhere; }
+.rp-progress { height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; margin: 14px auto; max-width: 320px; }
+.rp-progress i { display: block; width: 40%; height: 100%; border-radius: 2px; background: var(--accent); animation: rp-slide 1.4s ease-in-out infinite; }
+@keyframes rp-slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(250%); } }
+/* Without motion a part-filled bar would read as "40% done": show a full, quiet bar instead. */
+@media (prefers-reduced-motion: reduce) { .rp-progress i { width: 100%; opacity: .5; } }
+.rp-warn { color: var(--warn); font-weight: 600; font-size: 13px; }
+.rp-choices { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 12px; }
+.btn[aria-disabled="true"] { opacity: .45; cursor: default; }
+
+/* dialogs (upload consent, delete confirm) */
+.rp-backdrop {
+  position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 16px;
+  background: color-mix(in srgb, var(--cap-bg) 55%, transparent);
+}
+.rp-dialog {
+  background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 12px;
+  padding: 18px 20px; width: min(640px, 100%); max-height: calc(100vh - 32px); overflow-y: auto;
+  box-shadow: 0 12px 40px rgb(0 0 0 / 25%);
+}
+.rp-dialog:focus { outline: none; }
+.rp-dialog h2 { margin: 0 0 8px; font-size: 18px; }
+.rp-dialog p { margin: 0 0 10px; }
+.rp-dialog .rp-choices { justify-content: flex-start; }
+/* The two answers stay in view however long the summary or the payload above them gets. */
+.rp-confirm .rp-choices {
+  /* -18px: sticky offsets are measured from the dialog's content box, inside its padding. */
+  position: sticky; bottom: -18px; margin: 12px -20px -18px; padding: 12px 20px 18px;
+  background: var(--panel); border-top: 1px solid var(--border);
+}
+.rp-keephint { font-size: 12.5px; }
+.rp-facts { margin: 0 0 10px; padding-left: 18px; font-size: 13.5px; }
+.rp-facts > li { margin: 3px 0; }
+.rp-sentchecks { margin: 4px 0 2px; }
+.rp-sentchecks small { width: auto; padding-left: 0; }
+.rp-payloadbox { margin-bottom: 10px; }
+.rp-payload {
+  margin: 0; max-height: 260px; overflow: auto; background: var(--code-bg); border: 1px solid var(--border);
+  border-radius: 8px; padding: 8px 10px; font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .rp-actions { width: 100%; }
+  .rp-panel { margin-top: 24px; }
+}
+
+/* ReportDemo only: the scene picker in the corner */
+.rp-demobar { position: fixed; right: 10px; bottom: 10px; z-index: 60; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; font-size: 12px; }
+.rp-demobar button { border: 0; border-radius: 999px; padding: 3px 10px; background: transparent; color: var(--cap-muted); text-align: left; }
+.rp-demobar .rp-demotoggle { background: var(--cap-bg); color: var(--cap-text); }
+.rp-demobar button.on { background: var(--accent); color: #fff; }
+.rp-demomenu { display: flex; flex-direction: column; gap: 2px; background: var(--cap-bg); color: var(--cap-text); border-radius: 12px; padding: 8px; }
+.rp-demomenu label { display: inline-flex; gap: 6px; align-items: center; padding: 4px 10px 0; }

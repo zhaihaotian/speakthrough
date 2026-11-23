@@ -1,0 +1,553 @@
+{
+  "id": "valid-parentheses",
+  "title": "Valid Parentheses",
+  "difficulty": "easy",
+  "topics": [
+    "strings",
+    "stack"
+  ],
+  "source": "bank",
+  "statement": "Given a string `s` made of the brackets `(`, `)`, `[`, `]`, `{` and `}`, return `True` if every opening bracket is closed by a bracket of the same type and the brackets are closed in the correct order. Otherwise return `False`.",
+  "spoken": "given a string of round, square and curly brackets, tell me whether it's valid: every opening bracket has to be closed by the same type of bracket, and in the right order.",
+  "examples": [
+    {
+      "args": [
+        "([]{})"
+      ],
+      "expected": true,
+      "input": "\"([]{})\"",
+      "output": "True",
+      "explain": "Each bracket is closed by its own type, and the inner pairs close before the outer one."
+    },
+    {
+      "args": [
+        "(]"
+      ],
+      "expected": false,
+      "input": "\"(]\"",
+      "output": "False",
+      "explain": "A round bracket cannot be closed by a square one."
+    }
+  ],
+  "entry": "def is_valid(s: str) -> bool",
+  "functionName": "is_valid",
+  "starterCode": "def is_valid(s: str) -> bool:\n    pass\n",
+  "compare": "exact",
+  "speechPhrases": [
+    "stack",
+    "push",
+    "pop",
+    "top of the stack",
+    "opening bracket",
+    "closing bracket",
+    "parentheses",
+    "square bracket",
+    "curly brace",
+    "last in first out",
+    "nested",
+    "O of n"
+  ],
+  "hidden": {
+    "constraints": [
+      {
+        "id": "empty",
+        "fact": "The string can be empty. An empty string counts as valid.",
+        "keywords": [
+          "empty",
+          "no characters",
+          "length zero",
+          "blank"
+        ]
+      },
+      {
+        "id": "charset",
+        "fact": "The string contains only the six bracket characters: no letters, digits, spaces or angle brackets.",
+        "keywords": [
+          "other characters",
+          "letters",
+          "digits",
+          "spaces",
+          "whitespace",
+          "only brackets",
+          "anything else",
+          "non-bracket",
+          "ignore",
+          "angle brackets"
+        ]
+      },
+      {
+        "id": "nesting",
+        "fact": "Brackets can be nested to any depth, and the different types can be nested inside each other.",
+        "keywords": [
+          "nested",
+          "nesting",
+          "depth",
+          "how deep",
+          "inside each other",
+          "inside another"
+        ]
+      },
+      {
+        "id": "crossing",
+        "fact": "The order matters: pairs can't cross each other, so open round, open square, close round, close square is not valid.",
+        "keywords": [
+          "cross",
+          "crossing",
+          "interleave",
+          "interleaved",
+          "overlap",
+          "wrong order",
+          "what does order mean",
+          "correct order"
+        ]
+      },
+      {
+        "id": "unmatched",
+        "fact": "An opening bracket that is never closed makes the string invalid, and so does a closing bracket with nothing open before it.",
+        "keywords": [
+          "never closed",
+          "not closed",
+          "unclosed",
+          "left open",
+          "extra closing",
+          "unmatched",
+          "missing",
+          "starts with a closing"
+        ]
+      },
+      {
+        "id": "length",
+        "fact": "The string has at most 200,000 characters.",
+        "keywords": [
+          "how long",
+          "how large",
+          "how big",
+          "length",
+          "size",
+          "maximum",
+          "limit"
+        ]
+      },
+      {
+        "id": "output",
+        "fact": "Return a boolean, True or False. You don't need to report where the problem is.",
+        "keywords": [
+          "boolean",
+          "true or false",
+          "position",
+          "which bracket",
+          "where the error",
+          "index of",
+          "what should i return"
+        ]
+      }
+    ],
+    "edgeCases": [
+      {
+        "id": "crossed",
+        "label": "\"([)]\": every count matches but the pairs cross",
+        "keywords": [
+          "cross",
+          "crossed",
+          "crossing",
+          "cross each other",
+          "interleaved",
+          "interleave",
+          "interleaving",
+          "overlapping pairs",
+          "order is wrong",
+          "wrong order",
+          "counting is not enough",
+          "counting isn't enough",
+          "just counting",
+          "only counting",
+          "counts match",
+          "count matches",
+          "counts are equal",
+          "open round open square close round",
+          "round square round square"
+        ]
+      },
+      {
+        "id": "close-first",
+        "label": "a closing bracket with nothing open, like \"]\" or \")(\"",
+        "keywords": [
+          "closing bracket first",
+          "starts with a closing",
+          "start with a closing",
+          "begins with a closing",
+          "nothing open",
+          "nothing to match",
+          "nothing to pop",
+          "pop from an empty",
+          "pop from empty",
+          "pop an empty",
+          "popping an empty",
+          "cannot pop",
+          "can't pop",
+          "stack is already empty",
+          "stack is empty i return false",
+          "stack is empty return false",
+          "extra closing",
+          "too many closing",
+          "more closing",
+          "closing without",
+          "close before open",
+          "closing before opening",
+          "before any opening",
+          "only a closing bracket",
+          "only closing brackets",
+          "just a closing bracket",
+          "single closing bracket",
+          "stack is empty we return false",
+          "stack is empty so return false",
+          "if the stack is empty return false",
+          "closing bracket and the stack is empty",
+          "closing bracket but the stack is empty"
+        ]
+      },
+      {
+        "id": "unclosed",
+        "label": "opening brackets left unclosed at the end, like \"((\"",
+        "keywords": [
+          "left open",
+          "never closed",
+          "unclosed",
+          "left over",
+          "leftover",
+          "left on the stack",
+          "left in the stack",
+          "remaining on the stack",
+          "still on the stack",
+          "stack is not empty",
+          "stack isn't empty",
+          "stack not empty",
+          "stack should be empty",
+          "stack must be empty",
+          "stack has to be empty",
+          "stack is empty at the end",
+          "empty at the end",
+          "extra opening",
+          "too many opening",
+          "more opening",
+          "only opening brackets",
+          "just one opening bracket",
+          "only one opening bracket",
+          "single opening bracket",
+          "return true if the stack is empty",
+          "return true only if the stack is empty",
+          "return whether the stack is empty",
+          "check that the stack is empty",
+          "make sure the stack is empty",
+          "stack is empty in the end",
+          "if the stack is empty at the end"
+        ]
+      },
+      {
+        "id": "empty",
+        "label": "empty string is valid",
+        "keywords": [
+          "what if the string is empty",
+          "if the input is empty",
+          "input is empty",
+          "empty input",
+          "about an empty string",
+          "about the empty string",
+          "given an empty string",
+          "for an empty string",
+          "for the empty string",
+          "empty string is valid",
+          "empty string should",
+          "empty string returns",
+          "empty string as input",
+          "no characters",
+          "no brackets at all",
+          "length zero",
+          "length is zero",
+          "zero length"
+        ]
+      },
+      {
+        "id": "wrong-type",
+        "label": "closed by the wrong type, like \"(]\"",
+        "keywords": [
+          "wrong type",
+          "different type",
+          "different types",
+          "another type",
+          "not the same type",
+          "type does not match",
+          "types do not match",
+          "types don't match",
+          "mismatch",
+          "mismatched",
+          "doesn't match",
+          "does not match",
+          "wrong bracket",
+          "wrong closing"
+        ]
+      },
+      {
+        "id": "odd-length",
+        "label": "an odd length can never be valid",
+        "keywords": [
+          "odd length",
+          "odd number of",
+          "length is odd",
+          "odd number",
+          "single bracket",
+          "only one bracket",
+          "just one bracket"
+        ]
+      },
+      {
+        "id": "deep",
+        "label": "very deep nesting",
+        "keywords": [
+          "deeply nested",
+          "deep nesting",
+          "very deep",
+          "nested very deep",
+          "nested many",
+          "many levels",
+          "recursion depth",
+          "recursion limit",
+          "stack overflow",
+          "long nested"
+        ]
+      }
+    ],
+    "approaches": [
+      {
+        "id": "remove-pairs",
+        "name": "repeatedly removing adjacent pairs",
+        "summary": "Keep deleting every adjacent matching pair such as () or [] from the string until nothing changes; the string was valid if it ends up empty.",
+        "time": "O(n^2)",
+        "space": "O(n)",
+        "tier": "brute",
+        "keywords": [
+          "remove pairs",
+          "remove the pairs",
+          "removing pairs",
+          "removing the pairs",
+          "delete pairs",
+          "delete the pairs",
+          "remove adjacent",
+          "adjacent pair",
+          "adjacent pairs",
+          "innermost pair",
+          "innermost pairs",
+          "replace",
+          "replace every pair",
+          "replace with nothing",
+          "keep removing",
+          "keep replacing",
+          "until nothing changes",
+          "until it's empty",
+          "until it is empty",
+          "until the string is empty",
+          "stops changing",
+          "erase",
+          "next to each other",
+          "repeatedly delete",
+          "repeatedly remove",
+          "delete the substrings",
+          "does not change anymore",
+          "doesn't change anymore",
+          "no more pairs",
+          "remove all the pairs"
+        ],
+        "nudge": "Each round rescans the whole string just to peel off the innermost pairs. Could you deal with every closing bracket the moment you reach it, in one pass?"
+      },
+      {
+        "id": "stack",
+        "name": "stack of open brackets",
+        "summary": "Push every opening bracket on a stack; on a closing bracket the top of the stack must be the matching opening bracket, which is popped; at the end the stack must be empty.",
+        "time": "O(n)",
+        "space": "O(n)",
+        "tier": "optimal",
+        "keywords": [
+          "stack",
+          "a stack",
+          "use a stack",
+          "push",
+          "pop",
+          "push the opening",
+          "top of the stack",
+          "last opened",
+          "last one opened",
+          "most recent",
+          "most recently opened",
+          "last in first out",
+          "lifo",
+          "list as a stack",
+          "matching opening",
+          "closed first",
+          "open brackets in a list",
+          "last one in the list",
+          "last opening bracket",
+          "last open bracket",
+          "most recent opening",
+          "most recent open bracket",
+          "end of the list",
+          "remove the last item",
+          "add it to a list",
+          "stack data structure"
+        ]
+      }
+    ],
+    "referenceSolution": "def is_valid(s: str) -> bool:\n    opener = {\")\": \"(\", \"]\": \"[\", \"}\": \"{\"}\n    stack = []\n    for ch in s:\n        if ch in opener:\n            if not stack or stack.pop() != opener[ch]:\n                return False\n        else:\n            stack.append(ch)\n    return not stack\n",
+    "slowSolution": "def is_valid(s: str) -> bool:\n    previous = None\n    while s != previous:\n        previous = s\n        s = s.replace(\"()\", \"\").replace(\"[]\", \"\").replace(\"{}\", \"\")\n    return s == \"\"\n",
+    "hints": {
+      "leading": "When you reach a closing bracket, which of the brackets you've already seen does it have to match?",
+      "narrower": "Is it the very first bracket that was opened, or the most recent one that's still waiting to be closed?",
+      "technique": "Have you thought about using a stack for the brackets that are still open?",
+      "keyStep": "Push every opening bracket onto a stack. When you see a closing bracket, the stack must not be empty and its top must be the matching opening bracket: pop it, otherwise return False. At the end, the string is valid only if the stack is empty."
+    },
+    "tests": [
+      {
+        "kind": "example",
+        "args": [
+          "([]{})"
+        ],
+        "expected": true
+      },
+      {
+        "kind": "example",
+        "args": [
+          "(]"
+        ],
+        "expected": false,
+        "edgeId": "wrong-type"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          ""
+        ],
+        "expected": true,
+        "edgeId": "empty",
+        "label": "\"\" (empty)"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          "([)]"
+        ],
+        "expected": false,
+        "edgeId": "crossed"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          "]"
+        ],
+        "expected": false,
+        "edgeId": "close-first"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          ")("
+        ],
+        "expected": false,
+        "edgeId": "close-first"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          "(("
+        ],
+        "expected": false,
+        "edgeId": "unclosed"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          "{[]"
+        ],
+        "expected": false,
+        "edgeId": "odd-length"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          "(){}}{"
+        ],
+        "expected": false,
+        "edgeId": "close-first"
+      },
+      {
+        "kind": "random",
+        "args": [
+          "{[()()]}"
+        ],
+        "expected": true
+      },
+      {
+        "kind": "random",
+        "args": [
+          "()[]{}"
+        ],
+        "expected": true
+      },
+      {
+        "kind": "random",
+        "args": [
+          "[({})]("
+        ],
+        "expected": false,
+        "edgeId": "unclosed"
+      },
+      {
+        "kind": "random",
+        "args": [
+          "{[(])}"
+        ],
+        "expected": false,
+        "edgeId": "crossed"
+      },
+      {
+        "kind": "random",
+        "args": [
+          "(([]){})"
+        ],
+        "expected": true
+      },
+      {
+        "kind": "large",
+        "argsPy": "(lambda opens, flat: [flat[:70000] + opens + opens[::-1].translate(str.maketrans(\"([{\", \")]}\")) + flat[70000:]])(\"\".join(rng.choice(\"([{\") for _ in range(30000)), \"\".join(rng.choice((\"()\", \"[]\", \"{}\")) for _ in range(70000)))",
+        "label": "200,000 brackets with a block nested 30,000 deep",
+        "edgeId": "deep"
+      }
+    ],
+    "followUps": [
+      {
+        "kind": "constraint",
+        "ask": "Suppose the string only had round brackets. Would you still need a stack?",
+        "goodAnswer": "No, one counter is enough: add one for an opening bracket, subtract one for a closing bracket, fail if it ever goes below zero, and require zero at the end. That is O(1) space. With several types the counter is not enough, because it cannot tell which type has to close next."
+      },
+      {
+        "kind": "variant",
+        "ask": "Instead of just true or false, how would you report where the first problem is?",
+        "goodAnswer": "Store each opening bracket's index on the stack. Return the index of the first closing bracket that has nothing to match or matches the wrong type; if the string ends with brackets still open, return the index of one of them (say which, for example the last one opened). Same O(n) time."
+      },
+      {
+        "kind": "variant",
+        "ask": "What if the string could also contain other characters, say a line of source code?",
+        "goodAnswer": "Skip every character that isn't a bracket and run the same stack logic. A strong answer asks what to do with brackets inside string literals or comments, which need a small amount of extra state to ignore."
+      },
+      {
+        "kind": "scale",
+        "ask": "What if the input came in as a stream, too large to hold in memory?",
+        "goodAnswer": "The algorithm already reads one character at a time, so only the stack is kept: memory grows with the nesting depth, not with the length, and it can stop at the first mismatch. The worst case is still O(n), a stream of only opening brackets."
+      },
+      {
+        "kind": "testing",
+        "ask": "Which test cases would you write for this function?",
+        "goodAnswer": "The empty string, a single bracket, well nested mixed types, pairs that cross like ([)], a closing bracket that comes first, brackets left open at the end, the wrong closing type, and a long, deeply nested string."
+      }
+    ],
+    "largeInputSpoken": "200,000 brackets"
+  }
+}

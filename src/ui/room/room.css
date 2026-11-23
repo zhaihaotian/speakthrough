@@ -1,0 +1,147 @@
+/* Interview room: rules that theme.css (the walkthrough's classes) does not already have.
+   Everything is scoped under .room and uses the theme tokens, so light and dark both work. */
+
+.room .roombody { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+.room button:disabled { opacity: .5; cursor: default; }
+
+/* ---------- app bar ---------- */
+.room .appbar { position: relative; z-index: 3; }
+.room .appbar > * { flex: none; }
+.room .appbar .ptitle { flex: 0 1 auto; min-width: 0; margin: 0; font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.room .appbar .spacer { flex: 1 1 0; }
+.room .timer.low { color: var(--warn); font-weight: 600; }
+.room .timer.over { color: var(--bad); font-weight: 600; }
+.room .modetag { border: 1px solid var(--warn); color: var(--warn); background: var(--warn-soft); border-radius: 999px; padding: 1px 8px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.room .meterwrap { position: relative; }
+.room .meter { border: 1px solid transparent; background: transparent; }
+.room .meter:hover, .room .meter[aria-expanded="true"] { border-color: var(--border); background: var(--panel); }
+.room .leavebtn { border: 1px solid var(--border); background: var(--panel); border-radius: 8px; padding: 2px 10px; font-size: 12.5px; color: var(--muted); }
+.room .leavebtn.danger { border-color: var(--bad); color: var(--bad); font-weight: 600; }
+.room .leaveask { display: inline-flex; gap: 6px; align-items: center; font-size: 12.5px; white-space: nowrap; }
+
+.room .aipanel { position: absolute; right: 0; top: calc(100% + 8px); width: min(440px, calc(100vw - 24px)); max-height: min(70vh, 520px); overflow-y: auto; z-index: 20; box-shadow: 0 12px 32px rgb(0 0 0 / .2); font-size: 12.5px; }
+.room .aipanel h3 { margin-top: 10px; }
+.room .aipanel-head { display: flex; align-items: center; justify-content: space-between; }
+.room .aipanel-head h3 { margin: 0; }
+.room .aipanel-close { border: 0; background: transparent; color: var(--muted); font-size: 18px; line-height: 1; padding: 0 4px; }
+.room .aipanel-sum { margin: 4px 0 8px; color: var(--muted); }
+.room .aipanel p { margin: 4px 0; }
+.room .aipanel-table { width: 100%; border-collapse: collapse; }
+.room .aipanel-table th, .room .aipanel-table td { padding: 2px 6px; text-align: right; border-top: 1px solid var(--border); font-weight: 400; }
+.room .aipanel-table thead th { border-top: 0; color: var(--muted); font-size: 11.5px; }
+.room .aipanel-table th:first-child { text-align: left; padding-left: 0; }
+.room .aipanel-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.room .aipanel-log li { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.room .aipanel-log .what { font-weight: 600; }
+
+/* ---------- left column ---------- */
+.room .problem { flex: none; max-height: 34%; overflow-y: auto; }
+.room .problem code { background: var(--panel2); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; font-size: 12.5px; }
+.room .problem .ex { list-style: none; margin: 0; padding: 0; }
+.room .problem .ex .explain { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+.room .notes { flex: none; max-height: 26%; overflow-y: auto; }
+.room .notes summary { cursor: pointer; }
+.room .notes[open] summary { margin-bottom: 4px; }
+.room .notes li { margin: 2px 0; }
+
+.room .convo { position: relative; }
+.room .lines .empty { margin: 0; color: var(--muted); font-size: 12.5px; }
+.room .line { overflow-wrap: anywhere; flex: none; }
+.room .line .time { margin-left: auto; font-size: 11px; }
+.room .line .tag.hint { border-color: var(--warn); color: var(--warn); }
+.room .newlines { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); border: 1px solid var(--accent); background: var(--panel); color: var(--accent); border-radius: 999px; padding: 2px 12px; font-size: 12px; font-weight: 600; box-shadow: 0 4px 14px rgb(0 0 0 / .18); }
+
+/* ---------- editor and output ---------- */
+.room .codewrap { flex: 1; min-height: 0; overflow: hidden; background: var(--code-bg); }
+.room .codewrap .cm-editor { height: 100%; }
+.room .out { max-height: 46%; }
+.room .out pre { margin: 2px 0 4px; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+.room .out .trace { color: var(--bad); }
+.room .out .stdout { color: var(--muted); border-left: 2px solid var(--border); padding-left: 8px; }
+.room .out .lbl { display: block; font: 10.5px system-ui, sans-serif; text-transform: uppercase; letter-spacing: .5px; }
+.room .out .runnote { color: var(--muted); font-family: system-ui, sans-serif; }
+.room .out .runnote.bad { color: var(--bad); }
+.room .out .runnote:empty { display: none; }
+.room .out .stale { opacity: .55; }
+.room .out .row .in { overflow-wrap: anywhere; }
+.room .out .inputs { margin-top: 8px; padding-top: 6px; border-top: 1px dashed var(--border); }
+.room .inputlist { list-style: none; margin: 0 0 4px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.room .inputlist li { display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); padding-left: 8px; }
+.room .inputlist button { border: 0; background: transparent; color: var(--muted); padding: 0 6px; font-family: system-ui, sans-serif; }
+.room .inputform { display: flex; gap: 6px; }
+.room .inputform input { flex: 1; min-width: 0; padding: 2px 8px; font-size: 12.5px; border-radius: 7px; }
+.room .inputform button { border: 1px solid var(--border); background: var(--panel); border-radius: 7px; padding: 2px 10px; font: 12.5px system-ui, sans-serif; }
+.room .hiddentests { margin-top: 8px; border: 1px dashed var(--border); border-radius: 8px; padding: 6px 8px; background: var(--panel); }
+.room .hiddentests .head { color: var(--warn); }
+
+/* ---------- right column ---------- */
+.room .tips { min-height: 170px; }
+.room .tip { overflow-wrap: anywhere; flex: none; }
+.room .tip .lbl .badge { float: right; font-size: 10px; padding: 0 5px; text-transform: none; letter-spacing: 0; }
+.room .coachform { display: flex; gap: 6px; margin-top: 8px; }
+.room .coachform input { flex: 1; min-width: 0; padding: 4px 8px; font-size: 12.5px; }
+.room .coachform button { border: 1px solid var(--border); background: var(--panel); border-radius: 8px; padding: 2px 10px; font-size: 12.5px; }
+.room .hintcard { flex: none; }
+.room .lasthint { margin-top: 6px; font-size: 12.5px; border-left: 2px solid var(--warn); padding-left: 8px; }
+.room .lasthint .lbl { display: block; font-size: 10.5px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); }
+/* Demo mode adds a third card to this column: the checklist gives way first, the coach keeps its room. */
+.room .checkcard { flex: 0 1 auto; min-height: 90px; max-height: 40%; overflow-y: auto; }
+.room .checkfoot { margin-top: 6px; font-size: 11.5px; color: var(--muted); }
+
+/* ---------- mic bar ---------- */
+.room .micbar { gap: 10px; }
+.room .micbar > * { flex: none; }
+/* A caption too long for its slot loses its beginning, not its end: the newest words stay in view.
+   (With room to spare the auto margin keeps it on the left; when it overflows, flex-end wins.) */
+.room .micbar .live { flex: 1 1 0; min-width: 0; display: flex; justify-content: flex-end; }
+.room .micbar .livetext { flex: none; margin-right: auto; }
+.room .sayform { flex: 0 1 200px; min-width: 130px; display: flex; }
+.room .sayform input { width: 100%; padding: 4px 10px; }
+.room .iconbtn { border: 1px solid var(--border); background: var(--panel); border-radius: 8px; padding: 4px 8px; font-size: 12.5px; white-space: nowrap; }
+.room .iconbtn.off { color: var(--muted); }
+.room .micbar .zhbtn { touch-action: none; user-select: none; -webkit-user-select: none; }
+.room .micbar .zhbtn[aria-pressed="true"] { background: var(--warn-soft); border-style: solid; }
+.room .pill.thinking .d { background: var(--accent); animation: room-think .8s infinite alternate ease-in-out; }
+@keyframes room-think { from { opacity: .3; } to { opacity: 1; } }
+
+/* ---------- start overlay ---------- */
+.room .startoverlay { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: center; padding: 16px; overflow-y: auto; background: color-mix(in srgb, var(--bg) 80%, transparent); backdrop-filter: blur(2px); }
+.room .startcard { width: min(540px, 100%); padding: 20px 22px; box-shadow: 0 16px 40px rgb(0 0 0 / .2); }
+.room .startcard h2 { margin: 0 0 2px; font-size: 20px; }
+.room .startcard p { margin: 0; }
+.room .startacts { display: flex; gap: 10px; flex-wrap: wrap; margin: 14px 0 6px; }
+.room .startcard .btn.primary { padding: 8px 22px; font-size: 15px; }
+.room .startcard progress { display: block; width: 100%; margin: 14px 0 8px; accent-color: var(--accent); }
+.room .startsteps { margin: 0 0 6px; padding-left: 18px; font-size: 13px; }
+.room .startcard .startnote { margin-top: 8px; font-size: 12.5px; color: var(--muted); }
+.room .startcard .starterror { margin-top: 8px; color: var(--bad); font-weight: 600; }
+
+/* ---------- demo stepper (RoomDemo) ---------- */
+.roomdemo { display: flex; flex-direction: column; height: 100vh; min-height: 0; }
+.roomdemo .app { height: auto; flex: 1; min-height: 0; }
+.roomdemo-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 12px; background: var(--cap-bg); color: var(--cap-text); font-size: 12.5px; }
+.roomdemo-bar button, .roomdemo-bar select { border: 1px solid var(--cap-muted); background: transparent; color: inherit; border-radius: 7px; padding: 2px 10px; font: inherit; }
+.roomdemo-bar select option { color: #1c2128; }
+.roomdemo-bar .note { color: var(--cap-muted); flex: 1 1 200px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.roomdemo-bar .last { color: var(--cap-muted); max-width: 34ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The hold-key hint needs room; the shortcut is also in the button's tooltip and the coach panel. */
+@media (max-width: 1440px) {
+  .room .micbar .zhbtn kbd { display: none; }
+}
+
+@media (max-width: 980px) {
+  /* Stacked: each column must be as tall as its content. The theme's min-height: 0 (right for the
+     three-column layout) would let the grid squash the rows into the visible height and overlap
+     them; min-width: 0 keeps a long code line from widening the single column. */
+  .room .col { min-height: auto; min-width: 0; }
+  .room .appbar { flex-wrap: wrap; row-gap: 4px; }
+  .room .problem, .room .notes, .room .checkcard { max-height: none; }
+  .room .editor { flex: none; }
+  .room .codewrap { flex: none; height: 300px; }
+  .room .out { max-height: 260px; }
+  .room .tips { min-height: 0; }
+  .room .micbar { flex-wrap: wrap; row-gap: 6px; }
+  .room .sayform { flex: 1 1 100%; order: 9; }
+  .room .micbar .askbtn kbd { display: none; }
+}

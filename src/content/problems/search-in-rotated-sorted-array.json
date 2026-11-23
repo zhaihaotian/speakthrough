@@ -1,0 +1,791 @@
+{
+  "id": "search-in-rotated-sorted-array",
+  "title": "Search in Rotated Sorted Array",
+  "difficulty": "medium",
+  "topics": [
+    "arrays",
+    "binary search"
+  ],
+  "source": "bank",
+  "statement": "A list of integers was sorted in ascending order and then rotated: a block of elements was moved from the front to the back, so `[1, 3, 5, 8, 9]` may have become `[8, 9, 1, 3, 5]`. Given the rotated list `nums` and a list of integers `targets`, return a list with one entry per target: the index of that target in `nums`, or `-1` if it is not there.",
+  "spoken": "a sorted list of integers has been rotated, so it starts somewhere in the middle of the order and wraps around, and you also get a list of targets. For each target, return its index in the rotated list, or minus one if it isn't there.",
+  "examples": [
+    {
+      "args": [
+        [
+          8,
+          9,
+          1,
+          3,
+          5
+        ],
+        [
+          3,
+          8,
+          4
+        ]
+      ],
+      "expected": [
+        3,
+        0,
+        -1
+      ],
+      "input": "nums = [8, 9, 1, 3, 5], targets = [3, 8, 4]",
+      "output": "[3, 0, -1]",
+      "explain": "3 is at index 3, 8 is at index 0, and 4 is not in the list."
+    },
+    {
+      "args": [
+        [
+          20,
+          30,
+          40,
+          50,
+          10
+        ],
+        [
+          10,
+          50,
+          20
+        ]
+      ],
+      "expected": [
+        4,
+        3,
+        0
+      ],
+      "input": "nums = [20, 30, 40, 50, 10], targets = [10, 50, 20]",
+      "output": "[4, 3, 0]"
+    }
+  ],
+  "entry": "def search_rotated(nums: list[int], targets: list[int]) -> list[int]",
+  "functionName": "search_rotated",
+  "starterCode": "def search_rotated(nums: list[int], targets: list[int]) -> list[int]:\n    pass\n",
+  "compare": "exact",
+  "speechPhrases": [
+    "binary search",
+    "rotated sorted array",
+    "rotation point",
+    "pivot",
+    "sorted half",
+    "low and high",
+    "middle index",
+    "less than or equal",
+    "search space",
+    "linear scan",
+    "O of log n"
+  ],
+  "hidden": {
+    "constraints": [
+      {
+        "id": "distinct",
+        "fact": "There are no duplicates in `nums`: all values are different. The same target may be asked more than once; answer it every time.",
+        "keywords": [
+          "duplicate",
+          "duplicates",
+          "distinct",
+          "unique",
+          "repeated",
+          "same value twice",
+          "appear twice"
+        ]
+      },
+      {
+        "id": "rotation",
+        "fact": "The list can be rotated by any amount, including zero, so it may not be rotated at all. You are not told where the rotation point is.",
+        "keywords": [
+          "rotated by",
+          "how many times",
+          "how much",
+          "rotation point",
+          "pivot",
+          "not rotated",
+          "where it was rotated",
+          "do we know"
+        ]
+      },
+      {
+        "id": "direction",
+        "fact": "Before the rotation the list was sorted in ascending order.",
+        "keywords": [
+          "ascending",
+          "descending",
+          "increasing",
+          "decreasing",
+          "sorted order"
+        ]
+      },
+      {
+        "id": "empty",
+        "fact": "Either list can be empty. With no numbers every answer is -1; with no targets, return an empty list.",
+        "keywords": [
+          "empty",
+          "no numbers",
+          "no elements",
+          "no targets",
+          "length zero"
+        ]
+      },
+      {
+        "id": "sizes",
+        "fact": "`nums` has up to 100,000 numbers. There are at most a few thousand targets, far fewer than the numbers.",
+        "keywords": [
+          "how many",
+          "how large",
+          "how big",
+          "size",
+          "length",
+          "maximum",
+          "limit",
+          "number of targets"
+        ]
+      },
+      {
+        "id": "values",
+        "fact": "The values are integers and can be negative.",
+        "keywords": [
+          "negative",
+          "range",
+          "integers",
+          "floats",
+          "decimal",
+          "how large are the values"
+        ]
+      },
+      {
+        "id": "order",
+        "fact": "The targets come in no particular order, and the answers go in the same order as the targets.",
+        "keywords": [
+          "order",
+          "same order",
+          "targets sorted",
+          "output order",
+          "sort the targets"
+        ]
+      },
+      {
+        "id": "indexing",
+        "fact": "Indexes start at zero and refer to the rotated list as it is given, not to the list before the rotation.",
+        "keywords": [
+          "zero-based",
+          "zero based",
+          "zero indexed",
+          "one-based",
+          "start at zero",
+          "original index",
+          "index in the original",
+          "before the rotation",
+          "which index"
+        ]
+      }
+    ],
+    "edgeCases": [
+      {
+        "id": "not-rotated",
+        "label": "not rotated at all",
+        "keywords": [
+          "not rotated",
+          "no rotation",
+          "rotated by zero",
+          "rotation is zero",
+          "already sorted",
+          "fully sorted",
+          "normal sorted"
+        ]
+      },
+      {
+        "id": "two-elements",
+        "label": "two elements like [3, 1]: low and middle are the same index",
+        "keywords": [
+          "two elements",
+          "two numbers",
+          "low equals mid",
+          "mid equals low",
+          "left equals mid",
+          "same index",
+          "off by one",
+          "off-by-one"
+        ]
+      },
+      {
+        "id": "single",
+        "label": "a single number",
+        "keywords": [
+          "single element",
+          "one element",
+          "only one element",
+          "only one number",
+          "length one",
+          "one number"
+        ]
+      },
+      {
+        "id": "empty",
+        "label": "empty list of numbers",
+        "keywords": [
+          "empty list",
+          "empty array",
+          "empty input",
+          "list is empty",
+          "array is empty",
+          "input is empty",
+          "no numbers",
+          "no elements",
+          "zero elements",
+          "length zero"
+        ]
+      },
+      {
+        "id": "rotated-by-one",
+        "label": "rotated by one position: the smallest value is last, or the largest is first",
+        "keywords": [
+          "rotated by one",
+          "rotated once",
+          "one position",
+          "smallest is last",
+          "largest is first",
+          "minimum at the end",
+          "maximum at the start"
+        ]
+      },
+      {
+        "id": "at-the-break",
+        "label": "the target is the smallest or the largest value, right at the rotation point",
+        "keywords": [
+          "target is the smallest",
+          "target is the largest",
+          "target is the minimum",
+          "target is the maximum",
+          "target at the pivot",
+          "target is the pivot",
+          "right at the break",
+          "next to the pivot"
+        ]
+      },
+      {
+        "id": "missing",
+        "label": "the target is not in the list: below, above or between the values",
+        "keywords": [
+          "target is missing",
+          "target isn't there",
+          "target is not there",
+          "smaller than everything",
+          "larger than everything",
+          "between two values",
+          "out of range",
+          "outside the range"
+        ]
+      }
+    ],
+    "approaches": [
+      {
+        "id": "linear",
+        "name": "linear scan",
+        "summary": "For each target, walk through the list from the start until you find it or reach the end.",
+        "time": "O(n*q)",
+        "space": "O(1)",
+        "tier": "brute",
+        "keywords": [
+          "linear",
+          "linear scan",
+          "linear search",
+          "scan",
+          "one by one",
+          "check every number",
+          "look at every number",
+          "every element",
+          "go through the whole list",
+          "loop over the whole list",
+          "whole list",
+          "brute force",
+          "simplest way"
+        ],
+        "nudge": "For every target you walk the whole list. It isn't fully sorted any more, but most of the order is still there. Can you use it?"
+      },
+      {
+        "id": "hash-map",
+        "name": "hash map from value to index",
+        "summary": "Store every value with its index in a hash map first, then look each target up in constant time.",
+        "time": "O(n+q)",
+        "space": "O(n)",
+        "tier": "better",
+        "keywords": [
+          "hash map",
+          "dictionary",
+          "hash table",
+          "hash set",
+          "map from value",
+          "value to index",
+          "lookup table",
+          "precompute",
+          "store every value"
+        ],
+        "nudge": "That reads and stores all n numbers before it answers anything, even for a handful of targets, and it ignores the order that is still in the list. Can you use that order instead?"
+      },
+      {
+        "id": "pivot-linear",
+        "name": "find the rotation point by scanning, then binary search",
+        "summary": "Walk the list once to find where the values drop, then run an ordinary binary search for each target on the side where it has to be.",
+        "time": "O(n+q log n)",
+        "space": "O(1)",
+        "tier": "better",
+        "keywords": [
+          "scan for the pivot",
+          "scan to find the pivot",
+          "loop to find the pivot",
+          "linear scan for the pivot",
+          "walk until it drops",
+          "where it decreases",
+          "find the drop",
+          "look for the drop",
+          "find the smallest by scanning",
+          "where the next one is smaller"
+        ],
+        "nudge": "Walking the list to find the rotation point is linear, and that is now your slowest step. Can you find that point faster as well?"
+      },
+      {
+        "id": "pivot-binary",
+        "name": "binary search for the rotation point, then binary search",
+        "summary": "Find the index of the smallest value once with a binary search, then run an ordinary binary search for each target in the sorted part that can contain it.",
+        "time": "O(q log n)",
+        "space": "O(1)",
+        "tier": "optimal",
+        "keywords": [
+          "find the pivot",
+          "find the minimum",
+          "smallest element",
+          "rotation point",
+          "two binary searches",
+          "binary search twice",
+          "then a normal binary search",
+          "find the break",
+          "which part",
+          "compare with the last element"
+        ]
+      },
+      {
+        "id": "one-pass",
+        "name": "one modified binary search",
+        "summary": "One binary search per target: at every step work out which half of the current range is still in sorted order, and go into that half only if the target lies between its two end values.",
+        "time": "O(q log n)",
+        "space": "O(1)",
+        "tier": "optimal",
+        "keywords": [
+          "binary search",
+          "modified binary search",
+          "sorted half",
+          "which half is sorted",
+          "one half is sorted",
+          "left half is sorted",
+          "right half is sorted",
+          "compare with the middle",
+          "mid",
+          "low and high",
+          "log n"
+        ]
+      }
+    ],
+    "referenceSolution": "def search_rotated(nums: list[int], targets: list[int]) -> list[int]:\n    def find(target):\n        lo, hi = 0, len(nums) - 1\n        while lo <= hi:\n            mid = (lo + hi) // 2\n            if nums[mid] == target:\n                return mid\n            if nums[lo] <= nums[mid]:\n                # The left half lo..mid is in sorted order.\n                if nums[lo] <= target < nums[mid]:\n                    hi = mid - 1\n                else:\n                    lo = mid + 1\n            else:\n                # The right half mid..hi is in sorted order.\n                if nums[mid] < target <= nums[hi]:\n                    lo = mid + 1\n                else:\n                    hi = mid - 1\n        return -1\n\n    return [find(target) for target in targets]\n",
+    "slowSolution": "def search_rotated(nums: list[int], targets: list[int]) -> list[int]:\n    result = []\n    for target in targets:\n        found = -1\n        for i, value in enumerate(nums):\n            if value == target:\n                found = i\n                break\n        result.append(found)\n    return result\n",
+    "hints": {
+      "leading": "The list isn't fully sorted any more, but most of the order is still there. In how many places is the order actually broken?",
+      "narrower": "Cut the list in two at any position. Can the break be in both pieces at once, and what does that tell you about the piece without it?",
+      "technique": "Have you thought about a binary search where, at each step, you first work out which half is still sorted?",
+      "keyStep": "Compare the values at low and mid. If low's is at most mid's, the left half is sorted: go left only if the target lies between those two values, else go right. Otherwise the right half is sorted: do the same with mid and high."
+    },
+    "tests": [
+      {
+        "kind": "example",
+        "args": [
+          [
+            8,
+            9,
+            1,
+            3,
+            5
+          ],
+          [
+            3,
+            8,
+            4
+          ]
+        ],
+        "expected": [
+          3,
+          0,
+          -1
+        ]
+      },
+      {
+        "kind": "example",
+        "args": [
+          [
+            20,
+            30,
+            40,
+            50,
+            10
+          ],
+          [
+            10,
+            50,
+            20
+          ]
+        ],
+        "expected": [
+          4,
+          3,
+          0
+        ],
+        "edgeId": "rotated-by-one"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [],
+          [
+            1
+          ]
+        ],
+        "expected": [
+          -1
+        ],
+        "edgeId": "empty",
+        "label": "nums = [] (empty)"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            7
+          ],
+          [
+            7,
+            1,
+            9
+          ]
+        ],
+        "expected": [
+          0,
+          -1,
+          -1
+        ],
+        "edgeId": "single"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            3,
+            1
+          ],
+          [
+            1,
+            3,
+            2,
+            0,
+            4
+          ]
+        ],
+        "expected": [
+          1,
+          0,
+          -1,
+          -1,
+          -1
+        ],
+        "edgeId": "two-elements"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            1,
+            3
+          ],
+          [
+            1,
+            3,
+            2
+          ]
+        ],
+        "expected": [
+          0,
+          1,
+          -1
+        ],
+        "edgeId": "two-elements"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          [
+            1,
+            4,
+            7,
+            0,
+            8
+          ]
+        ],
+        "expected": [
+          0,
+          3,
+          6,
+          -1,
+          -1
+        ],
+        "edgeId": "not-rotated"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            7,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          [
+            7,
+            1,
+            6,
+            3
+          ]
+        ],
+        "expected": [
+          0,
+          1,
+          6,
+          3
+        ],
+        "edgeId": "rotated-by-one"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            15,
+            18,
+            22,
+            3,
+            6,
+            9,
+            12
+          ],
+          [
+            22,
+            3,
+            15,
+            12
+          ]
+        ],
+        "expected": [
+          2,
+          3,
+          0,
+          6
+        ],
+        "edgeId": "at-the-break"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            15,
+            18,
+            22,
+            3,
+            6,
+            9,
+            12
+          ],
+          [
+            1,
+            30,
+            13,
+            20,
+            4
+          ]
+        ],
+        "expected": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1
+        ],
+        "edgeId": "missing"
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            6,
+            8,
+            10,
+            -7,
+            -3,
+            0,
+            1,
+            4
+          ],
+          [
+            -7,
+            4,
+            6,
+            10,
+            0,
+            8,
+            -3,
+            1,
+            5,
+            -8
+          ]
+        ],
+        "expected": [
+          3,
+          7,
+          0,
+          2,
+          5,
+          1,
+          4,
+          6,
+          -1,
+          -1
+        ]
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            1,
+            2,
+            3
+          ],
+          [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10
+          ]
+        ],
+        "expected": [
+          6,
+          7,
+          8,
+          -1,
+          0,
+          1,
+          2,
+          3,
+          4,
+          5
+        ]
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            3,
+            1,
+            2
+          ],
+          [
+            1,
+            2,
+            3,
+            0,
+            4
+          ]
+        ],
+        "expected": [
+          1,
+          2,
+          0,
+          -1,
+          -1
+        ]
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            2,
+            3,
+            1
+          ],
+          [
+            1,
+            2,
+            3,
+            3
+          ]
+        ],
+        "expected": [
+          2,
+          0,
+          1,
+          1
+        ]
+      },
+      {
+        "kind": "large",
+        "argsPy": "(lambda base, k: (lambda nums: [nums, [rng.choice(nums) + rng.choice((0, 0, 0, 1)) for _ in range(4000)]])(base[k:] + base[:k]))(sorted(rng.sample(range(-10**9, 10**9), 100000)), rng.randrange(20000, 80000))",
+        "label": "100,000 rotated numbers and 4,000 targets"
+      }
+    ],
+    "followUps": [
+      {
+        "kind": "constraint",
+        "ask": "What changes if the list can contain duplicate values?",
+        "goodAnswer": "When the values at low, mid and high are all equal, you can't tell which half is sorted. The only safe move is to shrink the range by one at both ends, so the worst case becomes O(n), for example a list that is almost all the same value."
+      },
+      {
+        "kind": "variant",
+        "ask": "How would you find out by how many positions the list was rotated?",
+        "goodAnswer": "That is the index of the smallest value. Binary search comparing the middle with the last element of the range: if the middle is greater, the smallest value is to its right; otherwise it is at the middle or to its left. O(log n)."
+      },
+      {
+        "kind": "optimize",
+        "ask": "You answer many targets on the same list. Is there anything worth doing once, up front?",
+        "goodAnswer": "Find the rotation point once in O(log n); after that every target is a plain binary search on one side. If there were very many targets compared with n and memory to spare, a hash map from value to index would give O(1) per lookup after O(n) setup."
+      },
+      {
+        "kind": "scale",
+        "ask": "Say the list lives on a remote server and every read of an element is slow. How would you keep the number of reads down?",
+        "goodAnswer": "Each search already needs only about log n reads. Find the rotation point once, cache every value that has been read, since all targets share the first few midpoints, and stop early for targets outside the range between the smallest and the largest value."
+      },
+      {
+        "kind": "testing",
+        "ask": "Which test cases would you write for this function?",
+        "goodAnswer": "Empty list, one element, two elements in both orders, not rotated, rotated by one, a target equal to the smallest and to the largest value, targets at the first and last index, and missing targets below, above and between the values."
+      }
+    ],
+    "largeInputSpoken": "100,000 numbers and 4,000 targets"
+  }
+}

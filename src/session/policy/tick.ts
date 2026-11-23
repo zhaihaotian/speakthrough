@@ -1,0 +1,88 @@
+// What the passage of time does (SPEC 4.6): the clock's checkpoints first, then whatever the
+// interview is waiting on, then the stuck rule. At most one line per tick.
+
+import { isHalfGone } from '../clock';
+import { scopeCutLine, timeWarningLine } from '../lines';
+import { giveHint, stuckTick } from './hints';
+import { pipelineTick } from './pipeline';
+import { QUESTIONS_WAIT_SEC, SELF_ASSESS_WAIT_SEC, left, quietFor } from './state';
+import type { State } from './state';
+import { isFresh, say, spoke } from './turn';
+import type { Turn } from './turn';
+import { afterFollowUp, askLastQuestions, finish, leaveFollowUp, startSelfAssess } from './wrap';
+
+/** Keeps `verbalOnly` true from the warning checkpoint on, whether or not a tick landed on it. */
+export function syncClock(s: State, at: number): void {
+  const remaining = left(s, at);
+  if (remaining !== null && s.cfg.warnAt !== null && remaining <= s.cfg.warnAt) s.time.verbalOnly = true;
+}
+
+function wrapUpTick(s: State, t: Turn): void {
+  // Still talking (the rest of a self-assessment, say) is not silence.
+  const waited = t.at - Math.max(s.pendingAt, s.lastActivityAt);
+  if (s.pending === 'questions' && waited >= QUESTIONS_WAIT_SEC) finish(s, t, true);
+  // Nobody answered "how do you think it went?": do not leave the session hanging on it.
+  else if (s.pending === 'selfAssess' && waited >= SELF_ASSESS_WAIT_SEC) askLastQuestions(s, t);
+}
+
+function checkpointTick(s: State, t: Turn, remaining: number): void {
+  const { scopeCutAt, warnAt } = s.cfg;
+  if (warnAt !== null && remaining <= warnAt && !s.time.warnDone) {
+    s.time.warnDone = true;
+    // Past the warning it is too late for "let's get something working first".
+    s.time.scopeCutDone = true;
+    const line = timeWarningLine(remaining);
+    // They may have just asked for the time and heard exactly this.
+    if (isFresh(s, line)) say(s, t, 'timeWarning', line, 'none');
+    return;
+  }
+  if (scopeCutAt !== null && remaining <= scopeCutAt && !s.time.scopeCutDone) {
+    s.time.scopeCutDone = true;
+    const notWritingYet = s.phase === 'discussing' && !s.codedSubstantially && s.judge.version === 0;
+    if (notWritingYet) say(s, t, 'scopeCut', scopeCutLine());
+  }
+}
+
+/** Half the time gone and still no approach on the table: one hint, once. */
+function halfTimeTick(s: State, t: Turn): void {
+  if (s.time.halfDone || !isHalfGone(s.cfg.totalSec, t.at)) return;
+  s.time.halfDone = true;
+  const working = s.phase === 'discussing' || s.phase === 'coding';
+  if (working && !s.approach && !s.checklist.approach && s.judge.version === 0) giveHint(s, t);
+}
+
+function followUpTick(s: State, t: Turn): void {
+  if (s.followUps.nextAt !== null) {
+    if (t.at >= s.followUps.nextAt) afterFollowUp(s, t);
+    return;
+  }
+  // A follow-up nobody takes up is left after twice the stuck time, so the interview goes on.
+  const open = s.pending === 'followUp' || s.followUps.awaitingAsk;
+  if (open && quietFor(s, t.at) >= 2 * s.cfg.stuckAfterSec) leaveFollowUp(s, t);
+}
+
+export function onTick(s: State, t: Turn): void {
+  if (s.phase === 'wrapUp') {
+    wrapUpTick(s, t);
+    return;
+  }
+  const remaining = left(s, t.at);
+  if (remaining !== null) {
+    if (remaining <= 0) {
+      // Time is up: stop whatever was in progress and go to the self-assessment.
+      startSelfAssess(s, t, 'timeUp');
+      return;
+    }
+    checkpointTick(s, t, remaining);
+    if (spoke(t)) return;
+  }
+  if (s.phase === 'followUp') {
+    followUpTick(s, t);
+    return;
+  }
+  pipelineTick(s, t);
+  if (spoke(t)) return;
+  halfTimeTick(s, t);
+  if (spoke(t)) return;
+  stuckTick(s, t);
+}

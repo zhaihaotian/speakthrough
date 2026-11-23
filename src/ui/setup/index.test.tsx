@@ -1,0 +1,244 @@
+// @vitest-environment happy-dom
+import { cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { HIDDEN_MARK, makeProblem } from './fakeServices';
+import { flush, renderSetup } from './renderSetup';
+
+afterEach(cleanup);
+
+const startButton = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Start interview' });
+const windows = makeProblem({ id: 'longest-window', title: 'Longest Window', difficulty: 'medium', topics: ['strings', 'sliding window'] });
+
+describe('SetupScreen: starting', () => {
+  it('keeps Start disabled until a problem is chosen, then starts with the chosen problem and style', async () => {
+    const { onStart, services } = await renderSetup({ problems: [makeProblem(), windows] });
+
+    expect(startButton().disabled).toBe(true);
+    expect(screen.getByText('To start: pick a problem.')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('radio', { name: /Longest Window/ }));
+    expect(startButton().disabled).toBe(false);
+    expect(services.settings().lastProblemId).toBe('longest-window');
+
+    fireEvent.click(startButton());
+    expect(onStart).toHaveBeenCalledTimes(1);
+    expect(onStart).toHaveBeenCalledWith(windows, { format: 'google', strictness: 'strict', allowRun: true }, { debug: false });
+  });
+
+  it('cannot be double-fired', async () => {
+    const { onStart } = await renderSetup({ settings: { lastProblemId: 'two-sum' } });
+    const button = startButton();
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(onStart).toHaveBeenCalledTimes(1);
+    expect(button.disabled).toBe(true);
+  });
+
+  it('releases the button again if the app is still on Setup a few seconds later', async () => {
+    vi.useFakeTimers();
+    try {
+      const { onStart } = await renderSetup({ settings: { lastProblemId: 'two-sum' } });
+      const button = startButton();
+      fireEvent.click(button);
+      expect(button.disabled).toBe(true);
+      expect(button.textContent).toBe('Starting…');
+      await vi.advanceTimersByTimeAsync(3000);
+      await flush();
+      expect(button.disabled).toBe(false);
+      fireEvent.click(startButton());
+      expect(onStart).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says what happened when starting throws, and lets the user try again', async () => {
+    const { onStart } = await renderSetup({ settings: { lastProblemId: 'two-sum' } });
+    onStart.mockImplementationOnce(() => { throw new Error('the microphone is busy'); });
+    fireEvent.click(startButton());
+    expect(screen.getByRole('alert').textContent).toContain('The interview could not start (the microphone is busy)');
+    expect(startButton().disabled).toBe(false);
+  });
+
+  it('remembers the last problem, including one of the user’s own once the archive has loaded', async () => {
+    const mine = makeProblem({ id: 'own-islands', title: 'Count Islands', source: 'pasted' });
+    await renderSetup({ ownProblems: [mine], settings: { lastProblemId: 'own-islands' } });
+    expect(startButton().disabled).toBe(false);
+    expect(screen.getByRole<HTMLInputElement>('radio', { name: /Count Islands/ }).checked).toBe(true);
+    expect(screen.getByText('Your problems')).toBeTruthy();
+  });
+
+  it('does not start with a remembered problem that no longer exists', async () => {
+    await renderSetup({ settings: { lastProblemId: 'deleted-long-ago' } });
+    expect(startButton().disabled).toBe(true);
+  });
+
+  it('passes demo mode through to the interview', async () => {
+    const { onStart } = await renderSetup({ settings: { lastProblemId: 'two-sum', debug: true } });
+    expect(screen.getByText('demo mode on')).toBeTruthy();
+    fireEvent.click(startButton());
+    expect(onStart.mock.calls[0]?.[2]).toEqual({ debug: true });
+  });
+});
+
+describe('SetupScreen: cloud mode', () => {
+  const consent = /This browser has no on-device model\. To run the interviewer, what I say and type will be sent to Gemini in the cloud\./;
+
+  it('requires the checkbox before Start when there is no on-device model', async () => {
+    const { services, controls } = await renderSetup({ onDevice: 'unsupported', settings: { lastProblemId: 'two-sum' } });
+
+    expect(startButton().disabled).toBe(true);
+    expect(screen.getByText(/tick the cloud mode box/)).toBeTruthy();
+    const box = screen.getByRole<HTMLInputElement>('checkbox', { name: consent });
+    expect(box.checked).toBe(false);
+
+    fireEvent.click(box);
+    expect(controls.calls.updateSettings).toContainEqual({ cloudModeAccepted: true });
+    expect(services.settings().cloudModeAccepted).toBe(true);
+    expect(startButton().disabled).toBe(false);
+
+    fireEvent.click(screen.getByRole('checkbox', { name: consent }));
+    expect(startButton().disabled).toBe(true);
+  });
+
+  it('tells the truth about where words go in each mode', async () => {
+    const privacy = () => screen.getByRole('region', { name: 'Privacy in this mode' }).textContent ?? '';
+
+    const cloud = await renderSetup({ onDevice: 'unavailable', settings: { cloudModeAccepted: true } });
+    expect(privacy()).toContain('Cloud mode');
+    expect(privacy()).toContain('are sent to Gemini in the cloud');
+    expect(privacy()).not.toContain('on this laptop while you practice');
+    cloud.view.unmount();
+
+    await renderSetup({ onDevice: 'available', settings: { cloudModeAccepted: true } });
+    expect(privacy()).toContain('On-device mode');
+    expect(privacy()).toContain('are processed on this laptop while you practice');
+    expect(screen.queryByRole('checkbox', { name: /sent to Gemini in the cloud/ })).toBeNull();
+  });
+
+  it('withdraws an earlier cloud agreement once the on-device model is available', async () => {
+    const { services } = await renderSetup({ onDevice: 'available', settings: { cloudModeAccepted: true } });
+    expect(services.settings().cloudModeAccepted).toBe(false);
+  });
+
+  it('keeps the agreement on a laptop that still has no on-device model', async () => {
+    const { services } = await renderSetup({ onDevice: 'unsupported', settings: { cloudModeAccepted: true, lastProblemId: 'two-sum' } });
+    expect(services.settings().cloudModeAccepted).toBe(true);
+    expect(startButton().disabled).toBe(false);
+  });
+
+  it('offers cloud mode as a way to start now while the model is only downloadable', async () => {
+    await renderSetup({ onDevice: 'downloadable', settings: { lastProblemId: 'two-sum' } });
+    expect(startButton().disabled).toBe(true);
+    fireEvent.click(screen.getByRole('checkbox', { name: /until it is ready, what I say and type will be sent to Gemini in the cloud/ }));
+    expect(startButton().disabled).toBe(false);
+  });
+});
+
+describe('SetupScreen: interviewer settings are persisted', () => {
+  it('saves every control through updateSettings', async () => {
+    const { services, controls } = await renderSetup();
+    const style = screen.getByRole('region', { name: 'Interviewer' });
+
+    fireEvent.click(within(style).getByRole('radio', { name: /Practice/ }));
+    fireEvent.click(within(style).getByRole('radio', { name: /Collaborative/ }));
+    fireEvent.click(within(style).getByRole('checkbox', { name: /Let me run code/ }));
+    fireEvent.click(within(style).getByRole('radio', { name: /Instant browser voice/ }));
+    fireEvent.click(within(style).getByRole('checkbox', { name: /I'm wearing headphones/ }));
+    fireEvent.click(within(style).getByText('More'));
+    fireEvent.click(within(style).getByRole('checkbox', { name: /Demo mode: show the interviewer's notes and checklist/ }));
+
+    expect(services.settings()).toMatchObject({
+      style: { format: 'practice', strictness: 'collaborative', allowRun: false },
+      voice: 'browser',
+      headphones: true,
+      debug: true,
+    });
+    expect(controls.calls.updateSettings).toHaveLength(6);
+    expect(controls.calls.updateSettings[0]).toEqual({ style: { format: 'practice', strictness: 'strict', allowRun: true } });
+  });
+
+  it('shows the stored choices when the screen opens', async () => {
+    await renderSetup({
+      settings: { style: { format: 'practice', strictness: 'collaborative', allowRun: false }, voice: 'browser', headphones: true },
+    });
+    const checked = (name: RegExp, role: 'radio' | 'checkbox') => screen.getByRole<HTMLInputElement>(role, { name }).checked;
+    expect(checked(/Practice/, 'radio')).toBe(true);
+    expect(checked(/Collaborative/, 'radio')).toBe(true);
+    expect(checked(/Let me run code/, 'checkbox')).toBe(false);
+    expect(checked(/Instant browser voice/, 'radio')).toBe(true);
+    expect(checked(/I'm wearing headphones/, 'checkbox')).toBe(true);
+  });
+
+  it('starts a stored format it does not offer as the default one', async () => {
+    const { onStart } = await renderSetup({
+      settings: { lastProblemId: 'two-sum', style: { format: 'meta', strictness: 'strict', allowRun: true } },
+    });
+    expect(screen.getByRole<HTMLInputElement>('radio', { name: /Google style/ }).checked).toBe(true);
+    fireEvent.click(startButton());
+    expect(onStart.mock.calls[0]?.[1].format).toBe('google');
+  });
+});
+
+describe('SetupScreen: hidden notes never reach the page', () => {
+  it('renders nothing from problem.hidden, in any tab, even in demo mode', async () => {
+    const mine = makeProblem({ id: 'own-islands', title: 'Count Islands', source: 'generated' });
+    await renderSetup({ problems: [makeProblem(), windows], ownProblems: [mine], settings: { debug: true, lastProblemId: 'two-sum' } });
+
+    expect(screen.getByRole('radio', { name: /Two Sum/ })).toBeTruthy();
+    expect(document.body.innerHTML).not.toContain(HIDDEN_MARK);
+    for (const tab of ['Paste your own', 'Generate a new one', 'Problem bank']) {
+      fireEvent.click(screen.getByRole('tab', { name: tab }));
+      expect(document.body.innerHTML).not.toContain(HIDDEN_MARK);
+    }
+    // The statement is not shown before the interview either: only title, difficulty and topics.
+    expect(document.body.textContent).not.toContain('return the indices');
+  });
+});
+
+describe('SetupScreen: header', () => {
+  it('shows the product line, opens History, and offers Google sign-in to a guest', async () => {
+    const { onHistory, controls } = await renderSetup();
+    expect(screen.getByText('Practice coding interviews out loud, in English, with an AI interviewer that lives on your laptop.')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'History' }));
+    expect(onHistory).toHaveBeenCalledTimes(1);
+
+    expect(screen.getByText('Practicing as a guest')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google to sync your history' }));
+    await flush();
+    expect(controls.calls.signIn).toBe(1);
+    expect(screen.getByText('Signed in as Ada')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    await flush();
+    expect(screen.getByText('Practicing as a guest')).toBeTruthy();
+  });
+
+  it('explains a failed sign-in and keeps the guest state', async () => {
+    const { controls } = await renderSetup();
+    controls.handlers.signInWithGoogle = async () => { throw new Error('The popup was closed'); };
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google to sync your history' }));
+    await flush();
+    expect(screen.getByRole('alert').textContent).toContain('Sign-in did not finish (The popup was closed)');
+    expect(screen.getByText('Practicing as a guest')).toBeTruthy();
+  });
+
+  it('stays quiet when the user closes the sign-in window, and explains a blocked one', async () => {
+    const { controls } = await renderSetup();
+    controls.handlers.signInWithGoogle = async () => { throw new Error('Firebase: Error (auth/popup-closed-by-user).'); };
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google to sync your history' }));
+    await flush();
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    controls.handlers.signInWithGoogle = async () => { throw new Error('Firebase: Error (auth/popup-blocked).'); };
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google to sync your history' }));
+    await flush();
+    expect(screen.getByRole('alert').textContent).toContain('Allow pop-ups for this page');
+  });
+
+  it('treats a missing user as a guest', async () => {
+    await renderSetup({ user: null });
+    expect(screen.getByText('Practicing as a guest')).toBeTruthy();
+  });
+});

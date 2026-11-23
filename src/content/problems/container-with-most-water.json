@@ -1,0 +1,533 @@
+{
+  "id": "container-with-most-water",
+  "title": "Container With Most Water",
+  "difficulty": "medium",
+  "topics": [
+    "arrays",
+    "two pointers",
+    "greedy"
+  ],
+  "source": "bank",
+  "statement": "You are given a list of integers `heights`. Vertical line `i` stands at position `i` on the x-axis and is `heights[i]` tall. Pick two lines: together with the x-axis they form a container, and the water in it can rise only as high as the shorter of the two. Return the largest amount of water such a container can hold, which is the distance between the two lines times the height of the shorter one.",
+  "spoken": "you get a list of heights; picture each one as a vertical line standing at its index. Pick two lines so that, together with the x-axis, they hold as much water as possible, and return that amount.",
+  "examples": [
+    {
+      "args": [
+        [
+          2,
+          7,
+          4,
+          1,
+          6,
+          3
+        ]
+      ],
+      "expected": 18,
+      "input": "[2, 7, 4, 1, 6, 3]",
+      "output": "18",
+      "explain": "The lines of height 7 and 6 are 3 apart and the shorter one is 6, so they hold 3 * 6 = 18."
+    },
+    {
+      "args": [
+        [
+          4,
+          9
+        ]
+      ],
+      "expected": 4,
+      "input": "[4, 9]",
+      "output": "4",
+      "explain": "There is only one pair: the lines are 1 apart and the shorter one is 4."
+    }
+  ],
+  "entry": "def max_area(heights: list[int]) -> int",
+  "functionName": "max_area",
+  "starterCode": "def max_area(heights: list[int]) -> int:\n    pass\n",
+  "compare": "exact",
+  "speechPhrases": [
+    "two pointers",
+    "left pointer",
+    "right pointer",
+    "shorter line",
+    "taller line",
+    "width times height",
+    "move inward",
+    "maximum area",
+    "every pair",
+    "greedy",
+    "O of n",
+    "O of n squared"
+  ],
+  "hidden": {
+    "constraints": [
+      {
+        "id": "too-few",
+        "fact": "The list can be empty or have just one line. With fewer than two lines there is no container: return 0.",
+        "keywords": [
+          "empty",
+          "fewer than two",
+          "less than two",
+          "one line",
+          "only one",
+          "single",
+          "at least two"
+        ]
+      },
+      {
+        "id": "heights",
+        "fact": "Heights are non-negative integers, at most one million. A height of 0 is allowed and holds no water.",
+        "keywords": [
+          "negative",
+          "zero",
+          "non-negative",
+          "integers",
+          "floats",
+          "decimal",
+          "how tall",
+          "maximum height",
+          "range"
+        ]
+      },
+      {
+        "id": "unsorted",
+        "fact": "The heights are not sorted, and the same height can appear more than once.",
+        "keywords": [
+          "sorted",
+          "in order",
+          "ascending",
+          "duplicate",
+          "duplicates",
+          "same height",
+          "equal heights",
+          "repeated",
+          "distinct",
+          "unique"
+        ]
+      },
+      {
+        "id": "width",
+        "fact": "The lines have no thickness, and lines between the two you pick don't get in the way. The width is simply the difference of the two indexes.",
+        "keywords": [
+          "thickness",
+          "width",
+          "in between",
+          "lines between",
+          "block",
+          "middle lines",
+          "distance",
+          "adjacent",
+          "next to each other"
+        ]
+      },
+      {
+        "id": "level",
+        "fact": "The container can't be tilted: the water level is the height of the shorter of the two lines.",
+        "keywords": [
+          "tilt",
+          "tilted",
+          "slant",
+          "shorter",
+          "water level",
+          "overflow",
+          "spill"
+        ]
+      },
+      {
+        "id": "size",
+        "fact": "There are at most 100,000 lines.",
+        "keywords": [
+          "how many",
+          "how long",
+          "how large",
+          "how big",
+          "length",
+          "size",
+          "maximum",
+          "limit"
+        ]
+      },
+      {
+        "id": "output",
+        "fact": "Return only the amount of water, not which lines you picked.",
+        "keywords": [
+          "which lines",
+          "the indexes",
+          "indices",
+          "positions",
+          "just the area",
+          "only the area",
+          "what should i return"
+        ]
+      }
+    ],
+    "edgeCases": [
+      {
+        "id": "too-few",
+        "label": "fewer than two lines",
+        "keywords": [
+          "empty",
+          "fewer than two",
+          "less than two",
+          "only one line",
+          "just one line",
+          "single line",
+          "no lines"
+        ]
+      },
+      {
+        "id": "two-lines",
+        "label": "exactly two lines",
+        "keywords": [
+          "only two",
+          "exactly two",
+          "just two",
+          "two elements",
+          "length two",
+          "a single pair"
+        ]
+      },
+      {
+        "id": "zeros",
+        "label": "lines of height zero",
+        "keywords": [
+          "height zero",
+          "zero height",
+          "height of zero",
+          "all zeros",
+          "a zero"
+        ]
+      },
+      {
+        "id": "equal-heights",
+        "label": "equal heights: which pointer moves?",
+        "keywords": [
+          "equal heights",
+          "same height",
+          "both the same",
+          "a tie",
+          "equal lines",
+          "all the same height"
+        ]
+      },
+      {
+        "id": "wide-beats-tall",
+        "label": "the two tallest lines are not always the answer: wide and short can win",
+        "keywords": [
+          "two tallest",
+          "tallest lines",
+          "wide and short",
+          "wider but shorter",
+          "width matters",
+          "not the tallest",
+          "far apart"
+        ]
+      },
+      {
+        "id": "monotonic",
+        "label": "heights only increasing or only decreasing",
+        "keywords": [
+          "strictly increasing",
+          "strictly decreasing",
+          "increasing heights",
+          "decreasing heights",
+          "heights are increasing",
+          "heights are decreasing",
+          "only increasing",
+          "only decreasing",
+          "ascending",
+          "descending",
+          "sorted heights",
+          "staircase"
+        ]
+      }
+    ],
+    "approaches": [
+      {
+        "id": "brute",
+        "name": "every pair of lines",
+        "summary": "Try every pair of lines with two nested loops, compute the water each pair holds, and keep the maximum.",
+        "time": "O(n^2)",
+        "space": "O(1)",
+        "tier": "brute",
+        "keywords": [
+          "brute force",
+          "every pair",
+          "all pairs",
+          "each pair",
+          "two loops",
+          "nested loop",
+          "nested loops",
+          "try every",
+          "all combinations",
+          "simplest way"
+        ],
+        "nudge": "You compute every pair, but many pairs can never win, for example a narrower container whose shorter side is no taller. Can you avoid looking at those?"
+      },
+      {
+        "id": "sort-by-height",
+        "name": "tallest first, tracking the farthest positions",
+        "summary": "Go through the lines from tallest to shortest while tracking the smallest and largest position seen so far; each line, as the shorter side, is paired with the farthest of the taller lines.",
+        "time": "O(n log n)",
+        "space": "O(n)",
+        "tier": "better",
+        "keywords": [
+          "sort by height",
+          "sort the heights",
+          "tallest first",
+          "from tallest to shortest",
+          "descending height",
+          "leftmost and rightmost",
+          "smallest and largest index",
+          "farthest taller",
+          "min and max index"
+        ],
+        "nudge": "The sort is what costs you n log n and the extra memory. Is there an order to look at the pairs that needs no sorting at all?"
+      },
+      {
+        "id": "two-pointers",
+        "name": "two pointers from both ends",
+        "summary": "Start with the widest container, one pointer at each end; record its area, then move the pointer at the shorter line one step inward, and repeat until the pointers meet.",
+        "time": "O(n)",
+        "space": "O(1)",
+        "tier": "optimal",
+        "keywords": [
+          "two pointers",
+          "two pointer",
+          "left and right",
+          "left pointer",
+          "right pointer",
+          "from both ends",
+          "start at the ends",
+          "widest",
+          "move the shorter",
+          "shorter side",
+          "move inward",
+          "greedy"
+        ]
+      }
+    ],
+    "referenceSolution": "def max_area(heights: list[int]) -> int:\n    left, right = 0, len(heights) - 1\n    best = 0\n    while left < right:\n        if heights[left] < heights[right]:\n            area = heights[left] * (right - left)\n            left += 1\n        else:\n            area = heights[right] * (right - left)\n            right -= 1\n        if area > best:\n            best = area\n    return best\n",
+    "slowSolution": "def max_area(heights: list[int]) -> int:\n    best = 0\n    for i in range(len(heights)):\n        for j in range(i + 1, len(heights)):\n            area = min(heights[i], heights[j]) * (j - i)\n            if area > best:\n                best = area\n    return best\n",
+    "hints": {
+      "leading": "The widest possible container uses the first and the last line. Compared with that one, what must any narrower container have to hold more water?",
+      "narrower": "If you move one of your two lines inward, the width shrinks by one either way. Does it matter which one you move, the taller or the shorter?",
+      "technique": "Have you thought about two pointers, one at each end, moving towards each other?",
+      "keyStep": "Start with a pointer at each end and compute the area. Then move the pointer at the shorter line one step inward: any other container that keeps that line is narrower and no taller. Track the best area, and stop when the pointers meet."
+    },
+    "tests": [
+      {
+        "kind": "example",
+        "args": [
+          [
+            2,
+            7,
+            4,
+            1,
+            6,
+            3
+          ]
+        ],
+        "expected": 18
+      },
+      {
+        "kind": "example",
+        "args": [
+          [
+            4,
+            9
+          ]
+        ],
+        "expected": 4,
+        "edgeId": "two-lines"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          []
+        ],
+        "expected": 0,
+        "edgeId": "too-few",
+        "label": "[] (empty)"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            5
+          ]
+        ],
+        "expected": 0,
+        "edgeId": "too-few"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            0,
+            0
+          ]
+        ],
+        "expected": 0,
+        "edgeId": "zeros"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            0,
+            3,
+            0,
+            4,
+            0
+          ]
+        ],
+        "expected": 6,
+        "edgeId": "zeros"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            5,
+            5,
+            5,
+            5
+          ]
+        ],
+        "expected": 15,
+        "edgeId": "equal-heights"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            3,
+            1,
+            9,
+            9,
+            1,
+            3
+          ]
+        ],
+        "expected": 15,
+        "edgeId": "wide-beats-tall"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            1,
+            2,
+            3,
+            4,
+            5
+          ]
+        ],
+        "expected": 6,
+        "edgeId": "monotonic"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            5,
+            4,
+            3,
+            2,
+            1
+          ]
+        ],
+        "expected": 6,
+        "edgeId": "monotonic"
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            1,
+            1000,
+            1000,
+            1
+          ]
+        ],
+        "expected": 1000
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            6,
+            2,
+            9,
+            4,
+            7,
+            3,
+            8,
+            5
+          ]
+        ],
+        "expected": 36
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            1,
+            2,
+            4,
+            3
+          ]
+        ],
+        "expected": 4
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            2,
+            3,
+            10,
+            5,
+            7,
+            8,
+            9
+          ]
+        ],
+        "expected": 36
+      },
+      {
+        "kind": "large",
+        "argsPy": "[[min(i, 99999 - i) + rng.randint(0, 3) for i in range(100000)]]",
+        "label": "100,000 lines rising to a peak in the middle"
+      }
+    ],
+    "followUps": [
+      {
+        "kind": "edge",
+        "ask": "Why is it safe to move away from the shorter line? And what do you do when both lines have the same height?",
+        "goodAnswer": "The shorter line limits the water. Any other container that keeps it is narrower and cannot be taller, so it can't beat the current one, and that line is finished. On a tie the same argument holds for both lines, so moving either one, or both, is safe."
+      },
+      {
+        "kind": "constraint",
+        "ask": "Suppose the two lines had to be at least k positions apart. Does your approach still work?",
+        "goodAnswer": "Yes. The pointers start at the widest pair and only move inward, so run the same loop and stop as soon as the distance between them drops below k. The reason for dropping the shorter line is unchanged. Still O(n)."
+      },
+      {
+        "kind": "variant",
+        "ask": "Different picture: the lines become bars of width one and rain falls on them. How would you compute how much water stays trapped in total?",
+        "goodAnswer": "Now every position holds water up to the smaller of the tallest bar on its left and the tallest bar on its right, minus its own height. Precompute the running maximum from each side, or use two pointers that carry the maximum seen so far on each side. O(n) time."
+      },
+      {
+        "kind": "scale",
+        "ask": "What if the heights came from a file too large to load into memory?",
+        "goodAnswer": "The scan only reads from the two ends, so use two cursors on the file, one moving forward from the start and one moving backward from the end. Memory stays constant and every height is read once. A forward-only stream is harder: you would have to keep the lines that are taller than everything before them as candidates for the left side."
+      },
+      {
+        "kind": "testing",
+        "ask": "Which test cases would you write for this function?",
+        "goodAnswer": "Fewer than two lines, exactly two, heights of zero, all lines equal, strictly increasing and strictly decreasing heights, a case where a wide and short container beats the two tallest lines, a case where two tall neighbours win, and a large input for performance."
+      }
+    ],
+    "largeInputSpoken": "100,000 lines"
+  }
+}

@@ -1,0 +1,189 @@
+// Composition root: the only place that constructs services and wires them together.
+
+import { createAiClient, createReadiness } from '@/ai';
+import { createFakeAiClient } from '@/ai/fake';
+import { PROBLEMS } from '@/content';
+import { DEFAULT_SETTINGS } from '@/contracts';
+import type {
+  AiClient, InterviewerStyle, OnDeviceState, Problem, Report, Services, SessionRecord, SessionStore,
+  SessionSummary, Settings,
+} from '@/contracts';
+import { createBackend } from '@/firebase';
+import { createRunner } from '@/runner';
+import { createSession } from '@/session';
+import { createSpeaker, createSpeechInput, createZhHelp } from '@/speech';
+import { createLocalArchive } from '@/storage';
+import { createMeter } from '@/telemetry/meter';
+
+const SETTINGS_KEY = 'speakthrough.settings.v1';
+
+function loadSettings(): Settings {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if (!raw) return DEFAULT_SETTINGS;
+    const saved = JSON.parse(raw) as Partial<Settings>;
+    return { ...DEFAULT_SETTINGS, ...saved, style: { ...DEFAULT_SETTINGS.style, ...saved.style } };
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+export function toSummary(report: Report): SessionSummary {
+  const scores = { clarify: 0, solve: 0, code: 0, verify: 0, communicate: 0 };
+  for (const s of report.scores) scores[s.dimension] = s.score;
+  return {
+    id: report.id,
+    problemId: report.problemId,
+    problemTitle: report.problemTitle,
+    startedAt: report.startedAt,
+    durationSec: report.durationSec,
+    scores,
+    hintsUsed: report.hintsUsed,
+    hybrid: {
+      onDevice: report.hybrid.onDevice,
+      cloud: report.hybrid.cloud,
+      avgOnDeviceMs: report.hybrid.avgOnDeviceMs,
+    },
+    source: report.source,
+  };
+}
+
+export interface CreateServicesOptions {
+  /** Rule-only AI client: no model calls at all. For demos without a network and for E2E tests. */
+  fakeAi?: boolean;
+}
+
+export function createServices(options: CreateServicesOptions = {}): Services {
+  // ---- settings ---------------------------------------------------------------------------
+  let settings = loadSettings();
+  const settingsListeners = new Set<(s: Settings) => void>();
+
+  // ---- online -----------------------------------------------------------------------------
+  let isOnline = typeof navigator === 'undefined' ? true : navigator.onLine;
+  const onlineListeners = new Set<(online: boolean) => void>();
+  const setOnline = (value: boolean) => {
+    if (value === isOnline) return;
+    isOnline = value;
+    for (const cb of [...onlineListeners]) cb(value);
+  };
+  window.addEventListener('online', () => setOnline(true));
+  window.addEventListener('offline', () => setOnline(false));
+  const online = () => isOnline;
+
+  // ---- backend, telemetry, storage --------------------------------------------------------
+  const backend = createBackend();
+  let backendReady = false;
+  try {
+    backend.init();
+    backendReady = true;
+  } catch (err) {
+    // The app still works on-device; cloud features report themselves unavailable.
+    console.error('[services] Firebase failed to initialise', err);
+  }
+  const meter = createMeter();
+  const archive = createLocalArchive();
+
+  // ---- AI ---------------------------------------------------------------------------------
+  let onDeviceState: OnDeviceState = 'LanguageModel' in self ? 'not_responding' : 'unsupported';
+  let sessionClock: () => number = () => 0;
+  const getAi = () => {
+    if (!backendReady) throw new Error('Firebase is not initialised');
+    return backend.ai();
+  };
+  // Private data may reach the cloud only when this machine has no on-device model AND the user
+  // agreed to cloud mode on Setup. With a working on-device model it never does.
+  const cloudAllowedForPrivate = () => onDeviceState !== 'available' && settings.cloudModeAccepted;
+
+  const ai: AiClient = options.fakeAi
+    ? createFakeAiClient({ meter, sessionClock: () => sessionClock() })
+    : createAiClient({
+      getAi,
+      routing: () => backend.routing(),
+      meter,
+      online,
+      cloudAllowedForPrivate,
+      sessionClock: () => sessionClock(),
+    });
+  const readiness = createReadiness({ getAi, routing: () => backend.routing(), online });
+
+  // ---- devices ----------------------------------------------------------------------------
+  const speech = createSpeechInput();
+  const speaker = createSpeaker({ ai, online });
+  const zh = createZhHelp();
+  const runner = createRunner();
+  speaker.setMuted(settings.voiceMuted);
+  speaker.setVoice(settings.voice);
+
+  const refreshOnDevice = async (): Promise<OnDeviceState> => {
+    try {
+      onDeviceState = await readiness.onDevice();
+    } catch {
+      onDeviceState = 'not_responding';
+    }
+    return onDeviceState;
+  };
+
+  // ---- startup work that must not block the first paint -----------------------------------
+  void refreshOnDevice().then((state) => {
+    if (state === 'available') void ai.warmUp();
+  });
+  if (backendReady) {
+    void backend.signInAnonymously();
+    void backend.refreshRouting();
+  }
+
+  const persist = async (record: SessionRecord): Promise<void> => {
+    try {
+      await archive.saveSession(record);
+    } catch (err) {
+      console.error('[services] could not save the session on this device', err);
+    }
+    if (record.report && backendReady) await backend.saveSummary(toSummary(record.report));
+  };
+
+  return {
+    backend, archive, meter, ai, readiness, speech, speaker, zh, runner,
+    problems: PROBLEMS,
+
+    online,
+    onOnline(cb) {
+      onlineListeners.add(cb);
+      return () => { onlineListeners.delete(cb); };
+    },
+
+    settings: () => settings,
+    updateSettings(patch) {
+      settings = { ...settings, ...patch, style: { ...settings.style, ...patch.style } };
+      try {
+        localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+      } catch {
+        // Storage can be full or blocked; the setting still applies for this visit.
+      }
+      speaker.setMuted(settings.voiceMuted);
+      speaker.setVoice(settings.voice);
+      for (const cb of [...settingsListeners]) cb(settings);
+    },
+    onSettings(cb) {
+      settingsListeners.add(cb);
+      return () => { settingsListeners.delete(cb); };
+    },
+
+    onDevice: () => onDeviceState,
+    refreshOnDevice,
+
+    createSession(problem: Problem, style: InterviewerStyle, opts?: { debug?: boolean }): SessionStore {
+      meter.reset();
+      const session = createSession({
+        problem, style, ai, speech, speaker, zh, runner, meter,
+        routing: () => backend.routing(),
+        online,
+        onDevice: onDeviceState,
+        persist,
+        debug: opts?.debug ?? settings.debug,
+        headphones: settings.headphones,
+      });
+      sessionClock = () => session.getState().elapsedSec;
+      return session;
+    },
+  };
+}

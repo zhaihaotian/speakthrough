@@ -1,0 +1,792 @@
+{
+  "id": "group-anagrams",
+  "title": "Group Anagrams",
+  "difficulty": "medium",
+  "topics": [
+    "strings",
+    "hash map",
+    "sorting"
+  ],
+  "source": "bank",
+  "statement": "Given a list of strings `words`, group together the words that are anagrams of each other and return the list of groups. Two words are anagrams if the letters of one can be rearranged to spell the other.",
+  "spoken": "given a list of words, group together the ones that are anagrams of each other, meaning they're made of exactly the same letters, and return the groups.",
+  "examples": [
+    {
+      "args": [
+        [
+          "listen",
+          "window",
+          "silent",
+          "cat",
+          "act",
+          "enlist"
+        ]
+      ],
+      "expected": [
+        [
+          "listen",
+          "silent",
+          "enlist"
+        ],
+        [
+          "window"
+        ],
+        [
+          "cat",
+          "act"
+        ]
+      ],
+      "input": "[\"listen\", \"window\", \"silent\", \"cat\", \"act\", \"enlist\"]",
+      "output": "[[\"listen\", \"silent\", \"enlist\"], [\"window\"], [\"cat\", \"act\"]]",
+      "explain": "\"window\" has no anagram in the list, so it forms a group of its own."
+    },
+    {
+      "args": [
+        [
+          "dusty",
+          "study",
+          "night",
+          "thing",
+          "stud"
+        ]
+      ],
+      "expected": [
+        [
+          "dusty",
+          "study"
+        ],
+        [
+          "night",
+          "thing"
+        ],
+        [
+          "stud"
+        ]
+      ],
+      "input": "[\"dusty\", \"study\", \"night\", \"thing\", \"stud\"]",
+      "output": "[[\"dusty\", \"study\"], [\"night\", \"thing\"], [\"stud\"]]",
+      "explain": "\"stud\" has no y, so it is not an anagram of \"study\"."
+    }
+  ],
+  "entry": "def group_anagrams(words: list[str]) -> list[list[str]]",
+  "functionName": "group_anagrams",
+  "starterCode": "def group_anagrams(words: list[str]) -> list[list[str]]:\n    pass\n",
+  "compare": "unorderedNested",
+  "speechPhrases": [
+    "anagram",
+    "anagrams",
+    "hash map",
+    "dictionary",
+    "sorted letters",
+    "sort each word",
+    "letter counts",
+    "character count",
+    "as the key",
+    "tuple of counts",
+    "group by key",
+    "O of n times k"
+  ],
+  "hidden": {
+    "constraints": [
+      {
+        "id": "charset",
+        "fact": "The words contain only lowercase English letters: no uppercase letters, digits or spaces.",
+        "keywords": [
+          "lowercase",
+          "uppercase",
+          "case",
+          "capital",
+          "letters only",
+          "unicode",
+          "ascii",
+          "digits",
+          "spaces",
+          "punctuation",
+          "alphabet",
+          "special characters"
+        ]
+      },
+      {
+        "id": "empty-string",
+        "fact": "A word can be the empty string. Empty strings are anagrams of each other.",
+        "keywords": [
+          "empty string",
+          "empty word",
+          "blank",
+          "length zero",
+          "no letters"
+        ]
+      },
+      {
+        "id": "duplicates",
+        "fact": "The same word can appear more than once. Keep every copy, all in the same group.",
+        "keywords": [
+          "duplicate",
+          "duplicates",
+          "same word twice",
+          "repeated",
+          "identical words",
+          "appear twice",
+          "distinct",
+          "all different"
+        ]
+      },
+      {
+        "id": "empty-list",
+        "fact": "The list can be empty. Return an empty list for it.",
+        "keywords": [
+          "empty list",
+          "empty array",
+          "empty input",
+          "no words"
+        ]
+      },
+      {
+        "id": "order",
+        "fact": "The groups can come in any order, and so can the words inside each group.",
+        "keywords": [
+          "order",
+          "which order",
+          "any order",
+          "sorted",
+          "alphabetical",
+          "original order"
+        ]
+      },
+      {
+        "id": "singletons",
+        "fact": "A word with no anagram partner still gets a group of its own.",
+        "keywords": [
+          "no anagram",
+          "no partner",
+          "on its own",
+          "by itself",
+          "group of one",
+          "alone",
+          "leave it out",
+          "skip it"
+        ]
+      },
+      {
+        "id": "size",
+        "fact": "There are at most 10,000 words, and each word has at most 100 letters.",
+        "keywords": [
+          "how many",
+          "how long",
+          "how large",
+          "how big",
+          "size",
+          "length",
+          "maximum",
+          "limit"
+        ]
+      }
+    ],
+    "edgeCases": [
+      {
+        "id": "letter-counts",
+        "label": "same letters, different counts: \"aab\" and \"abb\" are not anagrams",
+        "keywords": [
+          "different counts",
+          "different count",
+          "different number of",
+          "same letters different",
+          "same letters but",
+          "same set of letters",
+          "set of letters",
+          "same set",
+          "how many times each letter",
+          "letter counts matter",
+          "counts matter",
+          "repeated letters",
+          "a a b",
+          "aab",
+          "abb",
+          "same length but",
+          "extra repeated letter",
+          "extra letter",
+          "one more of the same letter"
+        ]
+      },
+      {
+        "id": "duplicates",
+        "label": "the same word twice: keep both copies",
+        "keywords": [
+          "duplicate",
+          "duplicates",
+          "duplicate words",
+          "same word twice",
+          "same word appears",
+          "same word more than once",
+          "identical words",
+          "repeated word",
+          "repeated words",
+          "appears twice",
+          "appear twice",
+          "words are identical",
+          "same word again"
+        ]
+      },
+      {
+        "id": "empty-string",
+        "label": "empty strings form a group together",
+        "keywords": [
+          "about an empty string",
+          "about empty strings",
+          "about the empty string",
+          "empty string in the list",
+          "empty strings in the list",
+          "contains an empty string",
+          "has an empty string",
+          "word is empty",
+          "word is an empty string",
+          "words is the empty string",
+          "empty word",
+          "empty words",
+          "one of the words is empty",
+          "string with no letters",
+          "word with no letters",
+          "zero length word",
+          "blank word"
+        ]
+      },
+      {
+        "id": "empty-list",
+        "label": "empty list",
+        "keywords": [
+          "the list is empty",
+          "the array is empty",
+          "the input is empty",
+          "words is empty",
+          "empty input",
+          "about an empty list",
+          "about an empty array",
+          "given an empty list",
+          "given an empty array",
+          "for an empty list",
+          "no words at all",
+          "zero words",
+          "list of words is empty"
+        ]
+      },
+      {
+        "id": "no-anagrams",
+        "label": "no two words are anagrams: every group has one word",
+        "keywords": [
+          "no anagrams",
+          "no anagram",
+          "none are anagrams",
+          "none of them are anagrams",
+          "none of the words are anagrams",
+          "no words are anagrams",
+          "no two words are anagrams",
+          "every word alone",
+          "every word is alone",
+          "groups of one",
+          "all different",
+          "all the words are different"
+        ]
+      },
+      {
+        "id": "all-anagrams",
+        "label": "every word is an anagram of the others: one group",
+        "keywords": [
+          "all anagrams",
+          "all of them are anagrams",
+          "all the words are anagrams",
+          "they are all anagrams",
+          "everything is an anagram",
+          "one big group",
+          "single group",
+          "only one group",
+          "everything in one group",
+          "all in one group"
+        ]
+      },
+      {
+        "id": "single-letter",
+        "label": "one-letter words",
+        "keywords": [
+          "single letter word",
+          "one letter word",
+          "single character word",
+          "one character word",
+          "words of length one",
+          "just one letter",
+          "only one letter",
+          "single letter"
+        ]
+      }
+    ],
+    "approaches": [
+      {
+        "id": "brute-compare",
+        "name": "comparing each word with every group",
+        "summary": "For each word, compare it with one word from every group found so far, by sorting or counting letters, and add it to the group that matches or start a new group.",
+        "time": "O(n^2*k)",
+        "space": "O(n*k)",
+        "tier": "brute",
+        "keywords": [
+          "brute force",
+          "every pair",
+          "every pair of words",
+          "each pair of words",
+          "compare every",
+          "compare each word",
+          "compare each word with every other",
+          "every other word",
+          "all the other words",
+          "nested loop",
+          "nested loops",
+          "two loops",
+          "two for loops",
+          "every existing group",
+          "each existing group",
+          "each group",
+          "check each group",
+          "is anagram",
+          "one by one",
+          "visited",
+          "simplest way",
+          "naive way"
+        ],
+        "nudge": "Every new word is checked against all the groups you already have, and the same words get examined over and over. Can you avoid comparing words with each other at all?"
+      },
+      {
+        "id": "sorted-key",
+        "name": "hash map keyed by the sorted letters",
+        "summary": "Sort the letters of each word and use the sorted string as a hash-map key; words with the same key go into the same group.",
+        "time": "O(n*k log k)",
+        "space": "O(n*k)",
+        "tier": "optimal",
+        "keywords": [
+          "sort each word",
+          "sort every word",
+          "sort the word",
+          "sort the letters",
+          "sort its letters",
+          "sort the characters",
+          "sorted letters",
+          "sorted word",
+          "sorted string",
+          "sorted version",
+          "sorted characters",
+          "sorted form",
+          "sorted string as the key",
+          "sorted word as the key",
+          "sorted version as the key",
+          "canonical form",
+          "signature",
+          "hash map",
+          "dictionary",
+          "group by",
+          "sort its characters",
+          "key by sorting",
+          "sorted key",
+          "sort the chars",
+          "alphabetical order"
+        ]
+      },
+      {
+        "id": "count-key",
+        "name": "hash map keyed by letter counts",
+        "summary": "Count the letters of each word into 26 counters and use that tuple of counts as the hash-map key.",
+        "time": "O(n*k)",
+        "space": "O(n*k)",
+        "tier": "optimal",
+        "keywords": [
+          "count the letters",
+          "count the characters",
+          "count each letter",
+          "letter counts",
+          "letter count",
+          "character counts",
+          "character count",
+          "count of each letter",
+          "counts of each letter",
+          "frequency of each letter",
+          "letter frequency",
+          "letter frequencies",
+          "frequency",
+          "26",
+          "twenty six",
+          "array of 26",
+          "array of twenty six",
+          "array of counts",
+          "tuple of counts",
+          "count array",
+          "counts as the key",
+          "count as the key",
+          "histogram",
+          "instead of sorting",
+          "without sorting",
+          "hash map",
+          "dictionary",
+          "how many of each letter",
+          "number of each letter",
+          "how many times each letter",
+          "count per letter",
+          "counts per letter"
+        ]
+      },
+      {
+        "id": "prime-product",
+        "name": "product of primes as the key",
+        "summary": "Give each letter its own prime number and multiply them for every word; two words get the same product exactly when they are anagrams, so the product is the hash-map key.",
+        "time": "O(n*k)",
+        "space": "O(n*k)",
+        "tier": "optimal",
+        "keywords": [
+          "prime",
+          "primes",
+          "prime number",
+          "prime numbers",
+          "product of primes",
+          "multiply the primes",
+          "unique factorization",
+          "prime for each letter",
+          "prime to each letter",
+          "prime number to each letter"
+        ]
+      }
+    ],
+    "referenceSolution": "def group_anagrams(words: list[str]) -> list[list[str]]:\n    groups = {}\n    for word in words:\n        counts = [0] * 26\n        for ch in word:\n            counts[ord(ch) - ord(\"a\")] += 1\n        groups.setdefault(tuple(counts), []).append(word)\n    return list(groups.values())\n",
+    "slowSolution": "def group_anagrams(words: list[str]) -> list[list[str]]:\n    groups = []\n    for word in words:\n        letters = sorted(word)\n        for group in groups:\n            if sorted(group[0]) == letters:\n                group.append(word)\n                break\n        else:\n            groups.append([word])\n    return groups\n",
+    "hints": {
+      "leading": "If I hand you two words that are anagrams, what could you work out from each word separately that would come out identical for both?",
+      "narrower": "To find a word's group, would you rather compare it with the words you've already placed, or look the group up directly from something computed from the word alone?",
+      "technique": "Have you thought about a hash map whose key is the word with its letters sorted?",
+      "keyStep": "For each word, sort its letters to get a key, and append the word to the list stored under that key in a hash map. Anagrams produce the same key, so the lists in the map are the groups."
+    },
+    "tests": [
+      {
+        "kind": "example",
+        "args": [
+          [
+            "listen",
+            "window",
+            "silent",
+            "cat",
+            "act",
+            "enlist"
+          ]
+        ],
+        "expected": [
+          [
+            "listen",
+            "silent",
+            "enlist"
+          ],
+          [
+            "window"
+          ],
+          [
+            "cat",
+            "act"
+          ]
+        ]
+      },
+      {
+        "kind": "example",
+        "args": [
+          [
+            "dusty",
+            "study",
+            "night",
+            "thing",
+            "stud"
+          ]
+        ],
+        "expected": [
+          [
+            "dusty",
+            "study"
+          ],
+          [
+            "night",
+            "thing"
+          ],
+          [
+            "stud"
+          ]
+        ]
+      },
+      {
+        "kind": "edge",
+        "args": [
+          []
+        ],
+        "expected": [],
+        "edgeId": "empty-list",
+        "label": "[] (empty)"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            ""
+          ]
+        ],
+        "expected": [
+          [
+            ""
+          ]
+        ],
+        "edgeId": "empty-string"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            "",
+            "b",
+            ""
+          ]
+        ],
+        "expected": [
+          [
+            "",
+            ""
+          ],
+          [
+            "b"
+          ]
+        ],
+        "edgeId": "empty-string"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            "aab",
+            "abb",
+            "aba",
+            "bab"
+          ]
+        ],
+        "expected": [
+          [
+            "aab",
+            "aba"
+          ],
+          [
+            "abb",
+            "bab"
+          ]
+        ],
+        "edgeId": "letter-counts"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            "tea",
+            "eat",
+            "tea"
+          ]
+        ],
+        "expected": [
+          [
+            "tea",
+            "eat",
+            "tea"
+          ]
+        ],
+        "edgeId": "duplicates"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            "abc",
+            "def",
+            "ghi"
+          ]
+        ],
+        "expected": [
+          [
+            "abc"
+          ],
+          [
+            "def"
+          ],
+          [
+            "ghi"
+          ]
+        ],
+        "edgeId": "no-anagrams"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            "abc",
+            "bca",
+            "cab",
+            "cba"
+          ]
+        ],
+        "expected": [
+          [
+            "abc",
+            "bca",
+            "cab",
+            "cba"
+          ]
+        ],
+        "edgeId": "all-anagrams"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            "a",
+            "b",
+            "a",
+            "c",
+            "b"
+          ]
+        ],
+        "expected": [
+          [
+            "a",
+            "a"
+          ],
+          [
+            "b",
+            "b"
+          ],
+          [
+            "c"
+          ]
+        ],
+        "edgeId": "single-letter"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            "ad",
+            "bc",
+            "da"
+          ]
+        ],
+        "expected": [
+          [
+            "ad",
+            "da"
+          ],
+          [
+            "bc"
+          ]
+        ],
+        "edgeId": "letter-counts"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            "abbbbbbbbbbb",
+            "aaaaaaaaaaab"
+          ]
+        ],
+        "expected": [
+          [
+            "abbbbbbbbbbb"
+          ],
+          [
+            "aaaaaaaaaaab"
+          ]
+        ],
+        "edgeId": "letter-counts"
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            "race",
+            "care",
+            "acre",
+            "scar",
+            "arcs",
+            "cars",
+            "car"
+          ]
+        ],
+        "expected": [
+          [
+            "race",
+            "care",
+            "acre"
+          ],
+          [
+            "scar",
+            "arcs",
+            "cars"
+          ],
+          [
+            "car"
+          ]
+        ]
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            "no",
+            "on",
+            "noon",
+            "nono",
+            "onn"
+          ]
+        ],
+        "expected": [
+          [
+            "no",
+            "on"
+          ],
+          [
+            "noon",
+            "nono"
+          ],
+          [
+            "onn"
+          ]
+        ]
+      },
+      {
+        "kind": "large",
+        "argsPy": "[[\"\".join(rng.sample(base, len(base))) for bases in [[\"\".join(rng.choice(\"abcdefgh\") for _ in range(rng.randint(8, 12))) for _ in range(3000)]] for _ in range(3) for base in bases]]",
+        "label": "9,000 words in about 3,000 small groups"
+      }
+    ],
+    "followUps": [
+      {
+        "kind": "optimize",
+        "ask": "How do you build the key for each word, and what does that cost for a word of length k? Is there a cheaper key?",
+        "goodAnswer": "Sorting a word costs k log k. Counting its letters into 26 counters and using the tuple of counts as the key costs O(k), which makes the whole thing O(n times k). If the solution already counts, explaining why that beats sorting is a complete answer."
+      },
+      {
+        "kind": "constraint",
+        "ask": "What if the words could contain any Unicode characters, not just lowercase letters?",
+        "goodAnswer": "A fixed array of 26 counters no longer works. Use the sorted string as the key, or count into a dictionary and turn it into a sorted tuple of character and count pairs. Asking whether upper and lower case, or accented forms, should count as the same letter is a plus."
+      },
+      {
+        "kind": "scale",
+        "ask": "What if there were billions of words, far too many for one machine?",
+        "goodAnswer": "Compute each word's key and partition the words by a hash of that key, so all anagrams land on the same machine; every machine then groups its own share. That is a map step that emits key and word, a shuffle by key, and a reduce step that collects each group. An external sort by key also works."
+      },
+      {
+        "kind": "variant",
+        "ask": "Suppose the word list is fixed, and I send you many queries, each asking for the anagrams of one word. How would you prepare for that?",
+        "goodAnswer": "Build the map from key to group once, up front. Each query then computes the key of its word and does a single lookup, so a query costs O(k) or O(k log k) regardless of how many words are stored."
+      },
+      {
+        "kind": "testing",
+        "ask": "Which test cases would you write for this function?",
+        "goodAnswer": "An empty list, a single word, empty strings, the same word twice, words with the same letters but different counts like aab and abb, words of different lengths, no anagrams at all, everything in one group, and a large input with many small groups."
+      }
+    ],
+    "largeInputSpoken": "9,000 words"
+  }
+}

@@ -1,0 +1,787 @@
+{
+  "id": "number-of-islands",
+  "title": "Number of Islands",
+  "difficulty": "medium",
+  "topics": [
+    "graphs",
+    "grid",
+    "depth-first search",
+    "breadth-first search"
+  ],
+  "source": "bank",
+  "statement": "You are given a grid of 0s and 1s as a list of rows, `grid`, where 1 is land and 0 is water. An island is a group of land cells connected horizontally or vertically. Return the number of islands.",
+  "spoken": "you get a grid of zeros and ones, where one is land and zero is water. An island is a group of land cells connected horizontally or vertically. Count the islands.",
+  "examples": [
+    {
+      "args": [
+        [
+          [
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            1,
+            0,
+            0,
+            1,
+            1
+          ],
+          [
+            0,
+            0,
+            0,
+            1,
+            0
+          ],
+          [
+            0,
+            1,
+            0,
+            0,
+            0
+          ]
+        ]
+      ],
+      "expected": 3,
+      "input": "[[1,1,0,0,0],[1,0,0,1,1],[0,0,0,1,0],[0,1,0,0,0]]",
+      "output": "3",
+      "explain": "Three cells in the top-left corner, three on the right, and one alone in the bottom row."
+    },
+    {
+      "args": [
+        [
+          [
+            1,
+            1,
+            0
+          ],
+          [
+            0,
+            1,
+            0
+          ],
+          [
+            0,
+            0,
+            1
+          ]
+        ]
+      ],
+      "expected": 2,
+      "input": "[[1,1,0],[0,1,0],[0,0,1]]",
+      "output": "2"
+    }
+  ],
+  "entry": "def num_islands(grid: list[list[int]]) -> int",
+  "functionName": "num_islands",
+  "starterCode": "def num_islands(grid: list[list[int]]) -> int:\n    pass\n",
+  "compare": "exact",
+  "speechPhrases": [
+    "depth-first search",
+    "breadth-first search",
+    "flood fill",
+    "connected component",
+    "visited set",
+    "union find",
+    "queue",
+    "recursion",
+    "four directions",
+    "out of bounds",
+    "rows and columns",
+    "O of rows times columns"
+  ],
+  "hidden": {
+    "constraints": [
+      {
+        "id": "diagonal",
+        "fact": "Only cells that share a side are connected. Cells that touch only at a corner are not.",
+        "keywords": [
+          "diagonal",
+          "diagonally",
+          "corner",
+          "eight directions",
+          "four directions",
+          "adjacent"
+        ]
+      },
+      {
+        "id": "border",
+        "fact": "Everything outside the grid counts as water, and the grid does not wrap around.",
+        "keywords": [
+          "outside",
+          "border",
+          "boundary",
+          "edge of the grid",
+          "wrap",
+          "surrounded"
+        ]
+      },
+      {
+        "id": "empty",
+        "fact": "The grid can be empty, with no rows at all. Return 0 for it.",
+        "keywords": [
+          "empty",
+          "no rows",
+          "zero rows",
+          "nothing in the grid"
+        ]
+      },
+      {
+        "id": "shape",
+        "fact": "Every row has the same length, but the grid does not have to be square.",
+        "keywords": [
+          "square",
+          "rectangular",
+          "rectangle",
+          "same length",
+          "jagged",
+          "same number of columns"
+        ]
+      },
+      {
+        "id": "size",
+        "fact": "The grid is at most 250 rows by 250 columns.",
+        "keywords": [
+          "how large",
+          "how big",
+          "size",
+          "dimensions",
+          "how many rows",
+          "how many columns",
+          "maximum",
+          "limit"
+        ]
+      },
+      {
+        "id": "values",
+        "fact": "Every cell is the integer 0 or 1. There are no other values, and they are numbers, not strings.",
+        "keywords": [
+          "other values",
+          "only zeros and ones",
+          "integers",
+          "strings",
+          "characters",
+          "booleans"
+        ]
+      },
+      {
+        "id": "modify",
+        "fact": "You may modify the grid if that helps.",
+        "keywords": [
+          "modify",
+          "mutate",
+          "change the grid",
+          "change the input",
+          "in place",
+          "overwrite",
+          "destroy"
+        ]
+      }
+    ],
+    "edgeCases": [
+      {
+        "id": "empty",
+        "label": "empty grid",
+        "keywords": [
+          "empty grid",
+          "empty",
+          "no rows",
+          "zero rows"
+        ]
+      },
+      {
+        "id": "no-land",
+        "label": "no land at all",
+        "keywords": [
+          "all water",
+          "no land",
+          "all zeros",
+          "only water",
+          "no islands"
+        ]
+      },
+      {
+        "id": "all-land",
+        "label": "the whole grid is one island",
+        "keywords": [
+          "all land",
+          "all ones",
+          "whole grid",
+          "one big island",
+          "everything is land"
+        ]
+      },
+      {
+        "id": "diagonal",
+        "label": "cells that touch only at a corner are separate islands",
+        "keywords": [
+          "diagonal",
+          "diagonally",
+          "corner",
+          "touch at a corner",
+          "checkerboard"
+        ]
+      },
+      {
+        "id": "not-square",
+        "label": "a single row, a single column, or any grid that is not square",
+        "keywords": [
+          "single row",
+          "one row",
+          "single column",
+          "one column",
+          "not square",
+          "non-square",
+          "rectangular",
+          "more rows than columns",
+          "more columns than rows"
+        ]
+      },
+      {
+        "id": "winding",
+        "label": "an island that bends back on itself or surrounds water: the search must also go up and left",
+        "keywords": [
+          "u shape",
+          "u-shaped",
+          "ring",
+          "lake",
+          "surrounds water",
+          "hole in the middle",
+          "spiral",
+          "snake",
+          "go back up",
+          "all four directions"
+        ]
+      },
+      {
+        "id": "deep-recursion",
+        "label": "one very large island: a recursive search can run out of stack",
+        "keywords": [
+          "recursion depth",
+          "recursion limit",
+          "stack overflow",
+          "too deep",
+          "very large island",
+          "maximum recursion"
+        ]
+      }
+    ],
+    "approaches": [
+      {
+        "id": "search-every-cell",
+        "name": "a fresh search from every land cell",
+        "summary": "From every land cell, run a new search that collects its whole island, then count how many different islands were found.",
+        "time": "O(n^2*m^2)",
+        "space": "O(n*m)",
+        "tier": "brute",
+        "keywords": [
+          "brute force",
+          "from every land cell",
+          "from each land cell",
+          "search from every cell",
+          "new search for each",
+          "collect each island",
+          "compare the islands",
+          "count unique islands",
+          "distinct islands",
+          "remove duplicates"
+        ],
+        "nudge": "Every land cell starts its own search, so a big island gets walked over once for each of its cells. Can you avoid that?"
+      },
+      {
+        "id": "flood-fill-dfs",
+        "name": "depth-first flood fill",
+        "summary": "Scan the grid; at each unvisited land cell add one to the count and run a depth-first search, recursive or with a stack, that marks its whole island as visited.",
+        "time": "O(n*m)",
+        "space": "O(n*m)",
+        "tier": "optimal",
+        "keywords": [
+          "depth-first search",
+          "depth first search",
+          "dfs",
+          "flood fill",
+          "recursion",
+          "recursive",
+          "mark as visited",
+          "mark visited",
+          "sink the island",
+          "set it to zero",
+          "stack"
+        ]
+      },
+      {
+        "id": "flood-fill-bfs",
+        "name": "breadth-first flood fill",
+        "summary": "Scan the grid; at each unvisited land cell add one to the count and run a breadth-first search with a queue that marks its whole island as visited.",
+        "time": "O(n*m)",
+        "space": "O(n*m)",
+        "tier": "optimal",
+        "keywords": [
+          "breadth-first search",
+          "breadth first search",
+          "bfs",
+          "queue",
+          "deque",
+          "flood fill",
+          "level by level",
+          "mark as visited",
+          "mark visited",
+          "neighbors into the queue"
+        ]
+      },
+      {
+        "id": "union-find",
+        "name": "union-find",
+        "summary": "Treat every land cell as its own set and union each land cell with its right and lower land neighbours; the number of sets left is the number of islands.",
+        "time": "O(n*m)",
+        "space": "O(n*m)",
+        "tier": "optimal",
+        "keywords": [
+          "union find",
+          "union-find",
+          "disjoint set",
+          "disjoint sets",
+          "merge the sets",
+          "union the neighbors",
+          "parent array",
+          "find the root",
+          "connected components"
+        ]
+      }
+    ],
+    "referenceSolution": "def num_islands(grid: list[list[int]]) -> int:\n    if not grid or not grid[0]:\n        return 0\n    rows, cols = len(grid), len(grid[0])\n    seen = [[False] * cols for _ in range(rows)]\n    count = 0\n    for r in range(rows):\n        for c in range(cols):\n            if grid[r][c] != 1 or seen[r][c]:\n                continue\n            # A new island: flood it with an explicit stack so a big island cannot overflow the call stack.\n            count += 1\n            seen[r][c] = True\n            stack = [(r, c)]\n            while stack:\n                cr, cc = stack.pop()\n                for nr, nc in ((cr + 1, cc), (cr - 1, cc), (cr, cc + 1), (cr, cc - 1)):\n                    if 0 <= nr < rows and 0 <= nc < cols and grid[nr][nc] == 1 and not seen[nr][nc]:\n                        seen[nr][nc] = True\n                        stack.append((nr, nc))\n    return count\n",
+    "slowSolution": "def num_islands(grid: list[list[int]]) -> int:\n    rows = len(grid)\n    cols = len(grid[0]) if grid else 0\n    islands = set()\n    for r in range(rows):\n        for c in range(cols):\n            if grid[r][c] != 1:\n                continue\n            # A fresh search for every land cell: nothing is remembered between starts.\n            seen = {(r, c)}\n            stack = [(r, c)]\n            while stack:\n                cr, cc = stack.pop()\n                for nr, nc in ((cr + 1, cc), (cr - 1, cc), (cr, cc + 1), (cr, cc - 1)):\n                    if 0 <= nr < rows and 0 <= nc < cols and grid[nr][nc] == 1 and (nr, nc) not in seen:\n                        seen.add((nr, nc))\n                        stack.append((nr, nc))\n            # The smallest cell of the island identifies it.\n            islands.add(min(seen))\n    return len(islands)\n",
+    "hints": {
+      "leading": "Say your scan has just reached a land cell. How would you find all the other cells of the island it belongs to?",
+      "narrower": "When your scan later reaches another cell of an island you have already counted, how will it know? Would you search again, or could you have left something behind the first time?",
+      "technique": "Have you thought about a flood fill: a depth-first or breadth-first search that starts at a land cell and spreads to its neighbours?",
+      "keyStep": "Scan every cell. When you reach a land cell you have not visited, add one to the count, then search outward from it in the four directions and mark every land cell you reach as visited, so the scan skips them later."
+    },
+    "tests": [
+      {
+        "kind": "example",
+        "args": [
+          [
+            [
+              1,
+              1,
+              0,
+              0,
+              0
+            ],
+            [
+              1,
+              0,
+              0,
+              1,
+              1
+            ],
+            [
+              0,
+              0,
+              0,
+              1,
+              0
+            ],
+            [
+              0,
+              1,
+              0,
+              0,
+              0
+            ]
+          ]
+        ],
+        "expected": 3,
+        "label": "[[1,1,0,0,0],[1,0,0,1,1],[0,0,0,1,0],[0,1,0,0,0]]"
+      },
+      {
+        "kind": "example",
+        "args": [
+          [
+            [
+              1,
+              1,
+              0
+            ],
+            [
+              0,
+              1,
+              0
+            ],
+            [
+              0,
+              0,
+              1
+            ]
+          ]
+        ],
+        "expected": 2,
+        "edgeId": "diagonal",
+        "label": "[[1,1,0],[0,1,0],[0,0,1]]"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          []
+        ],
+        "expected": 0,
+        "edgeId": "empty",
+        "label": "[] (empty grid)"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        ],
+        "expected": 0,
+        "edgeId": "no-land",
+        "label": "[[0,0,0],[0,0,0]]"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            [
+              1
+            ]
+          ]
+        ],
+        "expected": 1,
+        "label": "[[1]]"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            [
+              1,
+              1,
+              1,
+              1
+            ],
+            [
+              1,
+              1,
+              1,
+              1
+            ],
+            [
+              1,
+              1,
+              1,
+              1
+            ]
+          ]
+        ],
+        "expected": 1,
+        "edgeId": "all-land",
+        "label": "[[1,1,1,1],[1,1,1,1],[1,1,1,1]]"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            [
+              1,
+              0,
+              1
+            ],
+            [
+              0,
+              1,
+              0
+            ],
+            [
+              1,
+              0,
+              1
+            ]
+          ]
+        ],
+        "expected": 5,
+        "edgeId": "diagonal",
+        "label": "[[1,0,1],[0,1,0],[1,0,1]]"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            [
+              1,
+              0,
+              1,
+              1,
+              0,
+              1
+            ]
+          ]
+        ],
+        "expected": 3,
+        "edgeId": "not-square",
+        "label": "[[1,0,1,1,0,1]]"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            [
+              1,
+              0
+            ],
+            [
+              1,
+              0
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              1
+            ],
+            [
+              1,
+              1
+            ]
+          ]
+        ],
+        "expected": 2,
+        "edgeId": "not-square",
+        "label": "[[1,0],[1,0],[0,0],[0,1],[1,1]]"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            [
+              1,
+              1,
+              1
+            ],
+            [
+              1,
+              0,
+              1
+            ],
+            [
+              1,
+              1,
+              1
+            ]
+          ]
+        ],
+        "expected": 1,
+        "edgeId": "winding",
+        "label": "[[1,1,1],[1,0,1],[1,1,1]]"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            [
+              1,
+              0,
+              1
+            ],
+            [
+              1,
+              0,
+              1
+            ],
+            [
+              1,
+              1,
+              1
+            ]
+          ]
+        ],
+        "expected": 1,
+        "edgeId": "winding",
+        "label": "[[1,0,1],[1,0,1],[1,1,1]]"
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            [
+              1,
+              1,
+              1,
+              1
+            ],
+            [
+              0,
+              0,
+              0,
+              1
+            ],
+            [
+              1,
+              1,
+              1,
+              1
+            ],
+            [
+              1,
+              0,
+              0,
+              0
+            ],
+            [
+              1,
+              1,
+              1,
+              1
+            ]
+          ]
+        ],
+        "expected": 1,
+        "edgeId": "winding",
+        "label": "an S-shaped island in a 5 by 4 grid"
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            [
+              1,
+              0,
+              0,
+              1,
+              1,
+              0
+            ],
+            [
+              1,
+              0,
+              1,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              1,
+              0,
+              1,
+              1
+            ],
+            [
+              0,
+              1,
+              0,
+              0,
+              0,
+              1
+            ],
+            [
+              1,
+              1,
+              0,
+              1,
+              0,
+              1
+            ]
+          ]
+        ],
+        "expected": 6,
+        "label": "a 5 by 6 grid with six islands"
+      },
+      {
+        "kind": "random",
+        "args": [
+          [
+            [
+              0,
+              1,
+              0,
+              0,
+              1,
+              0,
+              1
+            ],
+            [
+              1,
+              1,
+              1,
+              0,
+              1,
+              0,
+              1
+            ],
+            [
+              0,
+              1,
+              0,
+              0,
+              1,
+              1,
+              1
+            ],
+            [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          ]
+        ],
+        "expected": 2,
+        "label": "a 4 by 7 grid with a plus shape and a U shape"
+      },
+      {
+        "kind": "large",
+        "argsPy": "[[[1 if (r % 8 != 7 and c % 8 != 7) or rng.random() < 0.02 else 0 for c in range(250)] for r in range(250)]]",
+        "label": "250 by 250 grid of land blocks joined by a few random bridges"
+      }
+    ],
+    "followUps": [
+      {
+        "kind": "variant",
+        "ask": "Suppose I wanted the size of the largest island instead of the number of islands. What would you change?",
+        "goodAnswer": "Count the cells while filling each island and keep the maximum. Every cell is still visited once, so the time stays O(rows times columns)."
+      },
+      {
+        "kind": "constraint",
+        "ask": "What if cells that touch diagonally also counted as connected?",
+        "goodAnswer": "Search eight neighbours instead of four. Nothing else changes and the complexity is the same."
+      },
+      {
+        "kind": "scale",
+        "ask": "What happens to your solution if one island covers most of a very large grid?",
+        "goodAnswer": "A recursive depth-first search can go as deep as the island has cells and hit the recursion limit, so use an explicit stack or a breadth-first queue. Memory is one visited flag per cell, or nothing extra if the grid itself is overwritten."
+      },
+      {
+        "kind": "scale",
+        "ask": "Now the grid starts as all water, and land cells are added one at a time. After each addition I want the current number of islands. How would you do that?",
+        "goodAnswer": "Union-find. A new land cell adds one island, and each union with a neighbouring land cell that was in a different set removes one. Each addition costs almost constant time, instead of a full rescan of the grid."
+      },
+      {
+        "kind": "testing",
+        "ask": "Which test cases would you write for this function?",
+        "goodAnswer": "An empty grid, all water, all land, a single cell, cells that touch only at a corner, a single row and a single column, a grid that is not square, an island that surrounds water or bends back on itself, and a large grid for performance."
+      }
+    ],
+    "largeInputSpoken": "a grid of 250 by 250 cells"
+  }
+}

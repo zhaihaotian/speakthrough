@@ -1,0 +1,86 @@
+import { useCallback, useEffect, useState } from 'react';
+import type { Backend, BackendUser } from '@/contracts';
+import { BusyButton } from '@/ui/components/BusyButton';
+import { useAsyncAction } from '@/ui/components/hooks';
+import { Notice } from '@/ui/components/Notice';
+
+type AuthBackend = Pick<Backend, 'user' | 'onUser' | 'signInWithGoogle' | 'signOut'>;
+
+function useBackendUser(backend: AuthBackend): [BackendUser | null, () => void] {
+  // State + subscription rather than useSyncExternalStore: user() is not promised to return the
+  // same object between calls, and an unstable snapshot would make React re-render forever.
+  const [user, setUser] = useState<BackendUser | null>(() => backend.user());
+  useEffect(() => {
+    setUser(backend.user());
+    return backend.onUser((next) => setUser(next));
+  }, [backend]);
+  const reread = useCallback(() => setUser(backend.user()), [backend]);
+  return [user, reread];
+}
+
+/**
+ * Why Google sign-in did not happen, in the user's words; null when they simply closed the window.
+ * Matched on the message text so this file needs no Firebase import.
+ */
+export function signInProblem(reason: string): string | null {
+  if (/popup-closed|cancelled-popup|user-cancel/i.test(reason)) return null;
+  if (/popup-blocked/i.test(reason)) {
+    return 'The browser blocked the sign-in window. Allow pop-ups for this page, then try again.';
+  }
+  if (/network/i.test(reason)) {
+    return 'Sign-in needs a connection, and the network did not answer. You can keep practicing as a guest and try again later.';
+  }
+  return `Sign-in did not finish (${reason}). You can keep practicing as a guest and try again later.`;
+}
+
+const SYNC_NOTE = 'Syncs your scores and session details such as the problem title and date. Transcripts and code are not synced.';
+
+function Account({ backend }: { backend: AuthBackend }) {
+  const [user, rereadUser] = useBackendUser(backend);
+  // Re-read after each call: the change event is the backend's job, but the label must not depend on it.
+  const signIn = useAsyncAction(async () => { await backend.signInWithGoogle(); rereadUser(); });
+  const signOut = useAsyncAction(async () => { await backend.signOut(); rereadUser(); });
+  const signedIn = user !== null && !user.anonymous;
+  const signInError = signIn.error === null ? null : signInProblem(signIn.error);
+
+  return (
+    <div className="setup-account">
+      <span className="muted setup-account-state">
+        {signedIn ? `Signed in as ${user.name ?? 'your Google account'}` : 'Practicing as a guest'}
+      </span>
+      {signedIn ? (
+        <BusyButton className="small ghost" busy={signOut.busy} busyLabel="Signing out…" onClick={() => { void signOut.run(); }}>
+          Sign out
+        </BusyButton>
+      ) : (
+        <BusyButton
+          className="small"
+          busy={signIn.busy}
+          busyLabel="Waiting for Google…"
+          title={SYNC_NOTE}
+          onClick={() => { void signIn.run(); }}
+        >
+          Sign in with Google to sync your history
+        </BusyButton>
+      )}
+      {signInError && !signedIn && <Notice tone="error">{signInError}</Notice>}
+      {signOut.error && signedIn && (
+        <Notice tone="error">Sign-out did not finish ({signOut.error}). Try again.</Notice>
+      )}
+    </div>
+  );
+}
+
+export function SetupHeader({ backend, onHistory }: { backend: AuthBackend; onHistory(): void }) {
+  return (
+    <header className="appbar setup-header">
+      <h1 className="logo">Speak<span>through</span></h1>
+      <p className="setup-tagline muted">
+        Practice coding interviews out loud, in English, with an AI interviewer that lives on your laptop.
+      </p>
+      <span className="spacer" />
+      <button type="button" className="btn small ghost" onClick={onHistory}>History</button>
+      <Account backend={backend} />
+    </header>
+  );
+}

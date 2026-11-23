@@ -1,0 +1,441 @@
+{
+  "id": "climbing-stairs",
+  "title": "Climbing Stairs",
+  "difficulty": "easy",
+  "topics": [
+    "dynamic programming",
+    "recursion",
+    "math"
+  ],
+  "source": "bank",
+  "statement": "You are climbing a staircase with `n` steps. With each move you go up either 1 step or 2 steps. Return the number of different ways to reach the top.",
+  "spoken": "you're climbing a staircase with n steps, and each move takes you up one step or two steps. How many different ways are there to reach the top?",
+  "examples": [
+    {
+      "args": [
+        4
+      ],
+      "expected": 5,
+      "input": "n = 4",
+      "output": "5",
+      "explain": "1+1+1+1, 1+1+2, 1+2+1, 2+1+1 and 2+2."
+    },
+    {
+      "args": [
+        5
+      ],
+      "expected": 8,
+      "input": "n = 5",
+      "output": "8"
+    }
+  ],
+  "entry": "def climb_stairs(n: int) -> int",
+  "functionName": "climb_stairs",
+  "starterCode": "def climb_stairs(n: int) -> int:\n    pass\n",
+  "compare": "exact",
+  "speechPhrases": [
+    "dynamic programming",
+    "recurrence",
+    "base case",
+    "Fibonacci",
+    "memoization",
+    "bottom up",
+    "top down",
+    "overlapping subproblems",
+    "recursion",
+    "constant space",
+    "exponential",
+    "O of n"
+  ],
+  "hidden": {
+    "constraints": [
+      {
+        "id": "order",
+        "fact": "Order matters: one step and then two steps is a different way from two steps and then one step.",
+        "keywords": [
+          "order",
+          "sequence",
+          "different order",
+          "same way",
+          "combination",
+          "permutation",
+          "one then two",
+          "two then one"
+        ]
+      },
+      {
+        "id": "minimum",
+        "fact": "n is at least 1. You do not need to handle zero or negative values.",
+        "keywords": [
+          "zero",
+          "negative",
+          "at least one",
+          "minimum",
+          "smallest",
+          "no steps",
+          "non-positive"
+        ]
+      },
+      {
+        "id": "maximum",
+        "fact": "n can be as large as 20,000.",
+        "keywords": [
+          "how large",
+          "how big",
+          "maximum",
+          "upper bound",
+          "limit",
+          "largest",
+          "range of n"
+        ]
+      },
+      {
+        "id": "big-result",
+        "fact": "The answer can be far larger than 64 bits. Return the exact integer; Python integers do not overflow.",
+        "keywords": [
+          "overflow",
+          "big number",
+          "very large",
+          "modulo",
+          "mod",
+          "fit in an integer",
+          "64 bit",
+          "32 bit",
+          "big integer"
+        ]
+      },
+      {
+        "id": "moves",
+        "fact": "Only single steps and double steps are allowed, and you must land exactly on the top step.",
+        "keywords": [
+          "three steps",
+          "other step sizes",
+          "overshoot",
+          "exactly",
+          "past the top",
+          "jump",
+          "go down",
+          "backwards"
+        ]
+      },
+      {
+        "id": "output",
+        "fact": "Return only the count, not the list of ways.",
+        "keywords": [
+          "list the ways",
+          "print the ways",
+          "return the paths",
+          "the sequences themselves",
+          "just the number",
+          "only the count",
+          "what should i return"
+        ]
+      }
+    ],
+    "edgeCases": [
+      {
+        "id": "one-step",
+        "label": "n = 1: a single step, the smallest input",
+        "keywords": [
+          "n equals one",
+          "n is one",
+          "n = 1",
+          "one step",
+          "single step",
+          "only one step",
+          "smallest input",
+          "smallest case"
+        ]
+      },
+      {
+        "id": "two-steps",
+        "label": "n = 2: the second base case",
+        "keywords": [
+          "n equals two",
+          "n is two",
+          "n = 2",
+          "two steps",
+          "second base case",
+          "both base cases"
+        ]
+      },
+      {
+        "id": "zero-or-negative",
+        "label": "n = 0 or a negative n (worth asking about)",
+        "keywords": [
+          "n is zero",
+          "n equals zero",
+          "n = 0",
+          "zero steps",
+          "no steps",
+          "negative"
+        ]
+      },
+      {
+        "id": "big-answer",
+        "label": "the count grows exponentially: it needs exact big integers, not floating point",
+        "keywords": [
+          "overflow",
+          "big integer",
+          "huge number",
+          "grows exponentially",
+          "grows very fast",
+          "floating point",
+          "precision",
+          "64 bit"
+        ]
+      },
+      {
+        "id": "deep-recursion",
+        "label": "a large n: plain recursion never finishes, and any recursion gets too deep",
+        "keywords": [
+          "recursion depth",
+          "recursion limit",
+          "stack overflow",
+          "too deep",
+          "maximum recursion",
+          "large n",
+          "very large n"
+        ]
+      }
+    ],
+    "approaches": [
+      {
+        "id": "plain-recursion",
+        "name": "plain recursion",
+        "summary": "The ways to reach step n are the ways to reach step n minus 1 plus the ways to reach step n minus 2, computed by direct recursion with nothing cached.",
+        "time": "O(2^n)",
+        "space": "O(n)",
+        "tier": "brute",
+        "keywords": [
+          "brute force",
+          "plain recursion",
+          "simple recursion",
+          "naive recursion",
+          "just recurse",
+          "two recursive calls",
+          "calls itself twice",
+          "try both moves",
+          "every possible sequence",
+          "enumerate all the ways",
+          "decision tree",
+          "without caching"
+        ],
+        "nudge": "Your recursion works out the number of ways for the same step again and again. Can you avoid repeating that work?"
+      },
+      {
+        "id": "memo",
+        "name": "recursion with memoization",
+        "summary": "The same recursion, but each step's answer is stored the first time it is computed, so every step is solved only once.",
+        "time": "O(n)",
+        "space": "O(n)",
+        "tier": "better",
+        "keywords": [
+          "memoization",
+          "memoize",
+          "memo",
+          "cache",
+          "lru cache",
+          "top down",
+          "top-down",
+          "store the results",
+          "remember the results",
+          "dictionary of results"
+        ],
+        "nudge": "Your recursion goes one level deeper for every step, and you store an answer for each of them. How many of those answers do you need at any one moment?"
+      },
+      {
+        "id": "dp-table",
+        "name": "bottom-up table",
+        "summary": "Fill an array from the bottom: entry i is entry i minus 1 plus entry i minus 2, and the answer is the last entry.",
+        "time": "O(n)",
+        "space": "O(n)",
+        "tier": "better",
+        "keywords": [
+          "dp array",
+          "dp table",
+          "bottom up",
+          "bottom-up",
+          "tabulation",
+          "fill an array",
+          "fill a table",
+          "array of size n",
+          "list of size n"
+        ],
+        "nudge": "You keep a whole table of answers. When you fill in one entry, which earlier entries do you actually read?"
+      },
+      {
+        "id": "two-variables",
+        "name": "two rolling variables",
+        "summary": "Work upward from the bottom keeping only the counts for the last two steps, and add them to get the next one, exactly like Fibonacci numbers.",
+        "time": "O(n)",
+        "space": "O(1)",
+        "tier": "optimal",
+        "keywords": [
+          "two variables",
+          "last two values",
+          "last two steps",
+          "previous two",
+          "constant space",
+          "o of one space",
+          "only keep two",
+          "prev and curr",
+          "rolling variables",
+          "iterative fibonacci"
+        ]
+      },
+      {
+        "id": "fast-doubling",
+        "name": "matrix power or fast doubling",
+        "summary": "The counts are Fibonacci numbers, so use the doubling identities, or raise the 2-by-2 Fibonacci matrix to the n-th power by repeated squaring.",
+        "time": "O(log n)",
+        "space": "O(1)",
+        "tier": "optimal",
+        "keywords": [
+          "matrix exponentiation",
+          "matrix power",
+          "fast doubling",
+          "repeated squaring",
+          "exponentiation by squaring",
+          "two by two matrix",
+          "logarithmic",
+          "log n"
+        ]
+      }
+    ],
+    "referenceSolution": "def climb_stairs(n: int) -> int:\n    # prev and cur are the numbers of ways to reach the two most recent steps.\n    prev, cur = 1, 1\n    for _ in range(n - 1):\n        prev, cur = cur, prev + cur\n    return cur\n",
+    "slowSolution": "def climb_stairs(n: int) -> int:\n    # Walks every sequence of moves one by one. An explicit stack instead of recursion, so a\n    # large n is only slow and does not hit the recursion limit.\n    ways = 0\n    stack = [0]\n    while stack:\n        step = stack.pop()\n        if step == n:\n            ways += 1\n        elif step < n:\n            stack.append(step + 1)\n            stack.append(step + 2)\n    return ways\n",
+    "hints": {
+      "leading": "Try it by hand for small staircases: one step, two, three, four. Do you see how each answer relates to the ones before it?",
+      "narrower": "Think about the very last move before you reach the top. It is either a single step or a double step. Where were you standing just before it in each case?",
+      "technique": "Have you thought about dynamic programming, where the answer for a step is built from the answers for the steps below it?",
+      "keyStep": "The number of ways to reach a step is the number of ways to reach the step below it plus the number of ways to reach the step two below it. Start with one way for the first step and two ways for the second, and work upward keeping only the last two values."
+    },
+    "tests": [
+      {
+        "kind": "example",
+        "args": [
+          4
+        ],
+        "expected": 5,
+        "label": "n = 4"
+      },
+      {
+        "kind": "example",
+        "args": [
+          5
+        ],
+        "expected": 8,
+        "label": "n = 5"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          1
+        ],
+        "expected": 1,
+        "label": "n = 1",
+        "edgeId": "one-step"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          2
+        ],
+        "expected": 2,
+        "label": "n = 2",
+        "edgeId": "two-steps"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          3
+        ],
+        "expected": 3,
+        "label": "n = 3"
+      },
+      {
+        "kind": "random",
+        "args": [
+          6
+        ],
+        "expected": 13,
+        "label": "n = 6"
+      },
+      {
+        "kind": "random",
+        "args": [
+          10
+        ],
+        "expected": 89,
+        "label": "n = 10"
+      },
+      {
+        "kind": "random",
+        "args": [
+          13
+        ],
+        "expected": 377,
+        "label": "n = 13"
+      },
+      {
+        "kind": "random",
+        "args": [
+          18
+        ],
+        "expected": 4181,
+        "label": "n = 18"
+      },
+      {
+        "kind": "random",
+        "args": [
+          22
+        ],
+        "expected": 28657,
+        "label": "n = 22"
+      },
+      {
+        "kind": "random",
+        "args": [
+          25
+        ],
+        "expected": 121393,
+        "label": "n = 25"
+      },
+      {
+        "kind": "large",
+        "argsPy": "[20000]",
+        "label": "n = 20,000",
+        "edgeId": "deep-recursion"
+      }
+    ],
+    "followUps": [
+      {
+        "kind": "variant",
+        "ask": "Suppose you could also take three steps at a time. What changes?",
+        "goodAnswer": "Each count becomes the sum of the previous three, so keep three rolling values, starting from 1, 2 and 4. For a general list of allowed step sizes, the count for a step is the sum of the counts at that step minus each size, which is O(n times k)."
+      },
+      {
+        "kind": "constraint",
+        "ask": "What if some steps are broken and you are not allowed to land on them?",
+        "goodAnswer": "Set the count for a broken step to zero and keep the same recurrence everywhere else. It is still one pass, with a set to look up the broken steps."
+      },
+      {
+        "kind": "optimize",
+        "ask": "Can this be done in less than linear time?",
+        "goodAnswer": "Yes. The counts are Fibonacci numbers, so fast doubling, or raising the 2-by-2 matrix to a power by repeated squaring, needs only O(log n) multiplications. The closed formula with the golden ratio is not safe, because floating point loses precision once n is around 70."
+      },
+      {
+        "kind": "scale",
+        "ask": "What would happen to a recursive solution if n were a hundred thousand?",
+        "goodAnswer": "Plain recursion would never finish, and even a memoized recursion goes n levels deep and hits Python's recursion limit, so it has to be a loop. The numbers also grow to tens of thousands of digits, so each addition is no longer constant time."
+      },
+      {
+        "kind": "testing",
+        "ask": "Which test cases would you write for this function?",
+        "goodAnswer": "n = 1 and n = 2 for the base cases, n = 3 as the first value that uses the recurrence, a value checked by hand such as n = 5 giving 8, and a large n to show that the solution is not exponential and returns an exact big integer."
+      }
+    ],
+    "largeInputSpoken": "20,000 steps"
+  }
+}
