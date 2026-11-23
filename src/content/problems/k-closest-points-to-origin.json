@@ -16,64 +16,64 @@
       "args": [
         [
           [
-            1,
-            3
+            4,
+            1
           ],
           [
-            -2,
-            2
+            -1,
+            -2
           ],
           [
-            5,
-            -1
+            3,
+            -3
           ]
         ],
         1
       ],
       "expected": [
         [
-          -2,
-          2
+          -1,
+          -2
         ]
       ],
-      "input": "points = [[1,3],[-2,2],[5,-1]], k = 1",
-      "output": "[[-2,2]]",
-      "explain": "[-2, 2] is about 2.83 away from the origin; the other two are about 3.16 and 5.10 away."
+      "input": "points = [[4,1],[-1,-2],[3,-3]], k = 1",
+      "output": "[[-1,-2]]",
+      "explain": "[-1, -2] is about 2.24 away from the origin; the other two are about 4.12 and 4.24 away."
     },
     {
       "args": [
         [
           [
-            3,
-            3
+            2,
+            5
           ],
           [
-            5,
-            -1
-          ],
-          [
-            -2,
-            4
+            -3,
+            1
           ],
           [
             0,
-            1
+            -4
+          ],
+          [
+            6,
+            0
           ]
         ],
         2
       ],
       "expected": [
         [
-          0,
+          -3,
           1
         ],
         [
-          3,
-          3
+          0,
+          -4
         ]
       ],
-      "input": "points = [[3,3],[5,-1],[-2,4],[0,1]], k = 2",
-      "output": "[[0,1],[3,3]]"
+      "input": "points = [[2,5],[-3,1],[0,-4],[6,0]], k = 2",
+      "output": "[[-3,1],[0,-4]]"
     }
   ],
   "entry": "def k_closest(points: list[list[int]], k: int) -> list[list[int]]",
@@ -111,7 +111,7 @@
       },
       {
         "id": "k-range",
-        "fact": "k is at least 1 and never more than the number of points.",
+        "fact": "k is always valid: 1 or more, and never more than the number of points.",
         "keywords": [
           "k larger than",
           "k greater than",
@@ -125,7 +125,7 @@
       },
       {
         "id": "ties",
-        "fact": "If several points are tied for the last place, any of them is accepted.",
+        "fact": "If several points are at the same distance and tied for the last place, any of them is accepted.",
         "keywords": [
           "tie",
           "ties",
@@ -148,7 +148,7 @@
       },
       {
         "id": "duplicates",
-        "fact": "The same point can appear more than once, and each copy counts as its own point.",
+        "fact": "A point can appear more than once in the list, and each copy counts as its own point.",
         "keywords": [
           "duplicate",
           "duplicates",
@@ -172,7 +172,7 @@
       },
       {
         "id": "size",
-        "fact": "There is at least one point, and at most 100,000.",
+        "fact": "The list is never empty: there is at least one point, and at most 100,000.",
         "keywords": [
           "how many points",
           "how large",
@@ -205,20 +205,27 @@
           "k is n",
           "k equal to the number of points",
           "k is the length",
-          "all the points",
-          "every point"
+          "k equals the length",
+          "return all the points",
+          "return all of them",
+          "return everything",
+          "return the whole list"
         ]
       },
       {
         "id": "negative-coordinates",
         "label": "negative coordinates: the sign must not matter",
         "keywords": [
-          "negative",
           "negative coordinates",
-          "minus",
+          "negative x",
+          "negative y",
+          "coordinates can be negative",
+          "coordinates are negative",
           "absolute value",
           "all four quadrants",
-          "squaring removes the sign"
+          "other quadrants",
+          "squaring removes the sign",
+          "sign does not matter"
         ]
       },
       {
@@ -248,8 +255,9 @@
         "label": "straight-line distance, not the sum of |x| and |y|",
         "keywords": [
           "manhattan",
-          "x plus y",
           "sum of the coordinates",
+          "absolute x plus absolute y",
+          "taxicab",
           "euclidean",
           "straight-line"
         ]
@@ -269,7 +277,7 @@
       },
       {
         "id": "large-coordinates",
-        "label": "large coordinates: compare squared distances, no square root needed",
+        "label": "large coordinates: compare exact squared distances, not a rounded square root",
         "keywords": [
           "square root",
           "sqrt",
@@ -277,7 +285,8 @@
           "without the root",
           "floating point",
           "precision",
-          "large coordinates"
+          "large coordinates",
+          "rounding"
         ]
       }
     ],
@@ -338,7 +347,9 @@
           "push all the points",
           "all the points in a heap",
           "pop k times",
-          "pop the smallest"
+          "pop the smallest",
+          "heap",
+          "priority queue"
         ],
         "nudge": "That heap holds all n points at once. If you only ever need k of them, could the heap be smaller?"
       },
@@ -359,7 +370,9 @@
           "pop the farthest",
           "evict the farthest",
           "negate the distance",
-          "n log k"
+          "n log k",
+          "heap",
+          "priority queue"
         ]
       },
       {
@@ -388,7 +401,7 @@
       "leading": "You only need the k closest points, and in any order. Does that let you do less work than putting every point in order?",
       "narrower": "Suppose you go through the points holding on to the best k you have seen so far. When a new point arrives, which one of those k do you need to compare it with?",
       "technique": "Have you thought about a heap that never holds more than k points?",
-      "keyStep": "Keep a max-heap of at most k points ordered by squared distance, so the farthest of the k is on top. Push each new point while the heap has fewer than k; after that, if the new point is closer than the top, replace the top with it. What is left in the heap at the end is the answer."
+      "keyStep": "Keep a max-heap of at most k points by squared distance, so the farthest of them is on top. Push points until it holds k; after that, when a point is closer than the top, replace the top with it. The heap ends up holding the answer."
     },
     "tests": [
       {
@@ -396,62 +409,62 @@
         "args": [
           [
             [
-              1,
-              3
+              4,
+              1
             ],
             [
-              -2,
-              2
+              -1,
+              -2
             ],
             [
-              5,
-              -1
+              3,
+              -3
             ]
           ],
           1
         ],
         "expected": [
           [
-            -2,
-            2
+            -1,
+            -2
           ]
         ],
-        "label": "points = [[1,3],[-2,2],[5,-1]], k = 1"
+        "label": "points = [[4,1],[-1,-2],[3,-3]], k = 1"
       },
       {
         "kind": "example",
         "args": [
           [
             [
-              3,
-              3
+              2,
+              5
             ],
             [
-              5,
-              -1
-            ],
-            [
-              -2,
-              4
+              -3,
+              1
             ],
             [
               0,
-              1
+              -4
+            ],
+            [
+              6,
+              0
             ]
           ],
           2
         ],
         "expected": [
           [
-            0,
+            -3,
             1
           ],
           [
-            3,
-            3
+            0,
+            -4
           ]
         ],
-        "label": "points = [[3,3],[5,-1],[-2,4],[0,1]], k = 2"
+        "label": "points = [[2,5],[-3,1],[0,-4],[6,0]], k = 2"
       },
       {
         "kind": "edge",
@@ -633,27 +646,27 @@
         "args": [
           [
             [
-              10000,
-              10000
+              9998,
+              10001
             ],
             [
-              -10000,
+              10000,
               9999
             ],
             [
-              9999,
-              -9999
+              10000,
+              10000
             ]
           ],
           1
         ],
         "expected": [
           [
-            9999,
-            -9999
+            10000,
+            9999
           ]
         ],
-        "label": "points = [[10000,10000],[-10000,9999],[9999,-9999]], k = 1",
+        "label": "points = [[9998,10001],[10000,9999],[10000,10000]], k = 1",
         "edgeId": "large-coordinates"
       },
       {

@@ -10,38 +10,38 @@
   ],
   "source": "bank",
   "statement": "The list `heights` describes a row of bars standing side by side, each one unit wide: `heights[i]` is the height of bar `i`. After it rains, water collects in the dips between the bars. Return the total number of units of water that stay trapped.",
-  "spoken": "you get a list of bar heights; the bars stand side by side and each is one unit wide. After it rains, water collects in the dips between the bars. How many units of water are trapped in total?",
+  "spoken": "you get a list of bar heights; the bars stand side by side and each is one unit wide. After it rains, how many units of water stay trapped in the dips between the bars?",
   "examples": [
     {
       "args": [
         [
+          5,
+          1,
           3,
-          0,
-          2,
           0,
           4
         ]
       ],
-      "expected": 7,
-      "input": "[3, 0, 2, 0, 4]",
-      "output": "7",
-      "explain": "Between the bars of height 3 and 4 the water stands at height 3: 3 + 1 + 3 units."
+      "expected": 8,
+      "input": "[5, 1, 3, 0, 4]",
+      "output": "8",
+      "explain": "Between the bars of height 5 and 4 the water stands at height 4: 3 + 1 + 4 units."
     },
     {
       "args": [
         [
-          1,
-          0,
           2,
-          1,
           0,
           1,
-          3
+          3,
+          0,
+          1,
+          2
         ]
       ],
-      "expected": 5,
-      "input": "[1, 0, 2, 1, 0, 1, 3]",
-      "output": "5"
+      "expected": 6,
+      "input": "[2, 0, 1, 3, 0, 1, 2]",
+      "output": "6"
     }
   ],
   "entry": "def trap(heights: list[int]) -> int",
@@ -155,25 +155,33 @@
         "keywords": [
           "fewer than three",
           "less than three",
-          "one bar",
-          "two bars",
-          "single bar",
-          "at least three"
+          "only one bar",
+          "only two bars",
+          "just one bar",
+          "just two bars",
+          "one or two bars",
+          "at least three",
+          "need three bars"
         ]
       },
       {
         "id": "monotonic",
         "label": "heights only rising or only falling: nothing is trapped",
         "keywords": [
-          "increasing",
-          "decreasing",
+          "strictly increasing",
+          "strictly decreasing",
+          "increasing heights",
+          "decreasing heights",
+          "heights are increasing",
+          "heights are decreasing",
           "ascending",
           "descending",
           "staircase",
           "sorted",
           "only goes up",
           "only goes down",
-          "monotonic"
+          "only rising",
+          "only falling"
         ]
       },
       {
@@ -195,7 +203,9 @@
           "spills",
           "falls off",
           "no wall at the end",
-          "first and last bar",
+          "no walls at the ends",
+          "ends hold nothing",
+          "nothing at the ends",
           "zeros at the ends",
           "zeros at the edges"
         ]
@@ -247,7 +257,13 @@
           "scan the whole array for each",
           "nested loop",
           "two nested loops",
-          "inner loop"
+          "inner loop",
+          "for each bar i look",
+          "for every bar i look",
+          "for each bar i scan",
+          "for each bar i find",
+          "look for the tallest",
+          "search left and right"
         ],
         "nudge": "For every bar you scan the whole left side and the whole right side again to find the tallest bars. Could you avoid recomputing those from scratch?"
       },
@@ -269,7 +285,10 @@
           "two extra arrays",
           "precompute",
           "precomputed",
-          "dynamic programming"
+          "dynamic programming",
+          "left max and right max arrays",
+          "array of left max",
+          "tallest to the left of each"
         ],
         "nudge": "You store the tallest bar to the left and the tallest bar to the right for every single position. Do you need all of those values at the same time?"
       },
@@ -307,9 +326,10 @@
           "from both ends",
           "move inward",
           "move the smaller side",
-          "left max and right max",
           "running maximum",
-          "constant space"
+          "constant space",
+          "pointer at each end",
+          "move the lower side"
         ]
       }
     ],
@@ -319,37 +339,37 @@
       "leading": "Pick one bar and think only about it. What decides how high the water stands above that one bar?",
       "narrower": "Is the water level above a bar decided only by the bars right next to it, or do bars farther away matter too?",
       "technique": "Have you thought about two pointers moving in from both ends, each remembering the tallest bar it has passed?",
-      "keyStep": "The water above a bar is the smaller of the tallest bar to its left and the tallest bar to its right, minus its own height. Keep a pointer at each end with a running maximum for its side, and always advance the pointer at the lower bar: for that bar its own side's maximum is the limit, so you can add that maximum minus the bar's height right away."
+      "keyStep": "Water above a bar is the smaller of the tallest bars to its left and right, minus its own height. Keep a pointer at each end with a running maximum; always move the one at the lower bar, adding its side's maximum minus that bar."
     },
     "tests": [
       {
         "kind": "example",
         "args": [
           [
+            5,
+            1,
             3,
-            0,
-            2,
             0,
             4
           ]
         ],
-        "expected": 7,
+        "expected": 8,
         "edgeId": "inner-peak"
       },
       {
         "kind": "example",
         "args": [
           [
-            1,
-            0,
             2,
-            1,
             0,
             1,
-            3
+            3,
+            0,
+            1,
+            2
           ]
         ],
-        "expected": 5
+        "expected": 6
       },
       {
         "kind": "edge",

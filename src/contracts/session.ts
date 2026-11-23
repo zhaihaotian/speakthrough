@@ -91,6 +91,10 @@ export interface SessionView {
   onDevice: OnDeviceState;
   /** True when on-device tasks are going to the cloud because this machine has no on-device model. */
   cloudMode: boolean;
+  /** True when the candidate said they wear headphones (they may talk over the interviewer). */
+  headphones: boolean;
+  /** True once the interviewer has started wrapping up (self-assessment onwards). */
+  wrapUp: boolean;
 
   /** Demo/debug panels (hidden notes, checklist, hidden-test results). Off for real practice. */
   debug: {
@@ -107,6 +111,8 @@ export interface SessionView {
     payload: ReportInput | null;
     report: Report | null;
     error: string | null;
+    /** Progress text while generating, e.g. "The cloud model is busy. Trying again (2 of 3)…"; null otherwise. */
+    note: string | null;
   };
 }
 
@@ -190,4 +196,8 @@ export interface SessionDeps {
   debug?: boolean;
   /** True when the candidate wears headphones: the mic stays live while the interviewer speaks (barge-in). */
   headphones?: boolean;
+  /** True when private tasks are allowed to use the cloud (no on-device model and the user agreed). Default false. */
+  cloudMode?: boolean;
+  /** Initial state of the voice toggle. Default false. */
+  voiceMuted?: boolean;
 }

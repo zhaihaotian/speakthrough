@@ -170,7 +170,7 @@
       },
       {
         "id": "size",
-        "fact": "There are at most 20,000 intervals.",
+        "fact": "There are at most 15,000 intervals.",
         "keywords": [
           "how many",
           "how long",
@@ -510,7 +510,7 @@
     "slowSolution": "def merge_intervals(intervals: list[list[int]]) -> list[list[int]]:\n    merged = []\n    for start, end in intervals:\n        kept = []\n        for other in merged:\n            if other[0] <= end and start <= other[1]:\n                start = min(start, other[0])\n                end = max(end, other[1])\n            else:\n                kept.append(other)\n        kept.append([start, end])\n        merged = kept\n    return merged\n",
     "hints": {
       "leading": "Is there a way to rearrange the input first that would make the overlapping intervals easier to find?",
-      "narrower": "Suppose the intervals were ordered by where they start. How many of the earlier intervals would you have to compare the next one with: all of them, or just one?",
+      "narrower": "Suppose you could pick the order in which the intervals come to you. Which order would you ask for, and would each new interval then have to be compared with all the earlier ones, or with just one?",
       "technique": "Have you thought about sorting by start, and then sweeping through once, merging as you go?",
       "keyStep": "Sort the intervals by start and keep a result list. For each interval, if it starts at or before the end of the last interval in the result, set that end to the larger of the two ends. Otherwise, append it as a new interval."
     },
@@ -744,23 +744,23 @@
         "args": [
           [
             [
-              1,
-              10
-            ],
-            [
               2,
               3
             ],
             [
-              4,
-              12
+              5,
+              6
+            ],
+            [
+              1,
+              10
             ]
           ]
         ],
         "expected": [
           [
             1,
-            12
+            10
           ]
         ],
         "edgeId": "nested"
@@ -870,7 +870,8 @@
             21,
             22
           ]
-        ]
+        ],
+        "label": "[[10, 13], [1, 2], [3, 5], [12, 20], [5, 5], [21, 22]]"
       },
       {
         "kind": "random",

@@ -75,7 +75,7 @@
       },
       {
         "id": "heights",
-        "fact": "Heights are non-negative integers, at most one million. A height of 0 is allowed and holds no water.",
+        "fact": "Heights are non-negative integers: a line is at most one million tall. A height of 0 is allowed and holds no water.",
         "keywords": [
           "negative",
           "zero",

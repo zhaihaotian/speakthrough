@@ -83,6 +83,12 @@ export interface Speaker {
   setMuted(muted: boolean): void;
   /** 'cloud' = natural Gemini voice with browser fallback; 'browser' = always the instant browser voice. */
   setVoice(mode: 'cloud' | 'browser'): void;
+  /**
+   * Fetches and caches the cloud voice for lines that will probably be spoken soon (the opening,
+   * "Go ahead and code it"), so their first play starts at once. Best effort, a few at a time, in
+   * the background; does nothing when muted, offline, or in browser-voice mode.
+   */
+  prefetch(texts: string[]): void;
   on(event: 'state', cb: (state: SpeakerState) => void): Unsubscribe;
 }
 

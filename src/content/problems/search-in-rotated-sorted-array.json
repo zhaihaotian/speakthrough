@@ -79,7 +79,7 @@
     "constraints": [
       {
         "id": "distinct",
-        "fact": "There are no duplicates in `nums`: all values are different. The same target may be asked more than once; answer it every time.",
+        "fact": "There are no duplicates in the list of numbers: all values are different. The same target may be asked more than once; answer it every time.",
         "keywords": [
           "duplicate",
           "duplicates",
@@ -128,7 +128,7 @@
       },
       {
         "id": "sizes",
-        "fact": "`nums` has up to 100,000 numbers. There are at most a few thousand targets, far fewer than the numbers.",
+        "fact": "There are up to 100,000 numbers. There are at most a few thousand targets, far fewer than the numbers.",
         "keywords": [
           "how many",
           "how large",
@@ -771,7 +771,7 @@
         "goodAnswer": "That is the index of the smallest value. Binary search comparing the middle with the last element of the range: if the middle is greater, the smallest value is to its right; otherwise it is at the middle or to its left. O(log n)."
       },
       {
-        "kind": "optimize",
+        "kind": "complexity",
         "ask": "You answer many targets on the same list. Is there anything worth doing once, up front?",
         "goodAnswer": "Find the rotation point once in O(log n); after that every target is a plain binary search on one side. If there were very many targets compared with n and memory to spare, a hash map from value to index would give O(1) per lookup after O(n) setup."
       },

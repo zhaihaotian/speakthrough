@@ -7,8 +7,8 @@
     "stack"
   ],
   "source": "bank",
-  "statement": "Given a string `s` made of the brackets `(`, `)`, `[`, `]`, `{` and `}`, return `True` if every opening bracket is closed by a bracket of the same type and the brackets are closed in the correct order. Otherwise return `False`.",
-  "spoken": "given a string of round, square and curly brackets, tell me whether it's valid: every opening bracket has to be closed by the same type of bracket, and in the right order.",
+  "statement": "Given a string `s` made of the brackets `(`, `)`, `[`, `]`, `{` and `}`, return `True` if `s` is valid and `False` otherwise. It is valid when every opening bracket is closed by a bracket of the same type, the brackets are closed in the correct order, and every closing bracket has an opening bracket to close.",
+  "spoken": "given a string of round, square and curly brackets, tell me whether it's valid: every opening bracket has to be closed by the same type of bracket, in the right order, and every closing bracket needs an opening one to close.",
   "examples": [
     {
       "args": [
@@ -159,13 +159,20 @@
           "wrong order",
           "counting is not enough",
           "counting isn't enough",
-          "just counting",
-          "only counting",
-          "counts match",
-          "count matches",
-          "counts are equal",
           "open round open square close round",
-          "round square round square"
+          "round square round square",
+          "counting alone",
+          "counting does not work",
+          "counting doesn't work",
+          "counting would not work",
+          "counting wouldn't work",
+          "not enough to count",
+          "counts match but",
+          "counts are equal but",
+          "count matches but",
+          "even if the counts match",
+          "even if the counts are equal",
+          "even though the counts match"
         ]
       },
       {
@@ -392,7 +399,14 @@
           "end of the list",
           "remove the last item",
           "add it to a list",
-          "stack data structure"
+          "stack data structure",
+          "check the last one",
+          "compare with the last one",
+          "compare it with the last",
+          "append the opening",
+          "append the open",
+          "last one i added",
+          "last bracket i added"
         ]
       }
     ],
@@ -402,7 +416,7 @@
       "leading": "When you reach a closing bracket, which of the brackets you've already seen does it have to match?",
       "narrower": "Is it the very first bracket that was opened, or the most recent one that's still waiting to be closed?",
       "technique": "Have you thought about using a stack for the brackets that are still open?",
-      "keyStep": "Push every opening bracket onto a stack. When you see a closing bracket, the stack must not be empty and its top must be the matching opening bracket: pop it, otherwise return False. At the end, the string is valid only if the stack is empty."
+      "keyStep": "Push every opening bracket onto a stack. For a closing bracket, the stack must not be empty and its top must be the matching opening bracket: pop it, otherwise return False. At the end, the string is valid only if the stack is empty."
     },
     "tests": [
       {

@@ -106,7 +106,7 @@
       },
       {
         "id": "moves",
-        "fact": "Only single steps and double steps are allowed, and you must land exactly on the top step.",
+        "fact": "Only single steps and double steps are allowed: you cannot take three or more at once, and you must land exactly on the top step.",
         "keywords": [
           "three steps",
           "other step sizes",
@@ -140,11 +140,14 @@
           "n equals one",
           "n is one",
           "n = 1",
-          "one step",
-          "single step",
+          "n equal to one",
           "only one step",
+          "just one step",
+          "one stair",
+          "single stair",
           "smallest input",
-          "smallest case"
+          "smallest case",
+          "smallest staircase"
         ]
       },
       {
@@ -154,7 +157,10 @@
           "n equals two",
           "n is two",
           "n = 2",
-          "two steps",
+          "n equal to two",
+          "only two steps",
+          "just two steps",
+          "two stairs",
           "second base case",
           "both base cases"
         ]
@@ -194,8 +200,9 @@
           "stack overflow",
           "too deep",
           "maximum recursion",
-          "large n",
-          "very large n"
+          "deep recursion",
+          "recursion gets deep",
+          "blow the stack"
         ]
       }
     ],
@@ -219,7 +226,10 @@
           "every possible sequence",
           "enumerate all the ways",
           "decision tree",
-          "without caching"
+          "without caching",
+          "recursion",
+          "recursive",
+          "recursively"
         ],
         "nudge": "Your recursion works out the number of ways for the same step again and again. Can you avoid repeating that work?"
       },
@@ -240,7 +250,9 @@
           "top-down",
           "store the results",
           "remember the results",
-          "dictionary of results"
+          "dictionary of results",
+          "recursion",
+          "recursive"
         ],
         "nudge": "Your recursion goes one level deeper for every step, and you store an answer for each of them. How many of those answers do you need at any one moment?"
       },
@@ -260,7 +272,9 @@
           "fill an array",
           "fill a table",
           "array of size n",
-          "list of size n"
+          "list of size n",
+          "dynamic programming",
+          "dp"
         ],
         "nudge": "You keep a whole table of answers. When you fill in one entry, which earlier entries do you actually read?"
       },
@@ -309,7 +323,7 @@
       "leading": "Try it by hand for small staircases: one step, two, three, four. Do you see how each answer relates to the ones before it?",
       "narrower": "Think about the very last move before you reach the top. It is either a single step or a double step. Where were you standing just before it in each case?",
       "technique": "Have you thought about dynamic programming, where the answer for a step is built from the answers for the steps below it?",
-      "keyStep": "The number of ways to reach a step is the number of ways to reach the step below it plus the number of ways to reach the step two below it. Start with one way for the first step and two ways for the second, and work upward keeping only the last two values."
+      "keyStep": "The ways to reach a step are the ways to reach the step below it plus the ways to reach the step two below. Start with one way for the first step and two for the second, and work upward keeping only the last two values."
     },
     "tests": [
       {

@@ -313,7 +313,7 @@
       }
     ],
     "referenceSolution": "def is_anagram(s: str, t: str) -> bool:\n    if len(s) != len(t):\n        return False\n    counts = {}\n    for ch in s:\n        counts[ch] = counts.get(ch, 0) + 1\n    for ch in t:\n        left = counts.get(ch, 0)\n        if left == 0:\n            return False\n        counts[ch] = left - 1\n    return True\n",
-    "slowSolution": "def is_anagram(s: str, t: str) -> bool:\n    rest = list(t)\n    for ch in s:\n        if ch not in rest:\n            return False\n        rest.remove(ch)\n    return not rest\n",
+    "slowSolution": "def is_anagram(s: str, t: str) -> bool:\n    rest = t\n    for ch in s:\n        if ch not in rest:\n            return False\n        rest = rest.replace(ch, \"\", 1)\n    return rest == \"\"\n",
     "hints": {
       "leading": "Forget the order of the characters for a moment. What has to be the same about the two strings?",
       "narrower": "Take a single character, say the letter e. What exactly would you compare about it in the two strings?",

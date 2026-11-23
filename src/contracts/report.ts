@@ -100,6 +100,7 @@ export interface SessionSummary {
   durationSec: number;
   scores: Record<Dimension, number>;
   hintsUsed: number;
+  /** `cloud` is cloud text inference; cloud voice lines are not counted here. */
   hybrid: { onDevice: number; cloud: number; avgOnDeviceMs: number | null };
   source: 'cloud' | 'local';
 }

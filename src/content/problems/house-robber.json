@@ -93,7 +93,7 @@
       },
       {
         "id": "adjacent",
-        "fact": "Only houses directly next to each other are a problem. You may skip as many houses in a row as you like.",
+        "fact": "Only houses directly next to each other are a problem. You may skip two or more houses in a row if you like.",
         "keywords": [
           "adjacent",
           "next to each other",
@@ -147,8 +147,9 @@
         "label": "a single house",
         "keywords": [
           "single house",
-          "one house",
           "only one house",
+          "just one house",
+          "exactly one house",
           "length one"
         ]
       },
@@ -156,8 +157,9 @@
         "id": "two-houses",
         "label": "two houses: take the richer one",
         "keywords": [
-          "two houses",
-          "only two",
+          "only two houses",
+          "just two houses",
+          "exactly two houses",
           "length two",
           "larger of the two",
           "max of the two"
@@ -168,8 +170,10 @@
         "label": "the best plan can skip two houses in a row ([9, 1, 1, 9])",
         "keywords": [
           "skip two",
-          "two in a row",
-          "two houses in a row",
+          "skip two houses",
+          "skipping two",
+          "skip more than one",
+          "gap of two",
           "not just alternating",
           "alternating doesn't work",
           "alternating does not work",
@@ -233,7 +237,10 @@
           "all combinations",
           "every combination",
           "decision tree",
-          "without caching"
+          "without caching",
+          "recursion",
+          "recursive",
+          "recursively"
         ],
         "nudge": "Your recursion works out the best total for the same stretch of street many times over. Can you avoid redoing that?"
       },
@@ -253,7 +260,9 @@
           "top down",
           "top-down",
           "store the result for each house",
-          "remember the results"
+          "remember the results",
+          "recursion",
+          "recursive"
         ],
         "nudge": "Your recursion goes one level deeper for every house, and you store an answer for each of them. How many of those answers do you need at any one moment?"
       },
@@ -273,7 +282,10 @@
           "fill an array",
           "fill a table",
           "array of size n",
-          "best total up to each house"
+          "best total up to each house",
+          "dynamic programming",
+          "dp of",
+          "dp"
         ],
         "nudge": "You keep a whole table of best totals. When you compute one entry, which earlier entries do you actually read?"
       },
@@ -303,7 +315,7 @@
       "leading": "Stand at the last house on the street. What are your two options for it?",
       "narrower": "If you rob the last house, which houses can the rest of your plan still use? And if you skip it?",
       "technique": "Have you thought about dynamic programming: the best total for the first few houses, built up one house at a time?",
-      "keyStep": "Walk along the street keeping two numbers: the best total up to the previous house, and the best total up to the house before that. At each house, the new best is the larger of the previous best, or this house's money plus the best from two houses back."
+      "keyStep": "Walk along the street keeping two numbers: the best total up to the previous house and the best up to the one before it. At each house, the new best is the larger of the previous best, or this house's money plus the best from two back."
     },
     "tests": [
       {

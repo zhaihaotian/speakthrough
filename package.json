@@ -14,10 +14,15 @@
     "test:watch": "vitest",
     "verify:problems": "python3 scripts/verify_problems.py",
     "e2e": "playwright test",
-    "postinstall": "node scripts/copy-pyodide.mjs"
+    "postinstall": "node scripts/copy-pyodide.mjs",
+    "dev:evals": "vite --config vite.evals.config.ts"
   },
   "dependencies": {
     "@codemirror/lang-python": "6.2.1",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.43.15",
+    "@lezer/highlight": "1.2.5",
     "@uiw/react-codemirror": "4.25.12",
     "firebase": "13.4.0",
     "idb": "8.0.4",

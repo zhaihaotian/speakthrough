@@ -10,7 +10,7 @@
   ],
   "source": "bank",
   "statement": "You are given a grid of 0s and 1s as a list of rows, `grid`, where 1 is land and 0 is water. An island is a group of land cells connected horizontally or vertically. Return the number of islands.",
-  "spoken": "you get a grid of zeros and ones, where one is land and zero is water. An island is a group of land cells connected horizontally or vertically. Count the islands.",
+  "spoken": "you get a grid of zeros and ones, where one is land and zero is water, and an island is a group of land cells connected horizontally or vertically. Count the islands.",
   "examples": [
     {
       "args": [
@@ -109,7 +109,7 @@
       },
       {
         "id": "border",
-        "fact": "Everything outside the grid counts as water, and the grid does not wrap around.",
+        "fact": "Everything outside the grid is water, and the grid does not wrap around.",
         "keywords": [
           "outside",
           "border",
@@ -169,7 +169,7 @@
       },
       {
         "id": "modify",
-        "fact": "You may modify the grid if that helps.",
+        "fact": "You may modify the grid in place if that helps: it is fine to change the input.",
         "keywords": [
           "modify",
           "mutate",
@@ -209,9 +209,12 @@
         "keywords": [
           "all land",
           "all ones",
-          "whole grid",
+          "whole grid is land",
+          "grid is all land",
+          "entire grid is land",
           "one big island",
-          "everything is land"
+          "everything is land",
+          "no water"
         ]
       },
       {
@@ -230,9 +233,11 @@
         "label": "a single row, a single column, or any grid that is not square",
         "keywords": [
           "single row",
-          "one row",
+          "only one row",
+          "just one row",
           "single column",
-          "one column",
+          "only one column",
+          "just one column",
           "not square",
           "non-square",
           "rectangular",
@@ -253,7 +258,9 @@
           "spiral",
           "snake",
           "go back up",
-          "all four directions"
+          "up and left",
+          "bends back",
+          "winding"
         ]
       },
       {
@@ -279,15 +286,14 @@
         "tier": "brute",
         "keywords": [
           "brute force",
-          "from every land cell",
-          "from each land cell",
-          "search from every cell",
-          "new search for each",
           "collect each island",
           "compare the islands",
           "count unique islands",
+          "unique islands",
           "distinct islands",
-          "remove duplicates"
+          "remove duplicates",
+          "set of islands",
+          "search again from every"
         ],
         "nudge": "Every land cell starts its own search, so a big island gets walked over once for each of its cells. Can you avoid that?"
       },
@@ -309,7 +315,12 @@
           "mark visited",
           "sink the island",
           "set it to zero",
-          "stack"
+          "stack",
+          "recursively",
+          "visit the neighbors",
+          "four neighbors",
+          "visited set",
+          "as visited"
         ]
       },
       {
@@ -329,7 +340,8 @@
           "level by level",
           "mark as visited",
           "mark visited",
-          "neighbors into the queue"
+          "neighbors into the queue",
+          "as visited"
         ]
       },
       {
@@ -782,6 +794,6 @@
         "goodAnswer": "An empty grid, all water, all land, a single cell, cells that touch only at a corner, a single row and a single column, a grid that is not square, an island that surrounds water or bends back on itself, and a large grid for performance."
       }
     ],
-    "largeInputSpoken": "a grid of 250 by 250 cells"
+    "largeInputSpoken": "250 rows by 250 columns"
   }
 }

@@ -85,6 +85,12 @@ export function createServices(options: CreateServicesOptions = {}): Services {
 
   // ---- AI ---------------------------------------------------------------------------------
   let onDeviceState: OnDeviceState = 'LanguageModel' in self ? 'not_responding' : 'unsupported';
+  const onDeviceListeners = new Set<(state: OnDeviceState) => void>();
+  const setOnDevice = (state: OnDeviceState) => {
+    if (state === onDeviceState) return;
+    onDeviceState = state;
+    for (const cb of [...onDeviceListeners]) cb(state);
+  };
   let sessionClock: () => number = () => 0;
   const getAi = () => {
     if (!backendReady) throw new Error('Firebase is not initialised');
@@ -104,7 +110,12 @@ export function createServices(options: CreateServicesOptions = {}): Services {
       cloudAllowedForPrivate,
       sessionClock: () => sessionClock(),
     });
-  const readiness = createReadiness({ getAi, routing: () => backend.routing(), online });
+  // The Setup screen's cloud check must not spend model quota (the free tier allows very few
+  // requests a day on some models), so it asks Firebase for an App Check token instead.
+  const readiness = {
+    ...createReadiness({ getAi, routing: () => backend.routing(), online }),
+    cloud: () => (backendReady && online() ? backend.cloudReachable() : Promise.resolve(false)),
+  };
 
   // ---- devices ----------------------------------------------------------------------------
   const speech = createSpeechInput();
@@ -116,9 +127,9 @@ export function createServices(options: CreateServicesOptions = {}): Services {
 
   const refreshOnDevice = async (): Promise<OnDeviceState> => {
     try {
-      onDeviceState = await readiness.onDevice();
+      setOnDevice(await readiness.onDevice());
     } catch {
-      onDeviceState = 'not_responding';
+      setOnDevice('not_responding');
     }
     return onDeviceState;
   };
@@ -170,6 +181,10 @@ export function createServices(options: CreateServicesOptions = {}): Services {
 
     onDevice: () => onDeviceState,
     refreshOnDevice,
+    onOnDevice(cb) {
+      onDeviceListeners.add(cb);
+      return () => { onDeviceListeners.delete(cb); };
+    },
 
     createSession(problem: Problem, style: InterviewerStyle, opts?: { debug?: boolean }): SessionStore {
       meter.reset();
@@ -181,6 +196,9 @@ export function createServices(options: CreateServicesOptions = {}): Services {
         persist,
         debug: opts?.debug ?? settings.debug,
         headphones: settings.headphones,
+        // The rule-only client sends nothing anywhere, so it is never cloud mode.
+        cloudMode: !options.fakeAi && cloudAllowedForPrivate(),
+        voiceMuted: settings.voiceMuted,
       });
       sessionClock = () => session.getState().elapsedSec;
       return session;

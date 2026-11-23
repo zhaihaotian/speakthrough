@@ -13,12 +13,12 @@
   "examples": [
     {
       "args": [
-        "abcbdea"
+        "abcbde"
       ],
-      "expected": 5,
-      "input": "\"abcbdea\"",
-      "output": "5",
-      "explain": "\"cbdea\" has five different characters."
+      "expected": 4,
+      "input": "\"abcbde\"",
+      "output": "4",
+      "explain": "\"cbde\" has four different characters."
     },
     {
       "args": [
@@ -248,9 +248,9 @@
       {
         "kind": "example",
         "args": [
-          "abcbdea"
+          "abcbde"
         ],
-        "expected": 5
+        "expected": 4
       },
       {
         "kind": "example",
@@ -306,6 +306,13 @@
           "a b c a"
         ],
         "expected": 3
+      },
+      {
+        "kind": "random",
+        "args": [
+          "abcbdea"
+        ],
+        "expected": 5
       },
       {
         "kind": "random",

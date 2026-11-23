@@ -32,6 +32,14 @@ export interface Backend {
   /** Scores and metadata only. No transcript, no code. Never rejects (queues offline). */
   saveSummary(summary: SessionSummary): Promise<void>;
   listSummaries(): Promise<SessionSummary[]>;
+  /** Removes one synced summary. Never rejects; does nothing without a user. */
+  deleteSummary(id: string): Promise<void>;
+
+  /**
+   * True when Firebase can be reached and App Check can issue a token. Makes no model request, so
+   * it costs no model quota. Never rejects.
+   */
+  cloudReachable(): Promise<boolean>;
 }
 
 /** IndexedDB on this device: full session records and the user's own pasted problems. */

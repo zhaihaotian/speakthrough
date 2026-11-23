@@ -64,8 +64,13 @@ export interface TaskIO {
       recent: Turn[];
       statement: string;
       examples: string[];
-      /** Constraint facts from the hidden notes. */
-      facts: string[];
+      /** Constraint facts from the hidden notes, with the bank's keywords (for the rule fallback only). */
+      facts: { fact: string; keywords: string[] }[];
+      /**
+       * Technique and approach names from the hidden notes. The answer must never confirm, deny or
+       * mention any of them: "Should I use a sliding window?" gets "What do you think?", not "Yes".
+       */
+      avoid: string[];
       /** Seconds left, for "how much time do I have" style questions; null when untimed. */
       secLeft: number | null;
     };
@@ -196,6 +201,14 @@ export class AiUnavailableError extends Error {
   }
 }
 
+/** Thrown when the caller's AbortSignal stopped the call. Not a failure: do not retry or fall back. */
+export class AiAbortedError extends Error {
+  constructor(public readonly task: TaskName) {
+    super(`${task} was cancelled`);
+    this.name = 'AiAbortedError';
+  }
+}
+
 export interface AiClient {
   /**
    * Runs one task. Records telemetry. Never rejects for on-device tasks that have a deterministic
@@ -205,7 +218,8 @@ export interface AiClient {
   run<K extends TaskName>(task: K, input: TaskIO[K]['in'], opts?: RunOpts): Promise<AiResult<TaskIO[K]['out']>>;
   /**
    * Streams cloud TTS audio for one line as it is generated, for a low time-to-first-audio.
-   * Yields one or more chunks; throws AiUnavailableError when offline or when the voice model fails.
+   * Yields one or more chunks. Throws AiUnavailableError when offline or when the voice model
+   * fails, and AiAbortedError when opts.signal aborts (the caller asked to stop: do not fall back).
    */
   speakStream(text: string, opts?: RunOpts): AsyncIterable<SpeechChunk>;
   /** Creates and discards one on-device session so the first real call is not cold. Safe to call repeatedly. */

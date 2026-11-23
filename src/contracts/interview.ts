@@ -9,6 +9,11 @@ export const CHECK_ITEMS: readonly CheckItem[] = [
   'clarify', 'approach', 'complexity', 'edgeCases', 'verify', 'hiddenTests', 'followUp',
 ];
 
+/**
+ * A check is recorded only when the item is really covered. In particular `hiddenTests` is set
+ * only when every hidden test passes (too slow still counts as passing); failed attempts are not
+ * a covered item.
+ */
 export const CHECK_LABELS: Record<CheckItem, string> = {
   clarify: 'Clarified the problem',
   approach: 'Approach agreed',
@@ -166,15 +171,25 @@ export interface CodeReview {
 /** Events the session controller feeds to the policy. `at` is seconds since the interview started. */
 export type PolicyEvent =
   | { kind: 'start'; at: number }
-  | { kind: 'utterance'; at: number; info: UtteranceInfo }
+  /**
+   * `heardAt` is when the candidate finished saying it (seconds since the start; never after `at`).
+   * `at` is when the event is dispatched, which can be later: the controller handles utterances one
+   * at a time. Use `heardAt` to decide what the candidate was replying to.
+   */
+  | { kind: 'utterance'; at: number; heardAt: number; info: UtteranceInfo }
   /** Ctrl+Enter or the "Ask the interviewer?" chip: respond to `text` as a question. */
   | { kind: 'ask'; at: number; text: string }
   | { kind: 'codeChanged'; at: number; lines: number; chars: number }
   | { kind: 'run'; at: number; ok: boolean }
   | { kind: 'doneButton'; at: number }
-  | { kind: 'judged'; at: number; result: JudgeSummary }
-  /** null when the cloud review was skipped (offline) or failed. */
-  | { kind: 'reviewed'; at: number; review: CodeReview | null }
+  /**
+   * `version` is the code version that was judged (1, 2, …). `result` is null when the hidden tests
+   * could not be run at all (the runner failed, not the candidate's code): the policy must not blame
+   * the code, and a later "I'm done" may try again.
+   */
+  | { kind: 'judged'; at: number; version: number; result: JudgeSummary | null }
+  /** `review` is null when the cloud review was skipped (offline) or failed. `version` says which code it is about. */
+  | { kind: 'reviewed'; at: number; version: number; review: CodeReview | null }
   /** The controller resolved effect 'pickFollowUp' and spoke followUps[index]. */
   | { kind: 'followUpAsked'; at: number; index: number }
   | { kind: 'tick'; at: number }

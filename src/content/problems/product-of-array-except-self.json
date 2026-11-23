@@ -136,19 +136,6 @@
         ]
       },
       {
-        "id": "target",
-        "fact": "Ideally it runs in linear time.",
-        "keywords": [
-          "time complexity",
-          "how fast",
-          "how efficient",
-          "expected complexity",
-          "what complexity",
-          "linear time",
-          "better than quadratic"
-        ]
-      },
-      {
         "id": "output",
         "fact": "Return a new list. The list you return does not count as extra space.",
         "keywords": [
@@ -182,7 +169,6 @@
           "divide by zero",
           "division by zero",
           "dividing by zero",
-          "with zeros",
           "about zeros",
           "about zero",
           "zeros in the array",
@@ -201,8 +187,14 @@
           "two or more zeros",
           "at least two zeros",
           "many zeros",
-          "all zeros",
-          "second zero"
+          "second zero",
+          "all the numbers are zero",
+          "all of them are zero",
+          "input is all zeros",
+          "everything is zero",
+          "everything becomes zero",
+          "every answer is zero",
+          "whole answer is zero"
         ]
       },
       {
@@ -273,13 +265,22 @@
           "large numbers",
           "large values",
           "big numbers",
-          "very large",
-          "too large",
-          "too big",
           "floating point",
           "precision",
           "stay exact",
-          "exact integers"
+          "exact integers",
+          "huge numbers",
+          "huge values",
+          "numbers are very large",
+          "values are very large",
+          "product is too large",
+          "product is too big",
+          "product gets too large",
+          "product gets too big",
+          "product gets very large",
+          "very large product",
+          "product becomes very large",
+          "product becomes too large"
         ]
       }
     ],
@@ -315,7 +316,15 @@
           "j is not i",
           "i is not equal to j",
           "i not equal to j",
-          "loop over j"
+          "loop over j",
+          "whole array again",
+          "whole list again",
+          "loop over the whole array again",
+          "everything but",
+          "everything except",
+          "all except",
+          "multiply everything except",
+          "multiply everything but"
         ],
         "nudge": "You redo almost the same multiplication for every position. Two neighbouring positions share nearly all of their product. Can you reuse that work?"
       },
@@ -388,7 +397,13 @@
           "elements after it",
           "left and right products",
           "cumulative product",
-          "cumulative products"
+          "cumulative products",
+          "products from the left",
+          "products from the right",
+          "product from the left",
+          "product from the right",
+          "array from the left",
+          "array from the right"
         ]
       },
       {
@@ -426,7 +441,15 @@
           "suffix variable",
           "running suffix",
           "result array to hold",
-          "in the result array"
+          "in the result array",
+          "go from the right",
+          "then go from the right",
+          "left products first",
+          "from the right with one variable",
+          "with one variable",
+          "with a single variable",
+          "fill the answer with the left",
+          "answer with the left products"
         ]
       }
     ],
@@ -667,8 +690,8 @@
     ],
     "followUps": [
       {
-        "kind": "optimize",
-        "ask": "How much extra memory does your solution use, not counting the list you return? Could that be constant?",
+        "kind": "constraint",
+        "ask": "How much extra memory does your solution use, not counting the list you return? Suppose it had to be constant: what would you do?",
         "goodAnswer": "Use the output list itself for the products of everything to the left, then walk from the right with a single running product and multiply it in. O(1) extra space, still O(n) time. If the solution already works this way, saying so and explaining why is a complete answer."
       },
       {

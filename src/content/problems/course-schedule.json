@@ -10,7 +10,7 @@
   ],
   "source": "bank",
   "statement": "There are `num_courses` courses, numbered from 0 to `num_courses - 1`. Each pair `[a, b]` in `prerequisites` means that course `b` must be finished before course `a` can be taken. Return `True` if all the courses can be finished, and `False` otherwise.",
-  "spoken": "there are some courses, numbered from zero, and a list of prerequisite pairs: a pair a, b means you have to finish course b before you can take course a. Tell me whether it's possible to finish all the courses.",
+  "spoken": "there are some courses, numbered from zero, and a list of prerequisite pairs, where the second course in a pair has to be finished before you can take the first. Tell me whether it's possible to finish all the courses.",
   "examples": [
     {
       "args": [
@@ -81,7 +81,7 @@
     "constraints": [
       {
         "id": "direction",
-        "fact": "In a pair [a, b], b is the prerequisite: b has to be finished before a.",
+        "fact": "In a pair [a, b], the second course, b, is the prerequisite: b comes first and has to be finished before a.",
         "keywords": [
           "which one first",
           "which comes first",
@@ -94,7 +94,7 @@
       },
       {
         "id": "no-prereqs",
-        "fact": "The list of pairs can be empty. Then every course can be taken and the answer is True.",
+        "fact": "The list of prerequisite pairs can be empty. Then every course can be taken and the answer is True.",
         "keywords": [
           "empty list",
           "no prerequisites",
@@ -117,7 +117,7 @@
       },
       {
         "id": "duplicates",
-        "fact": "The same pair can appear more than once. It is still just one requirement.",
+        "fact": "The same pair can be listed more than once. It is still just one requirement.",
         "keywords": [
           "duplicate",
           "duplicates",
@@ -128,7 +128,7 @@
       },
       {
         "id": "self",
-        "fact": "A course can list itself as its own prerequisite. Such a course can never be taken, so the answer is False.",
+        "fact": "A course can name itself as its own prerequisite. Such a course can never be taken, so the answer is False.",
         "keywords": [
           "itself",
           "self loop",
@@ -139,7 +139,7 @@
       },
       {
         "id": "parallel",
-        "fact": "You can take as many courses at the same time as you like. Only the order matters.",
+        "fact": "You can take several courses at the same time, with no cap. Only the order matters.",
         "keywords": [
           "at the same time",
           "per semester",
@@ -181,10 +181,14 @@
         "id": "no-prereqs",
         "label": "no prerequisites at all",
         "keywords": [
-          "no prerequisites",
+          "no prerequisites at all",
           "empty list",
           "no pairs",
-          "no edges"
+          "no edges",
+          "prerequisites is empty",
+          "prerequisites are empty",
+          "list is empty",
+          "empty prerequisites"
         ]
       },
       {
@@ -192,7 +196,10 @@
         "label": "a course that requires itself",
         "keywords": [
           "requires itself",
-          "itself",
+          "depends on itself",
+          "points to itself",
+          "prerequisite of itself",
+          "needs itself",
           "self loop",
           "self-loop",
           "own prerequisite"
@@ -204,9 +211,11 @@
         "keywords": [
           "require each other",
           "depend on each other",
-          "each other",
+          "need each other",
+          "prerequisites of each other",
           "mutual",
-          "cycle of two"
+          "cycle of two",
+          "two courses in a cycle"
         ]
       },
       {
@@ -218,8 +227,8 @@
           "two paths",
           "shared prerequisite",
           "visited twice",
+          "reached twice",
           "visited but not on the current path",
-          "already finished",
           "not every revisit is a cycle"
         ]
       },
@@ -251,12 +260,14 @@
         "id": "unlisted",
         "label": "courses that appear in no pair",
         "keywords": [
-          "no requirements",
           "isolated",
           "not in any pair",
           "don't appear",
           "do not appear",
-          "on their own"
+          "never mentioned",
+          "not mentioned",
+          "on their own",
+          "appear in no pair"
         ]
       }
     ],
@@ -291,13 +302,14 @@
         "tier": "brute",
         "keywords": [
           "brute force",
-          "for each course",
-          "from every course",
           "fresh search",
-          "separate search",
-          "new search for each",
+          "search from scratch",
+          "reset visited",
+          "clear the visited set",
           "comes back to itself",
+          "come back to the same course",
           "back to the start",
+          "back to where it started",
           "reach itself",
           "check every course separately"
         ],
@@ -322,7 +334,11 @@
           "on the current path",
           "recursion stack",
           "back edge",
-          "cycle detection"
+          "cycle detection",
+          "visited set",
+          "current path",
+          "path set",
+          "visiting"
         ]
       },
       {
@@ -353,7 +369,7 @@
       "leading": "When would it be impossible to finish? Try to describe the smallest set of courses and prerequisites that can never be completed.",
       "narrower": "Draw each course as a dot and each prerequisite as an arrow between two dots. What shape in that drawing makes the schedule impossible?",
       "technique": "Have you thought about treating this as a directed graph and looking for a cycle, with a depth-first search or a topological sort?",
-      "keyStep": "Count how many prerequisites each course still has, and put every course with none into a queue. Take courses off the queue one at a time; for each course that depends on the one you took, lower its count, and add it to the queue when the count reaches zero. If every course gets taken, the answer is true; any course left over is stuck in a cycle."
+      "keyStep": "Count each course's prerequisites and put the courses with none in a queue. Take a course off the queue, lower the count of every course that depends on it, and add any that reach zero. If every course gets taken, the answer is true."
     },
     "tests": [
       {
@@ -694,6 +710,6 @@
         "goodAnswer": "No prerequisites, a course that requires itself, two courses that require each other, a long chain, a diamond where one course is reached along two paths and there is no cycle, a cycle among courses not connected to course 0, the same pair listed twice, and a large input."
       }
     ],
-    "largeInputSpoken": "30,000 courses and about 120,000 prerequisite pairs"
+    "largeInputSpoken": "30,000 courses and 120,000 prerequisite pairs"
   }
 }

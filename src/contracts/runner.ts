@@ -68,8 +68,15 @@ export interface ProblemValidation {
   error: string | null;
 }
 
+/**
+ * run / judge / validate reject only when the runner itself cannot work (Python failed to load or
+ * could not be restarted). Problems with the candidate's code or with a reference solution are
+ * never rejections: they come back in `fatal`, in the per-case `error`, or in `ProblemValidation.error`.
+ */
 export interface CodeRunner {
   readonly status: RunnerStatus;
+  /** Why Python could not load, in plain words, while status is 'error'; null otherwise. */
+  readonly lastError: string | null;
   onStatus(cb: (status: RunnerStatus) => void): () => void;
   /** Loads Pyodide in the worker. Idempotent. Call during Setup so the first Run is instant. */
   preload(): Promise<void>;

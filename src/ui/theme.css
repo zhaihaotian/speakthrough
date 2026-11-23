@@ -192,7 +192,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 @media (max-width: 980px) {
   .cols { grid-template-columns: 1fr; overflow-y: auto; }
   .col + .col { border-left: 0; border-top: 1px solid var(--border); }
-  .col { overflow: visible; }
+  .col { overflow: visible; min-height: auto; min-width: 0; }
   .lines, .tiplist { max-height: 260px; }
   .code { max-height: 300px; }
   .scores { grid-template-columns: repeat(2, minmax(0, 1fr)); }

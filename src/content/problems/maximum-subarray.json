@@ -224,8 +224,6 @@
         "id": "zeros",
         "label": "zeros, alone or mixed with negatives",
         "keywords": [
-          "all zeros",
-          "all zero",
           "contains zero",
           "contains a zero",
           "has a zero",
@@ -233,10 +231,17 @@
           "zeros in the list",
           "about zeros",
           "about zero",
-          "with zeros",
           "there are zeros",
-          "array of zeros",
-          "only zeros"
+          "only zeros",
+          "all the numbers are zero",
+          "all numbers are zero",
+          "all of them are zero",
+          "input is all zeros",
+          "everything is zero",
+          "there is a zero",
+          "zero in the array",
+          "zero in the list",
+          "zeros and negatives"
         ]
       },
       {
@@ -263,9 +268,6 @@
         "id": "ends",
         "label": "the best subarray touches the start or the end of the list",
         "keywords": [
-          "at the very end",
-          "at the very start",
-          "at the very beginning",
           "best is at the end",
           "best one is at the end",
           "run at the end",
@@ -275,7 +277,14 @@
           "touches the end",
           "touches the start",
           "includes the last element",
-          "includes the first element"
+          "includes the first element",
+          "best subarray is at the end",
+          "best subarray is at the start",
+          "best subarray is at the beginning",
+          "answer is at the end",
+          "answer is at the start",
+          "best run is at the end",
+          "best run is at the start"
         ]
       }
     ],
@@ -309,7 +318,16 @@
           "start and end positions",
           "every start and end position",
           "all start and end",
-          "sum the numbers between"
+          "sum the numbers between",
+          "sum everything in between",
+          "everything in between",
+          "sum in between",
+          "sum of everything between",
+          "add up everything in between",
+          "add up everything between",
+          "third loop",
+          "loop to sum",
+          "sum the elements between"
         ],
         "nudge": "You add up the same elements again and again for every pair of ends. When a subarray grows by one element, can you reuse the sum you already have?"
       },
@@ -337,7 +355,6 @@
           "inner loop",
           "extend to the right",
           "extend it to the right",
-          "every end",
           "every pair of indexes",
           "from i to j",
           "sum from i to j",
@@ -458,7 +475,15 @@
           "number itself or",
           "restart",
           "goes below zero",
-          "greedy"
+          "greedy",
+          "element alone",
+          "element by itself",
+          "element plus the previous",
+          "plus the previous",
+          "previous best",
+          "best ending",
+          "ending there",
+          "max of the element"
         ]
       }
     ],
@@ -468,7 +493,7 @@
       "leading": "Think about the best subarray that has to end exactly at one position. How is it related to the best subarray that ends at the position just before it?",
       "narrower": "At each element you have two choices: extend the subarray that ended just before it, or start a new one right here. What would make you start a new one?",
       "technique": "Have you thought about Kadane's algorithm: one pass that keeps a running best sum ending at the current element?",
-      "keyStep": "Keep one number: the best sum of a subarray that ends at the current element. For each new element it becomes the larger of the element by itself and the element plus the previous value. The answer is the largest value it ever takes. Start both from the first element, not from zero, so an all-negative list still works."
+      "keyStep": "Keep the best sum of a subarray ending at the current element: it is the larger of the element alone and the element plus the previous value. The answer is the largest value it takes. Start from the first element, not from zero."
     },
     "tests": [
       {

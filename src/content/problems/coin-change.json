@@ -61,7 +61,7 @@
     "constraints": [
       {
         "id": "zero-amount",
-        "fact": "The amount can be 0. No coins are needed for it, so return 0.",
+        "fact": "The amount can be zero. No coins are needed for it, so return 0.",
         "keywords": [
           "amount is zero",
           "amount of zero",
@@ -73,7 +73,7 @@
       },
       {
         "id": "sorted",
-        "fact": "The coin values come in no particular order.",
+        "fact": "The coins are not sorted: the values come in no particular order.",
         "keywords": [
           "sorted",
           "order",
@@ -84,7 +84,7 @@
       },
       {
         "id": "values",
-        "fact": "Every coin value is a positive integer, and the values are all different.",
+        "fact": "Every coin value is a positive integer, and the values are all distinct: no duplicates.",
         "keywords": [
           "positive",
           "negative",
@@ -110,7 +110,7 @@
       },
       {
         "id": "big-coin",
-        "fact": "A coin can be larger than the amount. It simply cannot be used.",
+        "fact": "A coin can be larger than the amount. That bigger coin simply cannot be used.",
         "keywords": [
           "larger than the amount",
           "bigger than the amount",
@@ -135,7 +135,7 @@
       },
       {
         "id": "non-empty",
-        "fact": "The list always has at least one coin value.",
+        "fact": "The list of coins is never empty.",
         "keywords": [
           "empty list",
           "no coins",
@@ -203,10 +203,12 @@
         "id": "single-coin",
         "label": "only one coin value",
         "keywords": [
-          "single coin",
+          "single coin value",
           "one coin value",
-          "only one coin",
+          "only one coin value",
+          "only one kind of coin",
           "one denomination",
+          "single denomination",
           "multiple of the coin"
         ]
       },
@@ -234,13 +236,15 @@
           "brute force",
           "plain recursion",
           "simple recursion",
-          "try every coin",
-          "try each coin",
           "all combinations",
           "every combination",
           "backtracking",
           "decision tree",
-          "without caching"
+          "without caching",
+          "recursion",
+          "recursive",
+          "recursively",
+          "recurse"
         ],
         "nudge": "Your recursion reaches the same remaining amount along many different paths and solves it from scratch each time. Can you avoid that repeated work?"
       },
@@ -260,7 +264,9 @@
           "top down",
           "top-down",
           "store the result for each amount",
-          "remember each amount"
+          "remember each amount",
+          "recursion",
+          "recursive"
         ]
       },
       {
@@ -279,7 +285,13 @@
           "tabulation",
           "every amount from",
           "table of size amount",
-          "amount plus one"
+          "amount plus one",
+          "each amount from",
+          "for each amount",
+          "for every amount",
+          "smaller amounts",
+          "dp of",
+          "dp"
         ]
       },
       {
@@ -308,7 +320,7 @@
       "leading": "Imagine you already hold the best set of coins for the amount, and you take one coin away. What can you say about the coins that are left?",
       "narrower": "Is it always right to take the biggest coin that still fits, or do you need to compare what happens after each possible coin?",
       "technique": "Have you thought about dynamic programming over the amount, solving every smaller amount before the target?",
-      "keyStep": "Build a table where entry a is the fewest coins that make amount a, starting with zero coins for amount zero. For each amount from one up to the target, look at every coin that fits and take one plus the entry for the amount minus that coin, keeping the smallest. An amount that no coin leads to stays marked as impossible."
+      "keyStep": "Build a table where entry a is the fewest coins for amount a, with zero coins for amount zero. For each amount up to the target, try every coin that fits: take one plus the entry at the amount minus the coin, and keep the smallest."
     },
     "tests": [
       {
@@ -422,11 +434,23 @@
             3,
             11
           ],
-          11
+          6
         ],
-        "expected": 1,
-        "label": "coins = [8, 3, 11], amount = 11",
+        "expected": 2,
+        "label": "coins = [8, 3, 11], amount = 6",
         "edgeId": "unsorted"
+      },
+      {
+        "kind": "edge",
+        "args": [
+          [
+            5,
+            1
+          ],
+          4
+        ],
+        "expected": 4,
+        "label": "coins = [5, 1], amount = 4"
       },
       {
         "kind": "random",
@@ -514,6 +538,6 @@
         "goodAnswer": "Amount zero, an amount that cannot be made, a case where taking the largest coin first is wrong, such as coins 1, 3, 4 and amount 6, a single coin value, a coin larger than the amount, coins in unsorted order, and a large amount for performance."
       }
     ],
-    "largeInputSpoken": "an amount of about 20,000 with 12 coin values"
+    "largeInputSpoken": "12 coin values and an amount of 20,000"
   }
 }

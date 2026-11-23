@@ -58,6 +58,8 @@ export interface Services {
   /** Last known on-device model state (probed at startup; refresh after a download). */
   onDevice(): OnDeviceState;
   refreshOnDevice(): Promise<OnDeviceState>;
+  /** Fires whenever the known on-device state changes (the start-up probe, a refresh). */
+  onOnDevice(cb: (state: OnDeviceState) => void): () => void;
 
   /** Creates the session for the room. The caller then calls session.actions.start() from a click. */
   createSession(problem: Problem, style: InterviewerStyle, opts?: { debug?: boolean }): SessionStore;

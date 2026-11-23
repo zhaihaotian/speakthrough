@@ -61,7 +61,7 @@
     "constraints": [
       {
         "id": "reuse",
-        "fact": "A word can be used as many times as you like.",
+        "fact": "You can use the same word again and again, as many times as you like.",
         "keywords": [
           "reuse",
           "more than once",
@@ -113,7 +113,7 @@
       },
       {
         "id": "non-empty",
-        "fact": "The string has at least one character, and no word in the list is empty.",
+        "fact": "The string is never empty, and no word in the list is empty.",
         "keywords": [
           "empty string",
           "empty word",
@@ -124,7 +124,7 @@
       },
       {
         "id": "duplicates",
-        "fact": "The words in the list are all different.",
+        "fact": "The words in the list are all distinct: no duplicates.",
         "keywords": [
           "duplicate",
           "duplicates",
@@ -183,9 +183,10 @@
         "keywords": [
           "left over",
           "leftover",
-          "last character",
-          "last few characters",
-          "remaining characters",
+          "characters left over",
+          "letters left over",
+          "extra characters at the end",
+          "trailing characters",
           "partial word at the end",
           "almost matches"
         ]
@@ -194,10 +195,14 @@
         "id": "overlap",
         "label": "words that would have to overlap",
         "keywords": [
-          "overlap",
-          "overlapping",
+          "words overlap",
+          "overlapping words",
+          "words that overlap",
+          "pieces overlap",
+          "overlapping pieces",
           "share a letter",
-          "share characters"
+          "share characters",
+          "same letter twice"
         ]
       },
       {
@@ -226,13 +231,12 @@
         "id": "repeated-letters",
         "label": "a long run of one letter with a mismatch at the end: the search is exponential unless failed positions are remembered",
         "keywords": [
-          "exponential",
           "aaaa",
           "all a's",
           "repeated letters",
-          "same subproblem",
+          "same letter repeated",
+          "long run of",
           "blows up",
-          "worst case",
           "dead ends",
           "failed positions"
         ]
@@ -256,7 +260,11 @@
           "try every split",
           "every way to split",
           "all possible splits",
-          "without caching"
+          "without caching",
+          "recursion",
+          "recursive",
+          "recursively",
+          "recurse"
         ],
         "nudge": "Different choices of earlier words bring your recursion to the same position in the string, and each time it solves the rest from scratch. Can you avoid that repeated work?"
       },
@@ -276,7 +284,9 @@
           "top down",
           "top-down",
           "remember failed positions",
-          "store the result for each index"
+          "store the result for each index",
+          "recursion",
+          "recursive"
         ]
       },
       {
@@ -296,7 +306,9 @@
           "boolean table",
           "reachable positions",
           "prefix can be split",
-          "every split point"
+          "every split point",
+          "dp of",
+          "dp"
         ]
       },
       {
@@ -330,7 +342,11 @@
           "walk the trie",
           "character by character",
           "tree of words",
-          "children"
+          "children",
+          "build a trie",
+          "trie of the words",
+          "trie of words",
+          "trie node"
         ]
       }
     ],
@@ -340,7 +356,7 @@
       "leading": "Suppose the string can be split. Look at the last piece of that split: what must be true about everything before it?",
       "narrower": "Does whether the rest of the string can be split depend on which words you used to get there, or only on the position where the rest begins?",
       "technique": "Have you thought about dynamic programming over the positions in the string?",
-      "keyStep": "Keep a true-or-false value for every position, meaning that the string up to that position can be split into words. Position zero is true. A later position becomes true if there is an earlier true position such that the piece between the two is a word. The answer is the value at the end of the string."
+      "keyStep": "Keep a true-or-false value for every position: can the string up to there be split into words? Position zero is true. A later position is true if a word ends there and starts at an earlier true position. The answer is the last value."
     },
     "tests": [
       {
@@ -396,15 +412,15 @@
       {
         "kind": "edge",
         "args": [
-          "seashell",
+          "carpet",
           [
-            "seas",
-            "sea",
-            "shell"
+            "carp",
+            "car",
+            "pet"
           ]
         ],
         "expected": true,
-        "label": "\"seashell\" with [\"seas\", \"sea\", \"shell\"]",
+        "label": "\"carpet\" with [\"carp\", \"car\", \"pet\"]",
         "edgeId": "greedy-fails"
       },
       {
@@ -464,19 +480,31 @@
         "edgeId": "no-match"
       },
       {
+        "kind": "edge",
+        "args": [
+          "apart",
+          [
+            "par",
+            "at"
+          ]
+        ],
+        "expected": false,
+        "label": "\"apart\" with [\"par\", \"at\"]"
+      },
+      {
         "kind": "random",
         "args": [
-          "catsanddogs",
+          "teapotsandpans",
           [
-            "cat",
-            "cats",
-            "and",
+            "tea",
+            "teapot",
+            "pots",
             "sand",
-            "dogs"
+            "pans"
           ]
         ],
         "expected": true,
-        "label": "\"catsanddogs\" with [\"cat\", \"cats\", \"and\", \"sand\", \"dogs\"]"
+        "label": "\"teapotsandpans\" with [\"tea\", \"teapot\", \"pots\", \"sand\", \"pans\"]"
       },
       {
         "kind": "random",
@@ -553,6 +581,6 @@
         "goodAnswer": "A word used more than once, a word that is a prefix of another where the first match is the wrong one, a string that matches except for its last characters, the whole string as one word, no word fitting at all, words that would need to overlap, and a long run of one letter ending in a mismatch, for performance."
       }
     ],
-    "largeInputSpoken": "a string of 400 characters"
+    "largeInputSpoken": "400 characters"
   }
 }

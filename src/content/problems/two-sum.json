@@ -257,14 +257,23 @@
           "just two numbers",
           "exactly two elements",
           "exactly two numbers",
-          "length two",
-          "length is two",
-          "length of two",
-          "size two",
-          "size is two",
           "smallest input",
           "smallest possible input",
-          "minimum size"
+          "minimum size",
+          "list has two",
+          "input has two",
+          "only has two",
+          "has only two",
+          "two element list",
+          "two element array",
+          "two elements in the list",
+          "two elements in the array",
+          "two numbers in the list",
+          "two numbers in the array",
+          "list has length two",
+          "input has length two",
+          "input of length two",
+          "input of size two"
         ]
       },
       {
@@ -324,7 +333,13 @@
           "inner loop",
           "naive solution",
           "all combinations",
-          "every combination"
+          "every combination",
+          "every number after it",
+          "every number after",
+          "all the numbers after",
+          "numbers after it",
+          "each number after",
+          "every later number"
         ],
         "nudge": "For every number, you scan the rest of the list looking for its partner. Is there a quicker way to find out whether that partner is there?"
       },

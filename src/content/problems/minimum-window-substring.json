@@ -64,7 +64,7 @@
     "constraints": [
       {
         "id": "repeats",
-        "fact": "`t` can contain duplicates, and they count: if `t` has two a's, the window needs at least two a's.",
+        "fact": "t can contain duplicates, and they count: if t has two a's, the substring needs two a's as well.",
         "keywords": [
           "duplicate",
           "duplicates",
@@ -90,7 +90,7 @@
       },
       {
         "id": "none",
-        "fact": "If no window exists, return 0. That includes the case where `t` is longer than `s`.",
+        "fact": "If no valid window exists, return 0. That includes the case where t is longer than s.",
         "keywords": [
           "no window",
           "not possible",
@@ -104,7 +104,7 @@
       },
       {
         "id": "empty",
-        "fact": "`s` can be empty, and then the answer is 0. `t` always has at least one character.",
+        "fact": "s can be empty, and then the answer is 0. t is never empty.",
         "keywords": [
           "empty",
           "no characters",
@@ -140,7 +140,7 @@
       },
       {
         "id": "length",
-        "fact": "`s` has at most 100,000 characters and `t` at most 1,000.",
+        "fact": "s has at most 100,000 characters and t at most 1,000.",
         "keywords": [
           "how long",
           "how large",
@@ -171,7 +171,7 @@
     "edgeCases": [
       {
         "id": "repeats-in-t",
-        "label": "`t` has repeated characters: \"aa\" needs two a's in the window",
+        "label": "t has repeated characters: \"aa\" needs two a's in the window",
         "keywords": [
           "repeated",
           "duplicate",
@@ -185,7 +185,7 @@
       },
       {
         "id": "t-longer",
-        "label": "`t` is longer than `s`",
+        "label": "t is longer than s",
         "keywords": [
           "t is longer",
           "longer than s",
@@ -196,7 +196,7 @@
       },
       {
         "id": "no-window",
-        "label": "a character of `t` does not appear in `s` at all",
+        "label": "a character of t does not appear in s at all",
         "keywords": [
           "not in s",
           "doesn't appear",
@@ -235,7 +235,7 @@
       },
       {
         "id": "single",
-        "label": "`s` and `t` are the same single character",
+        "label": "s and t are the same single character",
         "keywords": [
           "single character",
           "one character",
@@ -246,7 +246,7 @@
       },
       {
         "id": "empty",
-        "label": "empty `s`",
+        "label": "empty s",
         "keywords": [
           "empty string",
           "empty s",
@@ -275,7 +275,7 @@
       {
         "id": "every-substring",
         "name": "check every substring",
-        "summary": "Look at every substring of `s`, count its characters from scratch, and keep the shortest one that covers `t`.",
+        "summary": "Look at every substring of s, count its characters from scratch, and keep the shortest one that covers t.",
         "time": "O(n^3)",
         "space": "O(k)",
         "tier": "brute",
@@ -295,7 +295,7 @@
       {
         "id": "every-start",
         "name": "extend from every start",
-        "summary": "For each starting index, extend to the right while updating the counts, stop as soon as the window covers `t`, and keep the shortest such window.",
+        "summary": "For each starting index, extend to the right while updating the counts, stop as soon as the window covers t, and keep the shortest such window.",
         "time": "O(n^2)",
         "space": "O(k)",
         "tier": "better",
@@ -318,7 +318,7 @@
       {
         "id": "binary-search-length",
         "name": "binary search on the window length",
-        "summary": "Binary search the answer: for a guessed length, slide a window of exactly that size across `s` and check whether any position covers `t`.",
+        "summary": "Binary search the answer: for a guessed length, slide a window of exactly that size across s and check whether any position covers t.",
         "time": "O(n log n)",
         "space": "O(k)",
         "tier": "better",
@@ -337,7 +337,7 @@
       {
         "id": "window-compare-tables",
         "name": "sliding window that compares the count tables",
-        "summary": "Slide a window with two pointers, and after every move compare the window's whole count table with the table for `t` to see whether the window covers it.",
+        "summary": "Slide a window with two pointers, and after every move compare the window's whole count table with the table for t to see whether the window covers it.",
         "time": "O(n*k)",
         "space": "O(k)",
         "tier": "better",
@@ -358,7 +358,7 @@
       {
         "id": "sliding-window",
         "name": "sliding window with a count of what is missing",
-        "summary": "Count what `t` needs in a hash map and keep one number for how many characters are still missing; move the right end forward, and whenever nothing is missing, move the left end forward to shrink the window while recording its length.",
+        "summary": "Count what t needs in a hash map and keep one number for how many characters are still missing; move the right end forward, and whenever nothing is missing, move the left end forward to shrink the window while recording its length.",
         "time": "O(n+m)",
         "space": "O(k)",
         "tier": "optimal",

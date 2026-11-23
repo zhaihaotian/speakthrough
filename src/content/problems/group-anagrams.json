@@ -192,9 +192,6 @@
           "different number of",
           "same letters different",
           "same letters but",
-          "same set of letters",
-          "set of letters",
-          "same set",
           "how many times each letter",
           "letter counts matter",
           "counts matter",
@@ -205,7 +202,20 @@
           "same length but",
           "extra repeated letter",
           "extra letter",
-          "one more of the same letter"
+          "one more of the same letter",
+          "set loses the counts",
+          "set would lose",
+          "set is not enough",
+          "set isn't enough",
+          "lose the counts",
+          "loses the counts",
+          "ignores the counts",
+          "ignore the counts",
+          "not just the set of letters",
+          "not only the set of letters",
+          "set of letters is not enough",
+          "set of letters isn't enough",
+          "same set of letters but"
         ]
       },
       {
@@ -484,7 +494,8 @@
             "cat",
             "act"
           ]
-        ]
+        ],
+        "label": "['listen', 'window', 'silent', 'cat', 'act', 'enlist']"
       },
       {
         "kind": "example",
@@ -509,7 +520,8 @@
           [
             "stud"
           ]
-        ]
+        ],
+        "label": "['dusty', 'study', 'night', 'thing', 'stud']"
       },
       {
         "kind": "edge",
@@ -727,7 +739,8 @@
           [
             "car"
           ]
-        ]
+        ],
+        "label": "['race', 'care', 'acre', 'scar', 'arcs', 'cars', 'car']"
       },
       {
         "kind": "random",
@@ -756,14 +769,14 @@
       },
       {
         "kind": "large",
-        "argsPy": "[[\"\".join(rng.sample(base, len(base))) for bases in [[\"\".join(rng.choice(\"abcdefgh\") for _ in range(rng.randint(8, 12))) for _ in range(3000)]] for _ in range(3) for base in bases]]",
-        "label": "9,000 words in about 3,000 small groups"
+        "argsPy": "[[\"\".join(rng.sample(base, len(base))) for bases in [[\"\".join(rng.choice(\"abcdefgh\") for _ in range(rng.randint(8, 12))) for _ in range(2500)]] for _ in range(4) for base in bases]]",
+        "label": "10,000 words in about 2,500 small groups"
       }
     ],
     "followUps": [
       {
-        "kind": "optimize",
-        "ask": "How do you build the key for each word, and what does that cost for a word of length k? Is there a cheaper key?",
+        "kind": "constraint",
+        "ask": "Suppose the words were very long, thousands of letters each. What does building the key cost for one word, and is there a cheaper key?",
         "goodAnswer": "Sorting a word costs k log k. Counting its letters into 26 counters and using the tuple of counts as the key costs O(k), which makes the whole thing O(n times k). If the solution already counts, explaining why that beats sorting is a complete answer."
       },
       {
@@ -787,6 +800,6 @@
         "goodAnswer": "An empty list, a single word, empty strings, the same word twice, words with the same letters but different counts like aab and abb, words of different lengths, no anagrams at all, everything in one group, and a large input with many small groups."
       }
     ],
-    "largeInputSpoken": "9,000 words"
+    "largeInputSpoken": "10,000 words"
   }
 }

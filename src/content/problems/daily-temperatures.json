@@ -74,7 +74,7 @@
     "constraints": [
       {
         "id": "strict",
-        "fact": "Temperatures can repeat. Warmer means strictly higher: a later day with the same temperature does not count.",
+        "fact": "Temperatures can repeat: two days can have the same temperature. Warmer means strictly higher, so a later day with an equal temperature does not count.",
         "keywords": [
           "equal",
           "same temperature",
@@ -87,7 +87,7 @@
       },
       {
         "id": "none",
-        "fact": "If no later day is warmer, the answer for that day is 0. For the last day it is always 0.",
+        "fact": "If no warmer day exists, because it never gets warmer later on, the answer for that day is 0. For the last day it is always 0.",
         "keywords": [
           "no warmer",
           "never",
@@ -623,7 +623,7 @@
       },
       {
         "kind": "constraint",
-        "ask": "Suppose the temperatures were always whole numbers between 30 and 100. Could you do it without a stack?",
+        "ask": "Suppose the temperatures were always whole numbers between 30 and 100. How could you take advantage of such a small range?",
         "goodAnswer": "Walk from the last day backwards and keep, for each of the 71 possible values, the latest day it appeared. For each day, check the warmer values and take the nearest of those days. That is O(n times 71) time and a table of 71 entries, so constant extra space."
       },
       {

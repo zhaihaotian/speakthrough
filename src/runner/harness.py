@@ -35,6 +35,14 @@ def _short(value, limit=120):
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
+def _show(value, limit=40):
+    """A string argument is shown with double quotes, as in the problem's examples; the rest as repr."""
+    if isinstance(value, str):
+        text = json.dumps(value, ensure_ascii=False)
+        return text if len(text) <= limit else text[: limit - 2] + "…\""
+    return _short(value, limit)
+
+
 def _format_error(exc, filename=USER_FILE):
     if isinstance(exc, SyntaxError):
         return f"SyntaxError on line {exc.lineno}: {exc.msg}"
@@ -139,7 +147,7 @@ def _args_of(test, index=0):
 def _label(test, args):
     if test.get("label"):
         return test["label"]
-    text = ", ".join(_short(a, 40) for a in args)
+    text = ", ".join(_show(a) for a in args)
     return text if len(text) <= 60 else text[:59] + "…"
 
 
