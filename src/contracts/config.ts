@@ -39,12 +39,15 @@ export const DEFAULT_ROUTING: RoutingPolicy = {
     speak: { mode: 'ONLY_IN_CLOUD' },
   },
   cloudModelChain: ['gemini-3.5-flash-lite', 'gemini-3.8-flash'],
-  strongModelChain: ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'],
+  // Measured 2026-11-23 on the free tier: gemini-4-hydrogen timed out at 45 s or answered 500
+  // "high demand", gemini-3.8-flash hit its 20-requests-a-day limit, gemini-3.5-flash-lite wrote a
+  // good report in about 8 s. Light model first; switch through Remote Config when quota allows.
+  strongModelChain: ['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-3.8-flash'],
   ttsModel: 'gemini-3.8-flash-tts',
   ttsVoice: 'Kore',
   onDeviceTimeoutMs: 8000,
   cloudTimeoutMs: 12000,
-  strongTimeoutMs: 45000,
+  strongTimeoutMs: 30000,
   english: { enabled: true, minShowIntervalSec: 15 },
   interviewer: { stuckAfterSec: 90, warnAtSecLeft: [900, 600], maxHintLevel: 5 },
 };

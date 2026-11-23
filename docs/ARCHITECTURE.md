@@ -191,6 +191,24 @@ On-device inference is single-turn with a 9216-token cap, and latency grows with
 
 Stuck handling, approach gating, scope cuts and time checkpoints are rules in the same file (SPEC §4.3, §4.5, §4.6). Unit-test them with scripted event sequences: the two walkthrough scenarios (A: straight to optimal, B: brute force first) are the first fixtures.
 
+### Measured in the running app (2026-11-23, Chrome 158, Gemini Nano, free-tier Gemini)
+
+- A whole interview typed instead of spoken: 20 on-device calls averaging 1.2 s, 2 cloud text calls
+  (complexity review 2.5 s; the report), 91% of model calls on-device. Live sessions are slower per
+  call than the evals because utterances wait for the interviewer's own line to finish.
+- Prompt evals on real Nano (`?evals`): tuning set 106/106, held-out set 74/79, about 1 s per call.
+  No non-question was ever classified as a question. "Should I use a sliding window?" gets "What do
+  you think? Walk me through your reasoning." (deflected before the model, guarded after it).
+- Free-tier cloud: `gemini-4-hydrogen` timed out at 45 s or answered 500 "high demand";
+  `gemini-3.8-flash` 429 after 20 requests a day; `gemini-3.8-flash-tts` 429 "daily limit" after a
+  handful of lines (the browser voice takes over); `gemini-3.5-flash-lite` answered the report in
+  about 8 s with good quality. So the default `strongModelChain` starts with flash-lite and
+  `strongTimeoutMs` is 30 s; switch through Remote Config once a paid quota is available.
+- Cloud mode (`?cloud=1` simulates a machine without Nano): clarifying answers 1.3 s, approach
+  replies 0.8 s, all marked ☁.
+- Production bundle: 1.6 MB main chunk (480 KB gzipped, mostly Firebase); the editor loads with
+  the room. `npm run build` checks that the App Check debug token is not in `dist/`.
+
 ### Firebase project (created 2026-11-22)
 
 - Project `speakthrough-ce8dc` on the free Spark plan, owned by the personal Google account. Web app "Speakthrough Web", app ID `1:672549322191:web:a4f5f584c6a36b9f0fe6ba`; the public web config is in `firebase-web-config.json` at the workspace root.
