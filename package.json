@@ -1,0 +1,44 @@
+{
+  "name": "speakthrough",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "license": "Apache-2.0",
+  "description": "Practice English coding interviews out loud with an AI interviewer that runs on your laptop.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build && node scripts/check-dist.mjs",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "verify:problems": "python3 scripts/verify_problems.py",
+    "e2e": "playwright test",
+    "postinstall": "node scripts/copy-pyodide.mjs"
+  },
+  "dependencies": {
+    "@codemirror/lang-python": "6.2.1",
+    "@uiw/react-codemirror": "4.25.12",
+    "firebase": "13.4.0",
+    "idb": "8.0.4",
+    "pyodide": "314.0.8",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "@testing-library/react": "16.3.3",
+    "@types/node": "^20.19.0",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "fake-indexeddb": "6.2.8",
+    "happy-dom": "21.0.4",
+    "typescript": "7.0.2",
+    "vite": "8.3.8",
+    "vitest": "4.1.12"
+  },
+  "engines": {
+    "node": ">=20.19.0"
+  }
+}

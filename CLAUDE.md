@@ -1,0 +1,81 @@
+# Speakthrough: rules for coding agents
+
+Speakthrough is a web app (Chrome) for practicing English coding interviews out loud in Python.
+An AI interviewer runs on Gemini Nano on-device plus cloud Gemini through Firebase AI Logic
+hybrid inference. It is an entry for the Google Firebase #BuildHybridAI 2026 hackathon
+(deadline 2026-11-30). Judges score technical use of hybrid inference, design, impact and creativity.
+
+## Read first
+
+- `docs/ARCHITECTURE.md`: stack, Firebase AI Logic gotchas (section 1), measured facts (section 5).
+- `docs/SPEC.md`: requirements (in Chinese). Section 4 is the interviewer's behaviour.
+- `docs/walkthrough.html`: the approved visual target. Its script holds two scripted sessions
+  (`STEPS_A`, `STEPS_B`) that the real app must reproduce.
+- `docs/interview-research.md`: what real interviewers do (the source of the rules).
+- `src/contracts/`: every cross-module type. Start here before writing any code.
+
+## Commands
+
+```bash
+npx tsc --noEmit                              # typecheck (TypeScript 7, takes under a second)
+npx vitest run src/<your-dir>                 # your tests
+python3 scripts/verify_problems.py [id ...]   # problem bank check (reference solution vs tests)
+```
+
+## Who owns what
+
+| Path | Owner |
+|---|---|
+| `src/contracts/**`, `src/shared/**`, `src/types/**`, `src/ui/theme.css`, `src/app/**`, `src/App.tsx`, `src/main.tsx`, `src/content/index.ts`, `src/runner/harness.py`, `scripts/verify_problems.py`, `package.json`, `tsconfig.json`, `vite.config.ts`, `index.html`, `CLAUDE.md`, `docs/**` | lead |
+| `src/ai/**` | AI layer |
+| `src/speech/**` | speech |
+| `src/runner/**` (except `harness.py`) | code runner |
+| `src/session/policy.ts`, `src/session/policy/**`, `src/session/lines.ts`, `src/session/clock.ts`, `src/session/fixtures/**` | interviewer policy |
+| the rest of `src/session/**` | session controller |
+| `src/firebase/**`, `src/storage/**`, `src/telemetry/**`, `firebase.json`, `.firebaserc`, `firestore.rules`, `firestore.indexes.json`, `remoteconfig.template.json`, `scripts/check-dist.mjs` | backend |
+| `src/ui/setup/**`, `src/ui/components/**` | setup screen |
+| `src/ui/room/**` | interview room |
+| `src/ui/report/**`, `src/ui/history/**` | report and history |
+| `src/content/problems/*.json` | problem bank |
+
+## Rules
+
+1. **Edit only the paths you own.** If you need a contract change, a shared helper or a new
+   dependency, do not make it: work around it inside your own files and list it under
+   "Requests for the lead" in your final report.
+2. **Other agents are editing this same working tree right now.** Type errors and failing tests
+   outside your paths are not yours: filter the output (`npx tsc --noEmit 2>&1 | grep '^src/<your-dir>/'`).
+   Never "fix" another owner's file. No git command that changes state (commit, checkout, stash,
+   reset, clean, add). No `npm install`. No dev server on port 5173. No browser tools
+   (`mcp__claude-in-chrome__*`, `mcp__Claude_Browser__*`) unless your brief says so.
+3. **Code against the contracts.** Import types from `@/contracts`. Export exactly the factory named
+   for you in `src/contracts/factories.ts` (or the component named in `src/contracts/app.ts`), from
+   the module path given there. Do not import another workstream's internals.
+4. **TypeScript strict.** `import type` for types (verbatimModuleSyntax is on). Named exports only.
+   No `any` except at an SDK boundary, with a comment. `noUncheckedIndexedAccess` is on.
+5. **Firebase imports stay out of unit-tested code.** Firebase 13 wants Node 24 and tests run on
+   Node 20. Keep every `firebase/*` import in a thin adapter file and inject it; tests use fakes.
+6. **Tests.** Vitest, next to the code as `*.test.ts(x)`. Node environment by default; DOM tests
+   start with `// @vitest-environment happy-dom`. Deterministic: inject clocks and timers, no real
+   network, no sleeping. Test behaviour, not implementation details.
+7. **UI.** All visible text is English. Use the tokens and classes in `src/ui/theme.css` and put new
+   rules in a CSS file next to your components. Light and dark both work through the tokens. Real
+   buttons, labels, `aria-live` for captions. Never render `problem.hidden` unless
+   `view.debug.enabled` is true.
+8. **Privacy is hard-coded, not configurable** (SPEC section 7). What the candidate says or types,
+   and their code, reach the cloud only through: `reviewCode` (code + problem, after every hidden
+   test passes), `finalReport` (after the user confirms the exact payload), or cloud mode (no
+   on-device model and the user agreed on Setup). The ⚡/☁ badges and the Hybrid meter show only
+   what telemetry recorded (`response.inferenceSource`), never constants.
+9. **Honest copy.** Do not write UI text that is not true in every mode ("never uploaded" is false
+   in cloud mode). Do not name third-party sites or trademarks.
+10. **The interviewer never** asks the candidate to code the brute force, never re-asks a covered
+    checklist item, and never says "wrong". It asks a question instead.
+11. Keep files under about 400 lines; split by responsibility. Comments say why, not what.
+
+## Final report (your last message)
+
+1. What you built: files, exported API.
+2. How you verified it: commands and their results (paste the test summary line).
+3. Known gaps and anything you could not verify.
+4. Requests for the lead: contract changes, cross-module issues, questions.

@@ -1,4 +1,6 @@
-# Speakthrough — Architecture & parallel build plan (draft v0.1)
+# Speakthrough — Architecture & parallel build plan (v0.2)
+
+> 2026-11-23: the contracts in section 3 now live in `src/contracts/` (one folder, lead-owned) and are the source of truth; where this document and the code differ, the code wins. Agent rules and the ownership table are in the root `CLAUDE.md`. Changes from the draft: `Approach.tier` replaces `optimal`, hints are a 4-rung object (level 1 is generic), tests may use `argsPy`, every problem carries a `slowSolution`, Pyodide is served from our own origin (`public/pyodide`, copied at install), and the judge logic is one Python file (`src/runner/harness.py`) shared by the browser worker and the bank check.
 
 Audience: the coding agents that will build the app in parallel. Product requirements live in [SPEC.md](SPEC.md); the visual target is [mockup.html](mockup.html). UI text must be English.
 

@@ -16,3 +16,9 @@ coverage/
 .DS_Store
 .vscode/
 .claude/settings.local.json
+
+# Pyodide runtime copied from node_modules at install time
+public/pyodide/
+# Test output
+test-results/
+playwright-report/
