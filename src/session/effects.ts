@@ -221,7 +221,8 @@ export function createEffects(core: SessionCore, deps: EffectsDeps): Effects {
     const localOnly = quotesProgramError(event, worded.text)
       || (worded.source !== 'bank' && quotesThem(worded.text, canonical));
     if (localOnly) localVoiceOnly.add(line.id);
-    await voice.speak(worded.text, { localOnly });
+    // The opening carries the problem: the candidate hears all of it, whatever the microphone picks up.
+    await voice.speak(worded.text, { localOnly, protect: decision.move === 'opening' });
   }
 
   function describeRate(rate: number): string {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { QUIET_MS } from './core';
 import { setup } from './testkit/harness';
+import { BARGE_IN_NOTE, ECHO_NOTE, wordsInSharedRuns } from './voice';
 
 describe('voice and microphone', () => {
   it('without headphones, pauses the microphone around playback so it never hears the interviewer', async () => {
@@ -27,26 +28,129 @@ describe('voice and microphone', () => {
     expect(h.speaker.stops).toBe(0);
   });
 
-  it('with headphones, leaves the microphone open and lets the candidate cut the interviewer off', async () => {
+  it('with headphones, leaves the microphone open and lets the candidate cut a line off by really talking', async () => {
     const h = setup({ headphones: true });
-    h.speaker.auto = false;
     h.policy.on('start', { move: 'opening', say: 'Here is a long problem statement.' });
+    h.policy.on('doneButton', { move: 'askWalkthrough', say: 'Can you walk me through it with an example?' });
     h.policy.on('utterance', { tag: 'question' });
     await h.start();
+    h.speaker.auto = false;
+    h.actions.done();
+    await h.settle();
 
     expect(h.speech.log).toEqual(['start']);
     expect(h.view().mic).toBe('speaking');
 
     h.speech.speechStart();
+    h.speech.interim('Sorry can it');
     await h.settle();
     expect(h.speaker.stops).toBe(1);
     expect(h.speaker.playing).toBe(false);
     expect(h.view().mic).toBe('listening');
+    // They are told why the voice stopped and how to hear the line again.
+    expect(h.systemLines()).toContain(BARGE_IN_NOTE);
 
     // What the candidate said while cutting in is handled next, in order.
     await h.hear('Sorry, can it be empty?');
-    expect(h.policy.kinds()).toEqual(['start', 'utterance']);
+    expect(h.policy.kinds()).toEqual(['start', 'doneButton', 'utterance']);
     expect(h.speech.log).not.toContain('pause:tts');
+  });
+
+  it('a cough or a filler does not cut the interviewer off: barge-in needs a few words', async () => {
+    const h = setup({ headphones: true });
+    h.policy.on('start', { move: 'opening', say: 'Opening.' });
+    h.policy.on('doneButton', { move: 'askWalkthrough', say: 'Can you walk me through it with an example?' });
+    await h.start();
+    h.speaker.auto = false;
+    h.actions.done();
+    await h.settle();
+
+    h.speech.speechStart();
+    h.speech.interim('um');
+    h.speech.interim('um okay');
+    await h.settle();
+    expect(h.speaker.stops).toBe(0);
+    expect(h.speaker.playing).toBe(true);
+    expect(h.systemLines()).not.toContain(BARGE_IN_NOTE);
+  });
+
+  it('the opening is never cut off: the candidate hears the whole problem', async () => {
+    const h = setup({ headphones: true });
+    h.speaker.auto = false;
+    h.policy.on('start', { move: 'opening', say: 'Hi, thanks for joining. Here is the problem: find the fewest coins.' });
+    h.policy.on('utterance', { tag: 'question' });
+    await h.start();
+
+    h.speech.speechStart();
+    h.speech.interim('wait what was that again please');
+    await h.settle();
+    expect(h.speaker.stops).toBe(0);
+    expect(h.speaker.playing).toBe(true);
+
+    // What they said is still heard, and handled once the opening is over.
+    await h.hear('wait what was that again please');
+    expect(h.transcript()).toContain('you: wait what was that again please');
+  });
+
+  it('the interviewer heard through the loudspeaker is not the candidate: no caption, no line, no cut', async () => {
+    const h = setup({ headphones: true });
+    h.policy.on('start', { move: 'opening', say: 'Opening.' });
+    h.policy.on('doneButton', { move: 'askWalkthrough', say: 'Can you walk me through it with an example?' });
+    await h.start();
+    h.speaker.auto = false;
+    h.actions.done();
+    await h.settle();
+
+    h.speech.speechStart();
+    h.speech.interim('can you walk me through');
+    await h.settle();
+    expect(h.speaker.stops).toBe(0);
+    expect(h.view().liveCaption).toBe('');
+
+    await h.hear('can you walk me through it with an example');
+    expect(h.transcript().some((l) => l.startsWith('you:'))).toBe(false);
+    expect(h.policy.kinds()).toEqual(['start', 'doneButton']);
+  });
+
+  it('after echoes on two lines, stops trusting the headphones box: the microphone waits while the interviewer speaks', async () => {
+    const h = setup({ headphones: true });
+    h.policy.on('start', { move: 'opening', say: 'Here is the problem about coins and amounts.' });
+    h.policy.on('doneButton', { move: 'askWalkthrough', say: 'Can you walk me through it with an example?' });
+    h.policy.on('endPressed', { move: 'selfAssess', say: 'How do you think it went overall?' });
+    h.speaker.auto = false;
+    await h.start();
+
+    h.speech.interim('here is the problem about coins');
+    h.speaker.finish();
+    await h.settle();
+    expect(h.view().headphones).toBe(true);
+
+    h.actions.done();
+    await h.settle();
+    h.speech.interim('walk me through it with');
+    await h.settle();
+
+    expect(h.view().headphones).toBe(false);
+    expect(h.systemLines()).toContain(ECHO_NOTE);
+    // The line that is playing right now is covered too.
+    expect(h.speech.held).toEqual(['tts']);
+    h.speaker.finish();
+    await h.settle();
+    expect(h.speech.held).toEqual([]);
+
+    h.actions.end();
+    await h.settle();
+    expect(h.speech.held).toEqual(['tts']);
+  });
+
+  it('without headphones nothing is treated as an echo: repeating the problem back is a real line', async () => {
+    const h = setup({ headphones: false });
+    h.policy.on('start', { move: 'opening', say: 'Find the longest substring with no repeating characters.' });
+    h.policy.on('utterance', { tag: 'thinking aloud' });
+    await h.start();
+
+    await h.hear('the longest substring with no repeating characters okay');
+    expect(h.transcript()).toContain('you: the longest substring with no repeating characters okay');
   });
 
   it('says one line at a time: the next event waits until the current line has finished', async () => {
@@ -270,5 +374,20 @@ describe('voice and microphone', () => {
     h.actions.toggleMic();
     expect(h.view().mic).toBe('listening');
     expect(h.speech.held).toEqual([]);
+  });
+});
+
+describe('telling an echo from the candidate', () => {
+  const line = 'can you walk me through it with an example'.split(' ');
+
+  it('counts only words in runs that follow the line', () => {
+    expect(wordsInSharedRuns('can you walk me through'.split(' '), line, 3)).toBe(5);
+    // A recognition slip in the middle leaves two runs.
+    expect(wordsInSharedRuns('can you walk be through it with'.split(' '), line, 3)).toBe(6);
+  });
+
+  it('shared small words in another order are not an echo', () => {
+    expect(wordsInSharedRuns('sorry can it'.split(' '), line, 3)).toBe(0);
+    expect(wordsInSharedRuns('can it be an example with me'.split(' '), line, 3)).toBe(0);
   });
 });

@@ -65,11 +65,23 @@ export interface CloudPlayback {
   stop(): void;
 }
 
+export interface PlayedDetail {
+  /** False when the line stopped early: the stream failed or went silent before its end. */
+  complete: boolean;
+  /** Seconds of the line (at normal speed) that were played. */
+  heardSec: number;
+  /** The error the stream ended with, if it did; null when it finished or just went silent. */
+  error: unknown;
+}
+
 export interface CloudPlayHooks {
   /** The first audio has been handed to the audio clock. */
   started(): void;
-  /** Playback is over by itself. `played` is false when not one chunk could be played. */
-  ended(played: boolean): void;
+  /**
+   * Playback is over by itself. `played` is false when not one chunk could be played. A line that
+   * was played only in part (`detail.complete` false) is for the caller to finish another way.
+   */
+  ended(played: boolean, detail: PlayedDetail): void;
 }
 
 export function playVoice(
@@ -88,7 +100,12 @@ export function playVoice(
   /** Parts received; with the stretcher, some audio can be received before any is scheduled. */
   let received = 0;
   let scheduled = 0;
+  /** Seconds of the line received so far, at normal speed. All of it is played before `ended`. */
+  let heardSec = 0;
   let streamOver = false;
+  /** The stream ended with an error, or was already failed when playback began. */
+  let streamFailed = false;
+  let streamError: unknown = null;
   let finished = false;
   let watchdog: unknown = null;
   let tail: unknown = null;
@@ -119,13 +136,15 @@ export function playVoice(
     // heard: the caller reopens the microphone at that moment.
     const latencyMs = (ctx.outputLatency ?? 0) * 1000;
     const tailMs = Number.isFinite(latencyMs) ? Math.min(MAX_TAIL_MS, Math.max(0, latencyMs)) : 0;
+    // Not complete: the stream failed, or it went silent and the underrun watchdog ended the wait.
+    const detail: PlayedDetail = { complete: streamOver && !streamFailed, heardSec, error: streamError };
     if (scheduled === 0 || tailMs < 1) {
-      hooks.ended(scheduled > 0);
+      hooks.ended(scheduled > 0, detail);
       return;
     }
     tail = timers.setTimeout(() => {
       tail = null;
-      hooks.ended(true);
+      hooks.ended(true, detail);
     }, tailMs);
   }
 
@@ -172,6 +191,7 @@ export function playVoice(
   function take(audio: PcmAudio): void {
     if (finished) return;
     received += 1;
+    if (audio.sampleRate > 0) heardSec += pcmFrames(audio) / audio.sampleRate;
     if (!stretcher) {
       schedule(audio);
       return;
@@ -187,7 +207,11 @@ export function playVoice(
     if (pieces.length === 0) armWatchdog();
   }
 
-  function streamEnded(): void {
+  function streamEnded(error: unknown = null): void {
+    if (error !== null && error !== undefined) {
+      streamFailed = true;
+      streamError = error;
+    }
     if (stretcher && !finished) {
       // The last few milliseconds the stretcher held back for lining up the next part.
       let rest: PcmAudio[] = [];
@@ -207,7 +231,7 @@ export function playVoice(
   if (job.status === 'loading') {
     unsubscribe = job.subscribe({ part: take, end: streamEnded });
   } else {
-    streamEnded();
+    streamEnded(job.status === 'failed' ? new Error('the voice stream had failed') : null);
   }
 
   return {

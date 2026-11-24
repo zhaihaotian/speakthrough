@@ -11,7 +11,7 @@ import { fromAudioBuffer, playVoice } from './cloudPlayer';
 import type { AudioContextLike, CloudPlayback } from './cloudPlayer';
 import { noop, realTimers } from './env';
 import type { Timers } from './env';
-import { cleanLine } from './sentences';
+import { cleanLine, restAfter } from './sentences';
 import { createPrefetcher } from './voicePrefetch';
 import { createVoiceStore } from './voiceStore';
 
@@ -206,7 +206,8 @@ export function createSpeakerWith(deps: SpeakerDeps, overrides: Partial<TtsEnv> 
     const playback = speakWithBrowser(synth, text, rate, isOnline(), env, {
       started: () => {
         if (line.done) return;
-        line.spoke = 'browser';
+        // A line the cloud voice began stays a cloud line; the browser voice only finishes it.
+        if (line.spoke === 'none') line.spoke = 'browser';
         setState('speaking');
       },
       ended: () => { finish(line, false); },
@@ -273,9 +274,18 @@ export function createSpeakerWith(deps: SpeakerDeps, overrides: Partial<TtsEnv> 
             // A meter subscriber may have stopped the line, or spoken the next one.
             if (!line.done) setState('speaking');
           },
-          ended: (played) => {
-            if (played) finish(line, false);
-            else startBrowser(line, text, rate);
+          ended: (played, detail) => {
+            if (!played) {
+              startBrowser(line, text, rate);
+              return;
+            }
+            // The cloud voice stopped in the middle (the stream failed or went silent): the
+            // browser voice says the rest, from the sentence that was cut. A line is never left half said.
+            // A request cancelled on purpose is a stop, not a failing voice: nothing takes over.
+            const cancelled = detail.error instanceof AiAbortedError;
+            const rest = detail.complete || cancelled ? '' : restAfter(text, detail.heardSec);
+            if (rest) startBrowser(line, rest, rate);
+            else finish(line, false);
           },
         });
         // A state listener may have stopped the line while its first audio was being scheduled.

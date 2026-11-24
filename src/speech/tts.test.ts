@@ -105,16 +105,27 @@ describe('speaker: cloud voice', () => {
     expect(line.result()).toEqual({ voice: 'cloud', interrupted: false });
   });
 
-  it('finishes the audio it has when the stream fails midway, and does not cache the half line', async () => {
+  it('when the stream fails midway, the browser voice finishes the line from the sentence that was cut; the half line is not cached', async () => {
     h.voice.fallback = [{ afterMs: 400, chunk: pcmChunk(200) }, { afterMs: 50, error: voiceDown() }];
-    const line = h.say('Half a line.');
+    const line = h.say('Here is the problem. Find the fewest coins that make the amount.');
     await h.clock.advanceAsync(630);
+    // 0.2 s of audio was heard: not even the first sentence. The browser voice takes it from there.
+    expect(h.synth.texts[0]).toBe('Here is the problem.');
+    await h.clock.advanceAsync(5000);
+    expect(h.synth.texts).toEqual(['Here is the problem.', 'Find the fewest coins that make the amount.']);
     expect(line.result()).toEqual({ voice: 'cloud', interrupted: false });
-    expect(h.synth.spoken).toHaveLength(0);
 
-    h.say('Half a line.');
+    h.say('Here is the problem. Find the fewest coins that make the amount.');
     await flushMicrotasks();
     expect(h.voice.calls).toHaveLength(2);
+  });
+
+  it('when the stream fails after the first sentence was heard, only the rest is said by the browser voice', async () => {
+    // 2.5 s of audio covers "Here is the problem." (20 characters at about 12 a second).
+    h.voice.fallback = [{ afterMs: 400, chunk: pcmChunk(2500) }, { afterMs: 50, error: voiceDown() }];
+    h.say('Here is the problem. Find the fewest coins that make the amount.');
+    await h.clock.advanceAsync(3200);
+    expect(h.synth.texts[0]).toBe('Find the fewest coins that make the amount.');
   });
 
   it('resolves even when Chrome never fires the ended events', async () => {
@@ -128,12 +139,14 @@ describe('speaker: cloud voice', () => {
     expect(h.speaker.state).toBe('idle');
   });
 
-  it('cuts the line short when the stream goes silent in the middle', async () => {
+  it('when the stream goes silent in the middle, the browser voice takes over instead of cutting the line', async () => {
     h.voice.fallback = [{ afterMs: 400, chunk: pcmChunk(200) }, { hang: true }];
-    const line = h.say('Stalled.');
+    const line = h.say('Stalled in the middle of the line.');
     await h.clock.advanceAsync(3100);
-    expect(line.result()).toBeNull();
+    expect(h.synth.texts).toEqual([]);
     await h.clock.advanceAsync(50);
+    expect(h.synth.texts).toEqual(['Stalled in the middle of the line.']);
+    await h.clock.advanceAsync(5000);
     expect(line.result()).toEqual({ voice: 'cloud', interrupted: false });
   });
 });

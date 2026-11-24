@@ -25,6 +25,13 @@ const TICK_MS = 1000;
 const CODE_EVENT_GAP_MS = 2000;
 /** If the microphone has not answered by then (an open permission prompt), start without it. */
 const MIC_START_CAP_MS = 5000;
+/**
+ * While the browser's microphone prompt is open, the opening line waits for the answer this long.
+ * Otherwise the interviewer reads the problem while the candidate is still reading a dialog, and
+ * the microphone then opens in the middle of the line.
+ */
+const MIC_PROMPT_CAP_MS = 45_000;
+const MIC_PROMPT_POLL_MS = 250;
 // The clock is held back from the policy while the candidate talks, but never for longer than
 // this many seconds (background noise must not stop time). It has to stay above the recogniser's
 // long-speech flush (about 45 s), so that even an unbroken monologue reaches the policy first.
@@ -175,6 +182,11 @@ export function createController(deps: SessionDeps, options: ControllerOptions):
         if (!core.alive() || store.get().status !== 'preparing') return;
         // Denied or unsupported is not an error here: the pill says so and typing still works.
         if (!started.ok && started.reason === 'error') console.warn('[session] the microphone did not start', started.error);
+        const promptDeadline = timers.now() + MIC_PROMPT_CAP_MS;
+        while (deps.speech.state === 'starting' && timers.now() < promptDeadline) {
+          await timers.sleep(MIC_PROMPT_POLL_MS);
+          if (!core.alive() || store.get().status !== 'preparing') return;
+        }
 
         memory.startMs = timers.now();
         memory.startedAt = (options.wallClock ?? Date.now)();

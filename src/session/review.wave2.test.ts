@@ -17,7 +17,8 @@ describe('review: the microphone permission prompt', () => {
     const h = setup();
     h.speech.startGate = defer<void>();
     const starting = h.actions.start();
-    await h.clock.advance(5000);
+    // The prompt stays unanswered until the interview gives up waiting for it and starts anyway.
+    await h.clock.advance(5000 + 45_000 + 300);
     await starting;
     expect(h.view()).toMatchObject({ status: 'live', mic: 'off' });
 

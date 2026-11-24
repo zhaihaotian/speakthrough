@@ -54,13 +54,18 @@ export function createMic(core: SessionCore, voice: Voice, onUtterance: (text: s
     unsubs.push(
       deps.speech.on('interim', (text) => {
         if (!core.live() || store.get().mic === 'zh') return;
+        // Decides barge-in, and notices when the "words" are the interviewer's own voice.
+        const echo = voice.echoes(text);
         voice.heard('interim', text);
-        store.patch({ liveCaption: text });
+        if (!echo) store.patch({ liveCaption: text });
       }),
       deps.speech.on('final', (utterance) => {
         if (!core.live()) return;
-        voice.heard('final');
+        // The microphone heard the interviewer (headphones ticked, loudspeaker on): not a line of theirs.
+        const echo = voice.echoes(utterance.text);
+        voice.heard('final', utterance.text);
         store.patch({ liveCaption: '' });
+        if (echo) return;
         if (closing) {
           // Stopping the recogniser hands over the words it was still holding. They belong in the
           // transcript, but the interview is over: no classification, no reply, no tip.
@@ -71,9 +76,8 @@ export function createMic(core: SessionCore, voice: Voice, onUtterance: (text: s
       }),
       deps.speech.on('speechStart', () => {
         if (!core.live()) return;
+        // Only "someone is making sound": barge-in needs words, see voice.heard('interim').
         voice.heard('start');
-        // Barge-in: with headphones the microphone stays open, and the candidate has the floor.
-        if (deps.headphones && voice.speaking) voice.stop();
       }),
       deps.speech.on('state', () => {
         if (!core.alive()) return;

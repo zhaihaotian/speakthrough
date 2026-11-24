@@ -95,7 +95,7 @@ describe('session controller: start', () => {
     expect(h.speech.log).toEqual(['start']);
   });
 
-  it('does not wait forever for a permission prompt: starts after five seconds, the mic joins later', async () => {
+  it('holds the opening while the microphone prompt is open: the problem is not read over a browser dialog', async () => {
     const h = setup();
     h.speech.startGate = defer<void>();
     h.policy.on('start', { move: 'opening', say: 'Hi.' });
@@ -103,7 +103,28 @@ describe('session controller: start', () => {
     await h.settle();
     expect(h.view()).toMatchObject({ status: 'preparing', mic: 'off' });
 
-    await h.clock.advance(5000);
+    // Twenty seconds on, the prompt is still unanswered: nothing has been said yet.
+    await h.clock.advance(20_000);
+    expect(h.view().status).toBe('preparing');
+    expect(h.interviewerLines()).toEqual([]);
+
+    // The candidate allows the microphone: now the interview starts, with the microphone on.
+    h.speech.startGate.resolve();
+    await h.clock.advance(300);
+    await starting;
+    await h.settle();
+    expect(h.view()).toMatchObject({ status: 'live', elapsedSec: 0 });
+    expect(h.interviewerLines()).toEqual(['Hi.']);
+  });
+
+  it('does not wait forever for a permission prompt: starts without the microphone, which joins later', async () => {
+    const h = setup();
+    h.speech.startGate = defer<void>();
+    h.policy.on('start', { move: 'opening', say: 'Hi.' });
+    const starting = h.actions.start();
+    await h.settle();
+
+    await h.clock.advance(5000 + 45_000 + 300);
     await starting;
     await h.settle();
     expect(h.view()).toMatchObject({ status: 'live', mic: 'off', elapsedSec: 0 });
@@ -112,6 +133,19 @@ describe('session controller: start', () => {
     h.speech.startGate.resolve();
     await h.settle();
     expect(h.view().mic).toBe('listening');
+  });
+
+  it('a recogniser that hangs without a prompt costs five seconds, not forty-five', async () => {
+    const h = setup();
+    h.speech.startGate = defer<void>();
+    h.speech.start = async () => { await h.speech.startGate?.promise; };
+    h.policy.on('start', { move: 'opening', say: 'Hi.' });
+    const starting = h.actions.start();
+    await h.clock.advance(5000);
+    await starting;
+    await h.settle();
+    expect(h.view().status).toBe('live');
+    expect(h.interviewerLines()).toEqual(['Hi.']);
   });
 
   it('an unexpected failure while starting goes back to the Start button, and a second try works', async () => {

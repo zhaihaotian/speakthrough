@@ -13,17 +13,76 @@ const INTERIM_STALE_MS = 3000;
 // when speak() never settles. Then the queue moves on instead of freezing the interview.
 const SPEAK_BASE_MS = 8000;
 const SPEAK_MS_PER_CHAR = 120;
+/**
+ * Fewest words that count as the candidate taking the floor. One or two recognised words are a
+ * cough, a filler or a noise the recogniser took for speech: cutting the interviewer off for
+ * those loses the rest of the line (first seen on 2026-11-23: an opening that stopped mid-problem).
+ */
+export const BARGE_IN_MIN_WORDS = 3;
+/**
+ * The microphone hearing the loudspeaker repeats the interviewer's line in order. Heard words
+ * count as an echo when at least this share of them lies in runs of ECHO_RUN_WORDS or more words
+ * that appear consecutively in the line. Shared small words ("can", "it") do not make an echo.
+ */
+const ECHO_SHARE = 0.6;
+const ECHO_RUN_WORDS = 3;
+/**
+ * The recogniser can deliver words it heard during a line for this long after the line ended.
+ * Short on purpose: a candidate who repeats the problem back does not start within a second.
+ */
+const ECHO_TAIL_MS = 1500;
+/** Lines whose echo was heard before the session stops trusting "I'm wearing headphones". */
+const ECHO_LINES_BEFORE_FALLBACK = 2;
+
+export const BARGE_IN_NOTE = 'You started talking, so the interviewer stopped. Press ↻ Replay to hear that line again.';
+export const ECHO_NOTE = "The microphone is hearing the interviewer's voice, so from now on it waits while the interviewer speaks. With headphones on it can stay open.";
+
+function wordsOf(text: string): string[] {
+  return text.toLowerCase().match(/[a-z0-9']+/g) ?? [];
+}
+
+/** How many of `heard`'s words lie in runs of `minRun` or more words that are consecutive in `line`. */
+export function wordsInSharedRuns(heard: readonly string[], line: readonly string[], minRun: number): number {
+  let covered = 0;
+  let i = 0;
+  while (i < heard.length) {
+    let best = 0;
+    for (let j = 0; j < line.length; j += 1) {
+      let k = 0;
+      while (i + k < heard.length && j + k < line.length && heard[i + k] === line[j + k]) k += 1;
+      if (k > best) best = k;
+    }
+    if (best >= minRun) {
+      covered += best;
+      i += best;
+    } else {
+      i += 1;
+    }
+  }
+  return covered;
+}
 
 export interface Voice {
   /**
    * Speaks one line; resolves when playback ended, was interrupted, or failed. Never rejects.
    * `localOnly`: this line must not be given to the cloud voice.
+   * `protect`: the candidate cannot cut this line off by talking (the opening: they need to hear
+   * the whole problem). What they say meanwhile is still heard and handled afterwards.
    */
-  speak(text: string, opts?: { rate?: number; localOnly?: boolean }): Promise<void>;
+  speak(text: string, opts?: { rate?: number; localOnly?: boolean; protect?: boolean }): Promise<void>;
   stop(): void;
   readonly speaking: boolean;
-  /** Voice activity from the recogniser: the candidate started, is mid-sentence, or finished. */
+  /**
+   * Voice activity from the recogniser: the candidate started, is mid-sentence, or finished.
+   * With headphones, enough interim words while a line is playing cut that line off (barge-in).
+   */
   heard(kind: 'start' | 'interim' | 'final', text?: string): void;
+  /**
+   * True when `text` is the microphone hearing the interviewer's own line (the candidate ticked
+   * headphones but the loudspeaker is on). Such words are not the candidate's: no caption, no
+   * transcript line, no barge-in. Always false without headphones: the microphone is paused then.
+   */
+  echoes(text: string): boolean;
   /** True when the candidate is not mid-sentence and has not been heard for `minQuietMs`. */
   isQuiet(minQuietMs: number): boolean;
   /** Resolves once isQuiet(minQuietMs), or after a cap so that noise cannot block the interviewer. */
@@ -41,6 +100,13 @@ export function createVoice(core: SessionCore): Voice {
   let heldForTts = false;
   let lastVoiceAt = Number.NEGATIVE_INFINITY;
   let interimOpen = false;
+  /** "I'm wearing headphones", until the microphone proves otherwise (see noteEcho). */
+  let headphones = deps.headphones === true;
+  /** The line being spoken now. */
+  let playing: { text: string; words: string[]; protect: boolean } | null = null;
+  /** The line that ended last, for words the recogniser delivers late. */
+  let justPlayed: { words: string[]; endedAt: number } | null = null;
+  const echoedLines = new Set<string>();
   /** Lines already handed to the voice, prefetched or spoken: not worth asking for again. */
   const requested = new Set<string>();
 
@@ -58,7 +124,7 @@ export function createVoice(core: SessionCore): Voice {
     active += 1;
     if (active > 1) return;
     // Without headphones the microphone would transcribe the interviewer's own voice.
-    if (!deps.headphones) {
+    if (!headphones) {
       heldForTts = true;
       try {
         deps.speech.pause('tts');
@@ -85,11 +151,52 @@ export function createVoice(core: SessionCore): Voice {
     }
   }
 
-  async function speak(text: string, opts: { rate?: number; localOnly?: boolean } = {}): Promise<void> {
+  /** The words of the line the microphone could be hearing right now, or null. */
+  function audibleWords(): string[] | null {
+    if (playing) return playing.words;
+    if (justPlayed && timers.now() - justPlayed.endedAt <= ECHO_TAIL_MS) return justPlayed.words;
+    return null;
+  }
+
+  function echoes(text: string): boolean {
+    if (!headphones) return false;
+    const line = audibleWords();
+    if (!line) return false;
+    const heardWords = wordsOf(text);
+    // One or two words cannot be told apart from the candidate's own "okay".
+    if (heardWords.length < ECHO_RUN_WORDS) return false;
+    return wordsInSharedRuns(heardWords, line, ECHO_RUN_WORDS) / heardWords.length >= ECHO_SHARE;
+  }
+
+  /**
+   * The microphone heard the loudspeaker. Twice, on different lines, is no accident: the session
+   * stops keeping the microphone open during playback, as if headphones had not been ticked.
+   */
+  function noteEcho(): void {
+    if (!headphones) return;
+    echoedLines.add(playing?.text ?? `ended at ${justPlayed?.endedAt ?? 0}`);
+    if (echoedLines.size < ECHO_LINES_BEFORE_FALLBACK) return;
+    headphones = false;
+    if (active > 0 && !heldForTts) {
+      heldForTts = true;
+      try {
+        deps.speech.pause('tts');
+      } catch (err) {
+        heldForTts = false;
+        console.warn('[session] could not pause the microphone', err);
+      }
+    }
+    core.store.patch({ headphones: false });
+    core.addLine({ who: 'system', text: ECHO_NOTE });
+  }
+
+  async function speak(text: string, opts: { rate?: number; localOnly?: boolean; protect?: boolean } = {}): Promise<void> {
     if (!core.alive()) return;
     const rate = opts.rate ?? 1;
     requested.add(text.trim());
     begin();
+    const mine = { text, words: wordsOf(text), protect: opts.protect === true };
+    playing = mine;
     try {
       const capMs = SPEAK_BASE_MS + (text.length * SPEAK_MS_PER_CHAR) / Math.min(1, Math.max(0.5, rate));
       const playback = Promise.resolve().then(() => deps.speaker.speak(text, {
@@ -109,6 +216,10 @@ export function createVoice(core: SessionCore): Voice {
         console.warn('[session] the voice failed', result.error);
       }
     } finally {
+      if (playing === mine) {
+        playing = null;
+        justPlayed = { words: mine.words, endedAt: timers.now() };
+      }
       end();
     }
   }
@@ -156,14 +267,28 @@ export function createVoice(core: SessionCore): Voice {
     heard(kind, text = '') {
       if (kind === 'final') {
         interimOpen = false;
+        if (echoes(text)) noteEcho();
         return;
       }
       if (kind === 'interim') {
+        if (echoes(text)) {
+          // The loudspeaker, not the candidate: it does not count as them talking.
+          noteEcho();
+          return;
+        }
         interimOpen = text.trim() !== '';
         if (!interimOpen) return;
+        // Barge-in: with headphones the microphone stays open, and a candidate who really starts
+        // talking has the floor. A word or two is not that, and the opening is never cut.
+        if (headphones && playing && !playing.protect && wordsOf(text).length >= BARGE_IN_MIN_WORDS) {
+          playing = null;
+          stop();
+          core.addLine({ who: 'system', text: BARGE_IN_NOTE });
+        }
       }
       lastVoiceAt = timers.now();
     },
+    echoes,
     isQuiet,
     waitForQuiet,
     release,

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { splitSentences } from './sentences';
+import { restAfter } from './sentences';
 
 describe('splitSentences', () => {
   it('splits on sentence ends and keeps the punctuation', () => {
@@ -58,5 +59,25 @@ describe('splitSentences', () => {
 
     const blob = 'x'.repeat(120);
     expect(splitSentences(blob, 50).map((p) => p.length)).toEqual([50, 50, 20]);
+  });
+});
+
+describe('restAfter: what is left of a line the cloud voice stopped in the middle of', () => {
+  const line = 'Hi, thanks for joining. Here is the problem: find the fewest coins. Feel free to ask questions.';
+
+  it('starts again at the sentence that was being said', () => {
+    expect(restAfter(line, 0.3)).toBe(line);
+    expect(restAfter(line, 3)).toBe('Here is the problem: find the fewest coins. Feel free to ask questions.');
+    expect(restAfter(line, 6)).toBe('Feel free to ask questions.');
+  });
+
+  it('says nothing more when the line was all but finished', () => {
+    expect(restAfter(line, 8)).toBe('');
+    expect(restAfter(line, 60)).toBe('');
+  });
+
+  it('never skips ahead on a nonsense duration', () => {
+    expect(restAfter(line, -1)).toBe(line);
+    expect(restAfter('', 3)).toBe('');
   });
 });

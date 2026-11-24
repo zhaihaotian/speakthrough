@@ -47,6 +47,29 @@ export function cleanLine(text: string): string {
   return text.split(/[\r\n]+/).map((part) => part.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n');
 }
 
+/**
+ * How fast the cloud voice gets through text, in characters a second. Set low on purpose: when the
+ * estimate is off, the listener hears a sentence twice rather than missing one.
+ */
+const HEARD_CHARS_PER_SEC = 12;
+
+/**
+ * What is left of a line after about `heardSec` seconds of it were heard, from the start of the
+ * sentence that was being said. '' when the line was all but finished.
+ */
+export function restAfter(text: string, heardSec: number): string {
+  const sentences = splitSentences(text);
+  const heardChars = Math.max(0, heardSec) * HEARD_CHARS_PER_SEC;
+  let end = 0;
+  for (let i = 0; i < sentences.length; i += 1) {
+    const sentence = sentences[i] ?? '';
+    end += sentence.length + 1;
+    // A sentence that was all but finished is not said again.
+    if (heardChars < end - Math.min(12, sentence.length * 0.25)) return sentences.slice(i).join(' ');
+  }
+  return '';
+}
+
 export function splitSentences(text: string, maxLen: number = MAX_SENTENCE_CHARS): string[] {
   const out: string[] = [];
   for (const rawLine of text.split(/[\r\n]+/)) {
