@@ -74,6 +74,7 @@ async function replay(steps: Step[], problem: Problem, createPolicy: CreatePolic
       const policy = createPolicy(init);
       return {
         view: () => policy.view(),
+        brief: (request) => policy.brief(request), // ITER2-STUB(session)
         dispatch(event) {
           const decision = policy.dispatch(event);
           log.push({ event, decision });

@@ -198,6 +198,9 @@ export const TASK_LABELS: Record<TaskName, string> = {
   polishEnglish: 'English tips',
   howToSay: 'How to say it',
   pickFollowUp: 'Choosing a follow-up',
+  // v0.3 tasks (the task table lists TASK_LABELS in this order).
+  interviewerTurn: 'Interviewer turns',
+  hearTurn: 'Hearing what you said',
   reviewCode: 'Complexity check of your code',
   finalReport: 'Writing this report',
   generateProblem: 'Writing the problem notes',

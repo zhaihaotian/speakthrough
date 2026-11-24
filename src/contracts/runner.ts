@@ -60,6 +60,18 @@ export interface JudgeResult {
   totalMs: number;
 }
 
+/**
+ * v0.3: result of a Python syntax check (ast.parse of the editor text in the warm worker; the code is
+ * never executed). Example: { ok: false, line: 11, message: "expected ':'" }.
+ */
+export interface SyntaxCheck {
+  ok: boolean;
+  /** 1-based line of the first syntax error; null when ok. */
+  line: number | null;
+  /** Python's message without the "SyntaxError:" prefix ("expected ':'", "invalid syntax"); null when ok. */
+  message: string | null;
+}
+
 export interface ProblemValidation {
   ok: boolean;
   /** Indexes of tests the reference solution itself fails; those tests must be dropped. */
@@ -91,6 +103,13 @@ export interface CodeRunner {
   judge(code: string, problem: Problem): Promise<JudgeResult>;
   /** Checks a pasted or generated problem: runs the reference solution against its own tests. */
   validate(problem: Problem): Promise<ProblemValidation>;
+  /**
+   * v0.3: Python syntax check of `code` (ast.parse in the worker, nothing executed). About 30 ms
+   * when Python is loaded and idle. While Run or the judge is busy it uses the idle spare worker
+   * when there is one, else it waits its turn; the session gives up after 300 ms and treats the
+   * syntax as unknown (CodeFacts.syntax = null). Rejects only when Python is not loaded or failed.
+   */
+  check(code: string): Promise<SyntaxCheck>;
   dispose(): void;
 }
 

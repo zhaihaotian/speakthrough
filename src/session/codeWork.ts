@@ -73,7 +73,7 @@ export function createCodeWork(core: SessionCore, ports: Ports): CodeWork {
       });
     }
     await ports.dispatch(
-      { kind: 'judged', at: core.eventAt(), version, result: result ? summarizeJudge(result) : null },
+      { kind: 'judged', at: core.eventAt(), version, result: result ? summarizeJudge(result, code) : null },
       followOn(origin),
     );
   }

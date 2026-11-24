@@ -4,7 +4,7 @@
 import { AiUnavailableError, CLOUD_ONLY_TASKS, EMPTY_METER } from '@/contracts';
 import type {
   AiClient, AiResult, AiSource, CallRecord, CodeRunner, JudgeResult, Meter, MeterSnapshot, PrivacyEntry,
-  Problem, ProblemValidation, ReportAi, RunOpts, RunResult, RunnerStatus, SpeechChunk, TaskIO, TaskName,
+  Problem, ProblemValidation, ReportAi, RunOpts, RunResult, RunnerStatus, SpeechChunk, SyntaxCheck, TaskIO, TaskName,
 } from '@/contracts';
 import { judgeResult, runResult } from './problem';
 
@@ -167,6 +167,13 @@ export class FakeRunner implements CodeRunner {
 
   async validate(): Promise<ProblemValidation> {
     return { ok: true, badTests: [], error: null };
+  }
+
+  // ITER2-STUB(session): v0.3; make the result scriptable for the code-question tests.
+  syntax: SyntaxCheck = { ok: true, line: null, message: null };
+
+  async check(): Promise<SyntaxCheck> {
+    return this.syntax;
   }
 
   dispose(): void {

@@ -42,6 +42,11 @@ const TAGS: Record<UtteranceCategory, string> = {
   answer: 'answer',
   smallTalk: 'small talk',
   unsure: 'not sure it was a question',
+  // ITER2-STUB(policy): v0.3 layer-1 categories; nothing produces them yet (docs/briefs/iter2/policy.md).
+  codeQuestion: 'question about the code',
+  checkIdea: 'checking an idea',
+  clarifyLast: 'asked what I meant',
+  willRun: 'about to run it',
 };
 
 function cleanBigO(raw: unknown): string | null {

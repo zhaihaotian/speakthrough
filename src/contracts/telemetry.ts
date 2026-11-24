@@ -17,6 +17,14 @@ export interface CallRecord {
   ok: boolean;
   /** True when the on-device attempt failed or timed out and the cloud answered instead. */
   fellBack?: boolean;
+  /**
+   * v0.3: a speculative call (hearTurn started at about 600 ms of silence). Counted like any other
+   * call when it answered, even if the session then did not use the answer. `discarded`: the caller
+   * aborted it before it answered (speech resumed); recorded with ok false, so the meter does not
+   * count it.
+   */
+  speculative?: boolean;
+  discarded?: boolean;
 }
 
 /**
@@ -49,6 +57,10 @@ export interface PrivacyEntry {
   /** What data was involved: 'your voice', 'your code + the problem'. */
   data: string;
 }
+// v0.3 rows: { where: 'device', what: 'Hearing', data: 'your voice (one turn)' } per hearTurn call;
+// { where: 'cloud', what: 'Interviewer turn', data: 'your words + code + test results' } per cloud
+// interviewerTurn (hybrid); { where: 'device', what: 'Interviewer turn', data: 'your words + code' }.
+// The meter's byTask covers the two new tasks; the engine switch is SessionView.interviewer.
 
 export interface Meter {
   record(call: CallRecord): void;

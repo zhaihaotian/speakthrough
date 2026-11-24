@@ -27,7 +27,10 @@ export function firstFailLabel(result: JudgeResult): string | null {
   return test ? failText(test) : null;
 }
 
-export function summarizeJudge(result: JudgeResult): JudgeSummary {
+// ITER2-STUB(runner): v0.3 crash facts (shortestFail.crash, crashed) from the harness error text and
+// `judgedCode` (docs/briefs/iter2/runner.md). The runner package owns this file this iteration.
+export function summarizeJudge(result: JudgeResult, judgedCode?: string): JudgeSummary {
+  void judgedCode;
   const fail = result.shortestFail;
   return {
     passed: result.passed,

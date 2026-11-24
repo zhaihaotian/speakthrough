@@ -2,7 +2,7 @@
 // the backends in order with a deadline on each, validates what comes back, falls to the task's
 // deterministic rule when no model can answer, and records what really happened.
 
-import { AiAbortedError, AiUnavailableError } from '@/contracts';
+import { AiAbortedError, AiMissError, AiUnavailableError, DIRECT_TASKS } from '@/contracts';
 import type { AiClient, AiDeps, AiResult, AiSource, RunOpts, SpeechChunk, TaskIO, TaskName } from '@/contracts';
 import { callModel, withDeadline } from './attempt';
 import { CloudRun, ModelHealth, interactivePolicy, strongPolicy } from './cloudChain';
@@ -286,6 +286,8 @@ export function createClient(deps: AiDeps, port: ModelPort, timers: Timers = rea
   return {
     run<K extends TaskName>(task: K, input: TaskIO[K]['in'], opts?: RunOpts): Promise<AiResult<TaskIO[K]['out']>> {
       if (task === 'speak') return runSpeak(input as TaskIO['speak']['in'], opts ?? {}) as Promise<AiResult<TaskIO[K]['out']>>;
+      // ITER2-STUB(ai): the direct device session and the cloud brain leg are not built yet.
+      if (DIRECT_TASKS.includes(task)) return Promise.reject(new AiMissError(task, null, 'unavailable', `${task} is not built yet`));
       return runText(task as TextTaskName, input as TaskIO[TextTaskName]['in'], opts) as Promise<AiResult<TaskIO[K]['out']>>;
     },
 

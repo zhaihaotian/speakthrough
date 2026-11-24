@@ -2,7 +2,7 @@
 // workstreams' tests and by the app's `?fake=1` demo mode. Cloud-only tasks have no rule, so they
 // are unavailable here exactly as they are offline.
 
-import { AiUnavailableError } from '@/contracts';
+import { AiMissError, AiUnavailableError, DIRECT_TASKS } from '@/contracts';
 import type { AiClient, AiResult, CreateFakeAiClient, RunOpts, SpeechChunk, TaskIO, TaskName } from '@/contracts';
 import { TASKS } from './tasks';
 import type { TextTaskName } from './tasks';
@@ -26,6 +26,11 @@ export const createFakeAiClient: CreateFakeAiClient = (deps): AiClient => {
   return {
     async run<K extends TaskName>(task: K, input: TaskIO[K]['in'], _opts?: RunOpts): Promise<AiResult<TaskIO[K]['out']>> {
       const started = performance.now();
+      // ITER2-STUB(ai): DIRECT_TASKS have no rule; the brief may give the fake scripted outputs later.
+      if (DIRECT_TASKS.includes(task)) {
+        record(task, started, false);
+        throw new AiMissError(task, null, 'unavailable', `${task} has no rule: the rule-only client never answers it.`);
+      }
       const spec = task === 'speak' ? undefined : (TASKS[task as TextTaskName] as unknown as LooseSpec | undefined);
       let value: unknown;
       try {

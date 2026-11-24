@@ -6,7 +6,7 @@
 // routing, models, timeouts and thresholds, but it can never move a cloud-only task on-device, and
 // it has no say over where private data goes (that clamp lives in the AI layer, hard-coded).
 
-import { ALLOWED_MODELS, CLOUD_ONLY_TASKS } from '@/contracts';
+import { ALLOWED_MODELS, CLOUD_ONLY_TASKS, DIRECT_TASKS } from '@/contracts';
 import type { InferenceModeName, RoutingPolicy, TaskName } from '@/contracts';
 
 const MODES: readonly InferenceModeName[] = [
@@ -126,6 +126,8 @@ export function validateRouting(defaults: RoutingPolicy, remote: unknown): Routi
         if (!MODES.includes(mode as InferenceModeName)) return false;
         // Too hard or too long for the on-device model: stays cloud-only whatever the remote says.
         if (CLOUD_ONLY_TASKS.includes(name) && mode !== 'ONLY_IN_CLOUD') return false;
+        // v0.3 direct tasks: the engine order comes from the code (RunOpts.engines), never from the remote.
+        if (DIRECT_TASKS.includes(name) && mode !== 'ONLY_ON_DEVICE') return false;
         policy.tasks[name] = { mode: mode as InferenceModeName };
         return true;
       });

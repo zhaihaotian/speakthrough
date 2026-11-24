@@ -21,6 +21,8 @@ declare var SpeechRecognitionPhrase: { new (phrase: string, boost?: number): Spe
 interface SpeechRecognitionAvailabilityOptions {
   langs: string[];
   processLocally?: boolean;
+  /** Chrome 158: on this device only 'command' is available on-device (device-measurements.md). */
+  quality?: 'command' | 'dictation' | 'conversation';
 }
 
 interface SpeechRecognition extends EventTarget {
@@ -32,6 +34,11 @@ interface SpeechRecognition extends EventTarget {
   processLocally: boolean;
   /** Contextual biasing; only honoured when processLocally is true. */
   phrases: SpeechRecognitionPhrase[];
+  /** Chrome 158 (on the prototype; v0.3 probes it): the recogniser writes punctuation it infers. */
+  unspokenPunctuation?: boolean;
+  /** Chrome 158: recogniser tier; leave the default (dictation/conversation drop phrases and are not on-device here). */
+  quality?: 'command' | 'dictation' | 'conversation';
+  /** Works with processLocally true and false when the track comes from getUserMedia or WebAudio (measured). */
   start(audioTrack?: MediaStreamTrack): void;
   stop(): void;
   abort(): void;

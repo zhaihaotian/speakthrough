@@ -11,7 +11,7 @@ import type {
 import { createBackend } from '@/firebase';
 import { createRunner } from '@/runner';
 import { createSession } from '@/session';
-import { createSpeaker, createSpeechInput, createZhHelp } from '@/speech';
+import { createMicCheck, createSpeaker, createSpeechInput, createZhHelp } from '@/speech';
 import { createLocalArchive } from '@/storage';
 import { createMeter } from '@/telemetry/meter';
 
@@ -100,6 +100,8 @@ export function createServices(options: CreateServicesOptions = {}): Services {
     onDeviceState = state;
     for (const cb of [...onDeviceListeners]) cb(state);
   };
+  // v0.3: can Nano take audio (hearTurn, Chinese hold)? Probed after the model probe.
+  let onDeviceAudioState: OnDeviceState = 'unavailable';
   let sessionClock: () => number = () => 0;
   const getAi = () => {
     if (!backendReady) throw new Error('Firebase is not initialised');
@@ -108,6 +110,9 @@ export function createServices(options: CreateServicesOptions = {}): Services {
   // Private data may reach the cloud only when this machine has no on-device model AND the user
   // agreed to cloud mode on Setup. With a working on-device model it never does.
   const cloudAllowedForPrivate = () => onDeviceState !== 'available' && settings.cloudModeAccepted;
+  // v0.3: the user chose hybrid on Setup → the brain (interviewerTurn only) may run in the cloud.
+  // Text, code and test facts; never audio (AUDIO_TASKS are refused whatever this says).
+  const cloudBrainAllowed = () => settings.interviewMode === 'hybrid';
 
   const realAi: AiClient = options.fakeAi
     ? createFakeAiClient({ meter, sessionClock: () => sessionClock() })
@@ -117,6 +122,7 @@ export function createServices(options: CreateServicesOptions = {}): Services {
       meter,
       online,
       cloudAllowedForPrivate,
+      cloudBrainAllowed,
       sessionClock: () => sessionClock(),
     });
   // Simulation only: skip the on-device model on every call. The privacy clamp still applies,
@@ -156,6 +162,9 @@ export function createServices(options: CreateServicesOptions = {}): Services {
   // ---- startup work that must not block the first paint -----------------------------------
   void refreshOnDevice().then((state) => {
     if (state === 'available') void ai.warmUp();
+    if (state === 'available') {
+      void readiness.onDeviceAudio().then((audio) => { onDeviceAudioState = audio; }, () => {});
+    }
   });
   if (backendReady) {
     void backend.signInAnonymously();
@@ -205,6 +214,8 @@ export function createServices(options: CreateServicesOptions = {}): Services {
       return () => { onDeviceListeners.delete(cb); };
     },
 
+    createMicCheck: () => createMicCheck({ ai, vocabulary: [] }),
+
     createSession(problem: Problem, style: InterviewerStyle, opts?: { debug?: boolean }): SessionStore {
       meter.reset();
       const session = createSession({
@@ -218,6 +229,10 @@ export function createServices(options: CreateServicesOptions = {}): Services {
         // The rule-only client sends nothing anywhere, so it is never cloud mode.
         cloudMode: !options.fakeAi && cloudAllowedForPrivate(),
         voiceMuted: settings.voiceMuted,
+        // v0.3: null until chosen on Setup = the iteration-1 path. The rule-only client has no brain
+        // engine, but the v0.3 path still runs layer 1 with it.
+        interviewMode: settings.interviewMode,
+        onDeviceAudio: onDeviceAudioState,
       });
       sessionClock = () => session.getState().elapsedSec;
       return session;

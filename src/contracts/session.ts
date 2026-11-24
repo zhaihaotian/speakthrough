@@ -3,11 +3,11 @@
 
 import type { AiClient, OnDeviceState, ReportInput } from './ai';
 import type { RoutingPolicy } from './config';
-import type { Checklist, InterviewerMove, InterviewerStyle } from './interview';
+import type { BrainEngine, Checklist, InterviewMode, InterviewerMove, InterviewerStyle, TurnLang } from './interview';
 import type { Problem, ProblemNotes, PublicProblem } from './problem';
 import type { Report, SolutionVersion } from './report';
 import type { CodeRunner, JudgeResult, RunResult, RunnerStatus } from './runner';
-import type { Speaker, SpeechInput, ZhHelp } from './speech';
+import type { AudioPath, Speaker, SpeechInput, ZhHelp, ZhReadiness } from './speech';
 import type { AiSource, Meter, MeterSnapshot, PrivacyEntry } from './telemetry';
 
 export interface TranscriptLine {
@@ -27,6 +27,25 @@ export interface TranscriptLine {
   askChip: boolean;
   /** Typed in the message box instead of spoken. */
   typed: boolean;
+  // ---- v0.3. Optional only so iteration-1 fixtures compile: absent = the value after '='. ------
+  /**
+   * Candidate lines: the turn is still open and the line grows in place (= false). While open,
+   * `text` is the draft so far (segments + interim).
+   */
+  open?: boolean;
+  /**
+   * Candidate lines: 'draft' = `text` is the draft recogniser's (shown in a lighter tone);
+   * 'heard' = hearing replaced it (= 'draft' for spoken lines, 'heard' for typed ones).
+   */
+  stage?: 'draft' | 'heard';
+  /** Candidate lines: the draft as the recogniser wrote it, kept when hearing changed `text`; null when unchanged (= null). For hover and debug. */
+  heardAs?: string | null;
+  /** Candidate lines: who heard it ('on_device' = Gemini Nano) or null when the draft stands (= null). */
+  heardBy?: AiSource | null;
+  /** Candidate lines: 'zh' / 'mixed' = said in Chinese; `text` is the English meaning; shows a "said in Chinese" tag (= 'en'). */
+  lang?: TurnLang;
+  /** Interviewer lines: 'brain' = written by the brain and accepted by the supervisor; 'bank' = a layer-1 line (= 'bank'). */
+  words?: 'bank' | 'brain';
 }
 
 export interface CoachTip {
@@ -55,6 +74,23 @@ export type ReportState =
   | 'ready'
   | 'deferred'     // offline: local short report shown; full report can be generated later
   | 'error';
+
+/** v0.3: the interviewer's brain, for the room (thinking state, engine banner) and the meter. */
+export interface InterviewerView {
+  /** null = the iteration-1 path (no brain; SessionDeps.interviewMode absent or null). */
+  mode: InterviewMode | null;
+  /** A brain call for a closed turn is in flight: show "interviewer is thinking". */
+  thinking: boolean;
+  /** Where the NEXT turn's brain runs: 'rules' when no engine is usable (fake client, both failed). */
+  engine: BrainEngine | 'rules';
+  /**
+   * The last engine switch, for the small banner (copy per reason: docs/briefs/iter2/room-ui.md);
+   * null when none. `reason`: 'misses' (2 cloud misses in a row), 'quota' (429), 'offline', 'back'
+   * (returned to the cloud after routing.brain.cloudRetryAfterMs). An engine that does not exist
+   * here (miss reason 'unavailable' / 'refused', e.g. `?fake=1`) is skipped WITHOUT a switch entry.
+   */
+  lastSwitch: { at: number; from: BrainEngine | 'rules'; to: BrainEngine | 'rules'; reason: 'misses' | 'quota' | 'offline' | 'back' } | null;
+}
 
 export interface SessionView {
   id: string;
@@ -95,6 +131,15 @@ export interface SessionView {
   headphones: boolean;
   /** True once the interviewer has started wrapping up (self-assessment onwards). */
   wrapUp: boolean;
+  // ---- v0.3. Optional only so iteration-1 fixtures compile; the v0.3 session always sets them. ----
+  /** The brain. Absent = { mode: null, thinking: false, engine: 'rules', lastSwitch: null }. */
+  interviewer?: InterviewerView;
+  /** A candidate turn is open (the interviewer waits). Absent = false. */
+  turnOpen?: boolean;
+  /** Chinese help readiness (Translator path). Absent = { state: 'idle' }. */
+  zh?: ZhReadiness;
+  /** The audio path (own microphone, clips, VAD). Absent = capture 'off'. */
+  audio?: AudioPath;
 
   /** Demo/debug panels (hidden notes, checklist, hidden-test results). Off for real practice. */
   debug: {
@@ -169,6 +214,8 @@ export interface SessionRecord {
   versions: SolutionVersion[];
   checklist: Checklist;
   moves: { t: number; move: InterviewerMove }[];
+  /** v0.3: the mode the interview ran in; absent for older records. */
+  interviewMode?: InterviewMode | null;
   /** Kept so a deferred report can be generated later. */
   reportInput: ReportInput | null;
   report: Report | null;
@@ -204,4 +251,14 @@ export interface SessionDeps {
   cloudMode?: boolean;
   /** Initial state of the voice toggle. Default false. */
   voiceMuted?: boolean;
+  /**
+   * v0.3: Settings.interviewMode. 'hybrid' / 'private' run the v0.3 turn path (assembler, hearing,
+   * brain). Absent or null = the iteration-1 path, unchanged (old tests, and Setup before a choice).
+   */
+  interviewMode?: InterviewMode | null;
+  /**
+   * v0.3: Readiness.onDeviceAudio() as last probed. 'available' = hearTurn and the Chinese hold go to
+   * Gemini Nano; anything else = the draft stands and the Chinese hold uses the Translator. Absent = 'unavailable'.
+   */
+  onDeviceAudio?: OnDeviceState;
 }

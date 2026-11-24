@@ -27,6 +27,11 @@ export function createReadinessWith(
       }
     },
 
+    // ITER2-STUB(ai): probe LanguageModel.availability with expectedInputs [audio, text en] (sdk.ts).
+    async onDeviceAudio(): Promise<OnDeviceState> {
+      return 'unavailable';
+    },
+
     async downloadOnDevice(onProgress: (fraction: number) => void): Promise<void> {
       let last = -1;
       const report = (fraction: number): void => {

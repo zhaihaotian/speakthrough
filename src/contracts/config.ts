@@ -21,6 +21,48 @@ export interface RoutingPolicy {
   strongTimeoutMs: number;
   english: { enabled: boolean; minShowIntervalSec: number };
   interviewer: { stuckAfterSec: number; warnAtSecLeft: number[]; maxHintLevel: number };
+  /** v0.3, layer 3: the brain (`interviewerTurn`). */
+  brain: {
+    /** Cloud engine deadline per turn (hybrid). A miss: layer 1 answers THIS turn. */
+    cloudDeadlineMs: number;
+    /** Device engine deadline per turn (private, or hybrid after a switch). */
+    deviceDeadlineMs: number;
+    /** Hybrid: this many cloud misses in a row move LATER turns to the device engine (a 429 or offline switches at once). */
+    missesBeforeSwitch: number;
+    /** Hybrid: after a switch to the device, try the cloud again after this long. */
+    cloudRetryAfterMs: number;
+    /** Transcript lines of context sent with each turn. */
+    recentLines: number;
+  };
+  /** v0.3, layer 2: hearing a turn's audio on the device (`hearTurn`). */
+  hearing: {
+    /** Give up and keep the draft after this long. */
+    deadlineMs: number;
+    /** Start hearing speculatively after this much silence; dropped if speech resumes. */
+    speculativeAfterMs: number;
+    /** Longest clip in one call; longer turns are heard in pieces. */
+    maxClipMs: number;
+    /** Audio kept before the first and after the last voiced moment of a clip. */
+    padMs: number;
+  };
+  /**
+   * v0.3, the floor (src/session turn assembler). Silence is measured from the candidate's last
+   * voiced moment (SpeechInput.lastVoiceAt()), never from a recogniser final.
+   */
+  floor: {
+    /** Close after this much silence when the text ends addressed to the interviewer (question cue, "is that okay", "line N", a done phrase with nothing after it) or completes an answer to a pending question. */
+    addressedMs: number;
+    /** ...after a complete sentence. */
+    completeMs: number;
+    /** ...after a dangling ending (article, preposition, conjunction, "we have a", "let me") or a filler. */
+    danglingMs: number;
+    /** Hard cap on one turn. */
+    maxTurnMs: number;
+    /** An unprompted interviewer line (Decision.unprompted) needs this much quiet with no open turn. */
+    unpromptedQuietMs: number;
+    /** An unprompted line still waiting for that quiet after this long is dropped ('spoken' outcome 'dropped'). */
+    unpromptedGiveUpMs: number;
+  };
 }
 
 export const DEFAULT_ROUTING: RoutingPolicy = {
@@ -33,6 +75,10 @@ export const DEFAULT_ROUTING: RoutingPolicy = {
     polishEnglish: { mode: 'PREFER_ON_DEVICE' },
     howToSay: { mode: 'PREFER_ON_DEVICE' },
     pickFollowUp: { mode: 'PREFER_ON_DEVICE' },
+    // DIRECT_TASKS: the mode is not read (engine order comes from RunOpts.engines); kept so the
+    // record stays total and Remote Config cannot invent a route.
+    interviewerTurn: { mode: 'ONLY_ON_DEVICE' },
+    hearTurn: { mode: 'ONLY_ON_DEVICE' },
     reviewCode: { mode: 'ONLY_IN_CLOUD' },
     finalReport: { mode: 'ONLY_IN_CLOUD' },
     generateProblem: { mode: 'ONLY_IN_CLOUD' },
@@ -50,6 +96,11 @@ export const DEFAULT_ROUTING: RoutingPolicy = {
   strongTimeoutMs: 30000,
   english: { enabled: true, minShowIntervalSec: 15 },
   interviewer: { stuckAfterSec: 90, warnAtSecLeft: [900, 600], maxHintLevel: 5 },
+  // Measured 2026-11-24 (device-measurements.md): flash-lite 0.8-2.0 s per turn, Nano 0.8-4.2 s.
+  brain: { cloudDeadlineMs: 3500, deviceDeadlineMs: 4000, missesBeforeSwitch: 2, cloudRetryAfterMs: 60_000, recentLines: 10 },
+  // Nano hears a 20-30 s clip in about 1-1.5 s (2.4 s on the first call after create).
+  hearing: { deadlineMs: 2500, speculativeAfterMs: 600, maxClipMs: 30_000, padMs: 300 },
+  floor: { addressedMs: 1200, completeMs: 2500, danglingMs: 4500, maxTurnMs: 45_000, unpromptedQuietMs: 2500, unpromptedGiveUpMs: 20_000 },
 };
 
 /** Remote Config may only name models from this list. */
@@ -68,5 +119,15 @@ export const PRIVATE_TASKS: readonly TaskName[] = [
   'classifyUtterance', 'classifyApproach', 'answerClarification', 'interviewerReply',
   'pickHint', 'polishEnglish', 'howToSay', 'pickFollowUp',
 ];
+
+/**
+ * v0.3: private tasks the USER may send to the cloud by choosing hybrid on Setup
+ * (Settings.interviewMode 'hybrid' → AiDeps.cloudBrainAllowed). Text, code and test facts only.
+ * Without that choice they follow the PRIVATE_TASKS rule (cloud only in cloud mode).
+ */
+export const HYBRID_TASKS: readonly TaskName[] = ['interviewerTurn'];
+
+/** v0.3: tasks whose input is the candidate's voice. Never the cloud, in any mode (CLAUDE.md rule 8). */
+export const AUDIO_TASKS: readonly TaskName[] = ['hearTurn'];
 
 export const REMOTE_CONFIG_KEY = 'routing_policy';

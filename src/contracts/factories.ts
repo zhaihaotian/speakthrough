@@ -8,7 +8,7 @@ import type { Policy, PolicyInit } from './interview';
 import type { Problem } from './problem';
 import type { CodeRunner } from './runner';
 import type { SessionDeps, SessionStore } from './session';
-import type { Speaker, SpeechInput, ZhHelp } from './speech';
+import type { MicCheck, Speaker, SpeechInput, ZhHelp } from './speech';
 import type { Meter } from './telemetry';
 
 export interface AiDeps {
@@ -22,6 +22,12 @@ export interface AiDeps {
    * user agreed on the Setup screen). When false, an on-device failure falls back to the task's rule.
    */
   cloudAllowedForPrivate: () => boolean;
+  /**
+   * v0.3: may HYBRID_TASKS (interviewerTurn) use the cloud engine? True when Settings.interviewMode
+   * is 'hybrid'. Checked again on every call (a second lock behind RunOpts.engines). AUDIO_TASKS
+   * never use the cloud whatever this says. Absent = false.
+   */
+  cloudBrainAllowed?: () => boolean;
   /** Seconds since the interview started, for telemetry (0 outside an interview). */
   sessionClock: () => number;
 }
@@ -49,6 +55,11 @@ export type CreateSpeaker = (deps: {
 }) => Speaker;
 /** src/speech/index.ts → export const createZhHelp */
 export type CreateZhHelp = () => ZhHelp;
+/**
+ * v0.3 (P1): src/speech/index.ts → export const createMicCheck. Uses its own short-lived capture
+ * (not the interview's) and `ai.run('hearTurn', …, { engines: ['device'] })` for the second line.
+ */
+export type CreateMicCheck = (deps: { ai: AiClient; vocabulary: string[] }) => MicCheck;
 
 /** src/runner/index.ts → export const createRunner */
 export type CreateRunner = () => CodeRunner;

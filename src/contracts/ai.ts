@@ -1,7 +1,10 @@
 // AI layer contract. One entry per AI task; the client routes each call to the on-device model
 // (Gemini Nano through Firebase AI Logic hybrid inference) or to cloud Gemini.
 
-import type { ApproachMatch, CodeReview, InterviewerMove, InterviewerStyle, PendingAsk, UtteranceCategory, CheckItem, CheckState } from './interview';
+import type {
+  ApproachMatch, BrainEngine, BrainVerdict, CodeReview, InterviewerMove, InterviewerStyle, PendingAsk,
+  UtteranceCategory, CheckItem, CheckState, TurnBrief, TurnLang,
+} from './interview';
 import type { Difficulty, Problem } from './problem';
 import type { ReportAi, SolutionVersion } from './report';
 import type { AiSource } from './telemetry';
@@ -9,12 +12,30 @@ import type { AiSource } from './telemetry';
 export type TaskName =
   | 'classifyUtterance' | 'classifyApproach' | 'answerClarification' | 'interviewerReply'
   | 'pickHint' | 'polishEnglish' | 'howToSay' | 'pickFollowUp'           // on-device by default
+  | 'interviewerTurn' | 'hearTurn'                                         // v0.3: direct device session (+ cloud brain in hybrid)
   | 'reviewCode' | 'finalReport' | 'generateProblem' | 'speak';          // cloud only
 
+/**
+ * Text tasks that run on the device by default through Firebase AI Logic hybrid inference. In v0.3
+ * the live path calls classifyUtterance, classifyApproach, answerClarification and interviewerReply
+ * with `ruleOnly` only (their model calls are kept for evals and as a fallback); polishEnglish,
+ * pickHint, pickFollowUp and howToSay keep their model calls. The two v0.3 tasks are NOT in this list:
+ * see DIRECT_TASKS.
+ */
 export const ON_DEVICE_TASKS: readonly TaskName[] = [
   'classifyUtterance', 'classifyApproach', 'answerClarification', 'interviewerReply',
   'pickHint', 'polishEnglish', 'howToSay', 'pickFollowUp',
 ];
+
+/**
+ * v0.3 tasks whose device leg is a DIRECT Prompt API session owned by src/ai/sdk.ts (never the
+ * Firebase hybrid path, which cannot carry audio and would silently send an audio request to the
+ * cloud under PREFER_ON_DEVICE). They have no rule: when no engine answers, run() rejects with
+ * AiMissError and the caller uses layer 1 (interviewerTurn) or keeps the draft (hearTurn).
+ * Engine order comes from RunOpts.engines, never from Remote Config. Privacy: HYBRID_TASKS and
+ * AUDIO_TASKS in config.ts.
+ */
+export const DIRECT_TASKS: readonly TaskName[] = ['interviewerTurn', 'hearTurn'];
 
 /** One line of recent conversation given to a model as context. */
 export interface Turn {
@@ -160,6 +181,95 @@ export interface TaskIO {
     in: { text: string; rate?: number };
     out: { audio: ArrayBuffer; mimeType: string };
   };
+
+  /**
+   * v0.3, layer 3: one call per closed candidate turn (never speculative). Hear, decide, reply.
+   * Engines (RunOpts.engines): hybrid ['cloud'] (deadline routing.brain.cloudDeadlineMs = 3500), or
+   * after a switch ['device']; private ['device'] (routing.brain.deviceDeadlineMs = 4000). The same
+   * system prompt and schema on both engines; the device leg adds few-shot examples and keeps one
+   * base session per interview (prepareInterview) cloned per call. parse() runs the CONTENT guards.
+   * No rule: on a miss run() rejects with AiMissError and the policy answers from layer 1.
+   */
+  interviewerTurn: {
+    in: {
+      /** Static for the interview (the device base session holds it). Never the reference solution. */
+      notes: BrainNotes;
+      /** The supervisor's brief for this turn (Policy.brief). */
+      brief: TurnBrief;
+      /** The editor text NOW, raw. The AI layer numbers the lines ("  7| for value in coins :") and clips around brief facts' lines. */
+      code: string;
+      /** The last 10 transcript lines before this turn, oldest first; interviewer lines exactly as spoken. */
+      recent: Turn[];
+      turn: {
+        /** The draft recogniser's words (errors included). */
+        draft: string;
+        /** The heard text the policy reads (hearTurn output, else the draft). */
+        heard: string;
+        typed: boolean;
+        lang: TurnLang;
+      };
+    };
+    out: BrainVerdict;
+  };
+
+  /**
+   * v0.3, layer 2: Gemini Nano hears the turn's audio (Prompt API audio input, device only, never the
+   * cloud, never the Firebase SDK). Speculative: started at about 600 ms of silence and aborted
+   * (signal) if speech resumes. Deadline routing.hearing.deadlineMs (2500). Do NOT pass the draft
+   * as a hint (measured: Nano then copies its errors). No rule: a miss or an empty `text` rejects
+   * with AiMissError and the draft stands.
+   * Measured (device-measurements.md, addendum 11:15): the model output is PLAIN TEXT (no JSON, no
+   * responseConstraint) from a literal "transcribe word for word" prompt that never mentions
+   * Mandarin. Mandarin is detected in code (Han characters in the transcript); only then a second
+   * call on the same clip asks for the English meaning. That second prompt is never used on English.
+   */
+  hearTurn: {
+    in: {
+      /** audio/wav, 16 kHz mono 16-bit PCM, at most 30 s (SpeechInput.clip). Longer turns are heard in pieces by the caller. */
+      audio: Blob;
+      durationMs: number;
+      /** Words to listen for: problem nouns, entry and parameter names, identifiers in the code, spoken forms ("dp of i", "minus one", "line eleven"). At most 80. */
+      vocabulary: string[];
+      /**
+       * 'turn': transcribe; when the transcript has Han characters, a second call gives the English
+       * meaning (lang 'zh' / 'mixed'). 'zhHold': the held speech is Mandarin by definition: transcribe,
+       * then always the English-meaning call.
+       */
+      purpose: 'turn' | 'zhHold';
+    };
+    out: {
+      /** The transcript in English (for Mandarin, the English meaning). Never empty (an empty answer is a miss). */
+      text: string;
+      /** 'en': no Han characters; 'zh': mostly Han; 'mixed': Han and English words. Decided in code, never by the model. */
+      lang: TurnLang;
+      /**
+       * The transcript as spoken (Han characters, English terms kept) when lang is 'zh' or 'mixed', for
+       * the line's hover and the coach's how-to-say card; null for 'en'. If the English-meaning call
+       * misses, the whole hearTurn is a miss: for 'turn' the draft stands; for 'zhHold' the session
+       * falls back to the hold's own `zh` and the Translator (docs/briefs/iter2/session.md).
+       */
+      original: string | null;
+    };
+  };
+}
+
+/**
+ * v0.3: everything static the brain knows about the interview. Built by the session from the
+ * problem at Start. Never contains the reference or slow solution.
+ */
+export interface BrainNotes {
+  problemId: string;
+  title: string;
+  statement: string;
+  /** "coins = [1, 5, 10], amount = 27 -> 5". */
+  examples: string[];
+  /** Python signature without the colon. */
+  entry: string;
+  /** Constraint facts the interviewer may reveal when asked. */
+  facts: string[];
+  edgeCases: { id: string; label: string }[];
+  approaches: { id: string; name: string; summary: string; tier: 'brute' | 'better' | 'optimal'; time: string; space: string }[];
+  style: InterviewerStyle;
 }
 
 /** Exactly what is uploaded for the final report; the UI shows this object before sending. */
@@ -206,6 +316,28 @@ export interface RunOpts {
   forceCloud?: boolean;
   /** Never use the cloud for this call (privacy or offline). Falls back to the task's rule. */
   deviceOnly?: boolean;
+  /**
+   * v0.3: answer from the task's prefilter and rule only, no model call (recorded with source
+   * 'rule'). The layer-1 classification of a turn uses it. Ignored by tasks without a rule.
+   */
+  ruleOnly?: boolean;
+  /**
+   * v0.3, DIRECT_TASKS only: the engines to try, in this order, within one deadline. hybrid:
+   * ['cloud'] (a miss = layer 1 THIS turn, never the device too: the deadline is spent); private or
+   * after a switch: ['device']. 'cloud' is refused (AiMissError 'refused') for AUDIO_TASKS always,
+   * and for HYBRID_TASKS unless AiDeps.cloudBrainAllowed() or cloudAllowedForPrivate() is true.
+   * Default ['device'].
+   */
+  engines?: readonly BrainEngine[];
+  /** v0.3, DIRECT_TASKS only: overall deadline in ms; default from routing.brain / routing.hearing. */
+  deadlineMs?: number;
+  /**
+   * v0.3: a speculative call (hearTurn); recorded with CallRecord.speculative. When the caller aborts
+   * it (signal) before it answered, the client records it with `discarded: true` (and ok false). A
+   * speculative call that answered is recorded as an ordinary on-device call even if the session then
+   * does not use the result (the model did run on the device).
+   */
+  speculative?: boolean;
 }
 
 /** Thrown by AiClient.run when no backend and no rule could answer. */
@@ -213,6 +345,27 @@ export class AiUnavailableError extends Error {
   constructor(public readonly task: TaskName, message: string) {
     super(message);
     this.name = 'AiUnavailableError';
+  }
+}
+
+/** v0.3: why an engine did not answer. The session's engine switching reads it. */
+export type MissReason =
+  | 'timeout'     // the deadline passed
+  | 'quota'       // HTTP 429 (free tier): switch at once
+  | 'offline'     // no network for the cloud engine: switch at once
+  | 'unavailable' // the engine does not exist here (no Nano, no audio input, no Firebase)
+  | 'badOutput'   // unparseable JSON or schema violation (content-guard rejections are NOT misses: they come back as guardNote)
+  | 'refused'     // the privacy rules forbid this engine for this task
+  | 'error';      // anything else
+
+/**
+ * v0.3: a DIRECT_TASKS call that no engine answered. `engine` is the last engine tried (null when
+ * none was tried). Extends AiUnavailableError so old `instanceof AiUnavailableError` checks still hold.
+ */
+export class AiMissError extends AiUnavailableError {
+  constructor(task: TaskName, public readonly engine: BrainEngine | null, public readonly reason: MissReason, message: string) {
+    super(task, message);
+    this.name = 'AiMissError';
   }
 }
 
@@ -229,7 +382,8 @@ export interface AiClient {
    * Runs one task. Records telemetry. Never rejects for on-device tasks that have a deterministic
    * fallback: on-device error → cloud (unless deviceOnly or offline) → rule. Cloud-only tasks
    * reject with AiUnavailableError when offline or when the whole model chain fails, and with
-   * AiAbortedError when opts.signal aborts.
+   * AiAbortedError when opts.signal aborts. v0.3 DIRECT_TASKS have no rule: they walk
+   * opts.engines within the deadline and reject with AiMissError when none answers.
    */
   run<K extends TaskName>(task: K, input: TaskIO[K]['in'], opts?: RunOpts): Promise<AiResult<TaskIO[K]['out']>>;
   /**
@@ -242,6 +396,14 @@ export interface AiClient {
   speakStream(text: string, opts?: RunOpts): AsyncIterable<SpeechChunk>;
   /** Creates and discards one on-device session so the first real call is not cold. Safe to call repeatedly. */
   warmUp(): Promise<void>;
+  /**
+   * v0.3: creates the device brain's base session for this interview (system prompt + notes +
+   * few-shot in initialPrompts; later calls clone() it) and the hearing session (audio input).
+   * Called by the session at Start when the device engine may be used; best effort, never rejects;
+   * a later call with other notes replaces both. Optional: clients without a device brain (the
+   * rule-only fake, test fakes) leave it out.
+   */
+  prepareInterview?(notes: BrainNotes): Promise<void>;
 }
 
 export interface SpeechChunk {
@@ -261,6 +423,11 @@ export type OnDeviceState =
 
 export interface Readiness {
   onDevice(): Promise<OnDeviceState>;
+  /**
+   * v0.3: can Gemini Nano take AUDIO input here (LanguageModel.availability with expectedInputs
+   * audio + text en)? 'available' = hearTurn and the Chinese hold work without a download.
+   */
+  onDeviceAudio(): Promise<OnDeviceState>;
   /** Must be called from a user gesture. Progress is 0–1. Resolves when the model is ready. */
   downloadOnDevice(onProgress: (fraction: number) => void): Promise<void>;
   /** True when Firebase is reachable and App Check issues a token. Makes no model request. */

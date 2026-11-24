@@ -1,7 +1,7 @@
 // The policy engine: one state, one synchronous dispatch. No timers, no Date, no randomness, no
 // I/O: time enters only through event.at, so the same events always give the same decisions.
 
-import type { InterviewerMove, Policy, PolicyEvent, PolicyInit } from '@/contracts';
+import type { InterviewerMove, Policy, PolicyEvent, PolicyInit, TurnBrief } from '@/contracts';
 import { openingLine } from '../lines';
 import { onCodeChanged } from './approach';
 import { onDone } from './done';
@@ -115,5 +115,14 @@ export function createEngine(init: PolicyInit, hooks: EngineHooks = {}): Policy 
       return t.out;
     },
     view: () => toView(s),
+    // ITER2-STUB(policy): the supervisor's brief (docs/briefs/iter2/policy.md). Neutral until built:
+    // callBrain false, so no brain call is ever made from it.
+    brief(): TurnBrief {
+      return {
+        callBrain: false, phase: s.phase, strictness: init.style.strictness, secLeft: null, pending: null, lastLine: null,
+        answersPending: false, addressed: false, mustReply: false, maySpeak: false, covered: [], missing: [],
+        nextGoal: null, hint: null, facts: [], fallback: { move: 'silent', say: null }, mandatory: false, failing: null,
+      };
+    },
   };
 }

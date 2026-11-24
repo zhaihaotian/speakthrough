@@ -1,8 +1,8 @@
 // Hand-written fakes for the microphone, the interviewer's voice and Chinese help.
 
 import type {
-  MicState, Speaker, SpeakerState, SpeakOpts, SpeechAvailability, SpeechInput, SpeechInputEvents, SpokenInfo,
-  Unsubscribe, ZhHelp, ZhHelpAvailability,
+  AudioPath, MicState, Speaker, SpeakerState, SpeakOpts, SpeechAvailability, SpeechInput, SpeechInputEvents, SpokenInfo,
+  Unsubscribe, ZhHelp, ZhHelpAvailability, ZhHold, ZhReadiness,
 } from '@/contracts';
 import { Emitter } from '@/shared/emitter';
 import type { Deferred } from './fakes';
@@ -71,6 +71,18 @@ export class FakeSpeech implements SpeechInput {
 
   setPhrases(phrases: string[]): void {
     this.phrases = phrases;
+  }
+
+  // ITER2-STUB(session): v0.3 members; make them scriptable (voice times, clips) for the turn assembler tests.
+  voiceAt = 0;
+  audio: AudioPath = { capture: 'off', trackFed: false, punctuation: false, reason: null };
+
+  lastVoiceAt(): number {
+    return this.voiceAt;
+  }
+
+  async clip(): Promise<Blob | null> {
+    return null;
   }
 
   on<E extends keyof SpeechInputEvents>(event: E, cb: SpeechInputEvents[E]): Unsubscribe {
@@ -205,5 +217,23 @@ export class FakeZh implements ZhHelp {
   async isChinese(text: string): Promise<boolean> {
     const cjk = [...text].filter((ch) => /[一-鿿]/.test(ch)).length;
     return cjk * 2 >= [...text.replace(/\s/g, '')].length;
+  }
+
+  // ITER2-STUB(session): v0.3 members.
+  async endHold(): Promise<ZhHold | null> {
+    const heard = await this.end();
+    return heard ? { zh: heard.zh, en: heard.en, clip: null, durationMs: 0 } : null;
+  }
+
+  warmUp(): void {
+    this.log.push('warmUp');
+  }
+
+  readiness(): ZhReadiness {
+    return { state: 'ready' };
+  }
+
+  onReadiness(): Unsubscribe {
+    return () => {};
   }
 }

@@ -9,7 +9,7 @@
 // the microphone prompt is still open: aborting it would make the next session ask again, once per
 // interviewer line. It is dropped the moment the prompt is answered during a pause.
 
-import type { MicState, SpeechAvailability, SpeechInput, SpeechInputEvents } from '@/contracts';
+import type { AudioPath, MicState, SpeechAvailability, SpeechInput, SpeechInputEvents } from '@/contracts';
 import { Emitter } from '@/shared/emitter';
 import { getRecognitionCtor, installSpeechPack, onDeviceSpeechStatus, realTimers } from './env';
 import type { Timers } from './env';
@@ -405,5 +405,11 @@ export function createSpeechInputWith(overrides: Partial<SttEnv> = {}): SpeechIn
     resume,
     setPhrases,
     on: (event, cb) => emitter.on(event, cb),
+    // ITER2-STUB(speech): the owned microphone, ring buffer and VAD (docs/briefs/iter2/speech.md).
+    lastVoiceAt: () => 0,
+    clip: () => Promise.resolve(null),
+    get audio(): AudioPath {
+      return { capture: 'off', trackFed: false, punctuation: false, reason: 'not built yet' };
+    },
   };
 }

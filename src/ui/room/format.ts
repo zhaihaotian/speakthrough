@@ -82,6 +82,9 @@ export const TASK_LABELS: Record<TaskName, string> = {
   polishEnglish: 'English tips',
   howToSay: 'How to say it',
   pickFollowUp: 'Choosing a follow-up',
+  // ITER2-STUB(room-ui): labels for the v0.3 tasks; add them to TASK_ORDER with the meter work.
+  interviewerTurn: 'Interviewer turns',
+  hearTurn: 'Hearing what you said',
   reviewCode: 'Complexity check of your code',
   finalReport: 'Report',
   generateProblem: 'Writing a problem',

@@ -2,7 +2,7 @@
 // whether the interviewer should respond at all, so a wrong 'question' is the costly mistake:
 // it makes the interviewer interrupt someone who was only thinking aloud.
 
-import { UTTERANCE_CATEGORIES } from '@/contracts';
+import { LAYER1_CATEGORIES, UTTERANCE_CATEGORIES as ALL_CATEGORIES } from '@/contracts';
 import type { PendingAsk, TaskIO, UtteranceCategory } from '@/contracts';
 import { extractComplexity } from '../complexity';
 import { enumValue, extractObject, list, textList } from '../json';
@@ -14,6 +14,10 @@ import {
   probablyDone, questionCue, restatesProblem, saysDone, saysStartCoding, saysStuck, soundsLikeApproach, soundsLikeTracing,
 } from './cues';
 import type { TaskSpec } from './types';
+
+// ITER2-STUB(ai): the model keeps the iteration-1 label set; the v0.3 layer-1 categories come from
+// the cue prefilter/rule (to be built in docs/briefs/iter2/ai.md), never from this model call.
+const UTTERANCE_CATEGORIES: readonly UtteranceCategory[] = ALL_CATEGORIES.filter((c) => !LAYER1_CATEGORIES.includes(c));
 
 type In = TaskIO['classifyUtterance']['in'];
 type Out = TaskIO['classifyUtterance']['out'];

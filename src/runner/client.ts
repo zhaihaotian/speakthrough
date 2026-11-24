@@ -3,7 +3,7 @@
 // Node entry (node.ts) differ only in the worker factory they pass in.
 
 import { RUNNER_LIMITS } from '@/contracts';
-import type { CodeRunner, JudgeResult, Problem, ProblemValidation, RunResult, RunnerStatus } from '@/contracts';
+import type { CodeRunner, JudgeResult, Problem, ProblemValidation, RunResult, RunnerStatus, SyntaxCheck } from '@/contracts';
 import { Emitter } from '@/shared/emitter';
 import { judgeJob, validateJob } from './judge';
 import { createWorkerLink } from './link';
@@ -153,6 +153,11 @@ export function createRunnerClient(options: RunnerClientOptions): RunnerClient {
       // The link returns the same promise while a load is running or done, and has already marked
       // it handled, so `void runner.preload()` is safe and `await runner.preload()` still throws.
       return link.load();
+    },
+
+    // ITER2-STUB(runner): ast.parse in the worker (see docs/briefs/iter2/runner.md).
+    check(_code: string): Promise<SyntaxCheck> {
+      return Promise.reject(new RunnerError('runner.check is not built yet'));
     },
 
     run(code: string, problem: Problem, customInputs: string[]): Promise<RunResult> {

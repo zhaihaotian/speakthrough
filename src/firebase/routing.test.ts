@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ALLOWED_MODELS, CLOUD_ONLY_TASKS, DEFAULT_ROUTING, ON_DEVICE_TASKS } from '@/contracts';
+import { ALLOWED_MODELS, CLOUD_ONLY_TASKS, DEFAULT_ROUTING, DIRECT_TASKS, ON_DEVICE_TASKS } from '@/contracts';
 import type { InferenceModeName, RoutingPolicy } from '@/contracts';
 import { mergeRouting, ROUTING_LIMITS, validateRouting } from './routing';
 
@@ -97,6 +97,13 @@ describe('mergeRouting: tasks', () => {
 
   it.each(CLOUD_ONLY_TASKS.flatMap((task) => MODES.filter((m) => m !== 'ONLY_IN_CLOUD').map((mode) => [task, mode] as const)))(
     'never moves the cloud-only task %s to %s',
+    (task, mode) => {
+      expectRejected({ tasks: { [task]: { mode } } }, [`tasks.${task}.mode`]);
+    },
+  );
+
+  it.each(DIRECT_TASKS.flatMap((task) => MODES.filter((m) => m !== 'ONLY_ON_DEVICE').map((mode) => [task, mode] as const)))(
+    'never lets the remote route the v0.3 direct task %s as %s',
     (task, mode) => {
       expectRejected({ tasks: { [task]: { mode } } }, [`tasks.${task}.mode`]);
     },

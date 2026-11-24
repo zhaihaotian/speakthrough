@@ -3,18 +3,24 @@
 
 import type { AiClient, OnDeviceState, Readiness } from './ai';
 import type { Backend, LocalArchive } from './backend';
-import type { InterviewerStyle } from './interview';
+import type { InterviewMode, InterviewerStyle } from './interview';
 import type { Problem } from './problem';
 import type { Report } from './report';
 import type { CodeRunner } from './runner';
 import type { SessionStore, TranscriptLine } from './session';
-import type { Speaker, SpeechInput, ZhHelp } from './speech';
+import type { MicCheck, Speaker, SpeechInput, ZhHelp } from './speech';
 import type { Meter } from './telemetry';
 
 export interface Settings {
   style: InterviewerStyle;
   /** The user agreed that, without an on-device model, their words go to cloud Gemini. */
   cloudModeAccepted: boolean;
+  /**
+   * v0.3: where the interviewer's brain runs, chosen on Setup (two cards; Hybrid marked Recommended).
+   * null until the user picks: Start stays disabled. On a machine without an on-device model only
+   * 'hybrid' is offered, and choosing it is the cloud-mode consent (cloudModeAccepted is set too).
+   */
+  interviewMode: InterviewMode | null;
   /** Demo mode: show the hidden notes, the interviewer's checklist and hidden-test results. */
   debug: boolean;
   voiceMuted: boolean;
@@ -28,6 +34,7 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   style: { format: 'google', strictness: 'strict', allowRun: true },
   cloudModeAccepted: false,
+  interviewMode: null,
   debug: false,
   voiceMuted: false,
   voice: 'cloud',
@@ -60,6 +67,9 @@ export interface Services {
   refreshOnDevice(): Promise<OnDeviceState>;
   /** Fires whenever the known on-device state changes (the start-up probe, a refresh). */
   onOnDevice(cb: (state: OnDeviceState) => void): () => void;
+
+  /** v0.3 (P1): a mic check for Setup. A new one per check; dispose() it when done. */
+  createMicCheck(): MicCheck;
 
   /** Creates the session for the room. The caller then calls session.actions.start() from a click. */
   createSession(problem: Problem, style: InterviewerStyle, opts?: { debug?: boolean }): SessionStore;

@@ -258,6 +258,7 @@ export function fakeServices(options: FakeOptions = {}): { services: Services; c
       onDevice: () => handlers.refreshOnDevice(),
       downloadOnDevice: (onProgress) => { calls.download += 1; return handlers.download(onProgress); },
       cloud: () => { calls.cloud += 1; return handlers.cloud(); },
+      onDeviceAudio: async () => 'unavailable', // ITER2-STUB(setup-ui)
     },
     speech: {
       state: 'off',
@@ -267,6 +268,10 @@ export function fakeServices(options: FakeOptions = {}): { services: Services; c
       start: async () => {},
       stop() {}, pause() {}, resume() {}, setPhrases() {},
       on: () => () => {},
+      // ITER2-STUB(setup-ui): v0.3 members.
+      lastVoiceAt: () => 0,
+      clip: async () => null,
+      audio: { capture: 'off', trackFed: false, punctuation: false, reason: null },
     },
     speaker: {
       state: 'idle',
@@ -282,6 +287,11 @@ export function fakeServices(options: FakeOptions = {}): { services: Services; c
       translate: async (text) => text,
       isChinese: async () => false,
       active: false,
+      // ITER2-STUB(setup-ui): v0.3 members.
+      endHold: async () => null,
+      warmUp: () => {},
+      readiness: () => ({ state: 'idle' }),
+      onReadiness: () => () => {},
     },
     runner: {
       get status() { return runnerStatus; },
@@ -295,6 +305,7 @@ export function fakeServices(options: FakeOptions = {}): { services: Services; c
       judge: unsupported('runner.judge'),
       validate: (problem) => { calls.validate.push(problem); return handlers.validate(problem); },
       dispose() {},
+      check: async () => ({ ok: true, line: null, message: null }), // ITER2-STUB(setup-ui)
     },
     problems: options.problems ?? [makeProblem()],
 
@@ -327,6 +338,7 @@ export function fakeServices(options: FakeOptions = {}): { services: Services; c
     },
 
     createSession: unsupported('createSession') as () => SessionStore,
+    createMicCheck: unsupported('createMicCheck') as Services['createMicCheck'], // ITER2-STUB(setup-ui)
   };
 
   const controls: FakeControls = {

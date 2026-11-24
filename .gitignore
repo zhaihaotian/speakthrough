@@ -22,3 +22,6 @@ public/pyodide/
 # Test output
 test-results/
 playwright-report/
+
+# Python bytecode (scripts and the harness run by hand)
+__pycache__/

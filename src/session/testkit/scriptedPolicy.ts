@@ -1,7 +1,7 @@
 // A scripted interviewer policy for the controller tests: it answers from rules a test sets up
 // and remembers every event it was given, in order.
 
-import type { Decision, Policy, PolicyEvent, PolicyView, UtteranceInfo } from '@/contracts';
+import type { BriefRequest, Decision, Policy, PolicyEvent, PolicyView, TurnBrief, UtteranceInfo } from '@/contracts';
 
 export function decision(partial: Partial<Decision> = {}): Decision {
   return {
@@ -56,6 +56,18 @@ export class ScriptedPolicy implements Policy {
 
   view(): PolicyView {
     return this.state;
+  }
+
+  // ITER2-STUB(session): make the brief scriptable when the turn path is built.
+  readonly briefs: BriefRequest[] = [];
+
+  brief(request: BriefRequest): TurnBrief {
+    this.briefs.push(request);
+    return {
+      callBrain: false, phase: this.state.phase, strictness: 'strict', secLeft: null, pending: null, lastLine: null,
+      answersPending: false, addressed: false, mustReply: false, maySpeak: false, covered: [], missing: [],
+      nextGoal: null, hint: null, facts: [], fallback: { move: 'silent', say: null }, mandatory: false, failing: null,
+    };
   }
 
   /** Event kinds in order, without the clock ticks. */

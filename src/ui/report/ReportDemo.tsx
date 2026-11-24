@@ -199,6 +199,7 @@ function demoServices(): DemoServices {
     refreshOnDevice: async () => 'available',
     onOnDevice: () => () => {},
     createSession: () => { throw new Error('The demo has no interview room.'); },
+    createMicCheck: () => { throw new Error('The demo has no mic check.'); }, // v0.3: the report never runs a mic check.
   };
 
   const seed = (full: boolean) => {

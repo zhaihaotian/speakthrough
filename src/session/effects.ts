@@ -23,6 +23,8 @@ const CATEGORY_TAGS: Record<UtteranceCategory, string> = {
   tracing: 'tracing', startCoding: 'starting to code', thinking: 'thinking aloud', done: 'done coding',
   stuck: 'stuck', repeat: 'repeat request', slower: 'repeat request', timeAsk: 'question',
   howToSay: 'English help', answer: 'answer', smallTalk: 'small talk', unsure: 'not sure it was a question',
+  // ITER2-STUB(session): v0.3 categories (the policy sends its own tags).
+  codeQuestion: 'question about the code', checkIdea: 'checking an idea', clarifyLast: 'asked what I meant', willRun: 'about to run it',
 };
 
 interface Worded {

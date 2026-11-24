@@ -46,7 +46,8 @@ describe('schema hygiene, every task', () => {
     expect([...TEXT_TASK_NAMES].sort()).toEqual([
       'answerClarification', 'classifyApproach', 'classifyUtterance', 'finalReport', 'generateProblem', 'howToSay',
       'interviewerReply', 'pickFollowUp', 'pickHint', 'polishEnglish', 'reviewCode',
-    ]);
+      'hearTurn', 'interviewerTurn', // ITER2-STUB(ai): v0.3 tasks
+    ].sort());
     for (const name of ON_DEVICE_TASKS) {
       expect(typeof TASKS[name as keyof typeof TASKS].rule, name).toBe('function');
     }

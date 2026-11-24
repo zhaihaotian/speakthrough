@@ -181,6 +181,7 @@ export function fakeServices(options: FakeServicesOptions = {}): FakeServices {
     refreshOnDevice: async () => 'available',
     onOnDevice: () => () => {},
     createSession: () => { throw new Error('services.createSession is not part of this fake'); },
+    createMicCheck: () => { throw new Error('services.createMicCheck is not part of this fake'); }, // v0.3: the report never runs a mic check.
   };
 
   return {

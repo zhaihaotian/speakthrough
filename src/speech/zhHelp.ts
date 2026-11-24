@@ -4,7 +4,7 @@
 // Nothing here calls a language model: Gemini Nano does not accept Chinese input. And nothing
 // here may leave the device: the recogniser is refused unless it can run with processLocally.
 
-import type { ZhHelp, ZhHelpAvailability } from '@/contracts';
+import type { ZhHelp, ZhHelpAvailability, ZhHold, ZhReadiness } from '@/contracts';
 import { looksChinese } from './cjk';
 import { getRecognitionCtor, onDeviceSpeechStatus, realTimers, toPackState, withTimeout } from './env';
 import { createZhCapture } from './zhCapture';
@@ -217,5 +217,10 @@ export function createZhHelpWith(overrides: Partial<ZhEnv> = {}): ZhHelp {
     end,
     translate,
     isChinese,
+    // ITER2-STUB(speech): hold audio, warm-up and readiness (docs/briefs/iter2/speech.md).
+    endHold: (): Promise<ZhHold | null> => Promise.reject(new Error('zh.endHold is not built yet')),
+    warmUp: () => {},
+    readiness: (): ZhReadiness => ({ state: 'idle' }),
+    onReadiness: () => () => {},
   };
 }
