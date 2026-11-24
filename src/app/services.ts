@@ -5,7 +5,7 @@ import { createFakeAiClient } from '@/ai/fake';
 import { PROBLEMS } from '@/content';
 import { DEFAULT_SETTINGS } from '@/contracts';
 import type {
-  AiClient, InterviewerStyle, OnDeviceState, Problem, Report, Services, SessionRecord, SessionStore,
+  AiClient, InterviewerStyle, OnDeviceState, Problem, Report, Services, SessionStore,
   SessionSummary, Settings,
 } from '@/contracts';
 import { createBackend } from '@/firebase';
@@ -15,6 +15,7 @@ import { buildVocabulary } from '@/session/codeFacts';
 import { createMicCheck, createSpeaker, createSpeechInput, createZhHelp } from '@/speech';
 import { createLocalArchive } from '@/storage';
 import { createMeter } from '@/telemetry/meter';
+import { createPersist } from './persist';
 
 const SETTINGS_KEY = 'speakthrough.settings.v1';
 /**
@@ -35,8 +36,8 @@ function readSaved(key: string): Partial<Settings> {
 function loadSettings(demo: boolean): Settings {
   const saved = { ...readSaved(SETTINGS_KEY), ...(demo ? readSaved(DEMO_SETTINGS_KEY) : {}) };
   const settings: Settings = { ...DEFAULT_SETTINGS, ...saved, style: { ...DEFAULT_SETTINGS.style, ...saved.style } };
-  // The rule-only demo sends nothing anywhere and has no model to choose: it runs the v0.3 path in
-  // hybrid mode (the brain misses at once and layer 1 answers) without asking for a mode or consent.
+  // The rule-only demo sends none of the interview anywhere (no model call, no synced summary) and
+  // has no model to choose: it runs the v0.3 path in hybrid mode (the brain misses at once and layer 1 answers) without asking for a mode or consent.
   if (demo && settings.interviewMode === null) return { ...settings, interviewMode: 'hybrid', cloudModeAccepted: true };
   return settings;
 }
@@ -191,14 +192,13 @@ export function createServices(options: CreateServicesOptions = {}): Services {
     void backend.refreshRouting();
   }
 
-  const persist = async (record: SessionRecord): Promise<void> => {
-    try {
-      await archive.saveSession(record);
-    } catch (err) {
-      console.error('[services] could not save the session on this device', err);
-    }
-    if (record.report && backendReady) await backend.saveSummary(toSummary(record.report));
-  };
+  const persist = createPersist({
+    saveLocal: (record) => archive.saveSession(record),
+    saveSummary: (summary) => backend.saveSummary(summary),
+    summarize: toSummary,
+    backendReady: () => backendReady,
+    demo,
+  });
 
   return {
     backend, archive, meter, ai, readiness, speech, speaker, zh, runner,

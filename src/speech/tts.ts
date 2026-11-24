@@ -190,7 +190,7 @@ export function createSpeakerWith(deps: SpeakerDeps, overrides: Partial<TtsEnv> 
     line.resolve({ voice: line.spoke, interrupted });
   }
 
-  function startBrowser(line: Line, text: string, rate: number): void {
+  function startBrowser(line: Line, text: string, rate: number, localOnly = false): void {
     if (line.done) return;
     let synth: SynthLike | null = null;
     try {
@@ -203,7 +203,9 @@ export function createSpeakerWith(deps: SpeakerDeps, overrides: Partial<TtsEnv> 
       finish(line, false);
       return;
     }
-    const playback = speakWithBrowser(synth, text, rate, isOnline(), env, {
+    // A localOnly line must not reach a speech service: Chrome's network voices send the text to
+    // one, so such a line picks a voice on this device first, as offline (private mode, rule 8).
+    const playback = speakWithBrowser(synth, text, rate, isOnline() && !localOnly, env, {
       started: () => {
         if (line.done) return;
         // A line the cloud voice began stays a cloud line; the browser voice only finishes it.
@@ -324,7 +326,7 @@ export function createSpeakerWith(deps: SpeakerDeps, overrides: Partial<TtsEnv> 
       try {
         // A line that is already in the cache needs no network: it keeps its voice offline too.
         if (mode === 'cloud' && !opts.localOnly && (isOnline() || store.has(clean))) startCloud(line, clean, rate);
-        else startBrowser(line, clean, rate);
+        else startBrowser(line, clean, rate, opts.localOnly === true);
       } catch (err) {
         // speak() never rejects: a voice that fails leaves the caption, which is always shown.
         console.error('[speech] could not speak the line', err);

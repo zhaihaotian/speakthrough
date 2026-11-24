@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_ROUTING } from '@/contracts';
 import { EVIDENCE_SEGMENTS, EVIDENCE_TURNS } from './fixtures/evidenceCoinChange';
 import {
-  PROFANITY, beyondRepeat, closeAfterMs, endingOf, isFillerOnly, langOf, liveTipAllowed, wordsDiffer,
+  PROFANITY, answersPendingSoFar, beyondRepeat, closeAfterMs, endingOf, hasComplexityWords, heardFitsDraft, isFillerOnly,
+  langOf, liveTipAllowed, textSize, wordsDiffer,
 } from './turnText';
+import { piecesOf } from './hearing';
 
 const FLOOR = DEFAULT_ROUTING.floor;
 
@@ -93,5 +95,40 @@ describe('turn text rules', () => {
     expect(liveTipAllowed({ text: 'Oh no this is so frustrating' })).toBe(false);
     // Ordinary words that merely start like a banned one are fine.
     expect(liveTipAllowed({ text: 'hello there, I assume the class passes every test' })).toBe(true);
+  });
+});
+
+describe('fix wave 3: pure rules', () => {
+  it('TT-m2: a late final repeats the closed turn only with 2+ words, or when one word is all it says', () => {
+    expect(beyondRepeat('so we start from zero is that right', 'right so then we fill the table')).toBe('right so then we fill the table');
+    expect(beyondRepeat('so we start from zero is that right', 'that right so then')).toBe('so then');
+    expect(beyondRepeat('so we start from zero is that right', 'right')).toBe('');
+  });
+
+  it('TT-M5: hearing far shorter than the draft does not fit it; Han counts by characters', () => {
+    const draft = 'so I will use a table of size amount plus one and fill it from the bottom up';
+    expect(heardFitsDraft({ text: 'okay' }, draft)).toBe(false);
+    expect(heardFitsDraft({ text: 'so I use a table of amount plus one' }, draft)).toBe(true);
+    expect(heardFitsDraft({ text: 'yes' }, 'yes I think so')).toBe(true);
+    expect(textSize('我觉得可以用动态规划来做这个题目')).toBe(8);
+    expect(heardFitsDraft({ text: 'I think we can use dynamic programming' }, '我觉得可以用动态规划来做这个题目')).toBe(true);
+    expect(heardFitsDraft({ text: 'dp', original: '我觉得可以用动态规划来做这个题目' }, draft)).toBe(true);
+  });
+
+  it('ACC-M1: under a complexity question only a text with complexity words completes the answer', () => {
+    expect(answersPendingSoFar('complexity', 'so dp of i means the smallest number of coins')).toBe(false);
+    expect(answersPendingSoFar('timeComplexity', 'it is O(n times amount)')).toBe(true);
+    expect(answersPendingSoFar('complexity', 'linear in the amount')).toBe(true);
+    expect(answersPendingSoFar('otherCases', 'an empty list of coins')).toBe(true);
+    expect(answersPendingSoFar(null, 'anything')).toBe(false);
+    expect(hasComplexityWords('big O of n squared')).toBe(true);
+    expect(hasComplexityWords('we fill the table bottom up')).toBe(false);
+  });
+
+  it('TT-M4: hearing pieces leave out the Chinese holds and stay under the clip cap', () => {
+    const pieces = piecesOf({ fromMs: 10_000, toMs: 16_000, voiceMs: 16_000, gaps: [{ fromMs: 12_300, toMs: 15_000 }] }, 300, 30_000);
+    expect(pieces).toEqual([{ fromMs: 9700, toMs: 12_300 }, { fromMs: 15_000, toMs: 16_300 }]);
+    const long = piecesOf({ fromMs: 0, toMs: 45_000, voiceMs: 45_000 }, 300, 30_000);
+    expect(long).toEqual([{ fromMs: -300, toMs: 29_700 }, { fromMs: 29_700, toMs: 45_300 }]);
   });
 });

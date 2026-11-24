@@ -8,6 +8,7 @@ import type {
 import { speakable } from '../lines';
 import { left } from './state';
 import type { State } from './state';
+import { capComplexity } from './parking';
 import { ensureReply, valueOf } from './talk';
 import { syncClock } from './tick';
 import { onTurnRules, readTurn } from './turnRules';
@@ -34,8 +35,10 @@ export function runLayer1(
   s: State, t: Turn, turn: BriefRequest['turn'], read: TurnReading, facts: CodeFacts, value: string | null,
 ): void {
   if (read.filler) return;
+  const phaseBefore = s.phase;
   onTurnRules(s, t, turn, read, facts, value);
-  if (read.addressed || read.answersPending || s.v3.owedReply) ensureReply(s, t, read.answersPending);
+  if (read.addressed || read.answersPending || s.v3.owedReply) ensureReply(s, t, read.answersPending, read.effective, turn.text);
+  capComplexity(s, t, phaseBefore);
 }
 
 function lastTracebackLine(text: string): string {

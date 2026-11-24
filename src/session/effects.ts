@@ -7,7 +7,7 @@ import type { CodeWork } from './codeWork';
 import type { SessionCore } from './core';
 import { quotesCandidate } from './echo';
 import { endingLines } from './prefetch';
-import { acceptableRewording, interviewerWords, quotesProgramError } from './effectsText';
+import { acceptableRewording, interviewerWords, quotesProgramError, sayAgain } from './effectsText';
 import { followOn, str } from './types';
 import type { Origin, Ports, Step } from './types';
 import { decisionLine, plainLine } from './effectsLines';
@@ -18,6 +18,8 @@ import type { Voice } from './voice';
 export const REPHRASE_BUDGET_MS = 1200;
 
 const FALLBACK_ANSWER = "That's up to you. Tell me what you'd assume.";
+/** v0.3: the last-resort clarification line (the same words as the AI layer's rule). */
+const FALLBACK_ANSWER_V3 = "I'd take the simplest reading. What would you assume?";
 const VERBAL_ONLY = 'No need to code it, just talk me through it.';
 
 /** Used only if the policy sends no tag for an utterance. */
@@ -206,7 +208,7 @@ export function createEffects(core: SessionCore, deps: EffectsDeps): Effects {
     if (question === null) return;
     if (origin.lineId !== null) memory.answeredLineIds.add(origin.lineId);
     const done = core.thinking();
-    let worded: Worded = { text: FALLBACK_ANSWER, source: 'bank', latencyMs: null };
+    let worded: Worded = { text: outbox ? FALLBACK_ANSWER_V3 : FALLBACK_ANSWER, source: 'bank', latencyMs: null };
     try {
       const result = await core.ask('answerClarification', {
         question,
@@ -230,14 +232,14 @@ export function createEffects(core: SessionCore, deps: EffectsDeps): Effects {
     } finally {
       done();
     }
-    const localOnly = worded.source !== 'bank' && quotesThem(worded.text, '');
     if (outbox) {
-      // v0.3 never says the same line twice (acceptance 17): a fact already given is marked as such.
-      const again = store.get().lines.some((l) => l.who === 'interviewer' && l.text === worded.text);
-      const said = again ? `Like I said, ${worded.text.charAt(0).toLowerCase()}${worded.text.slice(1)}` : worded.text;
-      void out({ ...plainLine('answer', said), source: worded.source, latencyMs: worded.latencyMs, localOnly });
+      // v0.3 never says the same line twice (acceptance 17). One voice reads the whole interview:
+      // voice.ts alone decides what the cloud voice may read (decision 1).
+      const said = sayAgain(worded.text, store.get().lines.filter((l) => l.who === 'interviewer').map((l) => l.text));
+      void out({ ...plainLine('answer', said), source: worded.source, latencyMs: worded.latencyMs });
       return;
     }
+    const localOnly = worded.source !== 'bank' && quotesThem(worded.text, '');
     await voice.waitForQuiet(origin.quietMs);
     if (!core.live()) return;
     const line = core.addLine({ who: 'interviewer', text: worded.text, source: worded.source, latencyMs: worded.latencyMs });
@@ -325,11 +327,6 @@ export function createEffects(core: SessionCore, deps: EffectsDeps): Effects {
     return outbox.push(line);
   }
 
-  /** v0.3: the decision's own line: the brain's words or the bank line, never reworded. */
-  function lineOf(step: Step, text: string): OutLine {
-    return decisionLine(step, text, (t) => quotesThem(t, ''));
-  }
-
   /** Lines of the decision being carried out (v0.3), so 'finish' can wait for them. */
   let pendingOut: Promise<Outcome>[] = [];
 
@@ -344,10 +341,11 @@ export function createEffects(core: SessionCore, deps: EffectsDeps): Effects {
       const rate = decision.replayRate ?? 1;
       if (last) {
         core.addLine({ who: 'system', text: describeRate(rate) });
-        pendingOut.push(out({ ...plainLine('repeat', last.text), rate, replay: true, localOnly: localVoiceOnly.has(last.id) }));
+        pendingOut.push(out({ ...plainLine('repeat', last.text), rate, replay: true }));
       }
     } else if (say !== '' && !effects.includes('pickFollowUp')) {
-      pendingOut.push(out(lineOf(step, say)));
+      const line = decisionLine(step, say);
+      pendingOut.push(out(effects.includes('finish') ? { ...line, closing: true } : line));
     }
     for (const effect of effects) {
       if (!core.live()) return;
@@ -357,8 +355,9 @@ export function createEffects(core: SessionCore, deps: EffectsDeps): Effects {
       else if (effect === 'pickFollowUp') await followUp(decision, origin);
     }
     if (effects.includes('finish') && core.live()) {
-      await Promise.all(pendingOut);
-      if (core.live()) deps.finish();
+      // Never awaited inside the queue job: a turn that opens before the line plays would hold the
+      // queue, and the line would wait for that turn's dispatch behind it, for ever.
+      void Promise.all(pendingOut).then(() => { if (core.live()) deps.finish(); });
     }
   }
 

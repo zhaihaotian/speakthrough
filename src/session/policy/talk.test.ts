@@ -73,7 +73,8 @@ describe('replies that read the facts', () => {
   it('the failing-input reply: value, crash, line, question; agreement words never appear', () => {
     const crash = { type: 'IndexError', line: 10, lineText: 'dp[i] = min(dp[i] , dp[i - value] + 1)' };
     const same = failReplyLine({ input: 'coins = [2], amount = 3', expected: '-1', value: '-1', valueMatches: true, crash, rung: 1 });
-    expect(same).toBe("Okay, -1 is what I'd expect there. But on coins = [2], amount = 3, line 10 raises an IndexError first. What is `i - value` there?");
+    // Fix wave, decision 5: line 10 has two subscripts of dp and no fact says which overflowed.
+    expect(same).toBe("Okay, -1 is what I'd expect there. But on coins = [2], amount = 3, line 10 raises an IndexError first. How long is `dp` there, and which index on that line reaches past its end?");
     const differs = failReplyLine({ input: 'coins = [3, 7], amount = 0', expected: '0', value: '-1', valueMatches: false, crash: { type: 'IndexError', line: 5, lineText: 'dp[value] = 1' }, rung: 1 });
     expect(differs).toBe("Okay, you'd return -1. For coins = [3, 7], amount = 0 I'd expect 0, and line 5 raises an IndexError first. How long is `dp` there, and what is `value`?");
     const rung2 = failReplyLine({ input: 'x', expected: '1', value: null, valueMatches: false, crash, rung: 2 });
@@ -97,7 +98,8 @@ describe('replies that read the facts', () => {
       return p.dispatch({ kind: 'turn', at: 30, heardAt: 29, turn: turnOf('is line 3 right', 'codeQuestion'), facts, brain: null });
     };
     expect(ask({ ...FACTS, syntax: { ok: false, line: 3, message: "expected ':'" } }).say).toMatch(/^Python stops at line 3: expected ':'\. (Want|Can you) /);
-    expect(ask({ ...FACTS, lines: [{ line: 3, text: '    for i in s:' }] }).say).toBe('Line 3 is `for i in s:`. Python reads it fine. Which part are you unsure about?');
+    // Fix wave, ACC-m5: two sentences at most.
+    expect(ask({ ...FACTS, lines: [{ line: 3, text: '    for i in s:' }] }).say).toBe('Line 3 is `for i in s:`, and Python reads it fine. Which part are you unsure about?');
     expect(ask({ ...FACTS, missingLines: [40] }).say).toBe('Your code has only 9 lines. Which line do you mean?');
     expect(ask(FACTS).say).toBe('Python reads your code fine. Which part are you unsure about?');
     expect(ask({ ...FACTS, syntax: null }).say).toBe('Which line do you mean?');
@@ -111,8 +113,12 @@ describe('replies that read the facts', () => {
     p.dispatch({ kind: 'run', at: 50, ok: true });
     p.dispatch({ kind: 'doneButton', at: 60 });
     p.dispatch({ kind: 'judged', at: 61, version: 1, result: SUMMARY_V1 });
-    const d = p.dispatch({ kind: 'turn', at: 90, heardAt: 89, turn: turnOf('why does it crash', 'codeQuestion'), facts: FACTS, brain: null });
+    const d = p.dispatch({ kind: 'turn', at: 90, heardAt: 89, turn: turnOf('why does it crash', 'codeQuestion'), facts: { ...FACTS, changedSinceJudge: false }, brain: null });
     expect(d.say).toBe('The last test run crashed on line 10 with an IndexError. What could be out of range there?');
+    // Fix wave, decision 6: after an edit the crash belongs to the last run. The same question
+    // right after is not asked twice (ACC-m2).
+    const e = p.dispatch({ kind: 'turn', at: 120, heardAt: 119, turn: turnOf('so why does it crash', 'codeQuestion'), facts: FACTS, brain: null });
+    expect(e.say).toBe('The last run, before your edit, crashed on line 10 with an IndexError. Which part are you unsure about?');
   });
 
   it('checkIdea: no plan yet → the steps; plan without complexity → complexity; all covered → go ahead', () => {

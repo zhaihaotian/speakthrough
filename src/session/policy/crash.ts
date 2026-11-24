@@ -6,6 +6,7 @@ import type { JudgeSummary } from '@/contracts';
 import { crashLine, progressLine, speakable } from '../lines';
 import type { CrashFacts } from '../lines';
 import { ladderStep } from './pipeline';
+import { nextCrashLine } from './talkLines';
 import { timeAllows } from './state';
 import type { State } from './state';
 import { ask } from './turn';
@@ -41,8 +42,13 @@ export function askAboutCrash(s: State, t: Turn, r: JudgeSummary, input: string,
   const facts: CrashFacts = { ...crash, input };
   // Collaborative interviewers, and everyone with little time left, name the expected value too.
   const withExpected = !s.cfg.strict || !timeAllows(s, t.at);
-  const ladder = [crashLine(facts, 1, withExpected), crashLine(facts, 2, withExpected), crashLine(facts, 3, withExpected)];
+  // A later, different crash gets its own first wording (ACC-m6): two crash questions in one
+  // session must not sound like one template.
+  const asked = s.v3.uses.crashFirst ?? 0;
+  const first = asked > 0 ? nextCrashLine(facts, withExpected) : crashLine(facts, 1, withExpected);
+  const ladder = [first, crashLine(facts, 2, withExpected), crashLine(facts, 3, withExpected)];
   const index = ladderStep(s, ladder, n);
+  if (index === 0) s.v3.uses.crashFirst = asked + 1;
   const line = ladder[index] ?? crashLine(facts, 1, withExpected);
   const move = index === 0 && !withExpected ? 'askFailingInput' : 'pointAtBug';
   ask(s, t, move, progressPrefix(s, r, n) + line, 'failingInput', 'none');

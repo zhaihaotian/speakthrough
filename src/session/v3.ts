@@ -100,7 +100,11 @@ export function createV3(core: SessionCore, parts: {
   let flowRef: TurnFlow | null = null;
   let turnsRef: Turns | null = null;
   const outbox = createOutbox(core, parts.voice, {
-    floorTaken: () => (turnsRef?.isOpen ?? false) || (flowRef?.inPipeline ?? 0) > 0,
+    openTurn: () => {
+      if (!turnsRef?.isOpen) return 'none';
+      return turnsRef.hasWords ? 'words' : 'wordless';
+    },
+    inPipeline: () => (flowRef?.inPipeline ?? 0) > 0,
     quietMs: () => turnsRef?.quietMs() ?? Number.POSITIVE_INFINITY,
     tell: (event) => {
       void parts.queue.push(() => parts.dispatch({ ...event, at: core.clampAt(event.at) }, UNPROMPTED));
@@ -129,6 +133,10 @@ export function createV3(core: SessionCore, parts: {
     judgedCode: () => core.memory.judgedCodeSeen,
   });
   flowRef = flow;
+  // Ask / Ctrl+Enter just after a turn closed by silence (its hearing window) asks for a reply to
+  // that turn, not a second 'ask' event that its own brief would drop (controller: turns.ask()).
+  const closeByAsk = turns.ask.bind(turns);
+  turns.ask = () => closeByAsk() || flow.ask();
 
   store.patch({
     interviewer: { mode: deps.interviewMode ?? null, thinking: false, engine: rawBrain.engine, lastSwitch: null },

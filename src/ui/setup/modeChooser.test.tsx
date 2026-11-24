@@ -66,7 +66,7 @@ describe('A23 (setup-ui part): the interviewer mode chooser', () => {
   it('A23: Private copy is honest about the two uploads', async () => {
     await renderSetup({ settings: { interviewMode: null } });
     const priv = card('Private');
-    expect(priv).toContain('The interviewer runs on this device with Gemini Nano. What you say and type stays here.');
+    expect(priv).toContain("The interviewer runs on this device with Gemini Nano. It speaks with the browser's own voice. What you say and type stays here.");
     expect(priv).toContain('Your code is sent once for a complexity check after it passes every hidden test');
     expect(priv).toContain('the final report is sent only if you confirm');
   });

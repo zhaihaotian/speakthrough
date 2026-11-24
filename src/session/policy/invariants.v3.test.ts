@@ -11,7 +11,7 @@ import type {
 } from '@/contracts';
 import { SCRIPTED_BRAIN, SUMMARY_V1, SUMMARY_V2 } from '../fixtures/evidenceCoinChange';
 import { createPolicy } from '../policy';
-import { AGREEMENT, sentenceCount, wordCount } from './cues';
+import { AGREEMENT, questionSentence, sentenceCount, wordCount } from './cues';
 import { createEngine } from './engine';
 import { evidenceInit } from './evidenceDriver';
 import { statedValue, sameValue } from './numbers';
@@ -87,6 +87,8 @@ interface Step {
   decision: Decision;
   brief: TurnBrief | null;
   floorBefore: boolean;
+  /** The view after the decision: what is pending, the phase, and the time claim. */
+  after: { pending: string | null; phase: string; time: string | null };
 }
 
 function simulate(seed: number, init: PolicyInit, length: number): Step[] {
@@ -105,7 +107,8 @@ function simulate(seed: number, init: PolicyInit, length: number): Step[] {
   const dispatch = (event: PolicyEvent, brief: TurnBrief | null = null): Decision => {
     const floorBefore = policy.view().floorOpen ?? false;
     const decision = policy.dispatch(event);
-    steps.push({ event, decision, brief, floorBefore });
+    const view = policy.view();
+    steps.push({ event, decision, brief, floorBefore, after: { pending: view.pending, phase: view.phase, time: view.complexity.time } });
     if (decision.move !== 'silent' && (decision.say !== null || decision.move === 'answer' || decision.move === 'repeat')) waiting.push(decision);
     if (decision.effects.includes('judge')) {
       version += 1;
@@ -154,10 +157,15 @@ function replied(d: Decision): boolean {
   return d.move !== 'silent' || d.effects.some((e) => e === 'judge' || e === 'answerQuestion' || e === 'finish');
 }
 
+const COMPLEXITY_PENDING = ['complexity', 'timeComplexity', 'spaceComplexity'];
+
 function check(steps: Step[], label: string): void {
   let v3 = false;
   let finished = false;
-  steps.forEach(({ event, decision: d, brief, floorBefore }, i) => {
+  let complexityAsked = false;
+  // Complexity questions said before the code passed, minus the ones whose line was dropped.
+  const asks: string[] = [];
+  steps.forEach(({ event, decision: d, brief, floorBefore, after }, i) => {
     if (finished) return;
     if (d.effects.includes('finish')) finished = true;
     if (event.kind === 'turn' || event.kind === 'spoken' || event.kind === 'floor') v3 = true;
@@ -166,6 +174,18 @@ function check(steps: Step[], label: string): void {
     };
     for (const text of [d.say, d.tag]) if (text) must(!/wrong/i.test(text), 'says wrong');
     if (event.kind === 'start' || !v3) return;
+    // Lead decision 4 (fix wave): never an agreeing go-ahead without a time claim once the
+    // complexity was asked for, and the complexity question at most twice before the code passes.
+    must(!(d.move === 'goAhead' && complexityAsked && after.time === null), 'go-ahead without a time claim');
+    const asksComplexity = d.move !== 'challengeComplexity' && d.move !== 'repeat' && COMPLEXITY_PENDING.includes(after.pending ?? '')
+      && (d.move === 'askComplexity' || d.move === 'rephraseLast' || /complexit|running time|work grow|extra memory|how fast/i.test(questionSentence(d.say ?? '') ?? ''));
+    if (asksComplexity) complexityAsked = true;
+    if (asksComplexity && (after.phase === 'discussing' || after.phase === 'coding') && d.say !== null) asks.push(d.say);
+    if (event.kind === 'spoken' && event.outcome === 'dropped') {
+      const k = asks.lastIndexOf(event.line);
+      if (k >= 0) asks.splice(k, 1);
+    }
+    must(asks.length <= 2, `complexity asked ${asks.length} times before the code passed`);
     must(d.rephrase === 'none', 'v0.3 decisions are never reworded');
     must(d.words === 'bank' || d.words === 'brain', 'words not set');
     must(d.intent === null || d.words === 'brain', 'an intent on a bank line');

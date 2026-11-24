@@ -106,3 +106,26 @@ on-device model, after consent. Badges and the meter still show only what teleme
 ## Cut
 Cloud audio ("sharper ears"), Live API, speculative brain calls, explainLast glosses, full variant sets for every line,
 Playwright fake-audio end to end, new hold keys.
+
+## Addendum, 2026-11-24 afternoon: what the built system measured, and what changed
+
+After the build and the first device run (`device-measurements.md`, addendum 13:30):
+
+1. **Gemini Nano does not word the interviewer's replies.** With the built prompt the free brain took 3.1 s on average (up to 5.1 s) and
+   was right in about 10 of 14 moments; as a rewording step it took 1.3 s and copied the prepared line. So the device leg of
+   `interviewerTurn` is off by default (`routing.deviceBrain: false`):
+   - private mode: the reply is layer 1's own line, at once. No model words it. Setup says so.
+   - hybrid mode: a cloud miss gives layer 1's line for that turn; two misses in a row, a 429 or no network switch to layer 1 with the banner,
+     and the cloud is tried again after 60 s.
+   - the lean device leg (six keys) stays in the code and in `?evals`, so the choice can be measured again on a faster model.
+   Nano's jobs are the ones it measured well on: hearing each turn's audio (a 20-30 s clip in 0.8-1.4 s through the app's own code), the meaning
+   of Mandarin speech, and the English coaching.
+2. **The cloud prompt treats layer 1's line as a safety net.** The first built prompt called it the "fallback line" and told the model to word it
+   when unsure; `gemini-3.5-flash-lite` then copied it in nearly every moment. The tuned prompt gives three cases: a question about the problem
+   gets the one fact asked for and no question back; a question about the code is answered about that line first; otherwise one short reaction
+   in the model's own words, then the safety-net question with its facts unchanged. The supervisor's guards stay as they are.
+3. **The interviewer's voice** (privacy rule 8): private mode never gives a line to the cloud voice; hybrid and cloud mode use one voice for
+   every line, also lines that quote the code, and Setup says so. Per-line switching between two voices is gone on the v0.3 path.
+4. **Free-tier cloud calls come in good and bad minutes**: 0.9-1.6 s per turn in a good minute, half of the calls over the 3.5 s deadline in a
+   bad one. The app's call path was compared with a direct SDK call and is not the cause. Hybrid mode then runs on layer 1 for those turns.
+   The quota account (or billing) removes this.

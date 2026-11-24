@@ -40,6 +40,26 @@ export async function speak(h: Harness, seg: Pick<EvidenceSegment, 'startedAt' |
   await h.settle();
 }
 
+/** The speech layer turns an interim that stopped changing into a final this long after the last word. */
+export const PROMOTE_MS = 800;
+
+/**
+ * One segment as the real speech layer delivers it: the words show as an interim while voiced, the
+ * voice stops at the segment's end, and the same words come as a final PROMOTE_MS later.
+ */
+export async function speakPromoted(h: Harness, seg: Pick<EvidenceSegment, 'startedAt' | 'endedAt' | 'draft'>): Promise<void> {
+  await goTo(h, seg.startedAt);
+  h.speech.voiceOn();
+  h.speech.interim(seg.draft.split(/\s+/)[0] ?? '');
+  await goTo(h, seg.endedAt);
+  h.speech.interim(seg.draft);
+  h.speech.voiceOff();
+  await goTo(h, seg.endedAt + PROMOTE_MS / 1000);
+  h.speech.segment(seg.draft);
+  h.speech.interim('');
+  await h.settle();
+}
+
 export function segment(i: number): EvidenceSegment {
   const seg = EVIDENCE_SEGMENTS[i];
   if (!seg) throw new Error(`no segment ${i}`);

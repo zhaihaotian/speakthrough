@@ -7,8 +7,9 @@ import { BRAIN_INTENTS, UTTERANCE_CATEGORIES } from '@/contracts';
 import type {
   BrainIntent, BrainTurn, BrainVerdict, CandidateTurn, CodeFacts, InterviewerMove, PendingAsk, TurnBrief, UtteranceInfo,
 } from '@/contracts';
-import { agrees, normalise, roleConfusion, sentenceCount, wordCount } from './cues';
+import { agrees, normalise, roleConfusion, sameQuestion, sentenceCount, wordCount } from './cues';
 import { computeBrief, runLayer1 } from './brief';
+import { asksAboutComplexity, complexityBlocked } from './parking';
 import { sameValue } from './numbers';
 import { isComplexityAsk, owe, setPending } from './state';
 import type { State } from './state';
@@ -55,6 +56,19 @@ function anchors(line: string): string[] {
   return [...out];
 }
 
+/**
+ * "Sounds good, go ahead" before coding while the complexity was asked for and no time was stated
+ * (lead decision 4): agreement with something nobody said.
+ */
+function praisesUnstatedComplexity(s: State, v: BrainVerdict, words: string): boolean {
+  if (s.phase !== 'discussing' || s.claims.time !== null) return false;
+  const asked = s.complexityAskedBeforeCoding || s.v3.complexityAsks > 0 || isComplexityAsk(s.pending) || s.gate !== null;
+  if (!asked) return false;
+  // "Go ahead and walk me through it" invites more talk; only a go-ahead to code is agreement.
+  const goAhead = v.intent === 'goAhead' || /\bgo ahead\b(?! and (?:walk|explain|tell|describe|trace|think|finish|continue))/i.test(words);
+  return goAhead && /\b(good|great|sounds|makes sense|works|right|yes|sure|fine|perfect)\b/i.test(words);
+}
+
 /** Why the brain's words cannot be used, or null when they can. Exported for the guard tests. */
 export function guardReason(
   s: State, brief: TurnBrief, v: BrainVerdict, words: string, ctx: { facts: CodeFacts; text: string; encourageBefore: number | null; recent: string[] },
@@ -75,10 +89,13 @@ export function guardReason(
   }
   if (v.intent === 'hint' && brief.hint === null) return 'hint not allowed';
   if (v.intent === 'askComplexity' && s.claims.time !== null && s.claims.space !== null) return 'complexity covered';
+  if (complexityBlocked(s) && (v.intent === 'askComplexity' || asksAboutComplexity(words))) return 'complexity asked twice';
+  if (praisesUnstatedComplexity(s, v, words)) return 'go-ahead without a time claim';
   if (v.intent === 'askWalkthrough' && s.verifiedSinceEdit) return 'walkthrough covered';
   if (v.intent === 'askEdgeCases' && s.checklist.edgeCases !== undefined) return 'edge cases covered';
   const norm = normalise(words);
   if (ctx.recent.slice(-3).some((line) => normalise(line) === norm)) return 'repeats a recent line';
+  if (ctx.recent.slice(-3).some((line) => sameQuestion(line, words))) return 'repeats a recent question';
   if (v.intent === 'encourage' && ctx.encourageBefore !== null && s.now - ctx.encourageBefore < ENCOURAGE_COOLDOWN_SEC) {
     return 'encourage cooldown';
   }
@@ -128,7 +145,7 @@ function askingSnapshot(s: State) {
     challenged: [...s.challenged], pushedFor: [...s.pushedFor], pushesBeforeCoding: s.pushesBeforeCoding,
     goAheadFor: [...s.goAheadFor], hintLevel: s.hintLevel, hintsUsed: s.checklist.hintsUsed,
     hintsExhaustedSaid: s.hintsExhaustedSaid, stuck: { ...s.stuck }, lastEncourageAt: s.v3.lastEncourageAt,
-    approachAsked: s.approachAsked, approachAskedAt: s.approachAskedAt,
+    approachAsked: s.approachAsked, approachAskedAt: s.approachAskedAt, complexityParked: s.v3.complexityParked,
   };
 }
 
@@ -146,6 +163,7 @@ function restoreAsking(s: State, snap: ReturnType<typeof askingSnapshot>): void 
   s.v3.lastEncourageAt = snap.lastEncourageAt;
   s.approachAsked = snap.approachAsked;
   s.approachAskedAt = snap.approachAskedAt;
+  s.v3.complexityParked = snap.complexityParked;
 }
 
 /** The question an accepted brain line leaves open. */

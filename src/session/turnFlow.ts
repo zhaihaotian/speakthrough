@@ -3,8 +3,10 @@
 // one turn at a time, first in first out. Around it:
 // - floor {open:true} when a turn opens; floor {open:false} only when no turn is open AND no closed
 //   turn is still in the pipeline, after the last turn's dispatch (or its filler discard);
-// - a 'judged' (or 'reviewed', or any other late result) that arrives while a turn is in the
-//   pipeline is held and dispatched right after that turn's 'turn';
+// - a 'judged' (or 'reviewed', or any other late result) that arrives while a turn is open or in
+//   the pipeline is held and dispatched right after that turn's 'turn' (or its filler discard);
+// - a turn closed while an interviewer line plays is briefed after that line's 'spoken' event
+//   (bounded), so the brief knows the line was said;
 // - lines that have not started playing are dropped before a real turn's brief (outbox).
 // Hearing runs outside the serial queue; everything from the classification to the dispatch is one
 // queue job, so the brief is written against the state the dispatch meets.
@@ -28,6 +30,8 @@ import type { Classifier } from './utterances';
 export const CHECK_CAP_MS = 300;
 /** Without an audio model, Chinese in the draft waits this long for the Translator before the turn goes on. */
 export const TRANSLATE_WAIT_MS = 3000;
+/** Longest wait for the playing line to end before a closed turn is briefed anyway. */
+export const PLAYING_WAIT_MS = 6000;
 
 export interface TurnFlowDeps {
   queue: SerialQueue;
@@ -52,8 +56,13 @@ export interface TurnFlowDeps {
 export interface TurnFlow {
   opened(lineId: string): void;
   closed(turn: ClosedTurn): void;
-  /** Delivers a late result (judged, reviewed, run): held while a turn is in the pipeline. */
+  /** Delivers a late result (judged, reviewed, run): held while a turn is open or in the pipeline. */
   deliver(make: () => PolicyEvent, origin: Origin): void;
+  /**
+   * Ask / Ctrl+Enter with no turn open: when the newest line is a turn still in the pipeline (in
+   * its hearing window), that turn is answered as if Ask had closed it. False when there is none.
+   */
+  ask(): boolean;
   /** Closed turns not dispatched yet (the floor is still the candidate's). */
   readonly inPipeline: number;
 }
@@ -63,6 +72,13 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
   let inPipeline = 0;
   let chain: Promise<void> = Promise.resolve();
   const held: { make: () => PolicyEvent; origin: Origin }[] = [];
+  /** Closed turns not briefed yet, oldest first. */
+  const unbriefed: ClosedTurn[] = [];
+
+  function briefed(turn: ClosedTurn): void {
+    const i = unbriefed.indexOf(turn);
+    if (i >= 0) unbriefed.splice(i, 1);
+  }
 
   function push(make: () => PolicyEvent, origin: Origin): void {
     if (!core.live()) return;
@@ -76,7 +92,8 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
   /** Releases what waited for the pipeline (inside the current queue job when `now`). */
   async function release(now: boolean): Promise<void> {
     if (inPipeline > 0) return;
-    const events = held.splice(0);
+    // A turn opened meanwhile: the results wait for it too (released at its close).
+    const events = deps.isOpen() ? [] : held.splice(0);
     for (const { make, origin } of events) {
       if (now) await deps.dispatch(make(), origin);
       else push(make, origin);
@@ -177,6 +194,7 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
   }
 
   async function discard(turn: ClosedTurn): Promise<void> {
+    briefed(turn);
     removeLine(turn.lineId);
     deps.outbox.pump();
   }
@@ -184,8 +202,11 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
   async function run(turn: ClosedTurn): Promise<void> {
     let queued = false;
     try {
-      const heard = await hear(turn);
+      let heard = await hear(turn);
       if (!core.live()) return;
+      // Ask was pressed for this turn: hearing that finds only filler must not swallow the request,
+      // so the recogniser's words stand.
+      if (heard && turn.closedBy === 'ask' && isFillerOnly(heard.text) && !isFillerOnly(turn.draft)) heard = null;
       const { text, lang } = await settleText(turn, heard);
       if (!core.live()) return;
       if (isFillerOnly(text)) {
@@ -195,10 +216,14 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
         await release(false);
         return;
       }
+      // A line still playing ends first: its 'spoken' event reaches the policy before this brief.
+      await deps.outbox.afterPlaying(PLAYING_WAIT_MS);
+      if (!core.live()) return;
       queued = true;
       await deps.queue.push(() => decide(turn, text, lang));
     } catch (err) {
       console.error('[session] a turn could not be handled', err);
+      briefed(turn);
       // It never reached decide's own bookkeeping: give the floor back and release what it held.
       if (!queued) {
         inPipeline = Math.max(0, inPipeline - 1);
@@ -226,6 +251,7 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
     let counted = true;
     try {
       if (!core.live()) return;
+      briefed(turn);
       let info = await layer1(turn.lineId, text);
       if (!core.live()) return;
       if (info.category === 'howToSay') {
@@ -291,12 +317,22 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
         return;
       }
       inPipeline += 1;
+      unbriefed.push(turn);
+      // Unprompted lines that waited for this turn are dropped before its brief is queued.
+      deps.outbox.pump();
       chain = chain.then(() => run(turn));
     },
     deliver(make, origin) {
       if (!core.live()) return;
-      if (inPipeline > 0) held.push({ make, origin });
+      if (inPipeline > 0 || deps.isOpen()) held.push({ make, origin });
       else push(make, origin);
+    },
+    ask() {
+      const turn = unbriefed[unbriefed.length - 1];
+      const last = store.get().lines.findLast((l) => l.who === 'you');
+      if (!turn || !last || last.id !== turn.lineId) return false;
+      if (turn.closedBy === 'silence' || turn.closedBy === 'cap') turn.closedBy = 'ask';
+      return true;
     },
     get inPipeline() {
       return inPipeline;

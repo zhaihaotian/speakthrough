@@ -150,7 +150,7 @@ describe('A20: the brain\'s engines', () => {
     expect(whats).toEqual(['cloud', 'cloud', 'device', 'cloud']);
   });
 
-  it('A20 (session part): a 429 switches at once', async () => {
+  it('A20 (session part): a 429 switches at once (and the same turn gets the device in the time left)', async () => {
     const h = brainSession();
     h.ai.on('interviewerTurn', (input, opts) => {
       if (opts?.engines?.[0] === 'cloud') throw new AiMissError('interviewerTurn', 'cloud', 'quota', '429');
@@ -158,7 +158,8 @@ describe('A20: the brain\'s engines', () => {
     });
     await h.start();
     const t1 = await oneTurn(h, 10, 'Is that okay');
-    expect(t1?.brain).toBeNull();
+    expect(t1?.brain?.engine).toBe('device');
+    expect(h.ai.callsOf('interviewerTurn').map((c) => c.opts?.engines)).toEqual([['cloud'], ['device']]);
     expect(h.view().interviewer).toMatchObject({ engine: 'device', lastSwitch: { reason: 'quota', from: 'cloud', to: 'device' } });
     const t2 = await oneTurn(h, 20, 'What do you mean');
     expect(t2?.brain?.engine).toBe('device');

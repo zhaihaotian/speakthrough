@@ -78,6 +78,9 @@ export function voiceLine(speech: SpeechStatus): string | null {
 const REVIEW = 'your code with the problem once it passes every hidden test, for a complexity check';
 const REPORT_AFTER_APPROVAL = 'the final report, only after you approve exactly what is sent';
 
+const PRIVATE_VOICE = "The interviewer speaks with the browser's own voice: no interviewer line is sent to the cloud voice.";
+const CLOUD_VOICE = "The natural voice is made in the cloud from the interviewer's lines, which can quote your code.";
+
 const LABEL: Record<PrivacyMode, string> = {
   private: 'Private mode', hybrid: 'Hybrid mode', cloud: 'Cloud mode', checking: 'Checking', unchosen: 'Not chosen', blocked: 'Not ready',
 };
@@ -118,9 +121,10 @@ export function privacySummary({ mode, speech, voice, noModelHere = false }: Pri
   if (mode === 'private') lines.push(`Of what you say, type and code, two things go to the cloud: ${REVIEW}; and ${REPORT_AFTER_APPROVAL}.`);
   else if (mode === 'hybrid') lines.push(`Also sent: ${REVIEW}; and ${REPORT_AFTER_APPROVAL}.`);
   else lines.push(`One thing still waits for you: ${REPORT_AFTER_APPROVAL}.`);
-  if (voice === 'cloud') {
-    lines.push("The natural voice is made in the cloud from the interviewer's lines.");
-  }
+  // Lead decision 1: Private mode never gives a line to the cloud voice, whatever is stored; Hybrid
+  // and cloud mode give it every line, lines that quote the candidate's code included.
+  if (mode === 'private') lines.push(PRIVATE_VOICE);
+  else if (voice === 'cloud') lines.push(CLOUD_VOICE);
   return { mode, label, lines };
 }
 

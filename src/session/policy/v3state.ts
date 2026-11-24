@@ -3,6 +3,7 @@
 // it stays untouched on the iteration-1 path (no turn, spoken or floor event): `on` is false there.
 
 import type { InterviewerMove, JudgeSummary, PendingAsk } from '@/contracts';
+import { normalise, sameQuestion } from './cues';
 
 /** A decision whose line the controller may still report as played, interrupted or dropped. */
 export interface SaidEntry {
@@ -37,6 +38,10 @@ export interface Marks {
   warnDone: boolean;
   scopeCutDone: boolean;
   halfDone: boolean;
+  /** Complexity questions put before the code passed (lead decision 4: at most two). */
+  complexityAsks: number;
+  /** The one "go on" while the complexity question is open before the code passes was said. */
+  complexityGoOn: boolean;
 }
 
 export interface MarkChange {
@@ -80,6 +85,16 @@ export interface V3State {
   reask: { move: InterviewerMove; line: string; pending: PendingAsk } | null;
   /** Facts the brain already told the candidate (its accepted 'answer' lines). */
   told: string[];
+  /** Complexity questions said before the code passed; a dropped one is taken back (Marks). */
+  complexityAsks: number;
+  /** The complexity question was let go until the code passes (lead decision 4). */
+  complexityParked: boolean;
+  /** See Marks.complexityGoOn. */
+  complexityGoOn: boolean;
+  /** The parking line was dropped: the candidate has not heard that the question was let go. */
+  parkOwed: boolean;
+  /** The line the last answerCode was about, so "this line" in the next turn means it. */
+  lastCodeLine: { line: number; text: string } | null;
 }
 
 export function createV3(): V3State {
@@ -87,6 +102,7 @@ export function createV3(): V3State {
     on: false, floorOpen: false, sawSpoken: false, pendingPlayedAt: null, pendingLine: null, pendingSeq: 0,
     lastSpokenLine: null, recent: [], said: [], lastJudge: null, prevPassed: null, approachTalk: false,
     approachFirstDue: false, lastEncourageAt: null, owedReply: false, uses: {}, failAnswers: 0, reask: null, told: [],
+    complexityAsks: 0, complexityParked: false, complexityGoOn: false, parkOwed: false, lastCodeLine: null,
   };
 }
 
@@ -96,11 +112,15 @@ export function variant(
 ): string {
   const n = v.uses[kind] ?? 0;
   v.uses[kind] = n + 1;
-  // First a line that is neither recent nor banned; then a recent one rather than a banned one.
-  for (const skip of [[...avoid, ...ban], ban]) {
+  // First a line that neither repeats a recent line or its question nor is banned; then a recent
+  // one rather than a banned one.
+  const recentAvoid = avoid.slice(-3);
+  const repeats = (line: string): boolean =>
+    avoid.includes(line) || recentAvoid.some((old) => normalise(old) === normalise(line) || sameQuestion(old, line));
+  for (const skip of [(line: string) => repeats(line) || ban.includes(line), (line: string) => ban.includes(line)]) {
     for (let k = 0; k < options.length; k += 1) {
       const line = options[(n + k) % options.length] ?? '';
-      if (!skip.includes(line)) return line;
+      if (!skip(line)) return line;
     }
   }
   return options[n % options.length] ?? '';

@@ -178,7 +178,8 @@ function ruleAlso(category: UtteranceCategory, input: In): UtteranceCategory[] {
   const also: UtteranceCategory[] = [];
   if (category === 'answer') {
     if (saysStuck(u)) also.push('stuck');
-    if (soundsLikeTracing(u)) also.push('tracing');
+    // The same tracing cue as for an approach: "dp5 is one, dp10 is one" in an answer is a traced example too.
+    if (soundsLikeTracing(u) || stepsThroughValues(u)) also.push('tracing');
     if (wantsAnIdea(input.pending) && soundsLikeApproach(u)) also.push('approach');
   }
   if (category === 'startCoding' && soundsLikeApproach(u)) also.push('approach');

@@ -6,6 +6,7 @@ import { openingLine } from '../lines';
 import { onCodeChanged } from './approach';
 import { computeBrief } from './brief';
 import { onDone } from './done';
+import { countComplexityAsk } from './parking';
 import { onJudged, onReviewed, onRun } from './pipeline';
 import { before, onFloor, onSpoken, remember } from './spoken';
 import { createState, markActivity, setPending, toView } from './state';
@@ -140,6 +141,7 @@ export function createEngine(init: PolicyInit, hooks: EngineHooks = {}): Policy 
         t.out.words ??= 'bank';
         t.out.intent ??= null;
         t.out.unprompted = UNPROMPTED_EVENTS.has(event.kind) && t.out.move !== 'silent';
+        countComplexityAsk(s, t.out, b.phase);
         remember(s, event, t.out, b, mustReply);
       }
       return t.out;

@@ -31,11 +31,24 @@ const ECHO_RUN_WORDS = 3;
  * Short on purpose: a candidate who repeats the problem back does not start within a second.
  */
 const ECHO_TAIL_MS = 1500;
+/**
+ * The speech layer turns an interim that stopped changing into a final about 800 ms later, so the
+ * echo of a line's last words can arrive as a final after the line ended. A final that repeats
+ * the words already flagged as echo within this long after the line counts as echo too.
+ */
+const ECHO_PROMOTE_MS = 1500;
 /** Lines whose echo was heard before the session stops trusting "I'm wearing headphones". */
 const ECHO_LINES_BEFORE_FALLBACK = 2;
 
 export const BARGE_IN_NOTE = 'You started talking, so the interviewer stopped. Press ↻ Replay to hear that line again.';
 export const ECHO_NOTE = "The microphone is hearing the interviewer's voice, so from now on it waits while the interviewer speaks. With headphones on it can stay open.";
+
+/**
+ * Backticks mark code in the transcript; read aloud they are noise (fixwave decision 2).
+ */
+export function spokenText(text: string): string {
+  return text.replace(/`/g, '');
+}
 
 function wordsOf(text: string): string[] {
   return text.toLowerCase().match(/[a-z0-9']+/g) ?? [];
@@ -104,11 +117,19 @@ export interface Voice {
   release(): void;
   /** Asks the cloud voice for lines that will probably be spoken soon. Best effort; each line once. */
   prefetch(texts: string[]): void;
+  /** Milliseconds since the last line stopped playing (Infinity before the first). */
+  msSinceLine(): number;
 }
 
 export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voice {
   const { deps, timers } = core;
   const echoTailMs = options.echoTailMs ?? ECHO_TAIL_MS;
+  // The privacy rule for the interviewer's voice lives here and only here (CLAUDE.md rule 8,
+  // fixwave decision 1). Private mode: every line, replays and prefetch included, stays on the
+  // device. The other v0.3 modes: one cloud voice for the whole interview, whatever a line quotes.
+  // The iteration-1 path keeps its per-line flag.
+  const v3 = deps.interviewMode === 'hybrid' || deps.interviewMode === 'private';
+  const deviceOnly = deps.interviewMode === 'private' && deps.cloudMode !== true;
   // A replay can start while a line is still playing, so playback is counted, not flagged.
   let active = 0;
   let heldForTts = false;
@@ -119,7 +140,11 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
   /** The line being spoken now. */
   let playing: { text: string; words: string[]; protect: boolean } | null = null;
   /** The line that ended last, for words the recogniser delivers late. */
-  let justPlayed: { words: string[]; endedAt: number } | null = null;
+  let justPlayed: { text: string; words: string[]; endedAt: number } | null = null;
+  /** When playback last stopped, for whatever reason. */
+  let lastEndAt = Number.NEGATIVE_INFINITY;
+  /** The last interim flagged as echo, until the candidate's own words replace it. */
+  let echoInterim: string[] | null = null;
   const echoedLines = new Set<string>();
   /** Lines already handed to the voice, prefetched or spoken: not worth asking for again. */
   const requested = new Set<string>();
@@ -153,6 +178,7 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
   function end(): void {
     active -= 1;
     if (active > 0) return;
+    lastEndAt = timers.now();
     release();
     core.setMic({ speaking: false });
   }
@@ -174,12 +200,18 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
 
   function echoes(text: string): boolean {
     if (!headphones) return false;
-    const line = audibleWords();
-    if (!line) return false;
     const heardWords = wordsOf(text);
     // One or two words cannot be told apart from the candidate's own "okay".
     if (heardWords.length < ECHO_RUN_WORDS) return false;
-    return wordsInSharedRuns(heardWords, line, ECHO_RUN_WORDS) / heardWords.length >= ECHO_SHARE;
+    const line = audibleWords();
+    if (line && wordsInSharedRuns(heardWords, line, ECHO_RUN_WORDS) / heardWords.length >= ECHO_SHARE) return true;
+    return promotesEcho(heardWords);
+  }
+
+  /** The speech layer's late final of words that were flagged as echo while the line played. */
+  function promotesEcho(heardWords: string[]): boolean {
+    if (!echoInterim || playing || !justPlayed || timers.now() - justPlayed.endedAt > ECHO_PROMOTE_MS) return false;
+    return wordsInSharedRuns(heardWords, echoInterim, ECHO_RUN_WORDS) / heardWords.length >= ECHO_SHARE;
   }
 
   /**
@@ -188,7 +220,8 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
    */
   function noteEcho(): void {
     if (!headphones) return;
-    echoedLines.add(playing?.text ?? `ended at ${justPlayed?.endedAt ?? 0}`);
+    // A late echo of the line that just ended is the same line, not a second one.
+    echoedLines.add(playing?.text ?? justPlayed?.text ?? '');
     if (echoedLines.size < ECHO_LINES_BEFORE_FALLBACK) return;
     headphones = false;
     if (active > 0 && !heldForTts) {
@@ -204,19 +237,27 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
     core.addLine({ who: 'system', text: ECHO_NOTE });
   }
 
-  async function speak(text: string, opts: { rate?: number; localOnly?: boolean; protect?: boolean } = {}): Promise<SpeakOutcome> {
+  /** May this line go to the cloud voice? Decided here for every line, replays included. */
+  function localOnlyFor(requestedLocal: boolean | undefined): boolean {
+    if (deviceOnly || !deps.online()) return true;
+    return v3 ? false : requestedLocal === true;
+  }
+
+  async function speak(raw: string, opts: { rate?: number; localOnly?: boolean; protect?: boolean } = {}): Promise<SpeakOutcome> {
     if (!core.alive()) return { interrupted: true };
     let interrupted = false;
     const rate = opts.rate ?? 1;
+    const text = spokenText(raw);
     requested.add(text.trim());
     begin();
     const mine = { text, words: wordsOf(text), protect: opts.protect === true };
     playing = mine;
+    echoInterim = null;
     try {
       const capMs = SPEAK_BASE_MS + (text.length * SPEAK_MS_PER_CHAR) / Math.min(1, Math.max(0.5, rate));
       const playback = Promise.resolve().then(() => deps.speaker.speak(text, {
         ...(rate !== 1 ? { rate } : {}),
-        ...(opts.localOnly === true || !deps.online() ? { localOnly: true } : {}),
+        ...(localOnlyFor(opts.localOnly) ? { localOnly: true } : {}),
       }));
       const result = await timers.withTimeout(playback, capMs);
       // Cut off by barge-in or stop(): the line was not heard to its end.
@@ -236,7 +277,7 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
     } finally {
       if (playing === mine) {
         playing = null;
-        justPlayed = { words: mine.words, endedAt: timers.now() };
+        justPlayed = { text: mine.text, words: mine.words, endedAt: timers.now() };
       }
       end();
     }
@@ -259,11 +300,11 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
   function prefetch(texts: string[]): void {
     const status = core.store.get().status;
     if (!core.alive() || (status !== 'preparing' && status !== 'live')) return;
-    // Muted or offline there is no cloud voice to fetch from.
-    if (core.store.get().voiceMuted || !deps.online()) return;
+    // Muted or offline there is no cloud voice to fetch from; in private mode there is none at all.
+    if (deviceOnly || core.store.get().voiceMuted || !deps.online()) return;
     const fresh: string[] = [];
     for (const raw of texts) {
-      const text = raw.trim();
+      const text = spokenText(raw).trim();
       if (text === '' || requested.has(text)) continue;
       requested.add(text);
       fresh.push(text);
@@ -283,6 +324,9 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
     get speaking() {
       return active > 0;
     },
+    msSinceLine() {
+      return active > 0 ? 0 : timers.now() - lastEndAt;
+    },
     heard(kind, text = '') {
       if (kind === 'final') {
         interimOpen = false;
@@ -292,11 +336,13 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
       if (kind === 'interim') {
         if (echoes(text)) {
           // The loudspeaker, not the candidate: it does not count as them talking.
+          echoInterim = wordsOf(text);
           noteEcho();
           return;
         }
         interimOpen = text.trim() !== '';
         if (!interimOpen) return;
+        echoInterim = null;
         // Barge-in: with headphones the microphone stays open, and a candidate who really starts
         // talking has the floor. A word or two is not that, and the opening is never cut.
         if (headphones && playing && !playing.protect && wordsOf(text).length >= BARGE_IN_MIN_WORDS) {

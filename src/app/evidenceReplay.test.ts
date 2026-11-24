@@ -3,7 +3,8 @@
 // for speech, the clock, the runner's results and the two model tasks (evidenceReplayDriver.ts).
 // Track S: scripted hearing and brain from the fixture. Track R: rule-only, every model call misses.
 // Every acceptance item checkable in CI is one test named after the item, on both tracks
-// (A20, A21 and A27 need runs of their own: evidenceReplay.scenarios.test.ts).
+// (A20, A21 and A27 need runs of their own: evidenceReplay.scenarios.test.ts; the fix-wave checks
+// and the fixture agreement: evidenceReplay.wave3.test.ts).
 // REPLAY_OUT=<file> also writes both replayed conversations as JSON for the owner's before/after page.
 
 import { writeFileSync } from 'node:fs';
@@ -11,11 +12,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DEFAULT_ROUTING } from '@/contracts';
 import type { CheckItem, TranscriptLine } from '@/contracts';
 import {
-  EVIDENCE_SEGMENTS, EVIDENCE_ZH_HOLD, SYNTAX_AT_464_NO_COLON, layer1Info, turnText,
+  EVIDENCE_SEGMENTS, EVIDENCE_ZH_HOLD, SYNTAX_AT_464_NO_COLON, turnText,
 } from '@/session/fixtures/evidenceCoinChange';
 import {
-  candidateLine, conversation, interviewerLines, lastSegOfDraft, lines, replayEvidence, replyTo, replyToLine, spokenSteps, turnStep,
-  turnSteps,
+  candidateLine, conversation, interviewerLines, lastSegOfDraft, lines, replayEvidence, replyTo, replyToLine, spokenSteps, translateHanRuns,
+  turnStep, turnSteps,
 } from './evidenceReplayDriver';
 import type { Replay, Track } from './evidenceReplayDriver';
 
@@ -25,6 +26,11 @@ const AGREE = /\b(yes|right|correct|exactly|wrong)\b/i;
 const NEVER_RETURN = /what does your code return/i;
 
 const text = (ls: TranscriptLine[]): string => ls.map((l) => l.text).join(' ');
+/** The last sentence that asks something, normalised: two lines ask "the same" when these are equal. */
+const question = (line: string): string | null => {
+  const asked = (line.match(/[^.?!]+[.?!]*/g) ?? []).map((x) => x.trim()).filter((x) => x.endsWith('?')).pop();
+  return asked ? asked.toLowerCase().replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim() : null;
+};
 const must = <T>(value: T | undefined | null, what: string): T => {
   if (value === undefined || value === null) throw new Error(`missing: ${what}`);
   return value;
@@ -148,7 +154,9 @@ describe.each(TRACKS)('track %s', (track) => {
   it('A9: after the judge of V1 the interviewer names coins = [2], amount = 3, the IndexError on line 10, and asks', () => {
     const r = replay(track);
     const judged = must(r.steps.find((s) => s.event.kind === 'judged'), 'first judged');
-    const line = must(interviewerLines(r).find((l) => l.t >= 377 && l.t < 389), 'line after the V1 judge');
+    // The line the judge decided (the reply to "let me run first" may land at 377 too).
+    const line = must(interviewerLines(r).find((l) => l.text === judged.decision.say), 'line after the V1 judge');
+    expect(line.t).toBeLessThan(389);
     expect(line.text).toMatch(/coins = \[2\], amount = 3/);
     expect(line.text).toMatch(/IndexError/);
     expect(line.text).toMatch(/line 10/);
@@ -215,7 +223,9 @@ describe.each(TRACKS)('track %s', (track) => {
     const step = must(turnStep(r, 36), 'turn 35–36');
     const line = must(candidateLine(r, 36), 'line of turn 35–36');
     expect(line.askChip).toBe(false);
-    expect(step.event.turn.text).toBe(turnText(36, 'heard'));
+    // S: hearing gives the meaning. R: the Translator translates the Chinese words only (ACC-m8).
+    expect(step.event.turn.text).toBe(S ? turnText(36, 'heard') : translateHanRuns(turnText(36, 'draft')));
+    if (!S) expect(step.event.turn.text).toBe('your line And something wrong');
     expect(line.heardAs).toBe(turnText(36, 'draft'));
     if (S) {
       expect(line.lang).not.toBe('en');
@@ -228,14 +238,22 @@ describe.each(TRACKS)('track %s', (track) => {
 
   it('A14: after the judge of V2 the interviewer names coins = [3, 7], amount = 0, line 5, the crash and the progress (11 of 15); wording differs from item 9', () => {
     const r = replay(track);
-    const v1 = must(interviewerLines(r).find((l) => l.t >= 377 && l.t < 389), 'V1 line');
-    const v2 = must(interviewerLines(r).find((l) => l.t >= 522 && l.t < 533), 'V2 line');
+    const [j1, j2] = r.steps.filter((s) => s.event.kind === 'judged');
+    const v1 = must(interviewerLines(r).find((l) => l.text === must(j1, 'judge of V1').decision.say), 'V1 line');
+    const v2 = must(interviewerLines(r).find((l) => l.text === must(j2, 'judge of V2').decision.say), 'V2 line');
+    expect(v1.t).toBeLessThan(389);
+    expect(v2.t).toBeGreaterThanOrEqual(522);
+    expect(v2.t).toBeLessThan(533);
     expect(v2.text).toMatch(/coins = \[3, 7\], amount = 0/);
     expect(v2.text).toMatch(/line 5/i);
     expect(v2.text).toMatch(/IndexError|crash/i);
     expect(v2.text).toMatch(/11/);
     expect(v2.text).not.toMatch(NEVER_RETURN);
     expect(v2.text).not.toBe(v1.text.replace('coins = [2], amount = 3', 'coins = [3, 7], amount = 0').replace('line 10', 'line 5'));
+    // ACC-m6: not one template with a prefix: the question itself differs, and the progress comes first.
+    expect(question(v2.text)).not.toBeNull();
+    expect(question(v2.text)).not.toBe(question(v1.text));
+    expect(v2.text.indexOf('11')).toBeLessThan(v2.text.indexOf('coins = [3, 7]'));
     expect(must(turnStep(r, 37), 'turn 37').decision.effects).toContain('judge');
   });
 
@@ -286,6 +304,15 @@ describe.each(TRACKS)('track %s', (track) => {
     }
     const said = spokenSteps(r).filter((s) => s.event.outcome !== 'dropped').map((s) => s.event.line);
     expect(new Set(said).size).toBe(said.length);
+    // ACC-m1: no question sentence comes back within the next 3 lines, whatever the first words are.
+    said.forEach((line, i) => {
+      const q = question(line);
+      if (q) for (const before of said.slice(Math.max(0, i - 3), i)) expect(question(before), `"${line}" repeats "${before}"`).not.toBe(q);
+    });
+    // Decision 4: the complexity question at most twice before the code is judged.
+    const firstJudge = must(r.steps.find((s) => s.event.kind === 'judged'), 'first judge').at;
+    const complexityAsks = spokenSteps(r).filter((s) => s.event.outcome !== 'dropped' && s.event.at < firstJudge && /complexit/i.test(question(s.event.line) ?? ''));
+    expect(complexityAsks.length).toBeLessThanOrEqual(2);
     const checklist = r.policy().view().checklist;
     for (const item of ['approach', 'verify', 'edgeCases'] as CheckItem[]) expect(checklist[item], item).toBeDefined();
   });
@@ -367,19 +394,6 @@ describe.each(TRACKS)('track %s', (track) => {
     for (const step of turnSteps(r)) {
       const closed = must(r.closedAt.get(step.event.turn.id), `close of ${step.event.turn.id}`);
       expect(step.clockSec - closed, step.event.turn.text).toBeLessThanOrEqual(bound);
-    }
-  });
-});
-
-describe('fixture agreement', () => {
-  it('layer 1 of the real rule-only client equals the fixture on every replayed turn (S: heard, R: draft)', () => {
-    for (const track of TRACKS) {
-      for (const step of turnSteps(replay(track))) {
-        const seg = lastSegOfDraft(step.event.turn.draft);
-        if (seg === null) continue;
-        const want = layer1Info(seg, track === 'S' ? 'heard' : 'draft') ?? layer1Info(seg, 'heard');
-        expect({ track, seg, category: step.event.turn.info.category }).toEqual({ track, seg, category: want?.category });
-      }
     }
   });
 });

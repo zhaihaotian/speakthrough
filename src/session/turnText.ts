@@ -3,7 +3,7 @@
 // closed turn's tail, and the coach's gate. No clock, no I/O.
 
 import { FILLER_WORDS } from '@/contracts';
-import type { RoutingPolicy, TurnLang } from '@/contracts';
+import type { PendingAsk, RoutingPolicy, TurnLang } from '@/contracts';
 import { parseLineRefs } from './codeFacts';
 
 /** How a turn's text ends, which decides how much silence closes it (routing.floor). */
@@ -117,12 +117,36 @@ export function endingOf(text: string, ctx: EndingContext): Ending {
   return 'complete';
 }
 
+/** The questions about complexity: the answer is a claim like "O(n) time", not an explanation. */
+export const COMPLEXITY_ASKS: ReadonlySet<PendingAsk> = new Set<PendingAsk>([
+  'complexity', 'timeComplexity', 'spaceComplexity', 'confirmComplexity',
+]);
+const COMPLEXITY_WORDS = /\bo\s*\(|\bbig\s*o\b|\b(?:linear|quadratic|cubic|constant|logarithmic|exponential|polynomial|log|squared|cubed|complexity|time|space|memory)\b|\bn\s*(?:\*|times|by)\s*\w+/i;
+
+/** The text says something about time or space complexity. */
+export function hasComplexityWords(text: string): boolean {
+  return COMPLEXITY_WORDS.test(text);
+}
+
+/**
+ * Does the turn's text count as completing an answer to the pending question (the 1.2 s rule)?
+ * A complexity question is answered by a claim: an explanation that has none yet is still going
+ * (evidence turn 23: "the DPI means the smallest number of coins …" was cut off at 1.2 s).
+ */
+export function answersPendingSoFar(pending: PendingAsk | null, text: string): boolean {
+  if (pending === null) return false;
+  if (COMPLEXITY_ASKS.has(pending)) return hasComplexityWords(text);
+  return true;
+}
+
 /** How much silence closes a turn whose text ends like this. */
 export function closeAfterMs(ending: Ending, floor: RoutingPolicy['floor']): number {
   if (ending === 'addressed') return floor.addressedMs;
   if (ending === 'complete') return floor.completeMs;
   return floor.danglingMs;
 }
+
+const MIN_REPEAT_WORDS = 2;
 
 /**
  * A recogniser segment that arrives after a turn closed and repeats the words the closed turn
@@ -133,7 +157,11 @@ export function beyondRepeat(closedDraft: string, incoming: string): string {
   const tail = wordsOf(closedDraft);
   const raw = incoming.trim().split(/\s+/).filter(Boolean);
   const norm = raw.map((w) => wordsOf(w).join(''));
+  // One shared word is too weak a sign: a new turn may well start with the word the last one
+  // ended on ("…is that right" / "right, so then …"). A one-word repeat counts only when it is
+  // all the segment says.
   for (let k = Math.min(norm.length, tail.length); k > 0; k -= 1) {
+    if (k < MIN_REPEAT_WORDS && k < norm.length) break;
     let same = true;
     for (let i = 0; i < k; i += 1) {
       if (norm[i] !== tail[tail.length - k + i]) {
@@ -149,6 +177,31 @@ export function beyondRepeat(closedDraft: string, incoming: string): string {
 /** Joins segments into one line: single spaces, nothing empty. */
 export function joinText(parts: readonly string[]): string {
   return parts.map((p) => p.trim()).filter(Boolean).join(' ');
+}
+
+// ---- hearing against the draft ---------------------------------------------------------------
+
+/** Rough size in words: Latin words, plus Han characters at two per word (Han has no spaces). */
+export function textSize(text: string): number {
+  const han = (text.match(HAN_ALL) ?? []).length;
+  const latin = wordsOf(text.replace(HAN_ALL, ' ')).length;
+  return latin + han / 2;
+}
+
+/** A draft this long or longer can be checked against what hearing returns. */
+const FIT_MIN_DRAFT = 8;
+/** Hearing that returns less than this share of the draft's size heard only a piece of the turn. */
+const FIT_MIN_SHARE = 0.2;
+
+/**
+ * May hearing's text replace the draft? Not when it is far shorter: then the clip missed most of
+ * the turn (a VAD that heard only its start), and the draft is the better record.
+ */
+export function heardFitsDraft(heard: { text: string; original?: string | null }, draft: string): boolean {
+  const need = textSize(draft);
+  if (need < FIT_MIN_DRAFT) return true;
+  const got = Math.max(textSize(heard.text), heard.original ? textSize(heard.original) : 0);
+  return got >= need * FIT_MIN_SHARE;
 }
 
 // ---- the coach's gate -------------------------------------------------------------------------

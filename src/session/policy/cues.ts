@@ -78,6 +78,71 @@ export function wordCount(text: string): number {
   return text.trim() === '' ? 0 : text.trim().split(/\s+/).length;
 }
 
+/** Words a question opens with that do not change what it asks ("Okay. So what…", "And the…"). */
+const LEAD_INS: ReadonlySet<string> = new Set(['okay', 'ok', 'so', 'and', 'then', 'well', 'sure', 'alright', 'right', 'now', 'but']);
+
+/** The last sentence of the line that asks something, or null when it asks nothing. */
+export function questionSentence(line: string): string | null {
+  const parts = line.match(/[^.?!]+(?:[.?!]+(?=\s|$)|$)/g) ?? [];
+  for (let i = parts.length - 1; i >= 0; i -= 1) {
+    const part = (parts[i] ?? '').trim();
+    if (part.endsWith('?')) return part;
+  }
+  return null;
+}
+
+function questionWords(line: string): string[] {
+  const asked = questionSentence(line);
+  if (asked === null) return [];
+  const out = words(asked);
+  while (out.length > 0 && LEAD_INS.has(out[0] ?? '')) out.shift();
+  return out;
+}
+
+/**
+ * The two lines ask the same thing: their question sentences have (nearly) the same words, whatever
+ * comes before them ("Okay. So what would…" and "That makes sense. What would…"). Lines that ask
+ * nothing are never the same question.
+ */
+export function sameQuestion(a: string, b: string): boolean {
+  const x = new Set(questionWords(a));
+  const y = new Set(questionWords(b));
+  if (x.size === 0 || y.size === 0) return false;
+  let both = 0;
+  for (const w of x) if (y.has(w)) both += 1;
+  return both / (x.size + y.size - both) >= 0.8;
+}
+
+const HEDGE = /\b(i )?(don'?t|do not|dunno)( really)? know\b|\bnot (really )?sure\b|\bno idea\b|\bdunno\b/i;
+const ABOUT_COMPLEXITY = /complexit|big o|\bo\(|running time|\bruntime\b|\bspace\b|\bmemory\b/i;
+
+/**
+ * "I don't know", "not sure about the complexity": they say they cannot answer the question yet.
+ * A hedge that opens an explanation ("I'm not sure this is right, but the window moves…") is not
+ * one: non-native speakers hedge often, and cutting them off sends them to code mid-thought.
+ */
+export function dontKnow(text: string): boolean {
+  const plain = text.replace(/[‘’]/g, "'");
+  const hit = HEDGE.exec(plain);
+  if (!hit) return false;
+  const after = plain.slice(hit.index + hit[0].length);
+  const but = /\bbut\b/i.exec(after);
+  // Only the hedge's own clause decides: "not sure, but we use extra space" is explaining.
+  if (ABOUT_COMPLEXITY.test(plain.slice(0, hit.index + hit[0].length) + (but ? after.slice(0, but.index) : after))) return true;
+  return !but && wordCount(after.replace(/[^\p{L}\p{N}'\s]/gu, ' ')) <= 8;
+}
+
+/**
+ * "Yes, that is my idea", "That's all", "Yeah": they finished explaining. Not more explanation, so
+ * "go on" would leave them waiting (they have nothing more to say).
+ */
+export function wrapsUp(text: string): boolean {
+  const w = words(text).filter((x) => !FILLER_WORDS.includes(x));
+  if (w.length <= 2) return true;
+  return /^(?:(?:yes|yeah|yep|ok|okay|right|so|and|um|uh)[\s,.]+)*(?:that'?s|that is|this is|it'?s|it is)\s+(?:all|it|everything|my (?:idea|approach|plan|solution|answer))\b/i
+    .test(text.trim().replace(/[‘’]/g, "'"));
+}
+
 /** "I will add a check", "I'll fix": the interviewer speaking as if it wrote the code. */
 export function roleConfusion(text: string): boolean {
   return /\bI(?:'ll| will| am going to|'m going to) (?:add|fix|change|write|implement|code)\b/i.test(text);

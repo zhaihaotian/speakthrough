@@ -127,9 +127,15 @@ describe('accepted brain words', () => {
   it('a probe that asks about the crash keeps the failing input pending; one that asks nothing closes it', () => {
     const r = replayEvidence({ track: 'S', until: 410 });
     expect(r.policy.view().pending).toBe('failingInput');
-    const s = replayEvidence({ track: 'S', until: 545 });
+    // ACC-m12 (lead, fix wave): the scripted reply at 38 is now a question, so the probe that asks
+    // nothing is scripted here (it was the fixture's own imperative before).
+    const asksNothing = patched(38, { say: 'Check line 5 when the amount is zero.' });
+    const s = replayEvidence({ track: 'S', until: 545, brain: (seg) => (seg === 38 ? asksNothing : undefined) });
     expect(s.turnStep(38).decision.say).toBe('Check line 5 when the amount is zero.');
     expect(s.policy.view().pending).toBeNull();
+    const asks = replayEvidence({ track: 'S', until: 545 });
+    expect(asks.turnStep(38).decision.say).toBe(SCRIPTED_BRAIN[38]?.say);
+    expect(asks.policy.view().pending).toBe('failingInput');
   });
 
   it('a mandatory move keeps its meaning: the brain may word it only with every number and line in it', () => {

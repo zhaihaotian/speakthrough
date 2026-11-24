@@ -48,13 +48,15 @@ describe('privacySummary', () => {
     expect(all).not.toContain('natural voice');
   });
 
-  it('private: the two-uploads sentence stays scoped when the natural voice is also made in the cloud', () => {
+  it('private: the two-uploads sentence stays scoped, and the cloud voice is never used', () => {
     for (const voice of ['cloud', 'browser'] as const) {
       const all = text({ mode: 'private', speech: 'ready', voice });
       expect(all).toContain(`Of what you say, type and code, two things go to the cloud: your code with the problem once it passes every hidden test, for a complexity check; and the final report, only after you approve exactly what is sent.`);
       expect(all).not.toMatch(/(^|\. )Two things go to the cloud/);
     }
-    expect(text({ mode: 'private', speech: 'ready', voice: 'cloud' })).toContain('natural voice is made in the cloud');
+    // Lead decision 1: Private mode never uses the cloud voice, even when it is the stored choice.
+    expect(text({ mode: 'private', speech: 'ready', voice: 'cloud' })).not.toContain('natural voice');
+    expect(text({ mode: 'private', speech: 'ready', voice: 'cloud' })).toContain("browser's own voice");
   });
 
   it('cloud: says "no on-device model" only when that is known, not for a model that is downloading or slow', () => {

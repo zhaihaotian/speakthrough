@@ -234,8 +234,9 @@ describe('Get ready: speech, Chinese help, Python, cloud', () => {
     expect(text).toContain('Firebase is reachable');
     expect(text).toContain('does not test the model itself');
     expect(text).not.toMatch(/Gemini is reachable|Gemini is ready|will answer/);
-    // Every cloud use is named, the natural voice included, so the list is not short of one.
-    expect(text).toMatch(/natural voice.*code review.*final report.*new problems/);
+    // Every cloud use in this mode is named. Private mode never uses the natural voice (lead decision 1).
+    expect(text).toMatch(/code review.*final report.*new problems/);
+    expect(text).not.toContain('natural voice');
 
     cleanup();
     await renderSetup({ onDevice: 'unsupported' });

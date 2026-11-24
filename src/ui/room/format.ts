@@ -213,9 +213,12 @@ export function privacyLine(cloudMode: boolean, speechLocal: boolean, mode: Inte
     ? 'What you say and type is handled on this device, including speech recognition.'
     : "What you type is handled on this device. Speech recognition may use your browser's online speech "
       + 'service; the text it produces stays on this device.';
+  // Private mode gives no line to the cloud voice (CLAUDE.md rule 8); the iteration-1 path still may.
+  const voice = mode === 'private'
+    ? "The interviewer speaks with your browser's own voice, not the cloud voice."
+    : "The interviewer's own lines may be sent to a cloud voice to be read aloud.";
   return `${words} Your code goes to the cloud for a complexity check, only after it passes every hidden `
-    + "test, and nothing is uploaded for the report unless you approve it. The interviewer's own lines may be "
-    + 'sent to a cloud voice to be read aloud.';
+    + `test, and nothing is uploaded for the report unless you approve it. ${voice}`;
 }
 
 /**
@@ -229,7 +232,8 @@ function hybridPrivacyLine(speechLocal: boolean): string {
   return `Hybrid mode, as you chose on the setup screen: on each turn, the text of what you say and type, your code `
     + 'and its test results are sent to Gemini in the cloud so the interviewer can reply. When the cloud is slow or '
     + `out of reach, the interviewer carries on without it. ${speech} Nothing is uploaded for the report `
-    + "unless you approve it. The interviewer's own lines may be sent to a cloud voice to be read aloud.";
+    + "unless you approve it. The interviewer's own lines may be sent to a cloud voice to be read aloud, "
+    + 'and they can quote your code.';
 }
 
 export function offlineLine(cloudMode: boolean): string {

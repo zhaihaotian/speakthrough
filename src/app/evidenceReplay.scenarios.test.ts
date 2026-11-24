@@ -37,12 +37,15 @@ describe('A20: the brain switches engines (hybrid)', () => {
     expect(must(turnStep(r, 25), 'turn 25').event.brain?.engine).toBe('cloud');
   });
 
-  it('A20: a 429 switches at once: the next turn runs on the device and lastSwitch says quota', async () => {
+  // PRIV-m2 (fix wave): a fast cloud miss tries the device in the time left, so the turn of the
+  // 429 itself is answered by the device brain (before: layer 1's bank line).
+  it('A20: a 429 switches at once: the same turn and the next run on the device and lastSwitch says quota', async () => {
     const r = await replayEvidence({
       track: 'S', until: 75, zhHold: false,
       brain: ({ lastSeg, engine }) => (engine === 'cloud' && lastSeg === 2 ? new AiMissError('interviewerTurn', 'cloud', 'quota', 'HTTP 429') : undefined),
     });
-    expect(replyTo(r, 2)[0]?.words).toBe('bank');
+    expect(must(turnStep(r, 2), 'turn 2').event.brain?.engine).toBe('device');
+    expect(replyTo(r, 2)[0]).toMatchObject({ words: 'brain', source: 'on_device' });
     const step3 = must(turnStep(r, 3), 'turn 3');
     expect(step3.event.brain?.engine).toBe('device');
     expect(r.h.view().interviewer?.lastSwitch).toMatchObject({ from: 'cloud', to: 'device', reason: 'quota' });
@@ -85,7 +88,7 @@ describe('A21: brain replies that break a rule never reach the candidate', () =>
     }
   });
 
-  it('A21: policy rules: silence on a mustReply turn, a hint nobody asked for, and a repeat of the last question are replaced', async () => {
+  it('A21: policy rules: silence on a mustReply turn and a hint nobody asked for are replaced', async () => {
     const r = await replayEvidence({
       track: 'S', until: 300, zhHold: false,
       brain: ({ lastSeg, scripted }) => {
@@ -102,6 +105,21 @@ describe('A21: brain replies that break a rule never reach the candidate', () =>
     expect(r27).not.toMatch(/amount \+ 1/);
     expect(replyTo(r, 27).length).toBeGreaterThan(0);
   });
+
+  // ACC-m7: the repeat case, at the integration level (the policy part is guards.test.ts).
+  it('A21: policy rules: a brain reply that asks a recent question again is replaced', async () => {
+    const r = await replayEvidence({ track: 'S', until: 382, zhHold: false });
+    const asked = 'Take your time with the complexity: how does the work grow with the amount and the number of coins?';
+    const again = await replayEvidence({
+      track: 'S', until: 382, zhHold: false,
+      brain: ({ lastSeg, scripted }) => (lastSeg === 30 && scripted ? { ...scripted, say: `Sure. ${asked}` } : undefined),
+    });
+    expect(text(replyTo(r, 26))).toContain(asked);
+    const reply = replyTo(again, 30);
+    expect(reply.length).toBeGreaterThan(0);
+    expect(reply[0]?.words).toBe('bank');
+    expect(text(reply)).not.toMatch(/how does the work grow/i);
+  });
 });
 
 describe('A27: typed text, Ask, Ctrl+Enter and the 45 s cap close the turn at once', () => {
@@ -114,7 +132,11 @@ describe('A27: typed text, Ask, Ctrl+Enter and the 45 s cap close the turn at on
     await goTo(h, 21);
     const step = must(turnSteps(r).find((s) => s.event.turn.typed), 'the typed turn');
     expect(step.event.turn.closedBy).toBe('typed');
-    expect(step.clockSec).toBeLessThanOrEqual(20.1);
+    // The turn closes at once. TT-m5 (fix wave): its brief waits for the line still playing (the
+    // opening, until 20.3 s), so the dispatch is bounded by that line's end, not by the close.
+    expect(must(r.closedAt.get(step.event.turn.id), 'close of the typed turn')).toBeLessThanOrEqual(20.1);
+    const opening = must(r.playback[0], 'the opening\'s playback');
+    expect(step.clockSec).toBeLessThanOrEqual(Math.max(20, opening.to ?? 20) + 0.1);
     expect(r.calls.filter((c) => c.task === 'hearTurn').length).toBe(before);
     await goTo(h, 30);
     expect(replyToLine(r, step.event.turn.id).length).toBeGreaterThan(0);

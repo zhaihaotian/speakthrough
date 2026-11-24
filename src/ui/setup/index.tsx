@@ -112,7 +112,7 @@ export function SetupScreen({ onStart, onHistory }: SetupScreenProps) {
         <section className="card setup-card" aria-labelledby="setup-style-title">
           <h2 id="setup-style-title"><span className="setup-step" aria-hidden="true">3</span>Interviewer</h2>
           <ModeChooser model={readiness.model} speech={readiness.speech.status} settings={settings} onChange={update} />
-          <InterviewerOptions settings={settings} onChange={update} />
+          <InterviewerOptions settings={settings} privateMode={mode === 'private'} onChange={update} />
         </section>
       </main>
       <StartBar

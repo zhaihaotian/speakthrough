@@ -11,14 +11,25 @@ export const RUN_IT = [
 ] as const;
 
 export const ASK_COMPLEXITY_REACT = [
-  'That makes sense. What are the time and space complexity?',
-  'Okay, that works. What would the time and space complexity be?',
+  'That makes sense. What would the time and space complexity be?',
+  'Okay, that works. What time and space complexity do you get?',
   'Sounds reasonable. How about the time and space complexity?',
 ] as const;
 
 export const GO_AHEAD_REACT = [
   'That sounds good. Go ahead and code it.', 'Okay, that plan works. Go ahead.', 'Sounds reasonable. Go ahead and write it.',
 ] as const;
+
+/**
+ * The complexity question was asked twice and is still open: let them code without agreeing to a
+ * complexity nobody stated (lead decision 4). It comes back after the code passes.
+ */
+export const PARK_COMPLEXITY = "Okay, let's see it in code. We'll come back to complexity.";
+
+export const PARK_LINES = [PARK_COMPLEXITY, "The plan is clear. Let's see it in code, and talk about complexity later."] as const;
+
+/** Added to a rephrased complexity question that may not be asked again before the code. */
+export const PARK_AFTER_REPHRASE = 'We can come back to that after the code.';
 
 export const KEEP_GOING = ['That sounds fine. Keep going.', 'Okay, that works. Carry on.'] as const;
 
@@ -32,7 +43,7 @@ export const THANKS_TRACE = ['Okay, thanks for taking me through it.', 'Okay, th
 
 /** Asked again after a reply that did not answer it. */
 export const REASK: Partial<Record<PendingAsk, readonly string[]>> = {
-  complexity: ['Okay. So what would the time and space complexity be?', 'Okay. And the complexity, roughly: how does the work grow with the input?'],
+  complexity: ['Okay. And what about the time and space complexity?', 'Okay. And the complexity, roughly: how does the work grow with the input?'],
   timeComplexity: ['Okay. And the time complexity?', 'Okay. How does the running time grow with the input?'],
   spaceComplexity: ['Okay. And the space complexity?', 'Okay. How much extra memory does it use?'],
   approach: ['Okay. How would you solve it? Tell me the steps.', 'Okay. What steps would your solution take?'],
@@ -83,19 +94,34 @@ export function syntaxLine(line: number | null, message: string, tail: string): 
 
 export const SYNTAX_TAIL = ['Want to fix that first?', 'Can you fix that first?'] as const;
 
-/** "Line 11 is `if dp[amount] == 999999 :`. Python reads it fine." */
+/** "Line 11 is `if dp[amount] == 999999 :`, and Python reads it fine." One sentence. */
 export function lineIsLine(line: number, text: string, parses: boolean | null): string {
-  const said = text.trim() === '' ? `Line ${line} is empty.` : `Line ${line} is \`${text.trim()}\`.`;
-  return parses === true ? `${said} Python reads it fine.` : said;
+  if (text.trim() === '') return `Line ${line} is empty.`;
+  const said = `Line ${line} is \`${text.trim()}\``;
+  return parses === true ? `${said}, and Python reads it fine.` : `${said}.`;
 }
 
-/** "The tests crash on line 10 with an IndexError, though. What could be out of range there?" */
-export function crashElsewhere(line: number | null, type: string): string {
-  const where = line === null ? 'The tests crash' : `The tests crash on line ${line}`;
+/** Said of a crash the tests found in code that has been edited since (lead decision 6). */
+export const BEFORE_EDIT = 'in the last run, before your edit';
+
+/**
+ * One question about a crash the tests found on another line than the one asked about:
+ * "What could cause the IndexError on line 10?" `stale`: the code changed since that run.
+ */
+export function crashElsewhere(line: number | null, type: string, stale = false): string {
+  const where = line === null ? '' : ` on line ${line}`;
+  const when = stale ? ` ${BEFORE_EDIT}` : '';
+  if (type === 'Timeout') return `What could keep it running${where}${when}?`;
+  return `What could cause the ${type}${where}${when}?`;
+}
+
+/** "The last test run crashed on line 10 with an IndexError. What could be out of range there?" */
+export function lastCrashLine(line: number | null, type: string, stale: boolean): string {
+  const where = line === null ? '' : ` on line ${line}`;
+  const run = stale ? 'The last run, before your edit,' : 'The last test run';
+  if (type === 'Timeout') return `${run} didn't finish${where}. What could keep it running?`;
   const ask = type === 'IndexError' ? 'What could be out of range there?' : 'What could cause that there?';
-  return type === 'Timeout'
-    ? `${line === null ? 'The tests' : `On line ${line} the tests`} don't finish, though. What could keep it running?`
-    : `${where} with ${withArticle(type)}, though. ${ask}`;
+  return `${run} crashed${where} with ${withArticle(type)}. ${ask}`;
 }
 
 export function missingLine(codeLines: number): string {
@@ -104,22 +130,61 @@ export function missingLine(codeLines: number): string {
 
 export const WHICH_PART = 'Which part are you unsure about?';
 
+export const WHICH_PART_AGAIN = 'Which part of it should we look at?';
+
 // ---- Replies to an answer about the failing input ----
 
-/**
- * What to ask about a crashed line: the index expression of a subscript there ("i - value"), or the
- * list and its plain index. Read from the judged line's text; never a fix.
- */
-export function crashQuestion(lineText: string | null, type: string): string {
-  if (type === 'IndexError' && lineText) {
-    const subscripts = [...lineText.matchAll(/([A-Za-z_]\w*)\s*\[([^\][]+)\]/g)];
-    const withOp = subscripts.find((m) => /[-+*/%]/.test(m[2] ?? ''));
-    if (withOp) return `What is \`${(withOp[2] ?? '').trim()}\` there?`;
-    const plain = subscripts[0];
-    if (plain) return `How long is \`${plain[1] ?? ''}\` there, and what is \`${(plain[2] ?? '').trim()}\`?`;
+interface Subscripts {
+  /** Names subscripted at the top level of the line, in order ("dp" in `dp[coins[j]]`). */
+  outer: string[];
+  /** A subscript follows another one (`grid[i][j]`): a grid, not one list. */
+  chained: boolean;
+  /** A `[` inside another one (`dp[coins[j]]`): the outer index is itself read from a list. */
+  nested: boolean;
+}
+
+function readSubscripts(line: string): Subscripts {
+  const out: Subscripts = { outer: [], chained: false, nested: false };
+  let depth = 0;
+  for (let i = 0; i < line.length; i += 1) {
+    const c = line[i];
+    if (c === '[') {
+      if (depth > 0) out.nested = true;
+      const before = line.slice(0, i).trimEnd();
+      const name = /([A-Za-z_]\w*)$/.exec(before);
+      if (depth === 0 && name && name[1]) out.outer.push(name[1]);
+      else if (depth === 0 && /[\])]$/.test(before)) out.chained = true;
+      depth += 1;
+    } else if (c === ']') {
+      depth = Math.max(0, depth - 1);
+    }
   }
-  if (type === 'Timeout') return 'What keeps it running there?';
-  return 'What do the values look like on that line?';
+  return out;
+}
+
+/**
+ * What to ask about a crashed line. The facts never say which subscript overflowed (lead decision
+ * 5), so one index is named only when the line has a single plain subscript (`dp[i]`); with nested
+ * (`dp[coins[j]]`) or chained (`grid[i][j]`) ones the question is about every index on the line.
+ * `stale`: the code changed since that run, so the question is about the run, not the line as it
+ * is now. Read from the judged line's text; never a fix.
+ */
+export function crashQuestion(lineText: string | null, type: string, stale = false): string {
+  const [howLong, where] = stale ? ['How long was', 'in that run'] : ['How long is', 'there'];
+  if (type === 'IndexError' && lineText) {
+    const sub = readSubscripts(lineText);
+    const plain = [...lineText.matchAll(/([A-Za-z_]\w*)\s*\[([^\][]+)\]/g)]
+      .map((m) => ({ list: m[1] ?? '', index: (m[2] ?? '').trim() }));
+    const distinct = [...new Map(plain.map((x) => [`${x.list}[${x.index}]`, x])).values()];
+    const lists = [...new Set(sub.outer)];
+    const only = distinct[0];
+    if (!sub.nested && !sub.chained && distinct.length === 1 && only) return `${howLong} \`${only.list}\` ${where}, and what is \`${only.index}\`?`;
+    if (lists.length === 1 && sub.chained) return `How big ${stale ? 'was' : 'is'} \`${lists[0] ?? ''}\` ${where}, and which index on that line reaches past its end?`;
+    if (lists.length === 1) return `${howLong} \`${lists[0] ?? ''}\` ${where}, and which index on that line reaches past its end?`;
+    if (lists.length > 1) return `${howLong} each list on that line ${where}, and which index reaches past its end?`;
+  }
+  if (type === 'Timeout') return stale ? 'What kept it running in that run?' : 'What keeps it running there?';
+  return stale ? 'What did the values look like on that line in that run?' : 'What do the values look like on that line?';
 }
 
 export interface FailReply {
@@ -131,6 +196,8 @@ export interface FailReply {
   crash: { type: string; line: number | null; lineText: string | null } | null;
   /** 1 = first answer; 2 = the line text joins in. */
   rung: number;
+  /** The code changed since the judged run: the crash belongs to the last run, before the edit. */
+  stale?: boolean;
 }
 
 /**
@@ -144,13 +211,35 @@ export function failReplyLine(r: FailReply): string {
   if (r.crash) {
     const type = r.crash.type;
     const where = r.crash.line === null ? 'your code' : `line ${r.crash.line}`;
-    const what = type === 'Timeout' ? "doesn't finish" : `raises ${withArticle(type)} first`;
     const code = r.rung >= 2 && r.crash.lineText ? `, \`${r.crash.lineText}\`,` : '';
-    const intro = r.valueMatches || r.value === null
-      ? `But on ${r.input}, ${where}${code} ${what}.`
-      : `For ${r.input} I'd expect ${r.expected}, and ${where}${code} ${what}.`;
-    return `${ack} ${intro} ${crashQuestion(r.crash.lineText, type)}`;
+    let intro: string;
+    if (r.stale) {
+      // The editor holds newer code: the crash is a fact about the last run only (lead decision 6).
+      const what = type === 'Timeout' ? "didn't finish" : `raised ${withArticle(type)}`;
+      intro = r.valueMatches || r.value === null
+        ? `But ${BEFORE_EDIT}, ${where}${code} ${what} on ${r.input}.`
+        : `For ${r.input} I'd expect ${r.expected}, and ${BEFORE_EDIT}, ${where}${code} ${what}.`;
+    } else {
+      const what = type === 'Timeout' ? "doesn't finish" : `raises ${withArticle(type)} first`;
+      intro = r.valueMatches || r.value === null
+        ? `But on ${r.input}, ${where}${code} ${what}.`
+        : `For ${r.input} I'd expect ${r.expected}, and ${where}${code} ${what}.`;
+    }
+    return `${ack} ${intro} ${crashQuestion(r.crash.lineText, type, r.stale === true)}`;
   }
   if (r.valueMatches) return `${ack} Can you follow ${r.input} through your code and see where it goes a different way?`;
   return `${ack} For ${r.input} I'd expect ${r.expected}, though. Where does your code go a different way?`;
+}
+
+/**
+ * The first question about a later, different crash (after a fix): its own wording, so the two
+ * crash questions of a session do not sound like one template (ACC-m6). The caller puts the
+ * progress first.
+ */
+export function nextCrashLine(c: { input: string; expected: string; type: string; line: number | null }, withExpected: boolean): string {
+  const where = c.line === null ? 'your code' : `line ${c.line}`;
+  const what = c.type === 'Timeout' ? "doesn't finish" : `raises ${withArticle(c.type)}`;
+  const expected = withExpected && c.expected ? ` I'd expect ${c.expected} there.` : '';
+  const ask = c.line === null ? 'What does your code do with this input?' : 'What does that line do with this input?';
+  return `Now ${c.input} fails: ${where} ${what}.${expected} ${ask}`;
 }

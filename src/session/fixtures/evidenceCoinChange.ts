@@ -353,10 +353,12 @@ export const SCRIPTED_BRAIN: Readonly<Record<number, BrainVerdict>> = {
   25: verdict(25, reply('That makes sense: dp[i] holds the fewest coins for amount i, built from smaller amounts. What would the time and space complexity be?', 'confirm')),
   26: verdict(26, reply('Yes, the plan works. Take your time with the complexity: how does the work grow with the amount and the number of coins?', 'confirm')),
   30: verdict(30, reply('Sure, go ahead and run it.', 'ack')),
-  33: verdict(33, reply('Okay, -1 is the expected result there, but line 10 raises an IndexError first on coins = [2], amount = 3. What is i - value at that point?', 'probe', { answersPending: true, answerValue: '-1' })),
+  // ACC-M2 (decision 5): no fact says which subscript overflowed, so the question names none.
+  33: verdict(33, reply('Okay, -1 is expected there, but line 10 raises an IndexError first on coins = [2], amount = 3. How long is `dp` there, and which index on that line reaches past its end?', 'probe', { answersPending: true, answerValue: '-1' })),
   34: verdict(34, reply('Line 11, `if dp[amount] == 999999 :`, parses fine. What do you think caused the IndexError on line 10 in the last run?', 'answerCode', { lineRefs: [11] })),
   36: verdict(36, reply('Line 11 parses, so the syntax is fine. Which part are you unsure about?', 'answerCode')),
-  38: verdict(38, reply('Check line 5 when the amount is zero.', 'probe', { answersPending: true, answerValue: '-1' })),
+  // ACC-m12: a question, not a command (rule 10).
+  38: verdict(38, reply('What happens on line 5 when the amount is zero?', 'probe', { answersPending: true, answerValue: '-1' })),
   39: verdict(39, reply("That's okay, you're close. Take a moment.", 'encourage')),
 };
 

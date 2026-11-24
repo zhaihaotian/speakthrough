@@ -25,7 +25,7 @@ export function ReadyChecklist({ readiness, interviewMode, createMicCheck, onMic
       <MicCheckRow create={createMicCheck} onRegister={onMicCheck} />
       <ZhRow zh={readiness.zh} />
       <PythonRow python={readiness.python} />
-      <CloudRow cloud={readiness.cloud} interviewerNeedsCloud={interviewerNeedsCloud} hybrid={interviewMode === 'hybrid'} />
+      <CloudRow cloud={readiness.cloud} interviewerNeedsCloud={interviewerNeedsCloud} hybrid={interviewMode === 'hybrid'} privateMode={interviewMode === 'private'} />
     </ul>
   );
 }

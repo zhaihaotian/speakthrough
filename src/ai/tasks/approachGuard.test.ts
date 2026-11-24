@@ -210,7 +210,8 @@ describe('a model answer is checked before it is spoken', () => {
   it('holds for any avoid term a problem brings, against the other problem too', () => {
     expect(model('No, the list is not sorted.', 'is the list sorted', TWO_SUM)).toBe('No, the list is not sorted.');
     expect(model('No, but a lookup of complements would help.', 'is the list sorted', TWO_SUM)).toBe('The list is not sorted.');
-    expect(model('Yes, sorting first is fine.', 'can there be negative numbers', TWO_SUM)).toBe('Numbers can be negative, and the same value can appear twice.');
+    // Fix wave 3 (ACC-m3): the notes' answer keeps only the clause that was asked about.
+    expect(model('Yes, sorting first is fine.', 'can there be negative numbers', TWO_SUM)).toBe('Numbers can be negative.');
   });
 
   it('works without an avoid list (older callers)', () => {

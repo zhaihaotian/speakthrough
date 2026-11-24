@@ -98,3 +98,29 @@ Probe: on-device en-US recogniser fed a 12 s clip (two sentences) through `start
    `SpeechRecognition.install({langs:['en-US'], processLocally:true})` inside a user gesture returned true at once and made it `available`.
    The Start click must call install() whenever the status is not `available` (same for cmn-Hans-CN if it is used).
 5. An `AudioContext` starts `suspended` on an origin without microphone permission until a click; call `resume()` in the Start gesture.
+
+## Addendum (13:30): the on-device brain, measured with the built prompt
+`?evals&task=interviewerTurn` on the evidence moments, plus direct Prompt API runs with timing (Chrome 158, RTX 3060 Ti, model on the GPU).
+1. **Nano writes about 110 characters a second.** The first token comes after 0.25-0.45 s (a clone of a 2,900-token base and a 370-token turn prompt);
+   everything after that is output length. The 14-key verdict (300-650 characters, because `heard` repeats the whole turn) took **3.1 s on average
+   and up to 5.1 s**, over the 4 s deadline. A 6-key output (`answers, approach, time, space, say, intent`) took **1.2-1.5 s, 2.6 s at most**.
+2. **Quality of the 14-key free brain:** about 10 of 14 moments right. It asked the candidate to repeat or clarify a question the notes answer
+   ("Could you please clarify what you mean by 'coins is like how many coins will it have'?"), invented a detail ("Are they sorted?"), and stayed
+   silent after the finished explanation. Without `heard` as the first key it got worse: it chatted during thinking aloud
+   ("Could you please clarify what you mean by 'a um'?"). Writing the turn back first works as its reasoning step, and costs 1-1.5 s.
+3. **Quality of the narrow job** (start from the supervisor's prepared line, fit it to the turn; 6 keys, 8 practice turns): 13 of 14 by the
+   checks in 1.3 s, but it **copies the prepared line word for word** in every case, also when the practice turns show how to keep only the asked
+   fact. A stronger instruction ("never read a list of facts out unchanged") changed nothing except one corrupted fact
+   ("Line 11 ... does not parse. Python parses it."). Its labels were weak too (`answers` false on plain answers, no approach on the DP explanation).
+   One output broke its own JSON on a quoted colon (`expected ':'`).
+4. **Decision: Gemini Nano does not word the interviewer's replies.** As a free brain it is too slow and wrong too often; as a rewording step it
+   adds 1.3 s and no change. In private mode, and in hybrid mode when the cloud misses, the reply is layer 1's own line (0 ms). Nano keeps the jobs it
+   does well here: hearing each turn's audio, the meaning of Mandarin speech, and the English coaching. The lean device leg stays in the code,
+   off by default (`routing.deviceBrain`), and `?evals` still runs it.
+5. **Never use `promptStreaming` on the device.** Aborting a stream in the middle leaves the generation running: the next `create()` waited 76 s,
+   and every call queued behind it timed out. Aborting or destroying a plain `prompt()` frees the model at once (the next prompt answered in 0.1 s).
+   The app only streams the cloud voice. This also explains the 45 s freeze seen at 11:15.
+6. Chrome 158 names: `session.contextUsage`, `session.contextWindow` (9,216), `measureContextUsage()`; `inputUsage` / `inputQuota` /
+   `measureInputUsage()` do not exist.
+7. **Cloud brain on the free tier:** 1.2-1.6 s when it answers, but a burst of calls (one every 2-3 s) gave 3 timeouts of 3.5 s in 7 calls and then
+   429 for a minute. A real interview sends a call per turn (every 5-20 s); the quota account removes the limit.

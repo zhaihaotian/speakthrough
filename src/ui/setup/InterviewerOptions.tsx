@@ -3,6 +3,7 @@ import type { InterviewerStyle, Settings } from '@/contracts';
 import { CheckField } from '@/ui/components/CheckField';
 import { ChoiceGroup } from '@/ui/components/ChoiceGroup';
 import type { Choice } from '@/ui/components/ChoiceGroup';
+import { VoiceChoice } from './VoiceChoice';
 
 /** The formats Setup offers. 'meta' (two problems) is not built yet, so it is not listed. */
 type OfferedFormat = Exclude<InterviewerStyle['format'], 'meta'>;
@@ -17,11 +18,6 @@ const STRICTNESS: readonly Choice<InterviewerStyle['strictness']>[] = [
   { value: 'collaborative', label: 'Collaborative', hint: 'More direct' },
 ];
 
-const VOICES: readonly Choice<Settings['voice']>[] = [
-  { value: 'cloud', label: 'Natural cloud voice', hint: "Sounds human; the interviewer's lines are spoken in the cloud" },
-  { value: 'browser', label: 'Instant browser voice', hint: 'Starts at once; sounds more robotic' },
-];
-
 /**
  * A stored style Setup cannot show (the unbuilt 'meta' format) is treated as the default format,
  * so the controls and the interview that starts always agree.
@@ -32,10 +28,12 @@ export function offeredStyle(style: InterviewerStyle): InterviewerStyle {
 
 interface InterviewerOptionsProps {
   settings: Settings;
+  /** Private mode is chosen and usable: the session never gives a line to the cloud voice. */
+  privateMode: boolean;
   onChange(patch: Partial<Settings>): void;
 }
 
-export function InterviewerOptions({ settings, onChange }: InterviewerOptionsProps) {
+export function InterviewerOptions({ settings, privateMode, onChange }: InterviewerOptionsProps) {
   const style = offeredStyle(settings.style);
   // Open from the start when demo mode is already on, so an active setting is never hidden.
   const [moreOpen] = useState(settings.debug);
@@ -61,12 +59,7 @@ export function InterviewerOptions({ settings, onChange }: InterviewerOptionsPro
         checked={style.allowRun}
         onChange={(allowRun) => setStyle({ allowRun })}
       />
-      <ChoiceGroup
-        legend="Interviewer's voice"
-        value={settings.voice}
-        options={VOICES}
-        onChange={(voice) => onChange({ voice })}
-      />
+      <VoiceChoice value={settings.voice} privateMode={privateMode} onChange={(voice) => onChange({ voice })} />
       <CheckField
         label="I'm wearing headphones"
         hint="Lets you talk over the interviewer. Without them the microphone waits while it speaks."

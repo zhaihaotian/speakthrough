@@ -6,12 +6,89 @@
 import { AiAbortedError, AiMissError } from '@/contracts';
 import type { AiSource, TurnLang } from '@/contracts';
 import type { SessionCore } from './core';
+import { heardFitsDraft } from './turnText';
 
 export interface Heard {
   text: string;
   lang: TurnLang;
   original: string | null;
   source: AiSource;
+}
+
+export interface HearingRange {
+  fromMs: number;
+  toMs: number;
+  /** lastVoiceAt() when the range was cut. */
+  voiceMs: number;
+  /** Chinese holds inside the turn: their audio is the coach's, never heard as part of the turn. */
+  gaps?: readonly { fromMs: number; toMs: number }[];
+  /**
+   * The draft of the same audio. With it, a piece that misses is filled from the draft (the 45 s
+   * cap hears in pieces), and a result far shorter than the draft is refused (heardFitsDraft).
+   */
+  draft?: string;
+}
+
+interface Piece {
+  fromMs: number;
+  toMs: number;
+}
+
+/** The padded range minus the gaps, cut into clips of at most `maxClipMs`. */
+export function piecesOf(range: HearingRange, padMs: number, maxClipMs: number): Piece[] {
+  const from = range.fromMs - padMs;
+  const to = Math.max(from + 1, range.toMs + padMs);
+  const gaps = [...(range.gaps ?? [])].filter((g) => g.toMs > from && g.fromMs < to).sort((a, b) => a.fromMs - b.fromMs);
+  const spans: Piece[] = [];
+  let at = from;
+  for (const gap of gaps) {
+    if (gap.fromMs > at) spans.push({ fromMs: at, toMs: gap.fromMs });
+    at = Math.max(at, gap.toMs);
+  }
+  if (to > at) spans.push({ fromMs: at, toMs: to });
+  const pieces: Piece[] = [];
+  for (const span of spans) {
+    for (let a = span.fromMs; a < span.toMs; a += maxClipMs) pieces.push({ fromMs: a, toMs: Math.min(span.toMs, a + maxClipMs) });
+  }
+  return pieces;
+}
+
+/** The draft's words for one piece, by its share of the time (words have no times of their own). */
+function draftSlice(draft: string, pieces: readonly Piece[], index: number): string {
+  const words = draft.trim().split(/\s+/).filter(Boolean);
+  const total = pieces.reduce((sum, p) => sum + (p.toMs - p.fromMs), 0);
+  if (total <= 0 || words.length === 0) return '';
+  let before = 0;
+  for (let i = 0; i < index; i += 1) before += (pieces[i]?.toMs ?? 0) - (pieces[i]?.fromMs ?? 0);
+  const piece = pieces[index];
+  const after = before + (piece ? piece.toMs - piece.fromMs : 0);
+  return words.slice(Math.round((words.length * before) / total), Math.round((words.length * after) / total)).join(' ');
+}
+
+/**
+ * One result from the pieces. A piece that missed keeps the pieces that were heard: its words
+ * come from the draft. Without a draft, or when nothing was heard, null.
+ */
+function joinParts(parts: readonly (Heard | null)[], pieces: readonly Piece[], draft: string | null): Heard | null {
+  const heard = parts.filter((p): p is Heard => p !== null);
+  if (heard.length === 0) return null;
+  if (heard.length < parts.length && draft === null) return null;
+  const texts: string[] = [];
+  const originals: string[] = [];
+  parts.forEach((part, i) => {
+    const text = part ? part.text : draftSlice(draft ?? '', pieces, i);
+    if (text !== '') texts.push(text);
+    const original = part ? part.original ?? part.text : text;
+    if (original !== '') originals.push(original);
+  });
+  const langs = new Set(heard.map((p) => p.lang));
+  const lang: TurnLang = langs.size === 1 ? (heard[0]?.lang ?? 'en') : 'mixed';
+  return {
+    text: texts.join(' '),
+    lang,
+    original: lang === 'en' ? null : originals.join(' '),
+    source: heard[0]?.source ?? 'on_device',
+  };
 }
 
 export interface HearingAttempt {
@@ -29,8 +106,8 @@ export interface HearingAttempt {
 export interface Hearing {
   /** Hearing can run here: the device takes audio and it has not said otherwise. */
   enabled(): boolean;
-  /** Hears the audio between two injected-clock times (padded here), in pieces of at most maxClipMs. */
-  start(range: { fromMs: number; toMs: number; voiceMs: number }, opts: { speculative: boolean; deadlineMs: number }): HearingAttempt;
+  /** Hears the audio between two injected-clock times (padded here, gaps left out), in pieces of at most maxClipMs. */
+  start(range: HearingRange, opts: { speculative: boolean; deadlineMs: number }): HearingAttempt;
   /** The Chinese hold's clip (purpose 'zhHold'); null on a miss. */
   hold(clip: Blob, durationMs: number): Promise<Heard | null>;
 }
@@ -72,39 +149,32 @@ export function createHearing(core: SessionCore, opts: { vocabulary: () => strin
     return null;
   }
 
-  function start(
-    range: { fromMs: number; toMs: number; voiceMs: number },
-    run: { speculative: boolean; deadlineMs: number },
-  ): HearingAttempt {
+  function start(range: HearingRange, run: { speculative: boolean; deadlineMs: number }): HearingAttempt {
     const hearing = deps.routing().hearing;
     const controller = new AbortController();
     const startedMs = timers.now();
     let settled = false;
-    const from = range.fromMs - hearing.padMs;
-    const to = Math.max(from + 1, range.toMs + hearing.padMs);
+    const pieces = piecesOf(range, hearing.padMs, hearing.maxClipMs);
+    const draft = range.draft ?? null;
+
+    async function one(piece: Piece): Promise<Heard | null> {
+      const clip = await deps.speech.clip(piece.fromMs, piece.toMs);
+      if (!clip || controller.signal.aborted || !core.alive()) return null;
+      const left = run.deadlineMs - (timers.now() - startedMs);
+      if (left <= 0) return null;
+      return hearOne(clip, Math.round(piece.toMs - piece.fromMs), 'turn', { ...run, deadlineMs: left, signal: controller.signal });
+    }
 
     async function all(): Promise<Heard | null> {
-      const parts: Heard[] = [];
-      for (let a = from; a < to; a += hearing.maxClipMs) {
-        const b = Math.min(to, a + hearing.maxClipMs);
-        const clip = await deps.speech.clip(a, b);
-        if (!clip || controller.signal.aborted || !core.alive()) return null;
-        const left = run.deadlineMs - (timers.now() - startedMs);
-        if (left <= 0) return null;
-        const part = await hearOne(clip, Math.round(b - a), 'turn', { ...run, deadlineMs: left, signal: controller.signal });
-        if (!part) return null;
-        parts.push(part);
+      const parts: (Heard | null)[] = [];
+      for (const piece of pieces) {
+        if (controller.signal.aborted || !core.alive()) return null;
+        parts.push(await one(piece));
       }
-      if (parts.length === 0) return null;
-      const langs = new Set(parts.map((p) => p.lang));
-      const lang: TurnLang = langs.size === 1 ? (parts[0]?.lang ?? 'en') : 'mixed';
-      const originals = parts.map((p) => p.original ?? p.text);
-      return {
-        text: parts.map((p) => p.text).join(' '),
-        lang,
-        original: lang === 'en' ? null : originals.join(' '),
-        source: parts[0]?.source ?? 'on_device',
-      };
+      const heard = joinParts(parts, pieces, draft);
+      if (!heard || controller.signal.aborted) return null;
+      // A clip that missed most of the turn: the draft is the better record.
+      return draft === null || heardFitsDraft(heard, draft) ? heard : null;
     }
 
     const result = timers.withTimeout(Promise.resolve().then(all), run.deadlineMs + 300).then((r) => {

@@ -179,6 +179,15 @@ describe('copy that depends on the mode', () => {
     expect(privacyLine(false, true)).toContain("The interviewer's own lines may be sent to a cloud voice");
   });
 
+  // Fix wave decision 1 (lead, setup-ui review minor 2): the room agrees with Setup.
+  it('private mode: no cloud voice; hybrid mode: the cloud voice, which can quote the code', () => {
+    const priv = privacyLine(false, true, 'private');
+    expect(priv).not.toMatch(/sent to a cloud voice/);
+    expect(priv).toContain("browser's own voice, not the cloud voice");
+    expect(privacyLine(false, false, 'private')).not.toMatch(/sent to a cloud voice/);
+    expect(privacyLine(false, true, 'hybrid')).toMatch(/cloud voice to be read aloud, and they can quote your code/);
+  });
+
   it('describes the microphone during the interviewer\'s turn as the headphones setting makes it', () => {
     expect(headphonesLine(true)).toContain('keeps listening while the interviewer speaks');
     expect(headphonesLine(true)).toContain('talk over it');
@@ -251,7 +260,8 @@ describe('v0.3 copy', () => {
     expect(line).toContain('Your voice stays on this device');
     expect(line).not.toMatch(/handled on this device|only after it passes/);
     expect(privacyLine(false, false, 'hybrid')).toContain("browser's online speech service");
-    // Private mode keeps the on-device sentence.
-    expect(privacyLine(false, true, 'private')).toBe(privacyLine(false, true));
+    // Private mode keeps the on-device sentence; only its voice sentence differs (fix wave decision 1).
+    const voiceless = (t: string): string => t.replace(/ The interviewer[^.]*\.$/, '');
+    expect(voiceless(privacyLine(false, true, 'private'))).toBe(voiceless(privacyLine(false, true)));
   });
 });

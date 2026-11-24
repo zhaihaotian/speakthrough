@@ -5,7 +5,12 @@
 import type { Decision, InterviewPhase, InterviewerMove, PolicyEvent } from '@/contracts';
 import { markActivity, setPending } from './state';
 import type { State } from './state';
+import { PARK_AFTER_REPHRASE, PARK_LINES } from './talkLines';
 import type { MarkChange, Marks, SaidEntry } from './v3state';
+
+function isParkLine(line: string): boolean {
+  return (PARK_LINES as readonly string[]).includes(line) || line.endsWith(PARK_AFTER_REPHRASE);
+}
 
 const KEEP_SAID = 12;
 const KEEP_RECENT = 10;
@@ -54,6 +59,7 @@ export function onSpoken(s: State, at: number, move: string, line: string, outco
 }
 
 function undoDropped(s: State, e: SaidEntry): void {
+  if (e.line !== null && isParkLine(e.line)) s.v3.parkOwed = true;
   if (e.pendingSeq !== null && e.pendingSeq === s.v3.pendingSeq && s.pending !== null) {
     const pending = s.pending;
     setPending(s, null, s.now);
@@ -90,7 +96,7 @@ export function marks(s: State): Marks {
   return {
     hintLevel: s.hintLevel, hintsUsed: s.checklist.hintsUsed, hintsExhaustedSaid: s.hintsExhaustedSaid,
     checkedIn: s.stuck.checkedIn, hinted: s.stuck.hinted, warnDone: s.time.warnDone, scopeCutDone: s.time.scopeCutDone,
-    halfDone: s.time.halfDone,
+    halfDone: s.time.halfDone, complexityAsks: s.v3.complexityAsks, complexityGoOn: s.v3.complexityGoOn,
   };
 }
 
@@ -106,6 +112,8 @@ function setMark(s: State, key: keyof Marks, value: number | boolean): void {
     case 'warnDone': s.time.warnDone = b; break;
     case 'scopeCutDone': s.time.scopeCutDone = b; break;
     case 'halfDone': s.time.halfDone = b; break;
+    case 'complexityAsks': s.v3.complexityAsks = n; break;
+    case 'complexityGoOn': s.v3.complexityGoOn = b; break;
     default:
   }
 }

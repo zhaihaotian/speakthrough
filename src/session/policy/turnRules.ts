@@ -8,8 +8,9 @@ import type { CandidateTurn, CodeFacts, PendingAsk, UtteranceCategory, Utterance
 import { askComplexityLine, noCodeYetLine, timeAnswerLine } from '../lines';
 import { onApproach, onStartCoding } from './approach';
 import { recordVerify } from './checks';
-import { approachCue, frustrated, isFillerOnly, trailingIntent } from './cues';
+import { approachCue, dontKnow, frustrated, isFillerOnly, trailingIntent } from './cues';
 import { onDone } from './done';
+import { parkComplexity } from './parking';
 import { giveHint } from './hints';
 import { advance } from './pipeline';
 import { MIN_REPLY_SEC, approachKey, isComplexityAsk, left, markActivity, setPending } from './state';
@@ -126,7 +127,7 @@ export function onTurnRules(
       answerQuestion(s, t, !has(info, 'approach') || info.edgeIds.length > 0);
       return;
     case 'codeQuestion':
-      answerCode(s, t, facts);
+      answerCode(s, t, facts, turn.text);
       return;
     case 'checkIdea':
       checkIdea(s, t);
@@ -169,7 +170,7 @@ export function onTurnRules(
   }
   // Whatever else it is (stuck, a new idea), an answer about the failing input gets the crash facts.
   if (pending === 'failingInput' && effective !== 'done') {
-    onTalkTurn(s, t, info, effective, pending, value);
+    onTalkTurn(s, t, info, effective, pending, value, facts.changedSinceJudge);
     return;
   }
   switch (effective) {
@@ -192,7 +193,7 @@ export function onTurnRules(
       onStuck(s, t, pending);
       break;
     default:
-      onTalkTurn(s, t, info, effective, pending, value);
+      onTalkTurn(s, t, info, effective, pending, value, facts.changedSinceJudge);
   }
   if (!spoke(t) && stated && complexityWanted(s)) onComplexityTalk(s, t, s.pending);
 }
@@ -215,6 +216,7 @@ function onApproachTurn(s: State, t: Turn, info: UtteranceInfo, pending: Pending
 /** Answers to the interviewer's own questions always get words (reply-always). */
 function onTalkTurn(
   s: State, t: Turn, info: UtteranceInfo, effective: UtteranceCategory, pending: PendingAsk | null, value: string | null,
+  stale: boolean,
 ): void {
   const stated = info.time !== null || info.space !== null;
   const asked = isComplexityAsk(pending) || pending === 'confirmComplexity';
@@ -223,11 +225,19 @@ function onTalkTurn(
   // An answer about the failing input is answered as that, whatever else it mentions.
   if (pending === 'failingInput' && !along && !complexityWanted(s)) {
     if (!traced && s.v3.failAnswers === 0) recordVerify(s, t, `traced ${s.judge.failInput ?? 'an example'} when asked`, 'interviewer');
-    failingReply(s, t, value);
+    failingReply(s, t, value, stale);
     return;
   }
-  if (effective === 'complexity' || (stated && complexityWanted(s)) || (asked && effective === 'answer')) {
+  if (effective === 'complexity' || (stated && complexityWanted(s))) {
     onComplexityTalk(s, t, stated ? s.pending : pending);
+    return;
+  }
+  // A bare answer does not settle a complexity question (ACC-M1): only a stated complexity does,
+  // or "I don't know", which lets the question go until the code passes (decision 4).
+  if (asked && effective === 'answer' && dontKnow(info.text)) {
+    setPending(s, null, t.at);
+    if (s.gate) onComplexityTalk(s, t, null);
+    if (!spoke(t)) parkComplexity(s, t);
     return;
   }
   switch (pending) {

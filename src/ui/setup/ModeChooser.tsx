@@ -39,7 +39,7 @@ export function hybridCopy(model: Pick<OnDeviceModel, 'state' | 'checking'>, spe
 }
 
 export function privateCopy(speech: SpeechStatus): string {
-  return `The interviewer runs on this device with Gemini Nano. ${privateVoice(speech)} Your code is sent once for a `
+  return `The interviewer runs on this device with Gemini Nano. It speaks with the browser's own voice. ${privateVoice(speech)} Your code is sent once for a `
     + 'complexity check after it passes every hidden test, and the final report is sent only if you confirm.';
 }
 

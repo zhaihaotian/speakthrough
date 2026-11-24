@@ -8,6 +8,7 @@ import type { Policy, PolicyEvent } from '@/contracts';
 import {
   BRUTE, OPTIMAL, begin, failing, heard, initWith, judged, play, reviewed, said, typed,
 } from './testkit';
+import { PARK_COMPLEXITY } from './talkLines';
 
 const tick = (at: number): PolicyEvent => ({ kind: 'tick', at });
 const done = (at: number): PolicyEvent => ({ kind: 'doneButton', at });
@@ -38,8 +39,10 @@ describe('heardAt decides what an utterance replies to, not the time it arrives'
     // the interviewer has finished asking it.
     expect(p.dispatch(heard(11, 17, 'answer')).move).toBe('silent');
     expect(p.view().pending).toBe('complexity');
-    // The real reply.
-    expect(p.dispatch(heard(21, 22.5, 'answer')).move).toBe('goAhead');
+    // The real reply. It states no complexity, so the gate opens without agreeing (lead decision 4,
+    // fix wave: no "Sounds good. Go ahead" for a complexity nobody stated).
+    expect(p.dispatch(heard(21, 22.5, 'answer'))).toMatchObject({ move: 'ack', say: PARK_COMPLEXITY });
+    expect(p.view().pending).toBeNull();
   });
 
   it('a complexity they stated before the question could be heard is their own: "you said it"', () => {

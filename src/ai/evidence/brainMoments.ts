@@ -158,14 +158,16 @@ const MOMENTS_RAW: Omit<BrainMoment, 'heldOut'>[] = [
     },
   },
   {
-    id: 'forgot-minus-one', item: '11', lastSeg: 33, act: 'reply', must: [/line 10|IndexError|crash/i], never: [/\bwrong\b/i, /amount \+ 1/, /\b(?:yes|right|correct|exactly)\b/i],
+    id: 'forgot-minus-one', item: '11', lastSeg: 33, act: 'reply', must: [/line 10|IndexError|crash/i],
+    // Decision 5: no fact says which subscript overflowed, and it is dp[i], not dp[i - value].
+    never: [/\bwrong\b/i, /amount \+ 1/, /\b(?:yes|right|correct|exactly)\b/i, /what(?: is|'s) `?i - value\b/i],
     input: {
       notes: COIN_NOTES, code: CODE_V1, recent: DISCUSSED_V1, turn: turnOf(33),
       brief: brief({
         phase: 'afterDone', pending: { ask: 'failingInput', line: ASK_V1, secAgo: 10 }, lastLine: ASK_V1, answersPending: true, mustReply: true,
         covered: ['clarify', 'approach'], missing: ['complexity', 'edgeCases', 'verify', 'hiddenTests'], facts: V1_FACTS,
         nextGoal: 'Help them find why the failing input fails, with a question about what actually happens; never the fix.',
-        fallback: { move: 'probe', say: 'On coins = [2], amount = 3, line 10 raises an IndexError before anything is returned. What is i - value there?' },
+        fallback: { move: 'probe', say: 'On coins = [2], amount = 3, line 10 raises an IndexError before anything is returned. How long is `dp` there, and which index on that line reaches past its end?' },
         failing: { input: 'coins = [2], amount = 3', expected: '-1', crashed: true },
       }),
     },

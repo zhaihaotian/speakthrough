@@ -93,13 +93,15 @@ interface CloudRowProps {
   interviewerNeedsCloud: boolean;
   /** Hybrid mode with the on-device model: cloud first, this device when the cloud fails. */
   hybrid?: boolean;
+  /** Private mode: the natural voice is not used, so it is not named as a cloud use. */
+  privateMode?: boolean;
 }
 
 /**
  * The check behind this row asks Firebase for an App Check token and never calls a model, so the
  * wording stops at "Firebase is reachable": whether cloud Gemini answers is only known when it is asked.
  */
-function describeCloud({ cloud, interviewerNeedsCloud, hybrid = false }: CloudRowProps): { tone: StatusTone; text: string } {
+function describeCloud({ cloud, interviewerNeedsCloud, hybrid = false, privateMode = false }: CloudRowProps): { tone: StatusTone; text: string } {
   if (hybrid && !interviewerNeedsCloud) {
     switch (cloud.status) {
       case 'offline':
@@ -133,7 +135,7 @@ function describeCloud({ cloud, interviewerNeedsCloud, hybrid = false }: CloudRo
         }
         : {
           tone: 'ok',
-          text: 'Firebase is reachable. Cloud Gemini is only asked when needed (the natural voice, code review, the final report, new problems); this check does not test the model itself.',
+          text: `Firebase is reachable. Cloud Gemini is only asked when needed (${privateMode ? '' : 'the natural voice, '}code review, the final report, new problems); this check does not test the model itself.`,
         };
     default:
       return interviewerNeedsCloud

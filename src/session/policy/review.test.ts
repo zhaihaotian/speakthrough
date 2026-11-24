@@ -263,7 +263,8 @@ describe('input the contract promises but a live session may not deliver', () =>
   it('a problem with no notes at all does not crash either', () => {
     const p = begin(initWith({}, {}, { ...PROBLEM, hidden: undefined } as unknown as Problem));
     const all = play(p, [said(60, 'approach', { approach: OPTIMAL }), said(70, 'stuck'), typed(100), { kind: 'doneButton', at: 200 }, judged(201)]);
-    // "I'm stuck" while the complexity is asked answers that question; the go-ahead follows.
-    expect(all.map((d) => d.move)).toEqual(['askComplexity', 'goAhead', 'silent', 'silent', 'askWalkthrough']);
+    // "I'm stuck" while the complexity is asked answers that question; the gate opens without
+    // agreeing to a complexity nobody stated (lead decision 4, fix wave: was 'goAhead').
+    expect(all.map((d) => d.move)).toEqual(['askComplexity', 'ack', 'silent', 'silent', 'askWalkthrough']);
   });
 });

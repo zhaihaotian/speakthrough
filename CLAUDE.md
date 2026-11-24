@@ -76,6 +76,10 @@ python3 scripts/verify_problems.py [id ...]   # problem bank check (reference so
    constants. The app never sends audio itself; only where Chrome has no on-device English speech
    pack (install() failed) does Chrome's own recogniser use its online service, as in iteration 1:
    Setup says so in that case and the privacy log records it ("Speech → text").
+   The interviewer's voice follows the same line: in private mode no interviewer line is given to
+   the cloud voice (the device voice reads the whole interview, Replay and prefetch included); in
+   hybrid mode and in cloud mode the cloud voice may read every line, also one that quotes the
+   candidate's code or words, and Setup says so.
 9. **Honest copy.** Do not write UI text that is not true in every mode ("never uploaded" is false
    in cloud mode). Do not name third-party sites or trademarks.
 10. **The interviewer never** asks the candidate to code the brute force, never re-asks a covered

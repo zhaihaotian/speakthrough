@@ -1,7 +1,6 @@
 // v0.3: the outbox lines an interviewer decision makes (pure; split out of effects.ts).
 
 import type { Decision } from '@/contracts';
-import { quotesProgramError } from './effectsText';
 import type { OutLine } from './outbox';
 import type { Step } from './types';
 
@@ -14,14 +13,14 @@ export function plainLine(move: Decision['move'], text: string): OutLine {
 }
 
 /**
- * The decision's own line: the brain's words or the bank line, never reworded. `quotesThem`: the
- * line quotes the candidate, so only the device voice may read it.
+ * The decision's own line: the brain's words or the bank line, never reworded. No line is marked
+ * for the device voice here: in private mode voice.ts keeps every line on the device, in hybrid and
+ * cloud mode one voice reads the whole interview, quotes of the candidate's code included.
  */
-export function decisionLine({ decision, event }: Step, text: string, quotesThem: (text: string) => boolean): OutLine {
+export function decisionLine({ decision, event }: Step, text: string): OutLine {
   const words = decision.words ?? 'bank';
   const brain = event.kind === 'turn' && words === 'brain' ? event.brain : null;
   const source = brain ? (brain.engine === 'cloud' ? 'cloud' : 'on_device') : 'bank';
-  const localOnly = quotesProgramError(event, text) || (brain !== null && quotesThem(text));
   return {
     ...plainLine(decision.move, text),
     words: brain ? 'brain' : 'bank',
@@ -29,6 +28,5 @@ export function decisionLine({ decision, event }: Step, text: string, quotesThem
     latencyMs: brain ? brain.latencyMs : null,
     hintLevel: decision.move === 'hint' ? decision.hintLevel : null,
     unprompted: decision.unprompted === true,
-    localOnly,
   };
 }

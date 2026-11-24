@@ -119,4 +119,19 @@ describe('evidence replay fixture', () => {
     }
     expect(scriptedBrainTurn(10)).toBeNull();
   });
+
+  it('ACC-M2: the scripted crash question names no single subscript (no fact says which one overflowed)', () => {
+    const say = SCRIPTED_BRAIN[33]?.say ?? '';
+    expect(say).not.toMatch(/i - value/);
+    expect(say).toMatch(/how long is `dp`/i);
+    expect(say).toMatch(/which index/i);
+  });
+
+  it('ACC-m12: every scripted reply that probes or answers ends with a question, never a command', () => {
+    for (const [seg, v] of Object.entries(SCRIPTED_BRAIN)) {
+      if (v.act !== 'reply' || (v.intent !== 'probe' && v.intent !== 'answerCode')) continue;
+      expect(v.say, seg).toMatch(/\?$/);
+    }
+    expect(SCRIPTED_BRAIN[38]?.say).not.toMatch(/^Check\b/);
+  });
 });

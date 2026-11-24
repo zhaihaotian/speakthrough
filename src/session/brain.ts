@@ -1,9 +1,12 @@
 // v0.3, layer 3: one interviewerTurn call per closed turn, and which engine runs it. Hybrid: the
 // cloud first; 2 misses in a row, a 429 or going offline move LATER turns to the device (or to the
-// rules), and the cloud is tried again after routing.brain.cloudRetryAfterMs. An engine that does
-// not exist here (miss 'unavailable' / 'refused') is skipped for the rest of the interview without
-// a banner. A miss is never retried on another engine within the turn (the deadline is spent),
-// except that skip, which costs no time.
+// rules), and the cloud is tried again after routing.brain.cloudRetryAfterMs. The device: 2
+// timeouts in a row (a wedged model) move later turns to the rules, and the device is tried again
+// after the same time. An engine that does not exist here (miss 'unavailable' / 'refused') is
+// skipped for the rest of the interview without a banner. A cloud miss that came fast (offline,
+// 429, a bad answer) gives the same turn to the next engine in the time left; a timeout does not
+// (its time is spent). Only a device attempt that had its full deadline counts toward demoting it:
+// a fallback in the cloud's left-over time is not a fair test of a model that needs up to 4 s.
 
 import { AiAbortedError, AiMissError } from '@/contracts';
 import type {
@@ -12,6 +15,9 @@ import type {
 import type { SessionCore } from './core';
 
 type Engine = BrainEngine | 'rules';
+
+/** A fast cloud miss tries the next engine in the same turn only with at least this much time left. */
+export const FALLBACK_MIN_MS = 1000;
 
 export interface Brain {
   /** Where the next turn's brain runs. */
@@ -51,14 +57,22 @@ export function createBrain(core: SessionCore, view: (patch: Partial<Interviewer
   let cloudMisses = 0;
   /** When later turns left the cloud (for the retry); null while on the cloud or never switched. */
   let leftCloudAt: number | null = null;
+  let deviceTimeouts = 0;
+  /** When later turns left a wedged device for the rules (for the retry); null otherwise. */
+  let leftDeviceAt: number | null = null;
   const notes = brainNotes(deps.problem, deps.style);
+
+  /** The device was demoted for timeouts and its retry time has not come yet. */
+  function deviceResting(): boolean {
+    return leftDeviceAt !== null && timers.now() - leftDeviceAt < deps.routing().brain.cloudRetryAfterMs;
+  }
 
   /** The engine after `engine` in this mode's order, skipping the ones that do not exist here. */
   function after(engine: Engine): Engine {
     const order: Engine[] = mode === 'hybrid' ? ['cloud', 'device', 'rules'] : ['device', 'rules'];
     for (const next of order.slice(order.indexOf(engine) + 1)) {
       if (next === 'rules') return 'rules';
-      if (next === 'device' && (!deviceUsable || gone.has('device'))) continue;
+      if (next === 'device' && (!deviceUsable || gone.has('device') || deviceResting())) continue;
       if (!gone.has(next)) return next;
     }
     return 'rules';
@@ -67,6 +81,11 @@ export function createBrain(core: SessionCore, view: (patch: Partial<Interviewer
   function moveTo(next: Engine, reason: NonNullable<InterviewerView['lastSwitch']>['reason'] | null): void {
     const from = current;
     current = next;
+    // Later turns run on the device again: its old demotion no longer applies.
+    if (next === 'device') {
+      leftDeviceAt = null;
+      deviceTimeouts = 0;
+    }
     if (reason !== null && from !== next) view({ engine: current, lastSwitch: { at: core.nowSec(), from, to: next, reason } });
     else view({ engine: current });
   }
@@ -76,6 +95,7 @@ export function createBrain(core: SessionCore, view: (patch: Partial<Interviewer
     const retryMs = deps.routing().brain.cloudRetryAfterMs;
     if (mode === 'hybrid' && current !== 'cloud' && leftCloudAt !== null && !gone.has('cloud')
       && timers.now() - leftCloudAt >= retryMs) return 'cloud';
+    if (current === 'rules' && leftDeviceAt !== null && !gone.has('device') && timers.now() - leftDeviceAt >= retryMs) return 'device';
     return current;
   }
 
@@ -114,7 +134,9 @@ export function createBrain(core: SessionCore, view: (patch: Partial<Interviewer
       return { miss: 'aborted' };
     }
     const reason: MissReason = err instanceof AiMissError ? err.reason : 'error';
-    if (reason !== 'unavailable' && reason !== 'refused') privacyRow(engine);
+    // Refused before any request: offline (the runner checks first), or an engine that is not here.
+    const sentNothing = reason === 'unavailable' || reason === 'refused' || (reason === 'offline' && !deps.online());
+    if (!sentNothing) privacyRow(engine);
     if (!(err instanceof AiMissError)) console.warn('[session] the interviewer brain failed', err);
     return { miss: reason };
   }
@@ -124,12 +146,52 @@ export function createBrain(core: SessionCore, view: (patch: Partial<Interviewer
     else core.privacy('device', 'Interviewer turn', 'your words + code');
   }
 
+  /** A device turn that answered or timed out: wedged-device bookkeeping. */
+  function deviceOutcome(ok: boolean, timedOut: boolean, retrying: boolean): void {
+    if (ok) {
+      deviceTimeouts = 0;
+      if (retrying) {
+        leftDeviceAt = null;
+        moveTo('device', 'back');
+      }
+      return;
+    }
+    if (!timedOut) return;
+    if (retrying) {
+      leftDeviceAt = timers.now();
+      return;
+    }
+    deviceTimeouts += 1;
+    if (deviceTimeouts >= deps.routing().brain.missesBeforeSwitch && current === 'device') {
+      deviceTimeouts = 0;
+      leftDeviceAt = timers.now();
+      moveTo('rules', 'misses');
+    }
+  }
+
+  /** A cloud miss (not 'unavailable' / 'refused'): which engine later turns use. */
+  function cloudMissed(miss: MissReason, retrying: boolean): void {
+    if (retrying) leftCloudAt = timers.now();
+    else if (miss === 'quota' || miss === 'offline') {
+      leftCloudAt = timers.now();
+      moveTo(after('cloud'), miss);
+    } else {
+      cloudMisses += 1;
+      if (cloudMisses >= deps.routing().brain.missesBeforeSwitch) {
+        cloudMisses = 0;
+        leftCloudAt = timers.now();
+        moveTo(after('cloud'), 'misses');
+      }
+    }
+  }
+
   async function call(input: Parameters<Brain['call']>[0]): Promise<BrainTurn | null> {
     let engine = choose();
     let budget = engine === 'rules' ? 0 : deadlineOf(engine);
+    const total = budget;
     const started = timers.now();
     while (engine !== 'rules' && core.alive()) {
-      const retrying = engine === 'cloud' && current !== 'cloud';
+      const retrying = engine === 'cloud' ? current !== 'cloud' : current === 'rules' && leftDeviceAt !== null;
       const outcome = await attempt(engine, budget, input);
       if ('turn' in outcome) {
         if (engine === 'cloud') {
@@ -138,37 +200,32 @@ export function createBrain(core: SessionCore, view: (patch: Partial<Interviewer
             leftCloudAt = null;
             moveTo('cloud', 'back');
           }
-        }
+        } else deviceOutcome(true, false, retrying);
         return outcome.turn;
       }
       const miss = outcome.miss;
       if (miss === 'aborted') return null;
+      const left = total - (timers.now() - started);
       if (miss === 'unavailable' || miss === 'refused') {
         // That engine does not exist here: skip it for good, at once, without a banner.
         gone.add(engine);
         if (engine === current) moveTo(after(engine), null);
         const next = retrying ? current : after(engine);
-        const left = budget - (timers.now() - started);
         if (next === 'rules' || next === 'cloud' || left < 300) return null;
         engine = next;
         budget = Math.min(left, deadlineOf(next));
         continue;
       }
-      if (engine === 'cloud') {
-        if (retrying) leftCloudAt = timers.now();
-        else if (miss === 'quota' || miss === 'offline') {
-          leftCloudAt = timers.now();
-          moveTo(after('cloud'), miss);
-        } else {
-          cloudMisses += 1;
-          if (cloudMisses >= deps.routing().brain.missesBeforeSwitch) {
-            cloudMisses = 0;
-            leftCloudAt = timers.now();
-            moveTo(after('cloud'), 'misses');
-          }
-        }
+      if (engine === 'device') {
+        deviceOutcome(false, miss === 'timeout' && budget >= deadlineOf('device'), retrying);
+        return null;
       }
-      return null;
+      cloudMissed(miss, retrying);
+      // A fast miss left time: this turn still gets a brain, from the next engine.
+      const next = retrying ? current : after('cloud');
+      if (miss === 'timeout' || next !== 'device' || left < FALLBACK_MIN_MS) return null;
+      engine = next;
+      budget = Math.min(left, deadlineOf(next));
     }
     return null;
   }

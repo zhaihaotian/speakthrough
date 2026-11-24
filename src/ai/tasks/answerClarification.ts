@@ -11,6 +11,7 @@ import { asSentence, contentStems, firstSentences, flat, hasPhrase, stems } from
 import { DEFLECTION, affirmLed, answerProblem, asksAboutInput, deflects, questionKind } from './approachGuard';
 import type { HiddenNotes, QuestionKind } from './approachGuard';
 import { asksForTime } from './cues';
+import { narrowFact } from './factClauses';
 import type { TaskSpec } from './types';
 
 type In = TaskIO['answerClarification']['in'];
@@ -18,8 +19,11 @@ type Out = TaskIO['answerClarification']['out'];
 type Fact = In['facts'][number];
 
 export { DEFLECTION };
-/** Said when the notes do not cover the question. */
-export const UP_TO_YOU = "That's up to you. Tell me what you'd assume.";
+/**
+ * Said when the notes do not cover the question. Not "That's up to you": the owner heard that as
+ * a canned brush-off (verify-acceptance m10). The session's flow uses the same words.
+ */
+export const UP_TO_YOU = "I'd take the simplest reading. What would you assume?";
 /** How many off-limits terms the prompt lists; the guard checks all of them. */
 const MAX_AVOID_IN_PROMPT = 14;
 
@@ -28,7 +32,7 @@ const SYSTEM = `You are a coding interviewer. The candidate asked one clarifying
 Rules:
 - Answer only what was asked, in one or two short spoken sentences. No lists, no code.
 - Use the notes. Reveal only the fact that was asked about, not the other notes.
-- If the notes do not cover it, give a short reasonable assumption ("Assume they are all integers."), or say "That's up to you. Tell me what you'd assume." Never start with "Good question".
+- If the notes do not cover it, give a short reasonable assumption ("Assume they are all integers."), or say "I'd take the simplest reading. What would you assume?" Never start with "Good question".
 - Never suggest, confirm or reject an approach, a data structure, an algorithm or a complexity, and never give a hint. Never use a word from the "Off limits" list, not even to agree.
 - If the candidate asks whether an idea is right, which technique to use, how fast it must be or what to do next, reply exactly: "What do you think? Walk me through your reasoning."
 
@@ -122,12 +126,12 @@ function hiddenOf(input: In): HiddenNotes {
 
 /**
  * The answer that needs no model: the matching facts word for word, else the deflection when the
- * question touched a technique, else "up to you". Nothing here can confirm or name an approach.
+ * question touched a technique, else the simplest-reading line. Nothing here can confirm or name an approach.
  */
 function fromNotes(input: In, kind: QuestionKind, uncovered?: string): Out {
   if (kind === 'approach') return { answer: DEFLECTION };
   const facts = bestFacts(input.question, input.facts);
-  if (facts.length > 0) return { answer: facts.map(asSentence).join(' ') };
+  if (facts.length > 0) return { answer: facts.map((fact) => asSentence(narrowFact(input.question, fact))).join(' ') };
   // A technique word in a question about the input ("is the index zero based") is not an idea.
   return { answer: uncovered ?? (kind === 'technique' && !asksAboutInput(input.question) ? DEFLECTION : UP_TO_YOU) };
 }

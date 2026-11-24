@@ -39,6 +39,8 @@ export interface ReplayOptions {
   skipSegments?: readonly number[];
   /** Hold-key Chinese help at 112–127 (item 3). Default true. */
   zhHold?: boolean;
+  /** The mode chosen on Setup. Default 'hybrid' (the evidence session). */
+  interviewMode?: 'hybrid' | 'private';
   /** Routing overrides (merged over the track's). */
   routing?: Partial<RoutingPolicy>;
   /**
@@ -53,6 +55,8 @@ export interface PolicyStep {
   clockSec: number;
   event: PolicyEvent;
   decision: Decision;
+  /** The time complexity the policy holds as stated, right after this decision (null: none yet). */
+  timeClaim: string | null;
 }
 
 export interface BriefStep {
@@ -74,6 +78,25 @@ export interface Replay {
   policy: () => Policy;
   /** The view's `interviewer.thinking` was true at some point (the brain ran). */
   thinkingSeen: boolean;
+  /** Every line the speaker was given, with the clock seconds its playback started and ended. */
+  playback: Playback[];
+}
+
+export interface Playback {
+  /** The text the speaker got (not the transcript's). */
+  text: string;
+  localOnly: boolean;
+  from: number;
+  /** null: still playing when the replay stopped. */
+  to: number | null;
+}
+
+/** The Chinese words of the evidence session, as a translator would give them. */
+const ZH_WORDS: Readonly<Record<string, string>> = { '你 的': 'your', '你的': 'your' };
+
+/** Translates the runs of Han characters in a mixed draft and keeps the English words. */
+export function translateHanRuns(mixed: string): string {
+  return mixed.replace(/[\u4e00-\u9fff](?:\s*[\u4e00-\u9fff])*/gu, (run) => ZH_WORDS[run] ?? ZH_WORDS[run.replace(/\s+/g, '')] ?? run);
 }
 
 /** The turn (by its last segment) whose draft is `draft`; null for anything else. */
@@ -118,7 +141,7 @@ export async function replayEvidence(opts: ReplayOptions): Promise<Replay> {
     return {
       dispatch(event) {
         const decision = real.dispatch(event);
-        steps.push({ at: event.at, clockSec: clockSec(), event, decision });
+        steps.push({ at: event.at, clockSec: clockSec(), event, decision, timeClaim: real.view().complexity.time });
         return decision;
       },
       view: () => real.view(),
@@ -134,7 +157,7 @@ export async function replayEvidence(opts: ReplayOptions): Promise<Replay> {
     problem: COIN_CHANGE,
     style: EVIDENCE_STYLE,
     headphones: EVIDENCE_SETUP.headphones,
-    interviewMode: 'hybrid',
+    interviewMode: opts.interviewMode ?? 'hybrid',
     onDeviceAudio: track === 'S' ? 'available' : 'unavailable',
     onDevice: track === 'S' ? 'available' : 'unsupported',
     createPolicy: recording,
@@ -196,18 +219,27 @@ export async function replayEvidence(opts: ReplayOptions): Promise<Replay> {
   h.zh.hold = track === 'S'
     ? { zh: EVIDENCE_ZH_HOLD.sample.zh, en: null, clip: new Blob(['zh-hold'], { type: 'audio/wav' }), durationMs: 15_000 }
     : { zh: EVIDENCE_ZH_HOLD.sample.zh, en: null, clip: null, durationMs: 15_000 };
-  h.zh.translations = {
-    [EVIDENCE_ZH_HOLD.sample.zh]: EVIDENCE_ZH_HOLD.sample.en,
-    // Track R: the draft of the turn said partly in Chinese goes through the Translator.
-    [turnText(36, 'draft')]: turnText(36, 'heard'),
+  h.zh.translations = { [EVIDENCE_ZH_HOLD.sample.zh]: EVIDENCE_ZH_HOLD.sample.en };
+  // Track R: the draft of the turn said partly in Chinese goes through the Translator. Like the
+  // real one, it translates the Chinese words and leaves the English as it is (ACC-m8): it cannot
+  // know the fixture's guess of what was meant.
+  const translateNow = h.zh.translate.bind(h.zh);
+  h.zh.translate = async (zh: string) => {
+    const out = await translateNow(zh);
+    return zh in h.zh.translations ? out : translateHanRuns(zh);
   };
 
-  // The voice plays each line for WORD_SEC per word on the fake clock.
+  // The voice plays each line for WORD_SEC per word on the fake clock. Each playback is recorded
+  // from its real start to its real end (finished, cut off, or replaced), not the decision time.
   h.speaker.auto = false;
   const speakNow = h.speaker.speak.bind(h.speaker);
+  const playback: Playback[] = [];
   let playing = 0;
   h.speaker.speak = (text, speakOpts) => {
     const promise = speakNow(text, speakOpts);
+    const rec: Playback = { text, localOnly: speakOpts?.localOnly === true, from: clockSec(), to: null };
+    playback.push(rec);
+    void promise.then(() => { rec.to = clockSec(); });
     playing += 1;
     const mine = playing;
     const ms = Math.max(1000, Math.round(text.split(/\s+/).length * WORD_SEC * 1000));
@@ -255,7 +287,7 @@ export async function replayEvidence(opts: ReplayOptions): Promise<Replay> {
   for (const ev of events) await ev.run();
   await goTo(h, until);
   await h.settle();
-  return { h, track, steps, briefs, closedAt, calls, policy: () => policyRef as unknown as Policy, get thinkingSeen() { return thinkingSeen; } };
+  return { h, track, steps, briefs, closedAt, calls, playback, policy: () => policyRef as unknown as Policy, get thinkingSeen() { return thinkingSeen; } };
 }
 
 // ---- reading a replay ------------------------------------------------------------------------

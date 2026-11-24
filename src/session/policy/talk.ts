@@ -2,16 +2,16 @@
 // (checkIdea), "what do you mean" (rephraseLast), an answer about the failing input, and the
 // reply-always floor (ensureReply). Pure state changes plus one line each.
 
-import type { CodeFacts } from '@/contracts';
-import { speakable, withArticle } from '../lines';
-import { agrees } from './cues';
+import type { CodeFacts, UtteranceCategory } from '@/contracts';
+import { speakable } from '../lines';
+import { agrees, questionSentence, sameQuestion, wrapsUp } from './cues';
 import { isSolid } from './utterance';
-import { owe, setPending } from './state';
+import { isComplexityAsk, owe, setPending } from './state';
 import type { Dim, State } from './state';
 import { statedValue as parseValue, sameValue } from './numbers';
 import {
-  ASK_COMPLEXITY_REACT, ASK_STEPS, GO_AHEAD_REACT, GO_ON, KEEP_GOING, REASK, SYNTAX_TAIL, WHICH_PART, crashElsewhere,
-  failReplyLine, lineIsLine, missingLine, rephraseFor, syntaxLine,
+  ASK_COMPLEXITY_REACT, ASK_STEPS, GO_AHEAD_REACT, GO_ON, KEEP_GOING, PARK_LINES, REASK, SYNTAX_TAIL, WHICH_PART, WHICH_PART_AGAIN,
+  crashElsewhere, failReplyLine, lastCrashLine, lineIsLine, missingLine, rephraseFor, syntaxLine,
 } from './talkLines';
 import { act, ask, say, spoke } from './turn';
 import type { Turn } from './turn';
@@ -46,40 +46,64 @@ function lastCrash(s: State): { type: string; message: string; line: number | nu
   return crash ? { type: crash.type, message: crash.message, line: crash.line } : null;
 }
 
-/** "Line 11", "my code", "is this syntax right": answered from the facts, never deflected. */
-export function answerCode(s: State, t: Turn, facts: CodeFacts): void {
+/** "this line", "that line": the turn points at a line without a number. */
+const DEICTIC_LINE = /\b(this|that|the same) line\b/i;
+
+/**
+ * Never the same question sentence back to back (ACC-m2): a reply whose question repeats the
+ * interviewer's last line asks which part they mean instead.
+ */
+function notAgain(s: State, line: string): string {
+  const last = [s.lastSay, s.v3.lastSpokenLine].filter((l): l is string => l !== null);
+  const asked = questionSentence(line);
+  if (asked === null || !last.some((l) => sameQuestion(line, l))) return line;
+  const fallback = last.some((l) => sameQuestion(WHICH_PART, l)) ? WHICH_PART_AGAIN : WHICH_PART;
+  return `${line.slice(0, line.lastIndexOf(asked))}${fallback}`.trim();
+}
+
+/**
+ * "Line 11", "my code", "is this syntax right": answered from the facts, never deflected. At most
+ * two sentences (ACC-m5). A crash from a run before the last edit is said to be that (decision 6).
+ */
+export function answerCode(s: State, t: Turn, facts: CodeFacts, text = ''): void {
   const syntax = facts.syntax;
+  const reply = (line: string): void => say(s, t, 'answerCode', notAgain(s, line), 'none');
+  const lastCode = s.lastMove === 'answerCode' ? s.v3.lastCodeLine : null;
+  s.v3.lastCodeLine = null;
   if (syntax && syntax.ok === false) {
     const message = speakable(syntax.message, 120) ?? 'invalid syntax';
-    say(s, t, 'answerCode', syntaxLine(syntax.line, message, variant(s.v3, 'syntaxTail', SYNTAX_TAIL)), 'none');
+    reply(syntaxLine(syntax.line, message, variant(s.v3, 'syntaxTail', SYNTAX_TAIL)));
     return;
   }
   const crash = lastCrash(s);
+  const stale = facts.changedSinceJudge;
   const named = facts.lines[0];
   if (named) {
-    const parts = [lineIsLine(named.line, speakable(named.text, 120) ?? '', syntax ? syntax.ok : null)];
-    parts.push(crash ? crashElsewhere(crash.line, crash.type) : WHICH_PART);
-    say(s, t, 'answerCode', parts.join(' '), 'none');
+    s.v3.lastCodeLine = { line: named.line, text: named.text };
+    const first = lineIsLine(named.line, speakable(named.text, 120) ?? '', syntax ? syntax.ok : null);
+    reply(`${first} ${crash ? crashElsewhere(crash.line, crash.type, stale) : WHICH_PART}`);
+    return;
+  }
+  if (lastCode && facts.missingLines.length === 0 && DEICTIC_LINE.test(text)) {
+    // "Is there something wrong with this line?" right after talking about line 11: line 11.
+    s.v3.lastCodeLine = lastCode;
+    const first = syntax?.ok ? `Python reads line ${lastCode.line} fine.` : `That is line ${lastCode.line}.`;
+    reply(`${first} ${WHICH_PART}`);
     return;
   }
   if (facts.missingLines.length > 0) {
-    say(s, t, 'answerCode', missingLine(facts.codeLines), 'none');
+    reply(missingLine(facts.codeLines));
     return;
   }
   if (crash) {
-    const where = crash.line === null ? '' : ` on line ${crash.line}`;
-    const ask2 = crash.type === 'IndexError' ? 'What could be out of range there?' : 'What could cause that there?';
-    const line = crash.type === 'Timeout'
-      ? `The last test run didn't finish${where}. What could keep it running?`
-      : `The last test run crashed${where} with ${withArticle(crash.type)}. ${ask2}`;
-    say(s, t, 'answerCode', line, 'none');
+    reply(lastCrashLine(crash.line, crash.type, stale));
     return;
   }
   if (syntax?.ok) {
-    say(s, t, 'answerCode', `Python reads your code fine. ${WHICH_PART}`, 'none');
+    reply(`Python reads your code fine. ${WHICH_PART}`);
     return;
   }
-  say(s, t, 'answerCode', 'Which line do you mean?', 'none');
+  reply('Which line do you mean?');
 }
 
 /** Asks for whatever part of the complexity is missing, with a reaction first. */
@@ -149,7 +173,7 @@ export function rephraseLast(s: State, t: Turn): void {
  * Their answer about the failing input: acknowledge the value, say what actually happens (the
  * crash on its line), and ask a question. The question stays open for the next answer.
  */
-export function failingReply(s: State, t: Turn, given: string | null): void {
+export function failingReply(s: State, t: Turn, given: string | null, stale = false): void {
   const fail = s.v3.lastJudge?.summary.shortestFail;
   if (!fail) {
     setPending(s, null, t.at);
@@ -166,6 +190,7 @@ export function failingReply(s: State, t: Turn, given: string | null): void {
     valueMatches: value !== null && sameValue(value, fail.expected),
     crash: crash ? { type: crash.type, line: crash.line, lineText: crash.lineText } : null,
     rung: Math.min(2, s.v3.failAnswers),
+    stale,
   });
   const answers = s.v3.failAnswers;
   ask(s, t, 'probe', line, 'failingInput', 'none');
@@ -178,15 +203,34 @@ export function valueOf(text: string, fromBrain: string | null | undefined): str
   return parseValue(text);
 }
 
+/** Talk about the solution that does not state a complexity yet: the explanation goes on. */
+const STILL_EXPLAINING: readonly UtteranceCategory[] = ['answer', 'thinking', 'approach', 'tracing', 'edgeCase', 'complexity'];
+
 /**
  * The floor of reply-always: a turn that must be answered is never met with silence. Asks the
  * open question again when the turn answered it without settling it; otherwise a short go-on.
  */
-export function ensureReply(s: State, t: Turn, answered: boolean): void {
+export function ensureReply(
+  s: State, t: Turn, answered: boolean, effective: UtteranceCategory | null = null, text = '',
+): void {
   if (spoke(t) || t.out.effects.some((e) => e === 'judge' || e === 'answerQuestion' || e === 'finish' || e === 'pickFollowUp')) return;
   // A reply is owed: the interviewer answers instead of offering the "Ask the interviewer?" chip.
   t.out.askChip = false;
   const pending = s.pending;
+  if (s.v3.parkOwed && pending === null && (s.phase === 'discussing' || s.phase === 'coding')) {
+    // The parking line was dropped: they still need to hear that the question waits for the code.
+    s.v3.parkOwed = false;
+    say(s, t, 'ack', variant(s.v3, 'parkComplexity', PARK_LINES, s.v3.recent), 'none');
+    return;
+  }
+  const explaining = effective !== null && STILL_EXPLAINING.includes(effective) && !wrapsUp(text);
+  if (answered && isComplexityAsk(pending) && explaining && !s.v3.complexityGoOn) {
+    // Still explaining, no complexity in it yet (ACC-M1): let them go on once; the question stays
+    // open. A second non-answer gets the re-ask (decision 4's second ask), then the parking line.
+    s.v3.complexityGoOn = true;
+    say(s, t, 'ack', variant(s.v3, 'goOn', GO_ON, s.v3.recent), 'none');
+    return;
+  }
   const options = pending && answered ? REASK[pending] : undefined;
   if (pending && options && options.length > 0) {
     say(s, t, 'react', variant(s.v3, `reask:${pending}`, options, s.v3.recent), 'none');

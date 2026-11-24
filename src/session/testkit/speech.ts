@@ -52,9 +52,22 @@ export class FakeSpeech implements SpeechInput {
     this.setState('off');
   }
 
+  /**
+   * The real speech layer flushes the words it still shows as a final when Chinese help pauses it
+   * (synchronously, inside pause('zh')). Off by default: older tests script that by hand.
+   */
+  flushOnZhPause = false;
+  /** The interim on show (cleared by a final or a segment). */
+  shown = '';
+
   pause(reason: 'tts' | 'zh' | 'user'): void {
     this.log.push(`pause:${reason}`);
     this.reasons.set(reason, (this.reasons.get(reason) ?? 0) + 1);
+    if (reason === 'zh' && this.flushOnZhPause && this.shown !== '') {
+      const text = this.shown;
+      this.segment(text);
+      this.interim('');
+    }
   }
 
   resume(reason: 'tts' | 'zh' | 'user'): void {
@@ -117,6 +130,7 @@ export class FakeSpeech implements SpeechInput {
 
   /** One recogniser segment that does not clear the interim first (as a promoted interim would). */
   segment(text: string): void {
+    this.shown = '';
     this.emitter.emit('final', { id: `s${this.log.length}`, text, confidence: 0.9, startedAt: 0, endedAt: 0 });
   }
 
@@ -139,6 +153,7 @@ export class FakeSpeech implements SpeechInput {
   }
 
   interim(text: string): void {
+    this.shown = text;
     this.emitter.emit('interim', text);
   }
 

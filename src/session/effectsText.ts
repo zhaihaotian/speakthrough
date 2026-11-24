@@ -52,3 +52,21 @@ export function interviewerWords(problem: Problem): string {
   ].join('\n');
 }
 
+
+/** Short neutral lead-ins for an answer given before; plain words, each one different. */
+const AGAIN_LEADS = ['Sure.', 'Once more.', 'Of course.', 'Yes, again.', 'Okay.', 'Right.'];
+
+/**
+ * An answer the interviewer already gave, said again: never the exact same line twice. A lead-in
+ * that changes each time ("Sure. …", "Once more. …"); after the single ones, two of them.
+ */
+export function sayAgain(text: string, said: readonly string[]): string {
+  const before = new Set(said.map(oneLine));
+  if (!before.has(oneLine(text))) return text;
+  const leads = [...AGAIN_LEADS, ...AGAIN_LEADS.flatMap((a) => AGAIN_LEADS.filter((b) => b !== a).map((b) => `${a} ${b}`))];
+  for (const lead of leads) {
+    const line = `${lead} ${text}`;
+    if (!before.has(oneLine(line))) return line;
+  }
+  return `${leads[0] ?? ''} ${text}`.trim();
+}

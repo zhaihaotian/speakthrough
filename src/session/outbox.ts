@@ -2,10 +2,15 @@
 // every line ends in exactly one 'spoken' event: 'played', 'interrupted' (cut off while playing) or
 // 'dropped' (never started). Rules (docs/briefs/iter2/session.md, Ordering 4):
 // - an unprompted line (Decision.unprompted) needs no open turn and routing.floor.unpromptedQuietMs
-//   of quiet; a turn opening first, or unpromptedGiveUpMs passing, drops it;
+//   of quiet; a turn with words opening first, or unpromptedGiveUpMs passing, drops it;
 // - any other line waits while a candidate turn is open or a closed one is still in the pipeline;
 //   when that turn turns out to be filler it plays, when it is a real turn it is dropped before
 //   that turn's brief (dropWaiting);
+// - a turn the VAD opened that has no words yet (a cough, a click) holds a reply for at most
+//   WORDLESS_HOLD_MS in total and drops nothing: it is most often not speech at all;
+// - the closing line waits only for a turn with words that is open now: any turn after it is ended
+//   by it, so neither the pipeline nor dropWaiting holds it back. An unprompted closing line (the
+//   clock ran out) also waits for the quiet, but never past unpromptedGiveUpMs and is never dropped;
 // - a line already playing is never dropped;
 // - lines play in order, except that a reply passes an unprompted line still waiting for quiet.
 
@@ -30,12 +35,14 @@ export interface OutLine {
   rate?: number;
   /** A replay of a line already in the transcript: no new transcript line. */
   replay?: boolean;
+  /** The line that ends the interview: a turn opened after it does not hold or drop it. */
+  closing?: boolean;
 }
 
 export interface Outbox {
   /** Queues a line; resolves with how it ended. */
   push(line: OutLine): Promise<Outcome>;
-  /** A candidate turn opened: waiting unprompted lines are dropped. */
+  /** A candidate turn opened: waiting unprompted lines are dropped once it has words. */
   turnOpened(): void;
   /**
    * A real turn is about to be briefed: replies that have not started are dropped. Their 'spoken'
@@ -45,15 +52,28 @@ export interface Outbox {
   dropWaiting(): Extract<PolicyEvent, { kind: 'spoken' }>[];
   /** Something the gate reads changed: try to play. */
   pump(): void;
+  /**
+   * Resolves once no line is playing, after that line's 'spoken' event was handed on, or after
+   * `maxMs`. At once when nothing plays.
+   */
+  afterPlaying(maxMs: number): Promise<void>;
   /** Nothing waiting and nothing playing. */
   readonly idle: boolean;
   /** Interview over: waiting lines end as 'dropped' without telling the policy. */
   shutdown(): void;
 }
 
+/** The open candidate turn, as the gate sees it. */
+export type OpenTurn = 'none' | 'wordless' | 'words';
+
+/** Longest total time a turn without words holds a reply that is ready (decision 3). */
+export const WORDLESS_HOLD_MS = 1200;
+
 export interface OutboxDeps {
-  /** A candidate turn is open, or a closed one has not been dispatched yet. */
-  floorTaken(): boolean;
+  /** Is a candidate turn open, and does it have words yet? */
+  openTurn(): OpenTurn;
+  /** A closed turn has not been dispatched yet. */
+  inPipeline(): boolean;
   /** Milliseconds since the candidate last made a sound or a word changed. */
   quietMs(): number;
   /** Hands a 'spoken' event to the policy, in order with everything else. */
@@ -64,6 +84,10 @@ interface Waiting {
   line: OutLine;
   queuedAt: number;
   done: (outcome: Outcome) => void;
+  /** Time already spent held only by turns without words. */
+  wordlessMs: number;
+  /** Since when a turn without words holds it now, or null. */
+  wordlessSince: number | null;
 }
 
 const POLL_MS = 100;
@@ -74,6 +98,11 @@ export function createOutbox(core: SessionCore, voice: Voice, deps: OutboxDeps):
   let playing: Waiting | null = null;
   let stopPoll: (() => void) | null = null;
   let closed = false;
+  let afterPlay: (() => void)[] = [];
+  /** When the current candidate turn opened, until it has words (or ends without any). */
+  let openedAt: number | null = null;
+  /** The gate has seen that turn open or in the pipeline (a typed turn is never seen open). */
+  let sawOpened = false;
 
   function tell(item: Waiting, outcome: Outcome): void {
     item.done(outcome);
@@ -96,12 +125,56 @@ export function createOutbox(core: SessionCore, voice: Voice, deps: OutboxDeps):
     stopPoll ??= timers.every(POLL_MS, pump);
   }
 
-  function mayPlay(item: Waiting): boolean {
-    if (item.line.unprompted) {
-      const floor = core.deps.routing().floor;
-      return !deps.floorTaken() && deps.quietMs() >= floor.unpromptedQuietMs;
+  function heldWordlessMs(item: Waiting, now: number): number {
+    return item.wordlessMs + (item.wordlessSince === null ? 0 : now - item.wordlessSince);
+  }
+
+  function mayPlay(item: Waiting, now: number): boolean {
+    const turn = deps.openTurn();
+    const floor = core.deps.routing().floor;
+    if (item.line.closing) {
+      if (turn === 'words') return false;
+      return !item.line.unprompted || deps.quietMs() >= floor.unpromptedQuietMs || now - item.queuedAt >= floor.unpromptedGiveUpMs;
     }
-    return !deps.floorTaken();
+    if (item.line.unprompted) {
+      return turn === 'none' && !deps.inPipeline() && deps.quietMs() >= floor.unpromptedQuietMs;
+    }
+    if (deps.inPipeline() || turn === 'words') return false;
+    return turn === 'none' || heldWordlessMs(item, now) >= WORDLESS_HOLD_MS;
+  }
+
+  /** Counts the time each reply is held only by a turn without words. */
+  function trackWordless(now: number): void {
+    const wordless = deps.openTurn() === 'wordless' && !deps.inPipeline();
+    for (const item of waiting) {
+      if (wordless) item.wordlessSince ??= now;
+      else if (item.wordlessSince !== null) {
+        item.wordlessMs += now - item.wordlessSince;
+        item.wordlessSince = null;
+      }
+    }
+  }
+
+  /**
+   * Unprompted lines that were waiting when the turn opened are stale once it has words (or was
+   * typed). A turn without words drops nothing; a line decided during the turn keeps waiting.
+   */
+  function dropStaleUnprompted(): void {
+    if (openedAt === null) return;
+    const since = openedAt;
+    const turn = deps.openTurn();
+    if (turn === 'words' || deps.inPipeline()) {
+      openedAt = null;
+      for (const item of [...waiting]) {
+        if (item.line.unprompted && !item.line.protect && !item.line.closing && item.queuedAt <= since) drop(item);
+      }
+    } else if (turn === 'wordless') {
+      sawOpened = true;
+    } else if (sawOpened) {
+      // The turn ended without words. Not decided on time: a typed turn reaches the pipeline a
+      // moment after it opened, and the real clock moves in between.
+      openedAt = null;
+    }
   }
 
   async function play(item: Waiting): Promise<void> {
@@ -119,19 +192,26 @@ export function createOutbox(core: SessionCore, voice: Voice, deps: OutboxDeps):
     });
     playing = null;
     tell(item, result.interrupted ? 'interrupted' : 'played');
+    for (const wake of afterPlay.splice(0)) wake();
     pump();
   }
 
   function pump(): void {
     if (closed || !core.alive()) return;
+    if (waiting.length === 0) {
+      poll();
+      return;
+    }
     const giveUpMs = core.deps.routing().floor.unpromptedGiveUpMs;
     const now = timers.now();
     for (const item of [...waiting]) {
-      if (item.line.unprompted && now - item.queuedAt >= giveUpMs) drop(item);
+      if (item.line.unprompted && !item.line.closing && now - item.queuedAt >= giveUpMs) drop(item);
     }
+    dropStaleUnprompted();
+    trackWordless(now);
     // A reply may pass an unprompted line that still waits for quiet: the candidate's question is
     // answered first, and the unprompted line keeps its own gate.
-    const next = playing || !core.live() ? undefined : waiting.find(mayPlay);
+    const next = playing || !core.live() ? undefined : waiting.find((item) => mayPlay(item, now));
     if (next) {
       waiting.splice(waiting.indexOf(next), 1);
       play(next).catch((err: unknown) => { console.warn('[session] could not play a line', err); });
@@ -143,20 +223,22 @@ export function createOutbox(core: SessionCore, voice: Voice, deps: OutboxDeps):
     push(line) {
       if (closed || !core.live()) return Promise.resolve('dropped');
       return new Promise<Outcome>((done) => {
-        waiting.push({ line, queuedAt: timers.now(), done });
+        waiting.push({ line, queuedAt: timers.now(), done, wordlessMs: 0, wordlessSince: null });
         pump();
       });
     },
     turnOpened() {
-      for (const item of [...waiting]) if (item.line.unprompted && !item.line.protect) drop(item);
-      poll();
+      // A VAD open has no words yet: the poll drops unprompted lines when the first word comes.
+      openedAt = timers.now();
+      sawOpened = false;
+      pump();
     },
     dropWaiting() {
       // Unprompted lines are not replies: they wait for the quiet after this turn (or are dropped
       // by the next turn opening, or by the give-up time).
       const events: Extract<PolicyEvent, { kind: 'spoken' }>[] = [];
       for (const item of [...waiting]) {
-        if (item.line.protect || item.line.unprompted) continue;
+        if (item.line.protect || item.line.unprompted || item.line.closing) continue;
         waiting.splice(waiting.indexOf(item), 1);
         item.done('dropped');
         if (!closed && core.live()) {
@@ -167,11 +249,27 @@ export function createOutbox(core: SessionCore, voice: Voice, deps: OutboxDeps):
       return events;
     },
     pump,
+    afterPlaying(maxMs) {
+      if (playing === null || closed) return Promise.resolve();
+      return new Promise<void>((resolve) => {
+        let stop: (() => void) | null = null;
+        const wake = () => {
+          stop?.();
+          resolve();
+        };
+        afterPlay.push(wake);
+        stop = timers.after(maxMs, () => {
+          afterPlay = afterPlay.filter((w) => w !== wake);
+          resolve();
+        });
+      });
+    },
     get idle() {
       return waiting.length === 0 && playing === null;
     },
     shutdown() {
       closed = true;
+      for (const wake of afterPlay.splice(0)) wake();
       stopPoll?.();
       stopPoll = null;
       for (const item of waiting.splice(0)) item.done('dropped');

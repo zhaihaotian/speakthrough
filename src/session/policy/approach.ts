@@ -13,9 +13,10 @@ import {
 } from '../lines';
 import { commitApproach } from './checks';
 import { giveHint } from './hints';
+import { parkComplexity } from './parking';
 import {
   DIMS, DONE_SETTLE_SEC, PUSH_BEFORE_CODING_MAX, approachKey, belowScopeCut, findApproach, isRealEdit,
-  markActivity, owe, setPending,
+  isComplexityAsk, markActivity, owe, setPending,
 } from './state';
 import type { Dim, State } from './state';
 import { ask, isFresh, say } from './turn';
@@ -96,6 +97,12 @@ function release(s: State, t: Turn, then: 'goAhead' | 'push'): void {
   const match = s.approach;
   s.gate = null;
   if (!match) return;
+  // The go-ahead waited for a complexity that was asked for and never came: open the gate without
+  // agreeing to one (lead decision 4). The question comes back after the code passes.
+  if (then === 'goAhead' && s.claims.time === null && s.complexityAskedBeforeCoding) {
+    parkComplexity(s, t);
+    return;
+  }
   if (then === 'goAhead') giveGoAhead(s, t, match, goAheadLine());
   else pushBeforeCoding(s, t, match);
 }
@@ -190,6 +197,11 @@ export function onApproach(
 /** "Let me start coding." */
 export function onStartCoding(s: State, t: Turn): void {
   if (s.phase !== 'discussing') return;
+  // "Let me start coding" while the complexity question is still open: no "Sure" for it.
+  if (s.v3.on && s.approach && s.claims.time === null && (s.gate !== null || isComplexityAsk(s.pending))) {
+    parkComplexity(s, t);
+    return;
+  }
   if (s.approach) {
     giveGoAhead(s, t, s.approach, goAheadSureLine());
     return;
@@ -256,6 +268,12 @@ export function onCodeChanged(s: State, t: Turn, lines: number, chars: number): 
     s.phase = 'coding';
     s.gate = null;
     s.approachFresh = false;
+    // v0.3: they chose to code with the complexity question open. It waits for the passing code;
+    // left pending, every sentence they narrate would be taken as a (non-)answer to it.
+    if (s.v3.on && isComplexityAsk(s.pending)) {
+      s.v3.complexityParked = true;
+      setPending(s, null, t.at);
+    }
   }
   // The "approach first" rule also fires when they simply start typing real code.
   if (firstRealCode && s.phase === 'coding') askApproachFirst(s, t);
