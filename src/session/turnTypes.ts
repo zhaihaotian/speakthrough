@@ -19,10 +19,16 @@ export interface ClosedTurn {
   lastSpecStartMs: number | null;
   /** No audio to hear (typed from scratch). */
   noAudio: boolean;
+  /**
+   * Typed text closed this spoken turn (wave 5, decision 5): its draft stands as it is, with no
+   * hearing and no brain, and it must not delay the typed turn behind it.
+   */
+  byTyping?: true;
 }
 
 export interface TurnHooks {
-  opened(lineId: string): void;
+  /** `openedMs`: when the turn began (its first voice), which can be before its first word. */
+  opened(lineId: string, openedMs: number): void;
   closed(turn: ClosedTurn): void;
 }
 

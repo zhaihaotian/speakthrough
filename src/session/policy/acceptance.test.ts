@@ -260,7 +260,9 @@ describe('track S uses the brain words where the guards allow them', () => {
     expect(r.turnStep(25).decision).toMatchObject({ move: 'react', words: 'brain', intent: 'confirm' });
     expect(r.turnStep(30).decision).toMatchObject({ move: 'ack', words: 'brain' });
     expect(r.turnStep(33).decision).toMatchObject({ move: 'probe', words: 'brain' });
-    expect(r.turnStep(34).decision).toMatchObject({ move: 'answerCode', words: 'brain' });
+    // Wave 5, decision 6: the scripted reply at 465 quizzes the line-10 crash that the edit removed,
+    // so the guard refuses it and layer 1's line about line 11 is said instead.
+    expect(r.turnStep(34).decision).toMatchObject({ move: 'answerCode', words: 'bank' });
     expect(r.turnStep(39).decision).toMatchObject({ move: 'encourage', words: 'brain' });
   });
 

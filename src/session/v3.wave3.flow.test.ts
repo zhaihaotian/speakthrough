@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { AiMissError } from '@/contracts';
 import type { BrainVerdict, PolicyEvent } from '@/contracts';
 import { scriptedBrainTurn } from './fixtures/evidenceCoinChange';
-import { WORDLESS_HOLD_MS } from './outbox';
+import { WORDLESS_HOLD_CAP_MS, WORDLESS_HOLD_MS } from './outbox';
 import { answered, defer } from './testkit/fakes';
 import { goTo, setupV3, speak } from './testkit/v3';
 import { sayAgain } from './effectsText';
@@ -60,7 +60,9 @@ describe('TT-M1: the end of the interview never hangs', () => {
 });
 
 describe('TT-M6 (outbox part): a turn without words', () => {
-  it('TT-M6: holds a ready reply for at most about 1.2 s, even while the noise goes on', async () => {
+  // Wave 5 (N-m3): the 1.2 s count only the quiet; voice still going on holds the reply up to
+  // WORDLESS_HOLD_CAP_MS (was: 1.2 s in all, even while the voice went on).
+  it('TT-M6: holds a ready reply for at most about 3 s while the noise goes on', async () => {
     const h = setupV3('R');
     h.policy.briefPatch = { callBrain: true };
     const gate = defer<void>();
@@ -81,6 +83,8 @@ describe('TT-M6 (outbox part): a turn without words', () => {
     await goTo(h, 11.6);
     expect(h.speaker.texts()).toEqual([]);
     await goTo(h, 11 + WORDLESS_HOLD_MS / 1000 + 0.3);
+    expect(h.speaker.texts()).toEqual([]);
+    await goTo(h, 11 + WORDLESS_HOLD_CAP_MS / 1000 + 0.3);
     expect(h.speaker.texts()).toEqual([TWELVE]);
     h.speech.voiceOff();
   });

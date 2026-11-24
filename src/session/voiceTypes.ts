@@ -1,0 +1,62 @@
+// The interviewer's voice as the rest of the session sees it (split out of voice.ts).
+
+/** How one line's playback ended. `interrupted`: cut off (barge-in, stop()) before its end. */
+export interface SpeakOutcome {
+  interrupted: boolean;
+}
+
+export interface VoiceOptions {
+  /**
+   * How long after a line ends the recogniser's words may still be its echo. v0.3: 0 (the echo
+   * filter drops words only while a line is actually playing). Default ECHO_TAIL_MS.
+   */
+  echoTailMs?: number;
+}
+
+export interface Voice {
+  /**
+   * Speaks one line; resolves when playback ended, was interrupted, or failed. Never rejects.
+   * `localOnly`: this line must not be given to the cloud voice.
+   * `protect`: the candidate cannot cut this line off by talking (the opening: they need to hear
+   * the whole problem). What they say meanwhile is still heard and handled afterwards.
+   * A line that makes no sound (text-only private mode, a muted voice) resolves at once and
+   * touches neither the microphone nor the echo rules (wave 5, decision 3).
+   */
+  speak(text: string, opts?: { rate?: number; localOnly?: boolean; protect?: boolean }): Promise<SpeakOutcome>;
+  stop(): void;
+  readonly speaking: boolean;
+  /**
+   * Voice activity from the recogniser: the candidate started, is mid-sentence, or finished.
+   * With headphones, enough interim words while a line is playing cut that line off (barge-in).
+   */
+  heard(kind: 'start' | 'interim' | 'final', text?: string): void;
+  /**
+   * True when `text` is the microphone hearing the interviewer's own line (the candidate ticked
+   * headphones but the loudspeaker is on). Such words are not the candidate's: no caption, no
+   * transcript line, no barge-in. Always false without headphones: the microphone is paused then.
+   */
+  echoes(text: string): boolean;
+  /** True when the candidate is not mid-sentence and has not been heard for `minQuietMs`. */
+  isQuiet(minQuietMs: number): boolean;
+  /** Resolves once isQuiet(minQuietMs), or after a cap so that noise cannot block the interviewer. */
+  waitForQuiet(minQuietMs: number): Promise<void>;
+  /** Gives the microphone back if it is still held for playback (finish, dispose). */
+  release(): void;
+  /** Asks the cloud voice for lines that will probably be spoken soon. Best effort; each line once. */
+  prefetch(texts: string[]): void;
+  /** Milliseconds since the last line with sound stopped playing (Infinity before the first). */
+  msSinceLine(): number;
+  /** When the last line started, also one shown as text only (-Infinity before the first). */
+  lastLineStartMs(): number;
+  /**
+   * True when `text`, heard from audio that started at `atMs`, is the tail of the line that just
+   * ended (the loudspeaker). Two words or more, and only after a line whose sound played while the
+   * microphone was open (headphones): otherwise nothing could have reached it.
+   */
+  tailEcho(text: string, atMs: number): boolean;
+  /**
+   * Private mode: checks once whether the browser has a voice on this device; when it has none,
+   * one system line says the interviewer is text only. Nothing in the other modes.
+   */
+  noteDeviceVoice(): void;
+}

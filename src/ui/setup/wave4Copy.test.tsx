@@ -32,15 +32,17 @@ describe('wave 4 item 1 (ui-copy): who words the replies', () => {
     await renderSetup({ settings: { interviewMode: 'private' } });
     const priv = card('Private');
     expect(priv).toContain('replies come from built-in rules that read your code and the test results');
-    expect(priv).toContain('No AI model writes them');
-    expect(priv).toContain('nothing you say or type leaves this device for them');
-    expect(priv).toContain('Gemini Nano on this device hears each turn where it can, helps with Chinese and coaches your English');
+    // Wave 5 decision 7 and ui-copy review m5: "no AI model" holds until the pass; plainer words.
+    expect(priv).toContain('and no AI model writes them');
+    expect(priv).not.toContain('nothing you say or type leaves this device for them');
+    expect(priv).toContain('Gemini Nano on this device listens to each turn when this laptop supports it, helps with Chinese and coaches your English');
     expect(priv).not.toMatch(/interviewer runs on this device with Gemini Nano/);
   });
 
   it('private: the privacy summary says the same, not that Gemini Nano runs the interviewer', async () => {
     await renderSetup({ settings: { interviewMode: 'private' } });
-    expect(summary()).toContain('The interviewer\'s replies come from built-in rules: no AI model writes them');
+    // Wave 5 decision 7: only until the code passes.
+    expect(summary()).toContain('the interviewer\'s replies come from built-in rules, and no AI model writes them');
     expect(summary()).not.toContain('runs on this laptop with Gemini Nano');
   });
 

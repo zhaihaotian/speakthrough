@@ -23,6 +23,8 @@ export const TEXT_ONLY_REASON = 'Text only: this browser has no voice on this de
 
 const ONLINE_HINT = ' This browser has no voice on this device, so this is an online voice: the text of each line is sent to a speech service.';
 
+const MAY_BE_ONLINE_HINT = ' It can be an online voice: then the text of each line is sent to a speech service.';
+
 /** The instant browser voice's hint, true for the voice the speaker will really pick. */
 function browserHint(privateMode: boolean, deviceVoice: boolean | null, base: string): string {
   if (privateMode) {
@@ -30,7 +32,8 @@ function browserHint(privateMode: boolean, deviceVoice: boolean | null, base: st
     if (deviceVoice === false) return TEXT_ONLY_REASON;
     return 'Only a voice on this device is used. Checking whether this browser has one…';
   }
-  return deviceVoice === false ? `${base}${ONLINE_HINT}` : base;
+  // With a device voice (or before the list is known) the speaker may still pick an online en-US voice.
+  return deviceVoice === false ? `${base}${ONLINE_HINT}` : `${base}${MAY_BE_ONLINE_HINT}`;
 }
 
 interface VoiceChoiceProps {

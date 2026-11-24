@@ -11,7 +11,7 @@ import type { Dim, State } from './state';
 import { statedValue as parseValue, sameValue } from './numbers';
 import {
   ASK_COMPLEXITY_REACT, ASK_STEPS, GO_AHEAD_REACT, GO_ON, KEEP_GOING, PARK_LINES, REASK, SYNTAX_TAIL, WHICH_PART, WHICH_PART_AGAIN,
-  crashElsewhere, failReplyLine, lastCrashLine, lineIsLine, missingLine, rephraseFor, syntaxLine,
+  crashElsewhere, failReplyLine, lastCrashLine, lineIsLine, missingLine, rephraseFor, staleCrashLine, syntaxLine,
 } from './talkLines';
 import type { FailReply } from './talkLines';
 import { act, ask, say, spoke } from './turn';
@@ -87,7 +87,8 @@ export function answerCode(s: State, t: Turn, facts: CodeFacts, text = ''): void
   if (named) {
     s.v3.lastCodeLine = { line: named.line, text: named.text };
     const first = lineIsLine(named.line, speakable(named.text, 120) ?? '', syntax ? syntax.ok : null);
-    reply(`${first} ${crash ? crashElsewhere(crash.line, crash.type, stale) : WHICH_PART}`);
+    const tail = crash ? (stale ? staleTail(s, crash) : crashElsewhere(crash.line, crash.type)) : WHICH_PART;
+    reply(`${first} ${tail}`);
     return;
   }
   if (lastCode && facts.missingLines.length === 0 && DEICTIC_LINE.test(text)) {
@@ -102,7 +103,7 @@ export function answerCode(s: State, t: Turn, facts: CodeFacts, text = ''): void
     return;
   }
   if (crash) {
-    reply(lastCrashLine(crash.line, crash.type, stale));
+    reply(stale ? staleTail(s, crash) : lastCrashLine(crash.line, crash.type, false));
     return;
   }
   if (syntax?.ok) {
@@ -110,6 +111,15 @@ export function answerCode(s: State, t: Turn, facts: CodeFacts, text = ''): void
     return;
   }
   reply('Which line do you mean?');
+}
+
+/**
+ * The crash belongs to code edited since (decision 6): say so and offer a new run, never a quiz
+ * about the old run. The other wording when the first one was just said.
+ */
+function staleTail(s: State, crash: { type: string; line: number | null }): string {
+  const line = staleCrashLine(crash.line, crash.type);
+  return lastLines(s).some((l) => sameQuestion(l, line)) ? staleCrashLine(crash.line, crash.type, true) : line;
 }
 
 /** Asks for whatever part of the complexity is missing, with a reaction first. */

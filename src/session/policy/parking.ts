@@ -11,7 +11,7 @@ import { questionSentence } from './cues';
 import { approachKey, isComplexityAsk, setPending } from './state';
 import type { State } from './state';
 import { advance } from './pipeline';
-import { AFTER_PASS_EXPLAIN, LET_GO_COMPLEXITY, PARK_AFTER_REPHRASE, PARK_LINES } from './talkLines';
+import { AFTER_PASS_EXPLAIN, DEFER_LINE, LET_GO_COMPLEXITY, PARK_AFTER_REPHRASE, PARK_LINES } from './talkLines';
 import { ask, say, spoke } from './turn';
 import type { Turn } from './turn';
 import { variant } from './v3state';
@@ -118,4 +118,31 @@ export function capComplexity(s: State, t: Turn, phaseBefore: InterviewPhase): v
   if (!asksComplexity(s, t.out) || !complexityBlocked(s, phaseBefore)) return;
   if (beforePass(phaseBefore)) parkComplexity(s, t);
   else if (afterPass(phaseBefore) && afterPass(s.phase)) letGoComplexity(s, t);
+}
+
+/** Questions a candidate may put off ("later"); the failing input and the wrap-up are not let go. */
+const DEFERRABLE: readonly PendingAsk[] = [
+  'complexity', 'timeComplexity', 'spaceComplexity', 'confirmComplexity', 'approach', 'walkthrough', 'otherCases',
+  'optimize', 'checkIn',
+];
+
+export function deferrable(pending: PendingAsk | null): boolean {
+  return pending !== null && DEFERRABLE.includes(pending);
+}
+
+/**
+ * "Let me think about it later" (m3): "Sure, we can come back to it." and the question is let go.
+ * Before the pass the complexity question is parked as after its second ask; after the pass it is
+ * let go uncovered, and the pipeline goes on at the next quiet tick with a neutral lead-in.
+ */
+export function deferQuestion(s: State, t: Turn, pending: PendingAsk | null): void {
+  if (isComplexityAsk(pending) && beforePass(s.phase)) parkComplexity(s, t);
+  else if (isComplexityAsk(pending) && afterPass(s.phase)) {
+    s.v3.complexityLetGo = 'said';
+    // "We can come back to it" is a promise: the wrap-up asks it once (review m3).
+    s.v3.complexityDeferred = true;
+  }
+  setPending(s, null, t.at);
+  t.out.replayRate = null;
+  say(s, t, 'ack', DEFER_LINE, 'none');
 }

@@ -208,7 +208,7 @@ export function createCore(args: {
     store.patch({ cloudMode: true });
     if (cloudModeLogged) return;
     cloudModeLogged = true;
-    privacy('cloud', 'Cloud mode', 'what you say and type, and your code (no on-device model on this computer)');
+    privacy('cloud', 'Cloud mode', 'what you say and type, and your code (no ready on-device model on this computer)');
   }
 
   async function call<K extends TaskName>(

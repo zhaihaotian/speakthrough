@@ -116,10 +116,10 @@ describe('replies that read the facts', () => {
     p.dispatch({ kind: 'judged', at: 61, version: 1, result: SUMMARY_V1 });
     const d = p.dispatch({ kind: 'turn', at: 90, heardAt: 89, turn: turnOf('why does it crash', 'codeQuestion'), facts: { ...FACTS, changedSinceJudge: false }, brain: null });
     expect(d.say).toBe('The last test run crashed on line 10 with an IndexError. What could be out of range there?');
-    // Fix wave, decision 6: after an edit the crash belongs to the last run. The same question
-    // right after is not asked twice (ACC-m2).
+    // Fix wave, decision 6: after an edit the crash belongs to the last run. Wave 5, decision 6:
+    // it is not quizzed any more; the reply offers a new run instead.
     const e = p.dispatch({ kind: 'turn', at: 120, heardAt: 119, turn: turnOf('so why does it crash', 'codeQuestion'), facts: FACTS, brain: null });
-    expect(e.say).toBe('The last run, before your edit, crashed on line 10 with an IndexError. Which part are you unsure about?');
+    expect(e.say).toBe('Line 10 crashed in the last run, before your edit, so shall we run it again?');
   });
 
   it('checkIdea: no plan yet → the steps; plan without complexity → complexity; all covered → go ahead', () => {

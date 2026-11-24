@@ -16,6 +16,9 @@ const MENTION = new RegExp(
     String.raw`\border\s+(?:of\s+)?(?=(?:n|m|k|log|one|1)\b)`,       // order n
     String.raw`\b(?:constant|logarithmic|linearithmic|linear|quadratic|cubic|exponential|factorial)\b`,
     String.raw`\b(?:n\s+squared|n\s+cubed|n\s+log\s+n|log\s+n)\b`,   // bare "n squared"
+    // "the time complexity is amount times coins": a claim with no "O of" (wave 4, m6). An "O" right
+    // after it is left to the patterns above.
+    String.raw`\b(?:time|space)\s+complexity\s+(?:is|would\s+be|will\s+be|should\s+be)\s+(?!(?:big[\s-]*)?(?:o|oh)\b)`,
   ].join('|'),
   'gi',
 );
@@ -29,6 +32,14 @@ const SPACE_WORD = /\b(?:space|memory)\b/gi;
 // time, space or complexity was named just before ("the space is constant", not "the size is constant").
 const WORD_LEAD = /(?:\bit'?s|\bthat'?s|\bthis is|\bit is|\bthat is|\bruns in|\bstill)\s+$/i;
 const WORD_SUBJECT = /\b(?:time|runtime|space|memory|complexity)\b[^.?!]{0,24}(?:\bis|\bbe|'s|\bstays|\bremains)\s+$/i;
+// A label right in front of a value names it: "time O(n) space O(1)", "time is O of n, space is O of
+// one" (wave 4, NM3: the label after the value used to win, so the time value became the space
+// claim). No comma between: in "O(n) time, O(1) space" the "time," belongs to the value before it.
+const LABEL_TAIL = String.raw`(?:\s+complexity)?(?:\s+(?:is|'s|would\s+be|will\s+be|should\s+be|was|stays|remains))?\s*:?(?:\s+(?:like|um|uh|about|roughly|just))?\s*$`;
+// "at the same time O(n) space", "each time O(1)": "time" there is a phrase, not a label (wave 5 review m2).
+const NOT_TIME_LABEL = String.raw`(?<!\b(?:same|each|every|one|first|last|next|any|this|that|a)\s+)`;
+const TIME_BEFORE = new RegExp(String.raw`\b` + NOT_TIME_LABEL + String.raw`(?:time|runtime|run\s*time)` + LABEL_TAIL, 'i');
+const SPACE_BEFORE = new RegExp(String.raw`\b(?:(?:extra|additional|auxiliary)\s+)?(?:space|memory)` + LABEL_TAIL, 'i');
 
 type Role = 'time' | 'space' | null;
 
@@ -44,19 +55,32 @@ function lastIndexOf(re: RegExp, text: string): number {
   return last;
 }
 
-function roleOf(before: string, after: string): Role {
-  if (TIME_AFTER.test(after)) return 'time';
-  if (SPACE_AFTER.test(after) || STORAGE_AFTER.test(after)) return 'space';
+/**
+ * The role of a value, and how much of `after` its label used up (so the next value does not read
+ * the same word as its own label in front).
+ */
+function roleOf(before: string, after: string): [Role, number] {
+  if (TIME_BEFORE.test(before)) return ['time', 0];
+  if (SPACE_BEFORE.test(before)) return ['space', 0];
+  const time = TIME_AFTER.exec(after);
+  if (time) return ['time', time[0].length];
+  const space = SPACE_AFTER.exec(after) ?? STORAGE_AFTER.exec(after);
+  if (space) return ['space', space[0].length];
   const t = lastIndexOf(TIME_WORD, before);
   const s = lastIndexOf(SPACE_WORD, before);
-  if (t < 0 && s < 0) return null;
-  return t > s ? 'time' : 'space';
+  if (t < 0 && s < 0) return [null, 0];
+  return [t > s ? 'time' : 'space', 0];
 }
 
 
 // Single-letter variables and the words of a spoken expression ("O of n log n", "o n times k").
-const LETTER = /^[nmkvehwld](?:\^\d+)?$/;
+// Any letter but "a", "i" and "o", which are words in speech ("O of s times n where s is the amount").
+const LETTER = /^[b-hj-np-z](?:\^\d+)?$/;
 const SPOKEN_NUMBER: Record<string, string> = { one: '1', two: '2' };
+// Spoken exponents: "n to the power of two".
+const SPOKEN_EXPONENT: Record<string, string> = { one: '1', two: '2', three: '3', four: '4' };
+// "the time complexity is two times faster": a comparison, not a claim (wave 5 review m3).
+const COMPARATIVE = /^(?:faster|slower|better|worse|quicker|more|less|fewer|bigger|smaller|larger|greater|higher|lower|cheaper|longer|shorter)$/;
 // A word that names a quantity ("amount", "coins") is a factor of its own, never a run of letters
 // (N4: "O(amount times coins)" became O(a*c*i*m*n^2*o^2*s*t*u)). These words are never one.
 const NOT_A_FACTOR = new Set([
@@ -84,6 +108,8 @@ type Piece =
   | { kind: 'pow'; text: '^2' | '^3' };
 
 const TOKEN = /\s*([a-z0-9^*+]+)/gi;
+// "two to the n", "2 to the power of n": an exponent after a number or a letter.
+const TO_THE = /^\s*to\s+the\s+(?:power\s+(?:of\s+)?)?([b-hj-np-z]|\d+|one|two|three|four)\b/i;
 
 function factorOf(token: string): Piece | null {
   if (LETTER.test(token)) return { kind: 'letter', text: token };
@@ -116,6 +142,17 @@ function readExpression(text: string, from: number, words: boolean): [string | n
     const prev = last();
     const next = tokens[i + 1]?.token ?? '';
     let piece: Piece | null = null;
+    const base = prev?.kind === 'num' || prev?.kind === 'letter' ? prev : null;
+    const power = token === 'to' && base ? TO_THE.exec(rest.slice(index)) : null;
+    if (power && base) {
+      const said = (power[1] ?? '').toLowerCase();
+      const exponent = SPOKEN_EXPONENT[said] ?? said;
+      pieces[pieces.length - 1] = { kind: base.kind, text: `${base.text}^${exponent}` };
+      consumed = index + power[0].length;
+      scanned = consumed;
+      while (i + 1 < tokens.length && tokens[i + 1]!.index < scanned) i += 1;
+      continue;
+    }
     if (token === 'times' || token === '*') piece = prev && prev.kind !== 'op' ? { kind: 'op', text: '*' } : null;
     else if (token === 'plus' || token === '+') piece = prev && prev.kind !== 'op' ? { kind: 'op', text: '+' } : null;
     else if (token === 'squared' || token === 'cubed') piece = prev && prev.kind !== 'op' ? { kind: 'pow', text: token === 'squared' ? '^2' : '^3' } : null;
@@ -140,6 +177,8 @@ function readExpression(text: string, from: number, words: boolean): [string | n
     return [normalizeBigO(`o(${pieces.map((p) => p.text).join(' ')})`), endIndex];
   }
   if (pieces.length === 1 && !named && !nearClaimWord(text, from, endIndex)) return [null, from];
+  const lastWord = [...pieces].reverse().find((p) => p.kind === 'word');
+  if ((lastWord && COMPARATIVE.test(lastWord.text)) || /^\s+than\b/i.test(text.slice(endIndex))) return [null, from];
   // A word expression is kept in the candidate's own terms: the shared normaliser reads letters only.
   let out = '';
   for (const p of pieces) {
@@ -190,7 +229,15 @@ function findMentions(text: string): Mention[] {
     const start = m.index;
     let value: string | null;
     let end: number;
+    let role: Role | undefined;
     if (head.endsWith('(')) [value, end] = readParen(text, start + m[0].length);
+    else if (/complexity\s/.test(head)) {
+      [value, end] = readExpression(text, start + m[0].length, true);
+      // One word alone ("the time complexity is something …") is not a claim; "linear" is read by
+      // the word pattern on the next pass.
+      if (value && /^O\([a-z]{2,}\)$/.test(value)) { value = null; end = start + m[0].length; }
+      role = head.startsWith('time') ? 'time' : 'space';
+    }
     else if (/\bof\s+$/.test(head)) [value, end] = readExpression(text, start + m[0].length, !/\boh\s+of\s+$/.test(head));
     else if (head.startsWith('order') || /^(?:big[\s-]*)?o\s+$/.test(head)) [value, end] = readExpression(text, start + m[0].length, false);
     else if (/^(?:n\s|log)/.test(head)) { value = normalizeBigO(`o(${head})`); end = start + m[0].length; }
@@ -208,8 +255,9 @@ function findMentions(text: string): Mention[] {
       MENTION.lastIndex = end;
       const next = MENTION.exec(text);
       const after = text.slice(end, next ? next.index : end + 40);
-      found.push({ value, role: roleOf(before, after) });
-      prevEnd = end;
+      const [valueRole, labelLength] = role ? [role, 0] : roleOf(before, after);
+      found.push({ value, role: valueRole });
+      prevEnd = end + labelLength;
     }
     MENTION.lastIndex = Math.max(end, start + 1);
   }

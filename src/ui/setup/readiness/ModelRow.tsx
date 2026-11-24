@@ -35,7 +35,7 @@ function describe(model: OnDeviceModel): { tone: StatusTone; text: string } {
     case 'available':
       return { tone: 'ok', text: 'The on-device model is ready on this laptop, so you can choose Private mode.' };
     case 'downloadable':
-      return { tone: 'todo', text: 'This laptop can run the interviewer itself. The model is a one-time download.' };
+      return { tone: 'todo', text: 'This laptop can run Private mode. The model is a one-time download.' };
     case 'downloading':
       return { tone: 'busy', text: 'The browser is downloading the on-device model. This row updates when it is ready.' };
     case 'not_responding':

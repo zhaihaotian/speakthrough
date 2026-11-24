@@ -2,7 +2,7 @@
 // spoken (the 'spoken' event), the last judged result, cooldowns and the variant counters. All of
 // it stays untouched on the iteration-1 path (no turn, spoken or floor event): `on` is false there.
 
-import type { InterviewerMove, JudgeSummary, PendingAsk } from '@/contracts';
+import type { CandidateTurn, CodeFacts, InterviewerMove, JudgeSummary, PendingAsk, UtteranceInfo } from '@/contracts';
 import { normalise, sameQuestion } from './cues';
 
 /** A decision whose line the controller may still report as played, interrupted or dropped. */
@@ -50,6 +50,19 @@ export interface MarkChange {
   key: keyof Marks;
   before: number | boolean;
   after: number | boolean;
+}
+
+/** A turn read as cut off mid-sentence, kept so that it is answered if nothing follows (decision 1, wave 5). */
+export interface CutOffTurn {
+  turn: CandidateTurn;
+  info: UtteranceInfo;
+  facts: CodeFacts;
+  value: string | null;
+  /** When the turn closed (the 'turn' event) and when its last word was heard. */
+  closedAt: number;
+  heard: number;
+  /** `pendingSeq` after the turn: a newer question makes the half sentence old news. */
+  pendingSeq: number;
 }
 
 export interface V3State {
@@ -107,6 +120,10 @@ export interface V3State {
   /** The wrap-up asked the complexity (decision 7, code never passed): why the wrap-up started, until answered. */
   wrapComplexity: 'endPressed' | 'timeUp' | 'finished' | null;
   wrapComplexityAsked: boolean;
+  /** After the pass they put the complexity off ("later"): the wrap-up asks it once (review m3). */
+  complexityDeferred: boolean;
+  /** The last turn, when it was read as cut off and nothing has followed it yet. */
+  cutOff: CutOffTurn | null;
 }
 
 export function createV3(): V3State {
@@ -115,7 +132,8 @@ export function createV3(): V3State {
     lastSpokenLine: null, recent: [], said: [], lastJudge: null, prevPassed: null, approachTalk: false,
     approachFirstDue: false, lastEncourageAt: null, owedReply: false, uses: {}, failAnswers: 0, reask: null, told: [],
     complexityAsks: 0, complexityParked: false, complexityGoOn: false, parkOwed: false, lastCodeLine: null,
-    complexityAsksAfter: 0, complexityLetGo: null, wrapComplexity: null, wrapComplexityAsked: false,
+    complexityAsksAfter: 0, complexityLetGo: null, wrapComplexity: null, wrapComplexityAsked: false, complexityDeferred: false,
+    cutOff: null,
   };
 }
 

@@ -234,7 +234,7 @@ describe('session controller: privacy log, meter and modes', () => {
     await h.hear('second thing I say');
     expect(h.view().privacyLog.filter((e) => e.what === 'Cloud mode')).toEqual([{
       t: 0, where: 'cloud', what: 'Cloud mode',
-      data: 'what you say and type, and your code (no on-device model on this computer)',
+      data: 'what you say and type, and your code (no ready on-device model on this computer)',
     }]);
     // In cloud mode the private tasks are allowed off the device.
     expect(h.ai.callsOf('classifyUtterance').every((c) => c.opts?.deviceOnly !== true)).toBe(true);

@@ -77,6 +77,14 @@ export function voiceLine(speech: SpeechStatus): string | null {
   }
 }
 
+/**
+ * Lead decision 7 (wave 5): in Private mode the replies are layer 1's until the code passes; then
+ * the cloud's code check (reviewCode, cloud only by design) may give the follow-up its first
+ * sentence, and pickFollowUp runs on Gemini Nano. Shared by the Private card and this summary.
+ */
+export const PRIVATE_FOLLOW_UP = 'One sentence from that check can start the follow-up question, and Gemini Nano on this device '
+  + "helps pick that question from the problem's own list.";
+
 const REVIEW = 'your code with the problem once it passes every hidden test, for a complexity check';
 const REPORT_AFTER_APPROVAL = 'the final report, only after you approve exactly what is sent';
 
@@ -99,6 +107,12 @@ export function privateVoiceLine(deviceVoice: boolean | null): string {
 export const ONLINE_BROWSER_VOICE = 'This browser has no voice on this device, so the instant browser voice is an online voice: '
   + 'the text of each line is sent to a speech service.';
 
+/**
+ * A device voice existing does not mean the instant browser voice is one: the speaker prefers an
+ * en-US voice, which can be an online one (pickVoice), and Setup cannot see which it will pick.
+ */
+export const MAY_BE_ONLINE_VOICE = 'The instant browser voice can be an online voice: then the text of each line is sent to a speech service.';
+
 const LABEL: Record<PrivacyMode, string> = {
   private: 'Private mode', hybrid: 'Hybrid mode', cloud: 'Cloud mode', checking: 'Checking', unchosen: 'Not chosen', blocked: 'Not ready',
 };
@@ -106,7 +120,8 @@ const LABEL: Record<PrivacyMode, string> = {
 export function privacySummary({ mode, speech, voice, noModelHere = false, deviceVoice = null }: PrivacyInput): PrivacySummary {
   const label = LABEL[mode];
   if (mode === 'checking') {
-    return { mode, label, lines: ['Checking whether this laptop can run the interviewer itself…'] };
+    // "run the interviewer itself" is no longer true (wave 4, decision 1): the model makes Private possible.
+    return { mode, label, lines: ['Checking whether this laptop can run Private mode…'] };
   }
   if (mode === 'unchosen') {
     return { mode, label, lines: ['Choose how the interviewer runs; this summary then says where your words go.'] };
@@ -124,7 +139,8 @@ export function privacySummary({ mode, speech, voice, noModelHere = false, devic
   const lines: string[] = [];
   if (mode === 'private') {
     // Wave 4, lead decision 1: Gemini Nano does not word replies; layer 1's rules do.
-    lines.push("The interviewer's replies come from built-in rules: no AI model writes them, and nothing you say or type is sent for them.");
+    // Decision 7 (wave 5): only until the pass; the cloud check's sentence may start the follow-up.
+    lines.push("Until your code passes every hidden test, the interviewer's replies come from built-in rules, and no AI model writes them.");
   } else if (mode === 'hybrid') {
     lines.push("For each thing you say, its text, your code and your test results are sent to Gemini in the cloud, which writes the interviewer's replies. "
       + 'When the cloud is slow, the built-in replies take over.');
@@ -138,7 +154,10 @@ export function privacySummary({ mode, speech, voice, noModelHere = false, devic
   const voiceNote = voiceLine(speech);
   if (voiceNote) lines.push(voiceNote);
   // Scoped to what you say, type and code: the natural voice (below) is a separate cloud use.
-  if (mode === 'private') lines.push(`Of what you say, type and code, two things go to the cloud: ${REVIEW}; and ${REPORT_AFTER_APPROVAL}.`);
+  if (mode === 'private') {
+    lines.push(`Of what you say, type and code, two things go to the cloud: ${REVIEW}; and ${REPORT_AFTER_APPROVAL}.`);
+    lines.push(PRIVATE_FOLLOW_UP);
+  }
   else if (mode === 'hybrid') lines.push(`Also sent: ${REVIEW}; and ${REPORT_AFTER_APPROVAL}.`);
   else lines.push(`One thing still waits for you: ${REPORT_AFTER_APPROVAL}.`);
   // Lead decision 1: Private mode never gives a line to the cloud voice, whatever is stored; Hybrid
@@ -146,6 +165,7 @@ export function privacySummary({ mode, speech, voice, noModelHere = false, devic
   if (mode === 'private') lines.push(privateVoiceLine(deviceVoice));
   else if (voice === 'cloud') lines.push(CLOUD_VOICE);
   else if (deviceVoice === false) lines.push(ONLINE_BROWSER_VOICE);
+  else lines.push(MAY_BE_ONLINE_VOICE);
   return { mode, label, lines };
 }
 

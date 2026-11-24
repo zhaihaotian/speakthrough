@@ -133,14 +133,31 @@ per brain call (`cloud` or `device`, 'Interviewer turn', see `telemetry.ts`).
    spoken turn is open never joins it. The spoken turn closes first, as a turn of its own (its
    hearing as usual; a wordless or filler-only one is discarded), then the typed turn closes at
    once (`closedBy: 'typed'`, `typed: true`, `noAudio: true`, its own line, no hearing).
-   `Turns.typed` hands both to the flow synchronously, spoken first.
+   `Turns.typed` hands both to the flow synchronously, spoken first. Wave 5, decision 5: the spoken
+   turn that typing closes (`byTyping`) keeps its draft: no hearing, no Translator wait, no brain,
+   so the typed turn is answered at once.
 6. **Chinese hold**: while the hold key is down the close timers of an open turn pause, and speech
    emits no `voice` events (it does not update `lastVoiceAt`); the timers resume at key up.
 7. **Unprompted lines and the closing line** (wave 4, N-m1 / N-m2): an unprompted line also waits
    while a turn's decision is carried out, so the reply to a turn plays before an unprompted line
    decided during that turn. Nothing starts after the closing line: when it ends, the lines still
    waiting are dropped, as at shutdown.
-8. **Dispose**: one `AbortController` per session aborts every `ai.run` (hearing, brain,
+   Wave 5 (N-m3, N-m4, turns-review m3):
+   - A ready reply waits for a wordless turn only while the room is quiet-counting: 1.2 s of quiet
+     (voice that goes on does not count), with a hard cap of 3 s.
+   - The closing line also waits for a wordless turn, with the same hold. When the candidate cuts
+     the closing line off, `interrupted` is told to the policy and the end waits (at most 20 s) until
+     no turn is open or in the pipeline, so their question is heard whole and kept in the
+     transcript before `finish()`. The policy does not answer it yet (it has ended).
+   - "Stale" for an unprompted line is measured from the turn's first voice, not its first word.
+8. **Wordless turns** (wave 5, decision 2): voice with no word for 6 s closes the turn as
+   nothing (no hearing, no line) and the next voice starts fresh. When the first word comes into a
+   turn that was wordless for more than 2 s, the turn starts at that word minus the recogniser's
+   lag. A wordless turn is heard only under a pending question and with 0.3-3 s of voice.
+9. **No sound, no playback** (wave 5, decisions 3 and 4): a line that makes no sound (text-only
+   private mode, a muted voice) never reaches the speaker, pauses no microphone and arms no echo
+   rule. The echo tail rule applies only when a line's sound played while the microphone was open.
+10. **Dispose**: one `AbortController` per session aborts every `ai.run` (hearing, brain,
    classify) and every pending `check`; results that arrive after `dispose()` are ignored.
 
 ## Tests (name them after the items: `A27 (session part): …`)

@@ -139,6 +139,8 @@ describe('cloud note', () => {
     expect(everything).toContain('a complexity check of v2 that got no answer and may not have arrived');
     expect(everything).toContain('the report request you approved (transcript');
     expect(everything).toContain('40 interviewer and coaching calls with what you said, typed or wrote');
+    // Wave 5 (ui-review note, m5): cloud mode also covers a model that is only not ready yet.
+    expect(everything).toContain('because this computer had no ready on-device model (cloud mode)');
     expect(everything).toContain("the text of the interviewer's lines, to be read aloud by a cloud voice");
     expect(everything).toContain("transcribed by your browser's online speech service");
     expect(everything).toContain('written by a cloud model when you added it');

@@ -262,8 +262,11 @@ describe('v0.3 copy', () => {
     expect(line).toContain('Your voice stays on this device');
     expect(line).not.toMatch(/handled on this device|only after it passes/);
     expect(privacyLine(false, false, 'hybrid')).toContain("browser's online speech service");
-    // Private mode keeps the on-device sentence; only its voice sentence differs (fix wave decision 1).
+    // Private mode keeps the on-device sentence; only its voice sentence differs (fix wave decision 1),
+    // and, since wave 5 decision 7, its sentence about the follow-up.
     const voiceless = (t: string): string => t.replace(/ The interviewer[^.]*\.$/, '');
-    expect(voiceless(privacyLine(false, true, 'private'))).toBe(voiceless(privacyLine(false, true)));
+    const FOLLOW_UP = ' One sentence from that check can start the follow-up question.';
+    expect(privacyLine(false, true, 'private')).toContain(FOLLOW_UP);
+    expect(voiceless(privacyLine(false, true, 'private')).replace(FOLLOW_UP, '')).toBe(voiceless(privacyLine(false, true)));
   });
 });

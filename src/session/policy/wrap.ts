@@ -46,10 +46,12 @@ export function offerFollowUp(s: State, t: Turn, leadIn: string): boolean {
 /**
  * Decision 7 (v0.3): the code never passed, so the complexity question never came back after a
  * pass. When a plan or code is on record and the complexity is still not covered, the wrap-up asks
- * it once before the self-assessment.
+ * it once before the self-assessment. It also does after a pass when the candidate put the
+ * question off ("Sure, we can come back to it.", wave-5 review m3).
  */
 function owesWrapComplexity(s: State): boolean {
-  if (!s.v3.on || s.v3.wrapComplexityAsked || s.checklist.hiddenTests !== undefined) return false;
+  if (!s.v3.on || s.v3.wrapComplexityAsked) return false;
+  if (s.checklist.hiddenTests !== undefined && !s.v3.complexityDeferred) return false;
   if (s.claims.time !== null && s.claims.space !== null) return false;
   return s.approach !== null || s.checklist.approach !== undefined || s.codedSubstantially;
 }

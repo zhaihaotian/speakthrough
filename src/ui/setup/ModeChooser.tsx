@@ -2,7 +2,7 @@ import { useId } from 'react';
 import type { InterviewMode, OnDeviceState, Settings } from '@/contracts';
 import { cloudConsentLabel } from './readiness/ModelRow';
 import type { OnDeviceModel, SpeechStatus } from './readiness';
-import { shownMode } from './privacy';
+import { PRIVATE_FOLLOW_UP, shownMode } from './privacy';
 
 const NO_MODEL: ReadonlySet<OnDeviceState> = new Set<OnDeviceState>(['unsupported', 'unavailable']);
 
@@ -43,12 +43,14 @@ function privateSpeaks(deviceVoice: boolean | null): string {
   return 'It speaks only with a voice on this device, or shows its lines as text if there is none.';
 }
 
+/** Lead decision 7 (wave 5): "no AI model" holds only until the code passes (see PRIVATE_FOLLOW_UP). */
 export function privateCopy(speech: SpeechStatus, deviceVoice: boolean | null = null): string {
-  // "where it can": hearing needs Nano to take audio, which not every machine with Nano does.
-  return "The interviewer's replies come from built-in rules that read your code and the test results. No AI model writes them, "
-    + 'and nothing you say or type leaves this device for them. Gemini Nano on this device hears each turn where it can, '
-    + `helps with Chinese and coaches your English. ${privateSpeaks(deviceVoice)} ${privateVoice(speech)} Your code is sent once for a `
-    + 'complexity check after it passes every hidden test, and the final report is sent only if you confirm.';
+  // "when this laptop supports it": hearing needs Nano to take audio, which not every machine with Nano does.
+  return "Until your code passes every hidden test, the interviewer's replies come from built-in rules that read your code "
+    + 'and the test results, and no AI model writes them. After that, your code is sent once to the cloud for a complexity '
+    + `check. ${PRIVATE_FOLLOW_UP} Gemini Nano on this device listens to each turn when this laptop supports it, helps with `
+    + `Chinese and coaches your English. ${privateSpeaks(deviceVoice)} ${privateVoice(speech)} The final report is sent `
+    + 'only if you confirm.';
 }
 
 /** Why Private cannot be chosen right now; null when it can. */

@@ -10,7 +10,7 @@ interface ConfirmDialogProps {
   /** Exactly what would be uploaded. Null means there is nothing to show, so nothing can be sent. */
   payload: ReportInput | null;
   online: boolean;
-  /** What the candidate said already went to the cloud during the interview (no on-device model). */
+  /** What the candidate said already went to the cloud during the interview (no ready on-device model). */
   cloudMode: boolean;
   /** The session's privacy log: what it recorded as sent to the cloud before this question. */
   privacyLog?: readonly PrivacyEntry[];
@@ -117,8 +117,8 @@ export function ConfirmDialog({ payload, online, cloudMode, privacyLog, when, on
 
       {cloudMode && (
         <p className="muted">
-          This device has no on-device model, so what you said during the interview was already processed
-          by Gemini in the cloud. This choice is only about the report.
+          Without a ready on-device model, what you said during the interview was already processed by
+          Gemini in the cloud. This choice is only about the report.
         </p>
       )}
       {/* "Keep my report on this device" cannot take back what the interview itself already sent

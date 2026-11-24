@@ -112,7 +112,7 @@ export function createV3(core: SessionCore, parts: {
     },
   });
   const turns: Turns = createTurns(core, parts.voice, hearing, {
-    opened: (lineId) => flowRef?.opened(lineId),
+    opened: (lineId, openedMs) => flowRef?.opened(lineId, openedMs),
     closed: (turn) => flowRef?.closed(turn),
   });
   turnsRef = turns;

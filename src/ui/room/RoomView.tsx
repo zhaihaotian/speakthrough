@@ -148,6 +148,7 @@ export function RoomView({ view, actions, onLeave, permissions = browserPermissi
           onAsk={askByButton}
           wrapUp={wrapUp}
           onEnd={end}
+          deviceVoice={deviceVoice}
         />
         {/* Below the app bar on purpose: Leave, the timer and the meter stay reachable. */}
         {gated && <StartOverlay view={view} permission={permission} deviceVoice={deviceVoice} onStart={() => actions.start()} />}

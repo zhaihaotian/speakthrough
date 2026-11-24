@@ -7,9 +7,10 @@ import { BRAIN_INTENTS, UTTERANCE_CATEGORIES } from '@/contracts';
 import type {
   BrainIntent, BrainTurn, BrainVerdict, CandidateTurn, CodeFacts, InterviewerMove, PendingAsk, TurnBrief, UtteranceInfo,
 } from '@/contracts';
-import { agrees, dangling, normalise, roleConfusion, sameQuestion, sentenceCount, wordCount } from './cues';
+import { agrees, dangling, normalise, questionSentence, roleConfusion, sameQuestion, sentenceCount, wordCount } from './cues';
 import { GO_ON_SHORT, syntaxHead } from './talkLines';
 import { computeBrief, runLayer1 } from './brief';
+import { noteTurn } from './cutOff';
 import { asksAboutComplexity, complexityBlocked } from './parking';
 import { sameValue } from './numbers';
 import { isComplexityAsk, owe, setPending } from './state';
@@ -80,6 +81,19 @@ export function testsAlreadyRan(s: State, facts: CodeFacts): boolean {
   return !!last && !facts.changedSinceJudge && last.error === null;
 }
 
+/**
+ * A question about the last run's crash after the code was edited (lead decision 6, wave 5): the
+ * crash may be named as the last run's, and a new run offered, but not quizzed.
+ */
+function quizzesStaleCrash(s: State, facts: CodeFacts, words: string): boolean {
+  const crash = s.v3.lastJudge?.summary.shortestFail?.crash;
+  if (!crash || !facts.changedSinceJudge) return false;
+  const asked = questionSentence(words);
+  if (asked === null || /\b(?:re-?)?run (?:it|them|the tests|your code)\b/i.test(asked)) return false;
+  const aboutLine = crash.line !== null && new RegExp(`\\bline ${crash.line}\\b`, 'i').test(asked);
+  return aboutLine || asked.includes(crash.type) || /\b(?:that|the last) run\b/i.test(asked);
+}
+
 /** Why the brain's words cannot be used, or null when they can. Exported for the guard tests. */
 export function guardReason(
   s: State, brief: TurnBrief, v: BrainVerdict, words: string,
@@ -92,6 +106,7 @@ export function guardReason(
   if (unfinished && !(GO_ON_SHORT as readonly string[]).includes(words)) return 'turn cut off mid-sentence';
   // The tests are running, or already ran on this very code: sending them to run it is wrong (N10, review m6).
   if (RUN_IT_WORDS.test(words) && testsAlreadyRan(s, ctx.facts)) return 'tests already ran';
+  if (quizzesStaleCrash(s, ctx.facts, words)) return 'quizzes a crash the edit removed';
   if (/\bwrong\b/i.test(words)) return 'says wrong';
   if (roleConfusion(words)) return 'role confusion';
   const syntax = ctx.facts.syntax;
@@ -236,12 +251,14 @@ export function onTurnEvent(s: State, t: Turn, ev: TurnEvent): TurnResult | null
   const answered = brief.answersPending;
   const preSeq = s.v3.pendingSeq;
   const preSay = { say: s.lastSay, move: s.lastMove };
+  const value = valueOf(ev.turn.text, verdict?.answerValue);
   s.handlingHeard = t.heard;
   try {
-    runLayer1(s, t, ev.turn, read, ev.facts, valueOf(ev.turn.text, verdict?.answerValue));
+    runLayer1(s, t, ev.turn, read, ev.facts, value);
   } finally {
     s.handlingHeard = null;
   }
+  noteTurn(s, read, ev.turn, info, ev.facts, value, t.at, t.heard);
   if (!verdict) return { brief, mustReply, rejected: null };
   const fallback = { ...t.out, effects: [...t.out.effects] };
   const fixedEffect = fallback.effects.includes('judge');

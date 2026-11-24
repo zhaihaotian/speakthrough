@@ -68,9 +68,9 @@ describe.each(TRACKS)('track %s (wave 4)', (track) => {
   it('decision 2: private mode without a device voice: one "text only" system line, every line shown, no audio', () => {
     const r = run(`${track}-textOnly`);
     expect(r.h.view().lines.filter((l) => l.who === 'system' && l.text === TEXT_ONLY_NOTE)).toHaveLength(1);
-    expect(r.playback.length).toBeGreaterThan(10);
-    expect(r.playback.filter((x) => x.audible).map((x) => x.text)).toEqual([]);
-    expect(r.playback.every((x) => x.deviceOnly)).toBe(true);
+    // Wave 5, decision 3 (and speech-review m1): a line that makes no sound is never handed to the
+    // speaker, so nothing waits on a voice list and nothing could reach an online voice.
+    expect(r.playback.map((x) => x.text)).toEqual([]);
     expect(r.h.speaker.prefetched).toEqual([]);
     // The transcript is the same conversation as with a voice: the candidate loses no line.
     expect(interviewerLines(r).map((l) => l.text)).toEqual(interviewerLines(run(`${track}-private`)).map((l) => l.text));

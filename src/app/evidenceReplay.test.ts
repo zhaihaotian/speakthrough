@@ -388,12 +388,17 @@ describe.each(TRACKS)('track %s', (track) => {
     expect(hear.length).toBeGreaterThan(turnSteps(r).length);
   });
 
-  it('Within (CI bound): each turn is dispatched by close + the rest of hearing + the brain deadline (R: within 100 ms of the close)', () => {
+  it('Within (CI bound): each turn is dispatched by close + the rest of hearing + the brain deadline (R: within 100 ms of the close, or of the end of the line playing at the close)', () => {
     const r = replay(track);
     const bound = S ? (DEFAULT_ROUTING.hearing.deadlineMs + DEFAULT_ROUTING.brain.cloudDeadlineMs) / 1000 + 0.2 : 0.1;
     for (const step of turnSteps(r)) {
       const closed = must(r.closedAt.get(step.event.turn.id), `close of ${step.event.turn.id}`);
-      expect(step.clockSec - closed, step.event.turn.text).toBeLessThanOrEqual(bound);
+      // TT-m5 (session.md, Ordering): a turn's brief waits for the line still playing at its close,
+      // so the bound counts from that line's end (policy request 2, wave 5): the length of a reply's
+      // wording is not what this test is about.
+      const playingAtClose = r.playback.filter((p) => p.from <= closed && (p.to ?? Infinity) > closed);
+      const from = S ? closed : Math.max(closed, ...playingAtClose.map((p) => p.to ?? closed));
+      expect(step.clockSec - from, step.event.turn.text).toBeLessThanOrEqual(bound);
     }
   });
 });

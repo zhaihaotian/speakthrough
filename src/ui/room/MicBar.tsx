@@ -25,10 +25,15 @@ export interface MicBarProps {
   wrapUp: boolean;
   /** `clicks` is the click count of the press (2 for the second click of a double-click, 0 from the keyboard). */
   onEnd(clicks: number): void;
+  /** speaker.deviceVoice(); null (the default) = not known. */
+  deviceVoice?: boolean | null;
 }
 
+/** Private mode on a browser with no device voice speaks nothing (lead decision 2 of wave 4). */
+export const TEXT_ONLY_VOICE_TITLE = 'Text only: this browser has no voice on this device, and Private mode uses no online voice.';
+
 export function MicBar({
-  view, actions, hold, permission, zhBlocked, draft, onDraft, inputRef, onAsk, wrapUp, onEnd,
+  view, actions, hold, permission, zhBlocked, draft, onDraft, inputRef, onAsk, wrapUp, onEnd, deviceVoice = null,
 }: MicBarProps) {
   const live = view.status === 'live';
   const pill = micPill(view.mic, view.status, view.speechLocal, permission, view.turnOpen ?? false);
@@ -111,16 +116,7 @@ export function MicBar({
       >
         <span aria-hidden="true">🎙</span> {micOn ? 'On' : 'Off'}
       </button>
-      <button
-        type="button"
-        className={`iconbtn${view.voiceMuted ? ' off' : ''}`}
-        disabled={!live}
-        aria-label={view.voiceMuted ? 'Interviewer voice off' : 'Interviewer voice on'}
-        title={view.voiceMuted ? "Turn the interviewer's voice on" : "Turn the interviewer's voice off (captions only)"}
-        onClick={() => actions.setVoiceMuted(!view.voiceMuted)}
-      >
-        <span aria-hidden="true">{view.voiceMuted ? '🔇' : '🔊'}</span> {view.voiceMuted ? 'Off' : 'On'}
-      </button>
+      <VoiceToggle view={view} actions={actions} live={live} deviceVoice={deviceVoice} />
       <button
         type="button"
         className="endbtn"
@@ -243,6 +239,35 @@ function ZhButton({ hold, disabled, blocked, pressed, stateTitle }: ZhButtonProp
       onContextMenu={(e) => e.preventDefault()}
     >
       Hold to say it in Chinese <kbd>Ctrl+Shift+Space</kbd>
+    </button>
+  );
+}
+
+/**
+ * The interviewer's voice switch. In text-only private mode nothing is ever spoken, so "On" would be
+ * false and the switch would change nothing: it shows off and cannot be pressed (wave 5, m4).
+ */
+function VoiceToggle({ view, actions, live, deviceVoice }: {
+  view: SessionView; actions: SessionActions; live: boolean; deviceVoice: boolean | null;
+}) {
+  if (view.interviewer?.mode === 'private' && deviceVoice === false) {
+    return (
+      <button type="button" className="iconbtn off" disabled aria-label="Interviewer voice off: text only" title={TEXT_ONLY_VOICE_TITLE}>
+        {/* "Off", not "Text only": the start overlay already says text only once (wave 4, ui-copy m1). */}
+        <span aria-hidden="true">🔇</span> Off
+      </button>
+    );
+  }
+  return (
+    <button
+      type="button"
+      className={`iconbtn${view.voiceMuted ? ' off' : ''}`}
+      disabled={!live}
+      aria-label={view.voiceMuted ? 'Interviewer voice off' : 'Interviewer voice on'}
+      title={view.voiceMuted ? "Turn the interviewer's voice on" : "Turn the interviewer's voice off (captions only)"}
+      onClick={() => actions.setVoiceMuted(!view.voiceMuted)}
+    >
+      <span aria-hidden="true">{view.voiceMuted ? '🔇' : '🔊'}</span> {view.voiceMuted ? 'Off' : 'On'}
     </button>
   );
 }

@@ -227,6 +227,8 @@ describe('TT-m3: the 45 s cap keeps the pieces that were heard', () => {
 describe('TT-m6: an empty draft with enough voice is heard before it is discarded', () => {
   it('TT-m6: S: 500 ms of voice the recogniser missed, heard as "yes": a turn', async () => {
     const h = setupV3('S');
+    // Wave 5, decision 2: only an answer to a pending question is heard from voice alone.
+    h.policy.state = { ...h.policy.state, pending: 'otherCases' };
     h.policy.onTurn({ move: 'ack', say: 'Okay.' });
     h.ai.on('hearTurn', () => answered({ text: 'yes', lang: 'en', original: null }, { source: 'on_device' }));
     await h.start();

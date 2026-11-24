@@ -9,15 +9,15 @@ import type { CandidateTurn, CodeFacts, PendingAsk, UtteranceCategory, Utterance
 import { askComplexityLine, noCodeYetLine, timeAnswerLine } from '../lines';
 import { onApproach, onStartCoding } from './approach';
 import { commitApproach, recordClaims, recordVerify } from './checks';
-import { approachCue, claimClosesTurn, dangling, dontKnow, frustrated, isFillerOnly, trailingIntent } from './cues';
+import { approachCue, claimClosesTurn, dangling, defers, dontKnow, frustrated, isFillerOnly, shortYes, trailingIntent } from './cues';
 import { onDone } from './done';
-import { afterPass, dontKnowAfterPass, parkComplexity } from './parking';
+import { afterPass, deferQuestion, deferrable, dontKnowAfterPass, parkComplexity } from './parking';
 import { giveHint } from './hints';
 import { advance } from './pipeline';
 import { MIN_REPLY_SEC, approachKey, isComplexityAsk, left, markActivity, setPending } from './state';
 import type { State } from './state';
 import { DEICTIC_LINE, answerCode, bannedNow, checkIdea, encourageAllowed, failingReply, rephraseLast, reword } from './talk';
-import { ENCOURAGE, GO_ON, GO_ON_SHORT, REASK, RUN_IT, TESTS_RUNNING, THANKS_TRACE, testsRanLine } from './talkLines';
+import { ENCOURAGE, GO_ON, GO_ON_SHORT, REASK, RUN_IT, TESTS_RUNNING, THANKS_TRACE, offersRerun, testsRanLine } from './talkLines';
 import { act, say, spoke } from './turn';
 import type { Turn } from './turn';
 import {
@@ -103,6 +103,15 @@ export function readTurn(s: State, turn: CandidateTurn, raw: UtteranceInfo, hear
   };
 }
 
+/** The same reading with the turn taken as finished: nothing followed the half sentence (decision 1, wave 5). */
+export function asFinished(read: TurnReading): TurnReading {
+  return {
+    ...read,
+    unfinished: false,
+    answersPending: read.answerable !== null && !NOT_ANSWERS.includes(read.effective),
+  };
+}
+
 /**
  * A turn that reads as cut off but is an answer all the same (review M1): in the wrap-up a short
  * "no" is the answer, "I don't know …" is one, and so is a stated complexity whose clause is complete.
@@ -182,6 +191,11 @@ export function onTurnRules(
       return;
     default:
   }
+  // "Shall we run it again?" "Yes.": they wait for the run, so "go on" would leave them stuck (review m2).
+  if (shortYes(turn.text) && offersRerun(s.v3.lastSpokenLine ?? s.lastSay)) {
+    say(s, t, 'ack', runItReply(s, facts), 'none');
+    return;
+  }
   if (s.phase === 'wrapUp') {
     if (s.v3.wrapComplexity !== null && isComplexityAsk(pending)) {
       // The wrap-up's one complexity question (decision 7): any answer, "I don't know" too, is taken.
@@ -196,6 +210,13 @@ export function onTurnRules(
     } else if (pending === 'questions') {
       finish(s, t, true);
     }
+    return;
+  }
+  // "Let me think about it later": the question is let go, not answered with "go on" (m3). A turn
+  // that also names a plan or a case answers first and defers only the details (review m1).
+  const saysMore = stated || info.approach !== null || info.edgeIds.length > 0;
+  if (!read.addressed && !saysMore && deferrable(pending) && s.phase !== 'followUp' && defers(turn.text)) {
+    deferQuestion(s, t, pending);
     return;
   }
   if (effective === 'unsure') {

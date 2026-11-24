@@ -79,6 +79,9 @@ export const ENCOURAGE = ["No worries, you're close. Take a breath.", "That's ok
 
 export const GO_ON = ['Okay, go on.', 'Mm-hm. Keep going.', 'Okay. Take your time.'] as const;
 
+/** To "let me think about it later" (m3): the question is let go, with no "go on". */
+export const DEFER_LINE = 'Sure, we can come back to it.';
+
 /** To a turn cut off mid-sentence: only an invitation to finish it, no reaction (ACC-M1). */
 export const GO_ON_SHORT = ['Go on.', 'Mm-hm, go on.'] as const;
 
@@ -167,10 +170,30 @@ export function crashElsewhere(line: number | null, type: string, stale = false)
   return `What could cause the ${type}${where}${when}?`;
 }
 
+/**
+ * A crash of code edited since (lead decision 6, wave 5): said as the last run's, before the edit,
+ * with an offer to run the tests again and no question about the crash. One sentence.
+ */
+export function staleCrashLine(line: number | null, type: string, again = false): string {
+  const what = type === 'Timeout' ? "didn't finish" : 'crashed';
+  // A line does not "finish": a timeout is the code's (review m6).
+  const where = line === null || type === 'Timeout' ? 'Your code' : `Line ${line}`;
+  return `${where} ${what} in the last run, before your edit, ${STALE_RERUN[again ? 1 : 0]}`;
+}
+
+/** Short: after "Line 11 is …, and Python reads it fine." the whole reply must still be brief to hear. */
+const STALE_RERUN = ['so shall we run it again?', 'so what do you get if you run it now?'] as const;
+
+/** The line offered a new run of code edited since (decision 6): a "yes" to it means "run it". */
+export function offersRerun(line: string | null): boolean {
+  return line !== null && STALE_RERUN.some((tail) => line.endsWith(tail));
+}
+
 /** "The last test run crashed on line 10 with an IndexError. What could be out of range there?" */
 export function lastCrashLine(line: number | null, type: string, stale: boolean): string {
   const where = line === null ? '' : ` on line ${line}`;
-  const run = stale ? 'The last run, before your edit,' : 'The last test run';
+  if (stale) return staleCrashLine(line, type);
+  const run = 'The last test run';
   if (type === 'Timeout') return `${run} didn't finish${where}. What could keep it running?`;
   const ask = type === 'IndexError' ? 'What could be out of range there?' : 'What could cause that there?';
   return `${run} crashed${where} with ${withArticle(type)}. ${ask}`;

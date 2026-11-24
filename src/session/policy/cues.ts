@@ -156,20 +156,72 @@ export function wrapsUp(text: string): boolean {
     .test(text.trim().replace(/[‘’]/g, "'"));
 }
 
+const DEFER = [
+  /\b(?:come|get|go) back to (?:it|that|this|them)\b/i, /\blater\s*(?:on)?\s*[.!]?\s*$/i,
+  /\b(?:it|that|this|them) (?:for )?later\b/i, /\bskip (?:it|that|this) for now\b/i,
+];
+
+/**
+ * "Let me think about it more later", "can we come back to that": they put the question off. A
+ * long turn that only mentions "later" is explaining, not deferring.
+ */
+export function defers(text: string): boolean {
+  const plain = text.replace(/[‘’]/g, "'");
+  return wordCount(plain) <= 14 && DEFER.some((re) => re.test(plain));
+}
+
+/** "yes", "sure, let's do it": a short yes that answers a yes/no offer and says nothing else. */
+export function shortYes(text: string): boolean {
+  const plain = text.trim().replace(/[‘’]/g, "'");
+  return wordCount(plain) <= 4 && /^(?:yes|yeah|yep|sure|ok|okay|alright|all right|let's|go ahead)\b/i.test(plain)
+    && !/\b(?:no|not|don't|wait)\b/i.test(plain);
+}
+
 /** "I will add a check", "I'll fix": the interviewer speaking as if it wrote the code. */
 export function roleConfusion(text: string): boolean {
   return /\bI(?:'ll| will| am going to|'m going to) (?:add|fix|change|write|implement|code)\b/i.test(text);
 }
 
-/** Words a sentence cannot end on: it stopped before its end ("… which means you", "… and"). */
+/**
+ * Words a sentence cannot end on: it stopped before its end ("… and", "… the"). Only clear cut-offs
+ * (lead decision 1, wave 5): "that" and "then" end spoken answers often ("I agree with that", "I'll
+ * go with DP then"), and "some", "any", "each" stand alone ("one coin each").
+ */
 const OPEN_ENDS: ReadonlySet<string> = new Set([
-  'a', 'an', 'the', 'my', 'your', 'our', 'their', 'its', 'some', 'each', 'every', 'any',
-  'of', 'to', 'in', 'on', 'at', 'for', 'with', 'from', 'by', 'into', 'about', 'as', 'than', 'through',
-  'and', 'or', 'but', 'so', 'because', 'if', 'that', 'which', 'while', 'then', 'like', 'when', 'where',
+  'a', 'an', 'the', 'my', 'your', 'our', 'their', 'every',
+  'to',
+  'and', 'or', 'but', 'so', 'because', 'if', 'which', 'while', 'when', 'where',
   'is', 'are', 'was', 'were', 'be', 'am', 'can', 'could', 'would', 'will', 'should', 'must',
   // Subjects only: "it", "you" and "them" end sentences as objects ("jumps past it").
   'i', 'we',
 ]);
+
+/** Prepositions: a cut-off after a noun ("the size of"), finished when stranded ("what we are looking for"). */
+const PREPOSITIONS: ReadonlySet<string> = new Set([
+  'of', 'in', 'on', 'at', 'for', 'with', 'from', 'by', 'into', 'about', 'as', 'than', 'through', 'like', 'over',
+]);
+
+/** Words that open a relative clause: "the one I was thinking of", "what we are looking for". */
+const RELATIVE_OPENERS: ReadonlySet<string> = new Set(['what', 'that', "that's", 'one', 'ones', 'which', 'who', 'whatever']);
+
+/** Before these, "that" opens what is said, not a relative clause: "my idea is that we loop through". */
+const SAYS_THAT: ReadonlySet<string> = new Set([
+  'is', 'was', 'think', 'thought', 'guess', 'believe', 'hope', 'know', 'say', 'said', 'mean', 'means', 'idea', 'sure',
+]);
+
+/**
+ * The preposition is stranded at the end of a finished clause: a relative opener comes before it
+ * with a subject in between ("that's what I was thinking of", "the one I'm going with"). A verb
+ * alone does not strand it (wave-5 review M1): "I would go with", "we start by", "I was thinking
+ * about" stop before their object; the safety net answers them if nothing follows.
+ */
+function strandedPreposition(w: readonly string[]): boolean {
+  // "one of", "that of" stay cut off: only a clause opened by them, with its own subject, strands one.
+  const start = Math.max(0, w.length - 8);
+  const clause = w.slice(start, -1);
+  const opener = clause.findIndex((x, i) => RELATIVE_OPENERS.has(x) && !(x === 'that' && SAYS_THAT.has(w[start + i - 1] ?? '')));
+  return opener >= 0 && clause.slice(opener + 1).some((x) => SUBJECTS.has(x) || /^(?:i|we|you|they)'/.test(x));
+}
 
 /** Verbs that need an object: "you need", "we get", "it means" stop in the middle of a thought. */
 const NEEDS_OBJECT: ReadonlySet<string> = new Set([
@@ -213,7 +265,10 @@ export function dangling(text: string): boolean {
   const shortClause = PRONOUNS.has(prev) && (before === undefined || RELATIVE.has(before) || SHORT_ANSWER.has(before));
   if (last === 'so') return !SO_CLOSERS.has(prev);
   if (COPULA_MODAL.has(last)) return !shortClause;
+  // "it should be", "I think it could be": a short answer, not "the time should be …".
+  if (last === 'be' && COPULA_MODAL.has(prev) && (PRONOUNS.has(before ?? '') || SHORT_ANSWER.has(before ?? ''))) return false;
   if (OPEN_ENDS.has(last)) return true;
+  if (PREPOSITIONS.has(last)) return !strandedPreposition(w);
   if (!NEEDS_OBJECT.has(last) || !SUBJECTS.has(prev)) return false;
   return !(before !== undefined && RELATIVE.has(before));
 }

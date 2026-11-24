@@ -17,10 +17,11 @@ export function AppBar({ view, onLeave }: AppBarProps) {
       <div className="logo">Speak<span>through</span></div>
       <h1 className="ptitle" title={title}>{title}</h1>
       <div className="spacer" />
+      {/* Cloud mode is also a model that is only not ready yet, so no "has no model" (wave 5, m5). */}
       {view.cloudMode && (
         <span
           className="modetag"
-          title="This computer has no on-device model. What you say and type goes to Gemini in the cloud, as you agreed on the setup screen."
+          title="Without a ready on-device model, what you say and type goes to Gemini in the cloud, as you agreed on the setup screen."
         >
           Cloud mode
         </span>

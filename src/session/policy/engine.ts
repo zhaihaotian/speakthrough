@@ -12,6 +12,7 @@ import { before, onFloor, onSpoken, remember } from './spoken';
 import { createState, markActivity, setPending, toView } from './state';
 import type { State } from './state';
 import { onTurnEvent } from './supervise';
+import { cutOffTick } from './cutOff';
 import { onTick, syncClock } from './tick';
 import { newTurn, say } from './turn';
 import type { Turn } from './turn';
@@ -58,6 +59,7 @@ function handle(s: State, t: Turn, event: PolicyEvent): boolean {
       }
       return false;
     case 'ask':
+      s.v3.cutOff = null;
       // Ctrl+Enter or the chip: whatever the line was taken as, answer it as a question.
       markActivity(s, t.at);
       if (s.pending === 'checkIn') setPending(s, null, t.at);
@@ -71,6 +73,7 @@ function handle(s: State, t: Turn, event: PolicyEvent): boolean {
       onRun(s, t);
       return false;
     case 'doneButton':
+      s.v3.cutOff = null;
       if (s.phase === 'followUp') doneWithFollowUp(s, t);
       else onDone(s, t, false);
       return false;
@@ -83,10 +86,15 @@ function handle(s: State, t: Turn, event: PolicyEvent): boolean {
     case 'followUpAsked':
       onFollowUpAsked(s, t, event.index);
       return false;
-    case 'tick':
+    case 'tick': {
+      // A half sentence nothing followed is answered first: it is a reply, owed like one.
+      const owed = cutOffTick(s, t);
+      if (owed !== null) return owed;
       onTick(s, t);
       return false;
+    }
     case 'endPressed':
+      s.v3.cutOff = null;
       onEndPressed(s, t);
       return false;
     case 'turn':

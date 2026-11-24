@@ -79,8 +79,10 @@ describe('decision 2: private mode speaks only with a voice on the device', () =
   it('decision 2: private mode on a browser without a device voice: one system line says the interviewer is text only', async () => {
     const h = await session('private', false);
     expect(h.systemLines().filter((t) => t === TEXT_ONLY_NOTE)).toHaveLength(1);
-    // The speaker still gets each line, deviceOnly: with no device voice it plays nothing.
-    for (const s of h.speaker.spoken) expect(s.opts?.deviceOnly, s.text).toBe(true);
+    // Wave 5 (speech-review m1): the session asked once and knows there is no device voice, so the
+    // speaker is not given the lines at all (it would wait for the voice list on each one).
+    expect(h.speaker.spoken).toEqual([]);
+    expect(h.interviewerLines().length).toBeGreaterThanOrEqual(3);
   });
 
   it('decision 2: hybrid mode: no line is deviceOnly, and no text-only line', async () => {
@@ -141,8 +143,11 @@ describe('TT-M3 (rest): the late echo final when the next line starts at once', 
 });
 
 describe('TT-M6 (rest): a wordless turn waiting on hearing', () => {
-  it('TT-M6: heard text that is the tail of the line just played (no headphones: the loudspeaker) is not a turn', async () => {
-    const h = setupV3('S');
+  // Wave 5, decision 4: the tail rule is for a line that played into an open microphone
+  // (headphones); this test was "no headphones" before. Decision 2: heard only under a question.
+  it('TT-M6: heard text that is the tail of the line just played (headphones: the loudspeaker) is not a turn', async () => {
+    const h = setupV3('S', { headphones: true });
+    h.policy.state = { ...h.policy.state, pending: 'otherCases' };
     h.policy.on('start', { move: 'opening', say: 'Here is the problem. Return the fewest coins that make the amount.' });
     h.policy.onTurn({ move: 'ack', say: 'Okay.' });
     h.ai.on('hearTurn', () => answered({ text: 'fewest coins that make the amount', lang: 'en', original: null }, { source: 'on_device' }));
@@ -163,6 +168,7 @@ describe('TT-M6 (rest): a wordless turn waiting on hearing', () => {
 
   it(`TT-M6: a hearing that does not answer holds a wordless turn ${WORDLESS_CLOSE_MS + WORDLESS_HEAR_WAIT_MS} ms of quiet at most`, async () => {
     const h = setupV3('S');
+    h.policy.state = { ...h.policy.state, pending: 'otherCases' };
     h.ai.on('hearTurn', () => new Promise(() => {}));
     await h.start();
     await goTo(h, 10);
@@ -195,6 +201,7 @@ describe('TT-M6 (rest): a wordless turn waiting on hearing', () => {
 describe('TT-m6 / review m1: a short answer right after a line', () => {
   it('TT-m6: "yes" said 50 ms after the line ends, for 400 ms, missed by the recogniser, is heard and becomes the turn', async () => {
     const h = setupV3('S', { headphones: true });
+    h.policy.state = { ...h.policy.state, pending: 'otherCases' };
     h.policy.on('start', { move: 'opening', say: 'Can the amount be zero?' });
     h.policy.onTurn({ move: 'ack', say: 'Okay.' });
     h.ai.on('hearTurn', () => answered({ text: 'yes', lang: 'en', original: null }, { source: 'on_device' }));

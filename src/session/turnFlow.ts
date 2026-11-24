@@ -54,7 +54,8 @@ export interface TurnFlowDeps {
 }
 
 export interface TurnFlow {
-  opened(lineId: string): void;
+  /** `openedMs`: when the turn began, which can be before its first word. */
+  opened(lineId: string, openedMs?: number): void;
   closed(turn: ClosedTurn): void;
   /** Delivers a late result (judged, reviewed, run): held while a turn is open or in the pipeline. */
   deliver(make: () => PolicyEvent, origin: Origin): void;
@@ -116,7 +117,7 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
   }
 
   async function hear(turn: ClosedTurn): Promise<Heard | null> {
-    if (turn.typed || turn.noAudio || !deps.hearing.enabled()) {
+    if (turn.typed || turn.noAudio || turn.byTyping === true || !deps.hearing.enabled()) {
       turn.attempt?.abort();
       return null;
     }
@@ -145,8 +146,9 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
       // No audio model (or it missed): the Translator, briefly; never drop the Chinese.
       const lang = langOf(draft);
       const translation = deps.translate(draft);
-      const quick = await timers.withTimeout(translation, TRANSLATE_WAIT_MS);
-      if (quick.ok && quick.value) {
+      // A turn closed by typing does not keep the typed turn waiting (wave 5, decision 5).
+      const quick = turn.byTyping === true ? null : await timers.withTimeout(translation, TRANSLATE_WAIT_MS);
+      if (quick?.ok && quick.value) {
         core.patchLine(turn.lineId, { text: quick.value, stage: 'heard', heardBy: null, lang, heardAs: draft });
         deps.chineseCard(draft, quick.value);
         return { text: quick.value, lang };
@@ -284,10 +286,11 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
       const heardAt = core.secAt(turn.lastVoiceMs);
       const brief = safeBrief({ at: core.eventAt(), heardAt: Math.min(heardAt, core.eventAt()), turn: candidate, facts });
       let brain: BrainTurn | null = null;
-      // A later turn already closed (typed text after a spoken turn, wave 4 decision 4, or a second
-      // spoken turn): this turn's reply cannot play before that turn's brief drops it, so the
-      // brain's time and call would only delay the later turn.
-      const laterWaits = unbriefed.length > 0;
+      // Typed text closed after this turn (wave 4 decision 4, wave 5 decision 5): this turn's reply
+      // cannot play before the typed turn's brief drops it, so a brain call would only delay the
+      // typed turn. A later spoken turn may still be filler or English help (flow-review m1),
+      // which drops nothing: this turn keeps its brain then.
+      const laterWaits = turn.byTyping === true || unbriefed.some((t) => t.typed);
       if (brief?.callBrain && deps.brain.next !== 'rules' && !laterWaits) {
         brain = await deps.brain.call({ brief, turn: candidate, code, recent: recent(turn.lineId) });
         if (!core.live()) return;
@@ -317,9 +320,9 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
   }
 
   return {
-    opened(lineId) {
+    opened(lineId, openedMs) {
       void lineId;
-      deps.outbox.turnOpened();
+      deps.outbox.turnOpened(openedMs);
       floor(true);
     },
     closed(turn) {

@@ -122,7 +122,7 @@ export function buildCloudNote(facts: Pick<ReportFacts, 'cloud' | 'meter' | 'pro
   const modeCalls = cloudModeCalls(facts.meter);
   if (modeCalls > 0) {
     sent.push(`${modeCalls} interviewer and coaching ${modeCalls === 1 ? 'call' : 'calls'} with what you said, typed `
-      + 'or wrote, because this computer has no on-device model (cloud mode)');
+      + 'or wrote, because this computer had no ready on-device model (cloud mode)');
   }
   // The voice reads the interviewer's lines, not anything the candidate said: it is not a model
   // call about the candidate, so it is listed apart from the calls above.

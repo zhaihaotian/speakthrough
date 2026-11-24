@@ -58,8 +58,8 @@ const DANGLING: ReadonlySet<string> = new Set([
   'a', 'an', 'the', 'my', 'your', 'our', 'their', 'its', 'no', 'some', 'each', 'every', 'any',
   // prepositions
   'of', 'to', 'in', 'on', 'at', 'for', 'with', 'from', 'by', 'into', 'about', 'as', 'than', 'over', 'through',
-  // conjunctions
-  'and', 'or', 'but', 'so', 'because', 'cuz', "'cause", 'if', 'that', 'which', 'while', 'then', 'like',
+  // conjunctions ("that" and "then" at the end close a finished answer: wave 5, decision 1)
+  'and', 'or', 'but', 'so', 'because', 'cuz', "'cause", 'if', 'which', 'while', 'like',
   // copula and modals
   'is', 'are', 'was', 'were', 'be', 'been', 'being', 'am', "it's", "that's", 'can', 'could', 'would', 'will',
   'should', 'must',

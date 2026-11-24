@@ -41,7 +41,8 @@ describe('privacySummary', () => {
     expect(summary.label).toBe('Private mode');
     const all = summary.lines.join(' ');
     // Wave 4 decision 1: Gemini Nano does not word replies; layer 1's rules do.
-    expect(all).toContain("The interviewer's replies come from built-in rules: no AI model writes them");
+    // Wave 5 decision 7: "no AI model" only until the pass (the cloud check's sentence may follow).
+    expect(all).toContain("Until your code passes every hidden test, the interviewer's replies come from built-in rules, and no AI model writes them.");
     expect(all).toContain('Your voice never leaves this device');
     expect(all).toContain('Of what you say, type and code, two things go to the cloud');
     expect(all).toContain('once it passes every hidden test');

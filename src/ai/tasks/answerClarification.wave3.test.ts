@@ -26,7 +26,9 @@ describe('ACC-m3: a clarifying answer gives only the clause the question asks ab
   });
 
   it('a question about the coins gets the coin clause; a question about the whole input gets the whole fact', () => {
-    expect(task.rule!(coin('how many coin values can there be')).answer).toBe('There are at most 12 coin values, each at most 10,000.');
+    // Wave 5 (N9): a "how many" question gets the count alone, without the size of each coin.
+    expect(task.rule!(coin('how many coin values can there be')).answer).toBe('There are at most 12 coin values.');
+    expect(task.rule!(coin('how large can a coin value be')).answer).toBe('There are at most 12 coin values, each at most 10,000.');
     expect(task.rule!(coin('how big can the input get')).answer).toBe(SIZES);
     expect(task.rule!(coin('how many coins are there and how big is the amount')).answer).toBe(SIZES);
   });

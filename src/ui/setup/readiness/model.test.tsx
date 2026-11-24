@@ -140,7 +140,8 @@ describe('Get ready: on-device model', () => {
     await renderSetup({ lastKnownOnDevice: 'downloadable', onDevice: 'downloadable' }, (c) => {
       c.handlers.refreshOnDevice = () => probe.promise;
     });
-    expect(row('On-device model').textContent).toContain('This laptop can run the interviewer itself');
+    // Wave 5 (ui-copy review m5): the model makes Private mode possible; it does not run the interviewer.
+    expect(row('On-device model').textContent).toContain('This laptop can run Private mode');
     expect(screen.getByRole('button', { name: 'Download (about 4 GB, one time)' })).toBeTruthy();
     // The cloud-mode consent now lives on the Hybrid card.
     expect(screen.getByRole('radio', { name: 'Hybrid' }).closest('label')?.textContent).toMatch(/sent to Gemini in the cloud/);

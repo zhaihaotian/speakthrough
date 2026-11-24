@@ -207,7 +207,8 @@ export function privacyLine(
     const speech = speechLocal
       ? 'Speech recognition itself runs on this device.'
       : "Speech recognition may use your browser's online speech service.";
-    return 'Cloud mode: this computer has no on-device model, so what you say, what you type and your code '
+    // Cloud mode also covers a model that is downloadable, downloading or not answering (wave 5, m5).
+    return 'Cloud mode: without a ready on-device model, what you say, what you type and your code '
       + `are sent to Gemini in the cloud to run the interviewer, as you agreed on the setup screen. ${speech}`;
   }
   if (mode === 'hybrid') return hybridPrivacyLine(speechLocal);
@@ -219,8 +220,10 @@ export function privacyLine(
   const voice = mode === 'private'
     ? privateVoiceSentence(deviceVoice)
     : "The interviewer's own lines may be sent to a cloud voice to be read aloud.";
+  // Lead decision 7 (wave 5): in private mode the check's one sentence may open the follow-up.
+  const followUp = mode === 'private' ? ' One sentence from that check can start the follow-up question.' : '';
   return `${words} Your code goes to the cloud for a complexity check, only after it passes every hidden `
-    + `test, and nothing is uploaded for the report unless you approve it. ${voice}`;
+    + `test, and nothing is uploaded for the report unless you approve it.${followUp} ${voice}`;
 }
 
 /**

@@ -68,10 +68,11 @@ describe('A23 (setup-ui part): the interviewer mode chooser', () => {
     await renderSetup({ settings: { interviewMode: null } });
     const priv = card('Private');
     // Wave 4 decisions 1 and 2: rules word the replies; the fake browser has a device voice.
-    expect(priv).toContain("The interviewer's replies come from built-in rules that read your code and the test results.");
+    // Wave 5 decision 7: the rules only until the pass; the upload sentences were reworded with it.
+    expect(priv).toContain("Until your code passes every hidden test, the interviewer's replies come from built-in rules that read your code and the test results");
     expect(priv).toContain('It speaks with a voice on this device. What you say and type stays here.');
-    expect(priv).toContain('Your code is sent once for a complexity check after it passes every hidden test');
-    expect(priv).toContain('the final report is sent only if you confirm');
+    expect(priv).toContain('After that, your code is sent once to the cloud for a complexity check.');
+    expect(priv).toContain('The final report is sent only if you confirm.');
   });
 
   it('A23: does not claim the voice stays here while the browser may use its online speech service', async () => {
