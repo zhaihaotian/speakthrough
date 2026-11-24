@@ -10,7 +10,7 @@ import { BadOutputError, enumValue, extractObject, list, looseText, textList } f
 import { words } from '../text';
 import { brainFewShot } from './brainFewShot';
 import { contentProblem, normaliseValue } from './brainGuard';
-import { BRAIN_SYSTEM, NO_INTENT, brainSchema, cloudPrompt, notesText, turnPrompt } from './brainPrompt';
+import { BRAIN_SYSTEM, DEVICE_SYSTEM, NO_INTENT, brainSchema, cloudPrompt, deviceSchema, deviceTurnPrompt, notesText } from './brainPrompt';
 import { classifyUtterance } from './classifyUtterance';
 import { GOOD_QUESTION } from './answerClarification';
 
@@ -71,7 +71,8 @@ function bigO(value: unknown): string | null {
 }
 
 function approachOf(raw: Record<string, unknown>, input: In, kind: UtteranceCategory, also: readonly UtteranceCategory[]): ApproachMatch | null {
-  const id = looseText(raw.approachId);
+  // The device leg's key is `approach` (brainPrompt.ts DEVICE_KEYS).
+  const id = looseText(raw.approachId ?? raw.approach);
   const matched = input.notes.approaches.find((a) => a.id.toLowerCase() === id.toLowerCase());
   // The quality follows from the matched approach's tier, never from the model's word for it.
   if (matched) return { id: matched.id, quality: matched.tier };
@@ -111,7 +112,10 @@ function capitalised(text: string): string {
 
 export function parseBrain(rawText: string, input: In): BrainVerdict {
   const raw = extractObject(rawText);
-  const act = enumValue(raw.act, ['silent', 'reply'] as const, 'act');
+  // The device leg writes no `act`: a reply is a `say` with words in it.
+  const act = raw.act === undefined && typeof raw.say === 'string'
+    ? (raw.say.trim() ? 'reply' : 'silent')
+    : enumValue(raw.act, ['silent', 'reply'] as const, 'act');
   const heard = heardOf(raw, input);
   const { kind, also, time, space } = labels(raw, input, heard);
   const edgeIds = textList(raw.edgeIds).filter((id, i, all) => input.notes.edgeCases.some((e) => e.id === id) && all.indexOf(id) === i);
@@ -123,7 +127,7 @@ export function parseBrain(rawText: string, input: In): BrainVerdict {
     heard,
     kind,
     also,
-    answersPending: input.brief.pending !== null && raw.answersPending === true,
+    answersPending: input.brief.pending !== null && (raw.answersPending === true || raw.answers === true),
     approach: approachOf(raw, input, kind, also),
     time,
     space,
@@ -145,6 +149,9 @@ export function parseBrain(rawText: string, input: In): BrainVerdict {
 export interface BrainSpec {
   name: 'interviewerTurn';
   system: string;
+  /** The device leg's own system prompt and schema (a narrower job: see brainPrompt.ts). */
+  deviceSystem: string;
+  deviceSchemaFor: typeof deviceSchema;
   schema: typeof BRAIN_SCHEMA;
   schemaFor: typeof brainSchema;
   notesText: typeof notesText;
@@ -162,11 +169,13 @@ const BRAIN_SCHEMA = brainSchema(null);
 export const interviewerTurn: BrainSpec = {
   name: 'interviewerTurn',
   system: BRAIN_SYSTEM,
+  deviceSystem: DEVICE_SYSTEM,
+  deviceSchemaFor: deviceSchema,
   schema: BRAIN_SCHEMA,
   schemaFor: brainSchema,
   notesText,
   buildPrompt: cloudPrompt,
-  turnPrompt,
+  turnPrompt: deviceTurnPrompt,
   fewShot: brainFewShot,
   parse(raw, input) {
     try {

@@ -79,7 +79,7 @@ function racing<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
 
 function brainInitial(notes: BrainNotes): LanguageModelMessage[] {
   return [
-    { role: 'system', content: `${interviewerTurn.system}\n\n${interviewerTurn.notesText(notes)}` },
+    { role: 'system', content: `${interviewerTurn.deviceSystem}\n\n${interviewerTurn.notesText(notes)}` },
     ...interviewerTurn.fewShot(),
   ];
 }
@@ -137,7 +137,7 @@ export function createDirectRunner(d: DirectDeps): DirectRunner {
     if (!(await deviceReady('text', signal))) throw new ModelError('unavailable', 'the on-device model is not available');
     const initial = brainInitial(input.notes);
     const user = interviewerTurn.turnPrompt(input);
-    const schema = interviewerTurn.schemaFor(input.notes);
+    const schema = interviewerTurn.deviceSchemaFor(input.notes);
     return queue.run((slot) => { reached.model = true; return device.promptBrain(initial, user, schema, slot); }, { priority: 'interactive', signal });
   }
 

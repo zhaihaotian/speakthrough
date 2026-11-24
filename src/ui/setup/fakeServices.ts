@@ -297,7 +297,7 @@ export function fakeServices(options: FakeOptions = {}): { services: Services; c
     speaker: {
       state: 'idle',
       speak: async () => ({ voice: 'none', interrupted: false }),
-      stop() {}, setMuted() {}, setVoice() {}, prefetch() {},
+      stop() {}, setMuted() {}, setVoice() {}, prefetch() {}, deviceVoice: () => Promise.resolve(true),
       on: () => () => {},
     },
     zh: {

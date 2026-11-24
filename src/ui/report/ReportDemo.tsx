@@ -136,6 +136,7 @@ function demoSpeaker(): Speaker {
     setMuted(value) { muted = value; },
     setVoice() {},
     prefetch() {},
+    deviceVoice: () => Promise.resolve(true),
     on(_event, cb) {
       listeners.add(cb);
       return () => { listeners.delete(cb); };

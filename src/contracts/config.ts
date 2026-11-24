@@ -21,15 +21,22 @@ export interface RoutingPolicy {
   strongTimeoutMs: number;
   english: { enabled: boolean; minShowIntervalSec: number };
   interviewer: { stuckAfterSec: number; warnAtSecLeft: number[]; maxHintLevel: number };
+  /**
+   * v0.3: may Gemini Nano word the interviewer's replies (the device leg of `interviewerTurn`)?
+   * Off by default: measured 2026-11-24, the free brain took 3.1 s on average and was right in about
+   * 10 of 14 moments, and the narrow rewording job copied the prepared line (device-measurements.md,
+   * 13:30). When false: private mode and every cloud miss use layer 1's own line, at once.
+   */
+  deviceBrain: boolean;
   /** v0.3, layer 3: the brain (`interviewerTurn`). */
   brain: {
     /** Cloud engine deadline per turn (hybrid). A miss: layer 1 answers THIS turn. */
     cloudDeadlineMs: number;
-    /** Device engine deadline per turn (private, or hybrid after a switch). */
+    /** Device engine deadline per turn (only when `deviceBrain` is true: private, or hybrid after a switch). */
     deviceDeadlineMs: number;
-    /** Hybrid: this many cloud misses in a row move LATER turns to the device engine (a 429 or offline switches at once). */
+    /** Hybrid: this many cloud misses in a row move LATER turns off the cloud: to layer 1, or to the device engine when `deviceBrain` is true (a 429 or offline switches at once). */
     missesBeforeSwitch: number;
-    /** Hybrid: after a switch to the device, try the cloud again after this long. */
+    /** Hybrid: after a switch, try the cloud again after this long. */
     cloudRetryAfterMs: number;
     /** Transcript lines of context sent with each turn. */
     recentLines: number;
@@ -96,8 +103,10 @@ export const DEFAULT_ROUTING: RoutingPolicy = {
   strongTimeoutMs: 30000,
   english: { enabled: true, minShowIntervalSec: 15 },
   interviewer: { stuckAfterSec: 90, warnAtSecLeft: [900, 600], maxHintLevel: 5 },
-  // Measured 2026-11-24 (device-measurements.md): flash-lite 0.8-2.0 s per turn, Nano 0.8-4.2 s.
-  brain: { cloudDeadlineMs: 3500, deviceDeadlineMs: 4000, missesBeforeSwitch: 2, cloudRetryAfterMs: 60_000, recentLines: 10 },
+  deviceBrain: false,
+  // Measured 2026-11-24 (device-measurements.md): flash-lite answers in 0.9-2.3 s in a good minute, so
+  // 2.8 s covers it and a miss costs the candidate less waiting; the lean Nano leg takes 1.2-2.6 s.
+  brain: { cloudDeadlineMs: 2800, deviceDeadlineMs: 4000, missesBeforeSwitch: 2, cloudRetryAfterMs: 60_000, recentLines: 10 },
   // Nano hears a 20-30 s clip in about 1-1.5 s (2.4 s on the first call after create).
   hearing: { deadlineMs: 2500, speculativeAfterMs: 600, maxClipMs: 30_000, padMs: 300 },
   floor: { addressedMs: 1200, completeMs: 2500, danglingMs: 4500, maxTurnMs: 45_000, unpromptedQuietMs: 2500, unpromptedGiveUpMs: 20_000 },

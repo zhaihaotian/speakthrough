@@ -28,6 +28,11 @@ export interface AiDeps {
    * never use the cloud whatever this says. Absent = false.
    */
   cloudBrainAllowed?: () => boolean;
+  /**
+   * v0.3: true lets the device leg of `interviewerTurn` run even when `routing.deviceBrain` is
+   * false (the `?evals` page measures it). Absent = follow the routing.
+   */
+  deviceBrainAllowed?: () => boolean;
   /** Seconds since the interview started, for telemetry (0 outside an interview). */
   sessionClock: () => number;
 }

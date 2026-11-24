@@ -216,6 +216,13 @@ export class FakeSpeaker implements Speaker {
 
   setVoice(): void {}
 
+  /** Does this browser have a voice that runs on the device? Tests set it to false for Linux-like Chrome. */
+  hasDeviceVoice = true;
+
+  deviceVoice(): Promise<boolean> {
+    return Promise.resolve(this.hasDeviceVoice);
+  }
+
   prefetch(texts: string[]): void {
     this.prefetched.push([...texts]);
   }

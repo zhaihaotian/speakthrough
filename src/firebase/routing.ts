@@ -200,6 +200,11 @@ export function validateRouting(defaults: RoutingPolicy, remote: unknown): Routi
     number(root, key, key, ROUTING_LIMITS[key], (value) => { policy[key] = value; });
   }
 
+  field(root, 'deviceBrain', 'deviceBrain', (value) => {
+    if (typeof value !== 'boolean') return false;
+    policy.deviceBrain = value;
+    return true;
+  });
   field(root, 'english', 'english', (english) => {
     if (!isDict(english)) return false;
     field(english, 'enabled', 'english.enabled', (value) => {

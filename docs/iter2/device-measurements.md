@@ -124,3 +124,25 @@ Probe: on-device en-US recogniser fed a 12 s clip (two sentences) through `start
    `measureInputUsage()` do not exist.
 7. **Cloud brain on the free tier:** 1.2-1.6 s when it answers, but a burst of calls (one every 2-3 s) gave 3 timeouts of 3.5 s in 7 calls and then
    429 for a minute. A real interview sends a call per turn (every 5-20 s); the quota account removes the limit.
+
+## Addendum (14:00): the first runs of the built app with a real microphone and a USB headset
+The owner reported a cue sound before every interviewer line in the morning session (iteration 1). Device: a USB headset (output and
+microphone on one USB card). Measured with `pactl subscribe` while the built app ran an interview (`?fake=1`, headphones not ticked):
+1. **The new build opens the microphone once.** One capture stream at Start, closed when the interview is left; the output stream of the
+   app's AudioContext stays open for the whole interview; no stream opens or closes around the interviewer's lines. Iteration 1 stopped
+   and restarted the recogniser (and with it the microphone) around every line when headphones were not ticked: a headset that plays its
+   own tone when its microphone line opens or closes would do so before every line. Not heard by us: the owner checks it in the retest.
+2. **Phrase boosting.** In that run the on-device recogniser, fed with the problem's phrases at boost 5, wrote background speech as
+   "greedy bottom up bottom up bottom up infinity …" and the session took it for a candidate turn. Probe with clips through `start(track)`:
+   a Mandarin sentence gave nothing at no boost and at boost 2, and "greedy" at boost 5; synthetic noise bursts gave nothing at any boost;
+   a clean English clip came out the same at no boost, 2 and 5. Boost 5 was only measured as "accepted" in the morning, never as better.
+   Decision: boost 2.
+3. **A typed message joined the open spoken draft** (that garbage) and was answered as the garbage. Typed text must be a turn of its own.
+4. **Start hangs on an unanswered permission question.** On an origin without microphone permission the overlay stayed on
+   "Getting ready… Waiting for the microphone" for more than 35 s while Chrome's question was open.
+5. **No English voice on the device.** `speechSynthesis.getVoices()` has 19 voices; the English ones are three online voices
+   (`localService` false). The "browser voice" on this machine sends the text of each line to a speech service. Decision: private mode
+   speaks only with a device voice, and is text only where the browser has none.
+6. **The walkthrough in hybrid mode (typed, 5175 origin)** worked end to end: clarifying answers from the cloud in 1.0-1.5 s, the real
+   hidden tests, "Line 11 is `return dp[amount]`. Python reads it fine. The tests crash on line 10 …" 2 s after the question, the Chinese
+   help box answered in 1.6 s on the device. Two cloud misses in a row came in one bad minute and switched the engine, as designed.

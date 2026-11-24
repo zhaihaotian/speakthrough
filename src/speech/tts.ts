@@ -353,6 +353,8 @@ export function createSpeakerWith(deps: SpeakerDeps, overrides: Partial<TtsEnv> 
       mode = next;
       prefetcher.pump();
     },
+    // WAVE4-STUB(speech): read the real voice list (localService) and wait for it to load.
+    deviceVoice: () => Promise.resolve(false),
     prefetch(texts) {
       // Best effort all the way: a bad list must never break the caller's start.
       try {

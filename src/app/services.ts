@@ -143,6 +143,8 @@ export function createServices(options: CreateServicesOptions = {}): Services {
       online,
       cloudAllowedForPrivate,
       cloudBrainAllowed,
+      // The evals page measures the device leg whatever the routing says.
+      deviceBrainAllowed: () => options.evals === true,
       sessionClock: () => sessionClock(),
     });
   // Simulation only: skip the on-device model on every call. The privacy clamp still applies,

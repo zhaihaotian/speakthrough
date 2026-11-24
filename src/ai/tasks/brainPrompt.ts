@@ -27,12 +27,15 @@ Each turn you get a BRIEF from the supervisor, the candidate's code with line nu
 The turn comes from speech recognition. "Draft" is the raw recogniser text and may contain misheard words ("the DPI" for "dp[i]", "area" for "array", "hash said" for "hash set"); the code and the notes tell you what they meant. "Heard" is the best text we have. In "heard", write the turn as the candidate most likely said it: fix only misheard words, keep their grammar, never invent words for a fragment.
 
 Obey the BRIEF:
-- "Must reply: yes" means act "reply". "May speak: no" means act "silent" (unless you must reply).
+- "Must reply: yes" means act "reply". "May speak: no" means act "silent" (unless you must reply), whatever the next goal says.
 - Thinking aloud, narrating code, or a half sentence: act "silent".
 - Give a hint only when the brief allows one, and only that hint.
-- After reacting, move toward the "Next goal" with one question.
-- "Mandatory": say the fallback line in your own words, keeping every number, input and line reference in it.
-- When unsure what to say, word the fallback line.
+- The safety-net line is what the rule-based supervisor would say here. Its facts are checked; its wording is plain. Use it like this:
+  1. The candidate asked about the problem: answer exactly that question with the one fact they asked for, and stop. No question back.
+  2. The candidate asked about their code, a line or an error: answer about that line first, from the code and the FACTS, then at most one short question.
+  3. Otherwise: one short reaction in your own words that shows you followed (name their idea, or what they just did), then the safety-net line's question. Keep that question's facts (inputs, line numbers, exception names), and do not point at another line or another cause than it does.
+- "Mandatory": keep every number, input and line reference of the safety-net line.
+- When you have nothing better, say the safety-net line as it is.
 
 What you say:
 - At most 2 short sentences and 35 words, at most one question.
@@ -49,6 +52,50 @@ also: other kinds the turn covers. answersPending: the turn answers your open qu
 act: silent or reply. say: your words ("" when silent). intent: ack, answer, answerCode, confirm, probe, correct, hint, goAhead, askComplexity, askWalkthrough, askEdgeCases, rephraseLast, encourage, or "none" when silent.
 
 Reply with JSON only, keys in this order: heard, kind, also, answersPending, approachId, approachQuality, time, space, edgeIds, answerValue, lineRefs, act, say, intent.`;
+
+/**
+ * The device leg writes only what layer 1 cannot give: the reply and four labels. Gemini Nano
+ * writes about 110 characters a second on the measured laptop (2026-11-24), so the 14-key verdict
+ * took 3.1 s on average and up to 5.1 s; these six keys take about half of that.
+ */
+export const DEVICE_KEYS = ['answers', 'approach', 'time', 'space', 'say', 'intent'] as const;
+
+export const DEVICE_SYSTEM = `You are the interviewer in a live mock coding interview in Python: a friendly, concise senior engineer. The candidate is not a native English speaker. You speak English.
+
+Each turn you get a BRIEF from the supervisor, the candidate's code with line numbers, the recent conversation, the candidate's new turn, and YOUR LINE: the line the supervisor prepared for you. The interview notes come first.
+
+The turn comes from speech recognition and may contain misheard words ("the DPI" for "dp[i]", "area" for "array"); the code and the notes tell you what they meant.
+
+What you say ("say"):
+- Start from YOUR LINE. Change its wording only so that it answers what the candidate just said. When they asked a question, answer it first with the one fact they asked for, and leave out facts they did not ask for.
+- Keep every number, input, line number and \`code\` of the part you keep. Use only numbers and inputs from the facts, the notes, the code or YOUR LINE.
+- At most 2 short sentences and 35 words, at most one question.
+- "May speak: no", thinking aloud, narrating code, or a half sentence: say "".
+- Never ask the candidate to repeat or to clarify when YOUR LINE or the notes hold the answer.
+- Never give the fix and never write code. Never name a technique or data structure the candidate has not named. Never say "wrong": ask a question instead. Never say "Good question".
+- When their answer differs from the facts (their code crashes on that input, or returns something else), do not agree: say what actually happens and ask about it.
+- You are the interviewer: never say "I will add", "I will fix" or "I will change" about their code.
+
+Labels (the supervisor checks them):
+answers: true when the turn answers your open question, right or not.
+approach: the id of the notes' approach they describe in this turn, or "none".
+time, space: the big-O they stated in this turn ("O(n)"), else "".
+intent: ack, answer, answerCode, confirm, probe, correct, hint, goAhead, askComplexity, askWalkthrough, askEdgeCases, rephraseLast, encourage, or "none" when say is "".
+
+Reply with JSON only, keys in this order: answers, approach, time, space, say, intent.`;
+
+/** The device leg's schema for one interview. */
+export function deviceSchema(notes: Pick<BrainNotes, 'approaches'> | null): JsonSchema {
+  const approachIds = notes ? [...notes.approaches.map((a) => a.id), NO_APPROACH] : null;
+  return obj({
+    answers: bool(),
+    approach: approachIds ? oneOf(approachIds) : str(),
+    time: str(),
+    space: str(),
+    say: str(),
+    intent: oneOf([...BRAIN_INTENTS, NO_INTENT]),
+  });
+}
 
 /** The schema for one interview: the approach and edge ids are closed enums of its notes. */
 export function brainSchema(notes: Pick<BrainNotes, 'approaches' | 'edgeCases'> | null): JsonSchema {
@@ -110,7 +157,7 @@ export function briefText(brief: TurnBrief): string {
     `Checklist covered: ${brief.covered.join(', ') || 'nothing yet'}. Missing: ${brief.missing.join(', ') || 'nothing'}.`,
     `Next goal: ${brief.nextGoal ?? 'none'}`,
     brief.hint ? `Hint allowed (level ${brief.hint.level}; give only this): "${clipMiddle(brief.hint.rung, 400)}"` : 'Hint allowed: none.',
-    `Fallback line (${brief.fallback.move}): ${brief.fallback.say ? `"${clipMiddle(brief.fallback.say, 400)}"` : '(silent)'}${brief.mandatory ? ' Mandatory: word this line, keep its facts.' : ''}`,
+    `Safety-net line (${brief.fallback.move}): ${brief.fallback.say ? `"${clipMiddle(brief.fallback.say, 400)}"` : '(silent)'}${brief.mandatory ? ' Mandatory: keep its facts.' : ''}`,
     brief.failing
       ? `Failing test you asked about: ${brief.failing.input}; expected ${brief.failing.expected}; ${brief.failing.crashed ? 'their code crashes on it' : 'their code returns something else'}.`
       : '',
@@ -175,6 +222,20 @@ export function turnPrompt(input: In): string {
     `RECENT\n${recentText(input.recent)}`,
     turnText(input.turn),
   ].join('\n\n');
+}
+
+/**
+ * The device leg's per-turn prompt: the turn, then the supervisor's line as the starting point.
+ * Without it Nano asked the candidate to repeat a question whose answer was in the notes.
+ */
+export function deviceTurnPrompt(input: In): string {
+  const prepared = input.brief.fallback.say;
+  const tail = prepared
+    ? `YOUR LINE\nThe supervisor's line for this turn: "${clipMiddle(prepared, 400)}"`
+    : input.brief.mustReply
+      ? 'YOUR LINE\nNo line is prepared: reply in one or two short sentences.'
+      : 'YOUR LINE\nNo line is prepared: say "" unless the candidate spoke to you.';
+  return `${turnPrompt(input)}\n\n${tail}`;
 }
 
 /** The cloud leg's prompt: the notes, then the turn. */

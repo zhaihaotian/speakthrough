@@ -63,6 +63,8 @@ export interface EvalOptions {
   sets?: readonly EvalSet[];
   /** Default: every task that has cases. */
   tasks?: readonly TaskName[];
+  /** interviewerTurn only. Default: both engines. */
+  engines?: readonly BrainEngine[];
 }
 
 /** One labelled case: how to run it, and what is wrong with a result (null = right). */
@@ -229,6 +231,7 @@ export function evalOptionsFromUrl(search: string): EvalOptions {
   return {
     ...(set === 'tuning' ? { sets: ['tuning'] as const } : set === 'heldout' ? { sets: ['heldOut'] as const } : {}),
     ...(tasks.length > 0 ? { tasks } : {}),
+    ...(params.get('engine') === 'device' ? { engines: ['device'] as const } : params.get('engine') === 'cloud' ? { engines: ['cloud'] as const } : {}),
   };
 }
 
@@ -265,6 +268,7 @@ export async function runEvals(client: AiClient, onProgress?: (message: string) 
   const done: EvalTaskReport[] = [];
   for (const [task, set, cases, engine] of plan) {
     if (!wanted(set) || (options.tasks && !options.tasks.includes(task))) continue;
+    if (engine && options.engines && !options.engines.includes(engine)) continue;
     done.push(await runTask(task, set, cases, client, onProgress, engine));
   }
   const tuning = summed(done.filter((t) => t.set === 'tuning'));
