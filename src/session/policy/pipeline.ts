@@ -12,7 +12,7 @@
 // `advance` is re-entered whenever something it was waiting for arrives (an answer, the review, a
 // timeout), so every step reads state instead of assuming how it got there.
 
-import type { CodeReview, JudgeSummary } from '@/contracts';
+import type { CodeReview, CrashInfo, JudgeSummary } from '@/contracts';
 import { compareBigO } from '@/shared/bigO';
 import {
   askComplexityLine, askFailingInputLine, askOtherCasesLine, askWalkthroughCodeLine, doesNotRunLine,
@@ -29,6 +29,7 @@ import type { State } from './state';
 import { ask, effect, isFresh, say, spoke } from './turn';
 import type { Turn } from './turn';
 import { followUpOrWrap } from './wrap';
+import { askAboutCrash, progressPrefix } from './crash';
 
 /** Why `advance` is running: it only changes how the next line opens. */
 export type Trigger = 'judged' | 'reviewed' | 'answer' | 'timeout' | 'stall';
@@ -54,6 +55,10 @@ export function onJudged(s: State, t: Turn, version: number, raw: JudgeSummary |
     return;
   }
   const result = cleanJudge(raw);
+  // v0.3: the last result is kept for the brief and the crash-aware ladder until a newer one comes.
+  s.v3.prevPassed = s.v3.lastJudge ? s.v3.lastJudge.summary.passed : null;
+  s.v3.lastJudge = { version: s.judge.version, at: t.at, summary: result };
+  s.v3.reask = null;
   s.judge.waitingSince = null;
   s.judge.prevJudgedAt = s.judge.judgedAt;
   s.judge.judgedAt = t.at;
@@ -211,7 +216,7 @@ function lastLine(text: string): string {
  * time, then back and forth between the last two. A step that would repeat the interviewer's last
  * line word for word is skipped (it can happen when a different result came in between).
  */
-function ladderStep(s: State, ladder: readonly string[], n: number): number {
+export function ladderStep(s: State, ladder: readonly string[], n: number): number {
   const at = (k: number): number => {
     if (k < ladder.length) return k;
     return ladder.length - 2 + ((k - ladder.length) % 2);
@@ -241,6 +246,8 @@ function askAboutFailure(s: State, t: Turn, r: JudgeSummary): void {
   // Asking about one input is a walkthrough request too; no second, general one afterwards.
   s.judge.walkAsked = true;
   endPipeline(s, 'coding');
+  s.v3.failAnswers = 0;
+  if (input && askAboutCrash(s, t, r, input, n)) return;
   if (!input || !expected) {
     const ladder = [someInputFailsLine(false), someInputFailsLine(true)];
     ask(s, t, 'pointAtBug', ladder[ladderStep(s, ladder, n)] ?? someInputFailsLine(false), 'failingInput', 'none');
@@ -252,7 +259,8 @@ function askAboutFailure(s: State, t: Turn, r: JudgeSummary): void {
   const gentle = s.cfg.strict && timeAllows(s, t.at);
   const ladder = gentle ? [askFailingInputLine(input), ...direct] : direct;
   const line = ladder[ladderStep(s, ladder, n)] ?? pointAtBugLine(input, expected);
-  ask(s, t, line === askFailingInputLine(input) ? 'askFailingInput' : 'pointAtBug', line, 'failingInput', 'none');
+  const lead = s.v3.on ? progressPrefix(s, r, n) : '';
+  ask(s, t, line === askFailingInputLine(input) ? 'askFailingInput' : 'pointAtBug', lead + line, 'failingInput', 'none');
 }
 
 function canPush(s: State, at: number): boolean {
@@ -337,8 +345,26 @@ function cleanJudge(raw: JudgeSummary): JudgeSummary {
     tooSlow: raw.tooSlow === true,
     error,
     shortestFail: !allPassed && fail && typeof fail === 'object'
-      ? { input: text(fail.input), expected: text(fail.expected), got: text(fail.got), edgeId: typeof fail.edgeId === 'string' ? fail.edgeId : null }
+      ? {
+        input: text(fail.input), expected: text(fail.expected), got: text(fail.got),
+        edgeId: typeof fail.edgeId === 'string' ? fail.edgeId : null,
+        ...(fail.crash === undefined ? {} : { crash: cleanCrash(fail.crash) }),
+      }
       : null,
+    ...(typeof raw.crashed === 'number' && Number.isFinite(raw.crashed) ? { crashed: raw.crashed } : {}),
+  };
+}
+
+function cleanCrash(raw: unknown): CrashInfo | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const c = raw as Partial<CrashInfo>;
+  if (typeof c.type !== 'string' || c.type.trim() === '') return null;
+  const line = typeof c.line === 'number' && Number.isInteger(c.line) && c.line > 0 ? c.line : null;
+  return {
+    type: c.type.trim().slice(0, 60),
+    message: typeof c.message === 'string' ? c.message.slice(0, 200) : '',
+    line,
+    lineText: line !== null && typeof c.lineText === 'string' ? c.lineText.trim().slice(0, 120) : null,
   };
 }
 

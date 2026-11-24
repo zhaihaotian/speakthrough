@@ -7,7 +7,7 @@ import type { CodeRunner, JudgeResult, Problem, ProblemValidation, RunResult, Ru
 import { Emitter } from '@/shared/emitter';
 import { judgeJob, validateJob } from './judge';
 import { createWorkerLink } from './link';
-import type { SpareState, TimerHandle } from './link';
+import type { Outcome, SpareState, TimerHandle } from './link';
 import { RunnerError, describeError } from './protocol';
 import type { WorkerFactory } from './protocol';
 import { runJob } from './run';
@@ -58,6 +58,8 @@ export function createRunnerClient(options: RunnerClientOptions): RunnerClient {
   // Bumped by dispose(): jobs queued or running under an older epoch stop touching the worker.
   let epoch = 0;
   let tail: Promise<void> = Promise.resolve();
+  // Jobs queued behind the running one (or about to start): a syntax check then goes to the spare.
+  let jobsWaiting = 0;
 
   const link = createWorkerLink({
     createWorker: options.createWorker,
@@ -116,7 +118,9 @@ export function createRunnerClient(options: RunnerClientOptions): RunnerClient {
    */
   function enqueue<T>(work: (ctx: JobContext) => Promise<T>): Promise<T> {
     const jobEpoch = epoch;
+    jobsWaiting += 1;
     const result = tail.then(async () => {
+      jobsWaiting -= 1;
       if (jobEpoch !== epoch) throw new RunnerError(DISPOSED_MESSAGE);
       jobActive = true;
       jobStarted = false;
@@ -141,6 +145,46 @@ export function createRunnerClient(options: RunnerClientOptions): RunnerClient {
     return result;
   }
 
+  function notLoaded(): RunnerError {
+    return new RunnerError(link.error ?? 'Python is not loaded yet.');
+  }
+
+  function checkOutcome(out: Outcome<SyntaxCheck>, jobEpoch: number): SyntaxCheck {
+    if (jobEpoch !== epoch) throw new RunnerError(DISPOSED_MESSAGE);
+    switch (out.kind) {
+      case 'ok': return out.value;
+      case 'unavailable': throw new RunnerError(out.message);
+      case 'error': throw new RunnerError(`The syntax check failed: ${out.message}`);
+      case 'timeout': throw new RunnerError(`The syntax check did not finish within ${Math.round(out.limitMs / 100) / 10} s.`);
+      case 'crash': throw new RunnerError(`Python stopped during the syntax check: ${out.message}`);
+    }
+  }
+
+  /**
+   * The v0.3 syntax check. It never loads Python (the session asks on every turn and gives up after
+   * 300 ms; a load takes seconds) and never shows in the status: it is not something the candidate
+   * started. A ready spare answers whenever there is one, idle or not: it never waits behind a job,
+   * and a check that hangs costs the spare (replaced in the background), never the active worker,
+   * so the status cannot go through a reload. Without a ready spare the check takes its place in the
+   * queue, behind the jobs already there and ahead of later ones.
+   */
+  function checkSyntax(code: string): Promise<SyntaxCheck> {
+    const jobEpoch = epoch;
+    const payload = { code };
+    const timeoutMs = limits.caseTimeoutMs;
+    const onSpare = link.callSpare('check', payload, timeoutMs);
+    if (onSpare) return onSpare.then((out) => checkOutcome(out, jobEpoch));
+    if (link.state !== 'ready' && !jobActive && jobsWaiting === 0) return Promise.reject(notLoaded());
+    const result = tail.then(async () => {
+      if (jobEpoch !== epoch) throw new RunnerError(DISPOSED_MESSAGE);
+      // Python went away while this waited (a failed reload after a timeout): do not load it here.
+      if (link.state !== 'ready') throw notLoaded();
+      return checkOutcome(await link.call('check', payload, timeoutMs), jobEpoch);
+    });
+    tail = result.then(noop, noop);
+    return result;
+  }
+
   return {
     get status() { return status; },
     // While a job holds the status at 'running' a failed reload is the job's business, not yet the UI's.
@@ -155,9 +199,8 @@ export function createRunnerClient(options: RunnerClientOptions): RunnerClient {
       return link.load();
     },
 
-    // ITER2-STUB(runner): ast.parse in the worker (see docs/briefs/iter2/runner.md).
-    check(_code: string): Promise<SyntaxCheck> {
-      return Promise.reject(new RunnerError('runner.check is not built yet'));
+    check(code: string): Promise<SyntaxCheck> {
+      return checkSyntax(code);
     },
 
     run(code: string, problem: Problem, customInputs: string[]): Promise<RunResult> {

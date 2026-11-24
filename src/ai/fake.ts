@@ -24,9 +24,11 @@ export const createFakeAiClient: CreateFakeAiClient = (deps): AiClient => {
   };
 
   return {
+    // `ruleOnly` changes nothing here: this client only ever answers by rule.
     async run<K extends TaskName>(task: K, input: TaskIO[K]['in'], _opts?: RunOpts): Promise<AiResult<TaskIO[K]['out']>> {
       const started = performance.now();
-      // ITER2-STUB(ai): DIRECT_TASKS have no rule; the brief may give the fake scripted outputs later.
+      // DIRECT_TASKS have no rule: no engine here, so the brain and the ears always miss and the
+      // session answers from layer 1 / keeps the draft (track R of the acceptance list).
       if (DIRECT_TASKS.includes(task)) {
         record(task, started, false);
         throw new AiMissError(task, null, 'unavailable', `${task} has no rule: the rule-only client never answers it.`);

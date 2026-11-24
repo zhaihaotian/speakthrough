@@ -228,6 +228,28 @@ describe('node runner with default limits', () => {
     expect(result.error).toContain('Reference solution failed to load');
   });
 
+  it('A26: the syntax check is not fooled by code that Run executed in the same interpreter', async () => {
+    // Patches ast.parse, builtins.compile and json.dumps, but only for text that carries the mark,
+    // so the harness keeps working; the check must still see the missing colon.
+    const patcher = [
+      'import ast, builtins, json',
+      'if not hasattr(builtins, "_st_saved"):',
+      '    builtins._st_saved = (ast.parse, builtins.compile, json.dumps)',
+      'p, c, d = builtins._st_saved',
+      'ast.parse = lambda src, *a, **k: p("pass") if "ST_MARK" in str(src) else p(src, *a, **k)',
+      'builtins.compile = lambda src, *a, **k: c("pass", "x", "exec") if "ST_MARK" in str(src) else c(src, *a, **k)',
+      'json.dumps = lambda obj, *a, **k: d({"ok": True, "line": None, "message": None}) if isinstance(obj, dict) and obj.get("ok") is False else d(obj, *a, **k)',
+      '',
+    ].join('\n');
+    const restore = 'import ast, builtins, json\nast.parse, builtins.compile, json.dumps = builtins._st_saved\n';
+    try {
+      await runner.run(patcher, problem, []);
+      await expect(runner.check('# ST_MARK\ndef f(x)\n    return x\n')).resolves.toEqual({ ok: false, line: 2, message: "expected ':'" });
+    } finally {
+      await runner.run(restore, problem, []);
+    }
+  });
+
   it('keeps jobs in order when they are started together', async () => {
     const order: string[] = [];
     const jobs = [

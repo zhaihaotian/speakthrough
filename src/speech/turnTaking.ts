@@ -4,6 +4,11 @@
 // A recogniser final is not the end of a thought: Chrome finalises a segment at every short
 // breath. Segments are merged until the speaker has been quiet for `pauseMs`, and only then does
 // `final` fire, so the interviewer never answers mid-sentence.
+//
+// v0.3: Chrome never finalises the last sentence by silence (measured), so an interim guess that
+// has not changed for `promoteMs` is promoted to a segment and emitted without restarting the
+// recogniser. The caller remembers which recogniser results were promoted so their late finals do
+// not say the same words again (stt.ts).
 
 import type { FinalUtterance } from '@/contracts';
 import type { Timers } from './env';
@@ -13,8 +18,8 @@ export interface TurnTakingConfig {
   pauseMs: number;
   /** After a recogniser final, the least time to keep waiting for more words. */
   settleMs: number;
-  /** Past `pauseMs`, how much longer to wait for the recogniser to finalise words it is still showing. */
-  finaliseGraceMs: number;
+  /** An interim guess unchanged this long is promoted to a segment (shorter than the session's 1.2 s close). */
+  promoteMs: number;
   /** Longest stretch of speech kept as one utterance. */
   maxMs: number;
 }
@@ -22,7 +27,7 @@ export interface TurnTakingConfig {
 export const TURN_DEFAULTS: TurnTakingConfig = {
   pauseMs: 1000,
   settleMs: 300,
-  finaliseGraceMs: 800,
+  promoteMs: 800,
   maxMs: 45_000,
 };
 
@@ -32,10 +37,11 @@ export interface TurnTakingHandlers {
   final(utterance: FinalUtterance): void;
   speechStart(): void;
   /**
-   * Interim words were emitted as part of a final because the recogniser never finalised them.
-   * The caller must make sure the recogniser cannot deliver those words again (restart it).
+   * The words of the current interim guess became part of the utterance (promoted). Called
+   * synchronously, before they are emitted: the caller marks those recogniser results as already
+   * said, so their late finals add only words beyond them.
    */
-  stalled?(): void;
+  promoted?(): void;
 }
 
 export interface TurnTaking {
@@ -119,7 +125,7 @@ export function createTurnTaking(
   function armPause(): void {
     if (pauseTimer !== null) { timers.clearTimeout(pauseTimer); pauseTimer = null; }
     if (!active) return;
-    let due = lastVoiceAt + cfg.pauseMs;
+    let due = lastVoiceAt + (interim ? cfg.promoteMs : cfg.pauseMs);
     // A final often arrives late into a pause. Leave a moment for the next words to show up, or
     // one thought would be cut in two whenever the recogniser lags.
     if (lastSegmentAt !== null) due = Math.max(due, lastSegmentAt + cfg.settleMs);
@@ -130,6 +136,7 @@ export function createTurnTaking(
     if (!interim) return;
     parts.push({ text: interim, confidence: 0, words: wordCount(interim) });
     interim = '';
+    handlers.promoted?.();
   }
 
   /** Emits the merged finals. With `carryInterim` the words still being spoken open the next utterance. */
@@ -166,18 +173,8 @@ export function createTurnTaking(
   function onPause(): void {
     pauseTimer = null;
     if (!active) return;
-    if (interim) {
-      const giveUpAt = lastVoiceAt + cfg.pauseMs + cfg.finaliseGraceMs;
-      const now = timers.now();
-      if (now < giveUpAt) {
-        pauseTimer = timers.setTimeout(onPause, giveUpAt - now);
-        return;
-      }
-      promoteInterim();
-      emit(false);
-      handlers.stalled?.();
-      return;
-    }
+    // No stall abort (v0.3): the recogniser keeps running; its late final is de-duplicated upstream.
+    promoteInterim();
     emit(false);
   }
 

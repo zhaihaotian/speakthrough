@@ -1,0 +1,261 @@
+// The 'turn' event (v0.3): layer 1 decides first (the fallback), then the brain's words, if any,
+// pass the policy guards (mustReply, maySpeak, hint cap, covered items, repeats, cooldowns,
+// mandatory moves, syntax, agreement, length). Accepted words replace the fallback's line; the
+// checklist ticks from the classification stay either way.
+
+import { BRAIN_INTENTS, UTTERANCE_CATEGORIES } from '@/contracts';
+import type {
+  BrainIntent, BrainTurn, BrainVerdict, CandidateTurn, CodeFacts, InterviewerMove, PendingAsk, TurnBrief, UtteranceInfo,
+} from '@/contracts';
+import { agrees, normalise, roleConfusion, sentenceCount, wordCount } from './cues';
+import { computeBrief, runLayer1 } from './brief';
+import { sameValue } from './numbers';
+import { isComplexityAsk, owe, setPending } from './state';
+import type { State } from './state';
+import { ENCOURAGE_COOLDOWN_SEC, valueOf } from './talk';
+import type { Turn } from './turn';
+import { isSolid } from './utterance';
+
+export const MAX_SENTENCES = 2;
+export const MAX_WORDS = 35;
+
+const INTENT_MOVE: Record<BrainIntent, InterviewerMove> = {
+  ack: 'ack', answer: 'answer', answerCode: 'answerCode', confirm: 'react', probe: 'probe', correct: 'restate',
+  hint: 'hint', goAhead: 'goAhead', askComplexity: 'askComplexity', askWalkthrough: 'askWalkthrough',
+  askEdgeCases: 'askOtherCases', rephraseLast: 'rephraseLast', encourage: 'encourage',
+};
+
+export interface TurnEvent {
+  turn: CandidateTurn;
+  facts: CodeFacts;
+  brain: BrainTurn | null;
+}
+
+/** The brain's output crossed a module boundary: keep it only in the shape the contract promises. */
+function cleanVerdict(brain: BrainTurn | null | undefined): BrainVerdict | null {
+  const v = brain?.verdict;
+  if (!v || typeof v !== 'object') return null;
+  if (!UTTERANCE_CATEGORIES.includes(v.kind)) return null;
+  const intent = v.intent !== null && BRAIN_INTENTS.includes(v.intent) ? v.intent : null;
+  return { ...v, intent, say: typeof v.say === 'string' && v.say.trim() !== '' ? v.say.trim() : null };
+}
+
+function infoFrom(v: BrainVerdict, turn: CandidateTurn): UtteranceInfo {
+  return {
+    text: turn.text, category: v.kind, also: Array.isArray(v.also) ? v.also : [], approach: v.approach ?? null,
+    time: v.time ?? null, space: v.space ?? null, edgeIds: Array.isArray(v.edgeIds) ? v.edgeIds : [],
+  };
+}
+
+/** Numbers, quoted code and line references of a mandatory line: the brain's wording must keep them all. */
+function anchors(line: string): string[] {
+  const out = new Set<string>();
+  for (const m of line.matchAll(/`[^`]+`/g)) out.add(m[0].slice(1, -1).toLowerCase());
+  for (const m of line.matchAll(/-?\d+(?:[.,]\d+)*/g)) out.add(m[0]);
+  return [...out];
+}
+
+/** Why the brain's words cannot be used, or null when they can. Exported for the guard tests. */
+export function guardReason(
+  s: State, brief: TurnBrief, v: BrainVerdict, words: string, ctx: { facts: CodeFacts; text: string; encourageBefore: number | null; recent: string[] },
+): string | null {
+  if (!brief.maySpeak && !brief.addressed) return 'may not speak';
+  if (/\bwrong\b/i.test(words)) return 'says wrong';
+  if (roleConfusion(words)) return 'role confusion';
+  const syntax = ctx.facts.syntax;
+  const aboutCode = v.kind === 'codeQuestion' || v.intent === 'answerCode';
+  if (syntax?.ok === false && aboutCode) {
+    const lower = words.toLowerCase();
+    const needLine = syntax.line === null || lower.includes(`line ${syntax.line}`);
+    if (!needLine || !lower.includes((syntax.message ?? '').toLowerCase())) return 'syntax error not named';
+  }
+  if (brief.failing && agrees(words)) {
+    const value = valueOf(ctx.text, v.answerValue);
+    if (brief.failing.crashed || value === null || !sameValue(value, brief.failing.expected)) return 'agrees with a value that differs';
+  }
+  if (v.intent === 'hint' && brief.hint === null) return 'hint not allowed';
+  if (v.intent === 'askComplexity' && s.claims.time !== null && s.claims.space !== null) return 'complexity covered';
+  if (v.intent === 'askWalkthrough' && s.verifiedSinceEdit) return 'walkthrough covered';
+  if (v.intent === 'askEdgeCases' && s.checklist.edgeCases !== undefined) return 'edge cases covered';
+  const norm = normalise(words);
+  if (ctx.recent.slice(-3).some((line) => normalise(line) === norm)) return 'repeats a recent line';
+  if (v.intent === 'encourage' && ctx.encourageBefore !== null && s.now - ctx.encourageBefore < ENCOURAGE_COOLDOWN_SEC) {
+    return 'encourage cooldown';
+  }
+  if (brief.mandatory && brief.fallback.say) {
+    const lower = words.toLowerCase();
+    if (anchors(brief.fallback.say).some((a) => !lower.includes(a.toLowerCase()))) return 'mandatory facts missing';
+  }
+  if (sentenceCount(words) > MAX_SENTENCES || wordCount(words) > MAX_WORDS) return 'too long';
+  return null;
+}
+
+/**
+ * Whether the brain's verdict lets a turn answer the pending question. The brain may say that a turn
+ * layer 1 took for an answer by its timing is not one yet (an explanation cut off mid-sentence), but
+ * not when its own classification carries what the question asked for: a complexity for a complexity
+ * question, a value for the failing-input question.
+ */
+export function brainAnswers(v: BrainVerdict, pending: PendingAsk | null): boolean {
+  if (v.answersPending) return true;
+  if (isComplexityAsk(pending) || pending === 'confirmComplexity') return v.time !== null || v.space !== null;
+  if (pending === 'failingInput') return v.answerValue !== null;
+  return false;
+}
+
+/** The open question as it stood before the turn: an accepted silence leaves it exactly so. */
+function pendingSnapshot(s: State) {
+  return {
+    pending: s.pending, pendingAt: s.pendingAt, pendingFor: s.pendingFor, seq: s.v3.pendingSeq,
+    playedAt: s.v3.pendingPlayedAt, line: s.v3.pendingLine, failAnswers: s.v3.failAnswers,
+  };
+}
+
+function restorePending(s: State, p: ReturnType<typeof pendingSnapshot>): void {
+  s.pending = p.pending;
+  s.pendingAt = p.pendingAt;
+  s.pendingFor = p.pendingFor;
+  s.v3.pendingSeq = p.seq;
+  s.v3.pendingPlayedAt = p.playedAt;
+  s.v3.pendingLine = p.line;
+  s.v3.failAnswers = p.failAnswers;
+}
+
+/** What the fallback's line set in motion, put back when that line is not said after all. */
+function askingSnapshot(s: State) {
+  return {
+    complexityAskedBeforeCoding: s.complexityAskedBeforeCoding, ideaWalkAsked: s.ideaWalkAsked,
+    challenged: [...s.challenged], pushedFor: [...s.pushedFor], pushesBeforeCoding: s.pushesBeforeCoding,
+    goAheadFor: [...s.goAheadFor], hintLevel: s.hintLevel, hintsUsed: s.checklist.hintsUsed,
+    hintsExhaustedSaid: s.hintsExhaustedSaid, stuck: { ...s.stuck }, lastEncourageAt: s.v3.lastEncourageAt,
+    approachAsked: s.approachAsked, approachAskedAt: s.approachAskedAt,
+  };
+}
+
+function restoreAsking(s: State, snap: ReturnType<typeof askingSnapshot>): void {
+  s.complexityAskedBeforeCoding = snap.complexityAskedBeforeCoding;
+  s.ideaWalkAsked = snap.ideaWalkAsked;
+  s.challenged = snap.challenged;
+  s.pushedFor = snap.pushedFor;
+  s.pushesBeforeCoding = snap.pushesBeforeCoding;
+  s.goAheadFor = snap.goAheadFor;
+  s.hintLevel = snap.hintLevel;
+  s.checklist.hintsUsed = snap.hintsUsed;
+  s.hintsExhaustedSaid = snap.hintsExhaustedSaid;
+  s.stuck = snap.stuck;
+  s.v3.lastEncourageAt = snap.lastEncourageAt;
+  s.approachAsked = snap.approachAsked;
+  s.approachAskedAt = snap.approachAskedAt;
+}
+
+/** The question an accepted brain line leaves open. */
+function pendingAfter(
+  s: State, intent: BrainIntent | null, words: string, ctx: { pre: PendingAsk | null; answered: boolean; fallbackAsked: PendingAsk | null },
+): PendingAsk | null {
+  const carry = ctx.answered ? null : ctx.pre;
+  if (intent === 'rephraseLast' || intent === 'encourage') return ctx.pre;
+  if (!words.includes('?')) return carry;
+  if (intent === 'askComplexity') {
+    if (s.claims.time !== null) return 'spaceComplexity';
+    return s.claims.space !== null ? 'timeComplexity' : 'complexity';
+  }
+  if (intent === 'askWalkthrough') return 'walkthrough';
+  if (intent === 'askEdgeCases') return 'otherCases';
+  if ((intent === 'probe' || intent === 'answerCode') && s.v3.lastJudge?.summary.shortestFail && (ctx.pre === 'failingInput' || ctx.fallbackAsked === 'failingInput')) {
+    return 'failingInput';
+  }
+  if (ctx.fallbackAsked) return ctx.fallbackAsked;
+  const agreed = s.checklist.approach !== undefined || isSolid(s.approach);
+  if (intent === 'confirm' && agreed && (s.claims.time === null || s.claims.space === null)) return 'complexity';
+  if (intent === 'confirm' && !agreed && (s.phase === 'discussing' || s.phase === 'coding')) return 'approach';
+  return carry;
+}
+
+export interface TurnResult {
+  brief: TurnBrief;
+  mustReply: boolean;
+  /** Why the brain's words were not used (debug), or null. */
+  rejected: string | null;
+}
+
+export function onTurnEvent(s: State, t: Turn, ev: TurnEvent): TurnResult | null {
+  const verdict = cleanVerdict(ev.brain);
+  const info = verdict ? infoFrom(verdict, ev.turn) : ev.turn.info;
+  const request = { at: t.at, heardAt: t.heard, turn: ev.turn, facts: ev.facts };
+  const { brief, read } = computeBrief(s, request, info, verdict, brainAnswers);
+  if (!read || read.filler) return null;
+  // One rule: the brief recomputed for this event, with the brain's classification, says whether a reply is owed.
+  const mustReply = brief.mustReply;
+  const snap = askingSnapshot(s);
+  const prePending = pendingSnapshot(s);
+  const recent = [...s.v3.recent];
+  const pre = s.pending;
+  const answered = brief.answersPending;
+  const preSeq = s.v3.pendingSeq;
+  const preSay = { say: s.lastSay, move: s.lastMove };
+  s.handlingHeard = t.heard;
+  try {
+    runLayer1(s, t, ev.turn, read, ev.facts, valueOf(ev.turn.text, verdict?.answerValue));
+  } finally {
+    s.handlingHeard = null;
+  }
+  if (!verdict) return { brief, mustReply, rejected: null };
+  const fallback = { ...t.out, effects: [...t.out.effects] };
+  const fixedEffect = fallback.effects.includes('judge');
+  const words = verdict.act === 'reply' ? verdict.say : null;
+  if (fixedEffect) return { brief, mustReply, rejected: 'judge' };
+
+  if (words === null) {
+    // A deliberate silence stands when no reply is owed and no fixed move is due.
+    if (verdict.guardNote !== null || mustReply || brief.mandatory) return { brief, mustReply, rejected: verdict.guardNote ?? 'silent' };
+    restoreAsking(s, snap);
+    // No reply is owed, so the turn did not answer the open question: it stays open as it was.
+    restorePending(s, prePending);
+    s.lastSay = preSay.say;
+    s.lastMove = preSay.move;
+    Object.assign(t.out, {
+      move: 'silent', say: null, effects: fallback.effects.filter((e) => e !== 'answerQuestion'), hintLevel: null,
+      replayRate: null, askChip: false, words: 'brain', intent: null,
+    });
+    return { brief, mustReply, rejected: null };
+  }
+  const rejected = guardReason(s, brief, verdict, words, {
+    facts: ev.facts, text: ev.turn.text, encourageBefore: snap.lastEncourageAt, recent,
+  });
+  if (rejected) return { brief, mustReply, rejected };
+
+  const intent = verdict.intent;
+  const fallbackAsked = s.v3.pendingSeq !== preSeq ? s.pending : null;
+  if (brief.mandatory) {
+    t.out.say = words;
+  } else {
+    const move = INTENT_MOVE[intent ?? 'ack'];
+    if (move !== fallback.move) restoreAsking(s, snap);
+    t.out.move = move;
+    t.out.say = words;
+    t.out.replayRate = null;
+    t.out.hintLevel = null;
+    t.out.askChip = false;
+    t.out.effects = fallback.effects.filter((e) => e !== 'answerQuestion');
+    // brief.hint is non-null only when the fallback itself is that hint: layer 1 already counted it.
+    if (intent === 'hint' && brief.hint) t.out.hintLevel = brief.hint.level;
+    if (intent === 'encourage') s.v3.lastEncourageAt = t.at;
+    s.lastSay = words;
+    const next = pendingAfter(s, intent, words, { pre, answered, fallbackAsked });
+    if (next !== null && (next === 'complexity' || next === 'timeComplexity' || next === 'spaceComplexity')) {
+      if (s.claims.time === null) owe(s, 'time', t.at);
+      if (s.claims.space === null) owe(s, 'space', t.at);
+      if (s.phase === 'discussing') s.complexityAskedBeforeCoding = true;
+    }
+    if (next !== null && words.includes('?')) setPending(s, next, t.at);
+    else if (next !== s.pending) setPending(s, next, t.at);
+  }
+  s.lastSay = words;
+  s.lastMove = t.out.move;
+  s.lastLineAt = t.at;
+  if (s.v3.pendingSeq !== preSeq && s.pending !== null) s.v3.pendingLine = words;
+  if (intent === 'answer') s.v3.told = [...s.v3.told, words].slice(-8);
+  t.out.words = 'brain';
+  t.out.intent = intent;
+  return { brief, mustReply, rejected: null };
+}

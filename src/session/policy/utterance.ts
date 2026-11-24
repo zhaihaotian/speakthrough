@@ -23,7 +23,7 @@ import { answerFollowUp, askLastQuestions, finish, leaveFollowUp } from './wrap'
 const QUALITIES: readonly ApproachQuality[] = ['optimal', 'better', 'brute', 'wrong', 'unclear'];
 
 /** Requests about the conversation itself; they never count as an answer to anything. */
-const META: readonly UtteranceCategory[] = ['repeat', 'slower', 'howToSay', 'timeAsk', 'question', 'unsure'];
+export const META: readonly UtteranceCategory[] = ['repeat', 'slower', 'howToSay', 'timeAsk', 'question', 'unsure'];
 
 const TAGS: Record<UtteranceCategory, string> = {
   question: 'question',
@@ -42,7 +42,7 @@ const TAGS: Record<UtteranceCategory, string> = {
   answer: 'answer',
   smallTalk: 'small talk',
   unsure: 'not sure it was a question',
-  // ITER2-STUB(policy): v0.3 layer-1 categories; nothing produces them yet (docs/briefs/iter2/policy.md).
+  // v0.3 layer-1 categories (cue rules and the brain produce them; turnRules.ts acts on them).
   codeQuestion: 'question about the code',
   checkIdea: 'checking an idea',
   clarifyLast: 'asked what I meant',
@@ -64,7 +64,7 @@ function cleanApproach(raw: unknown): ApproachMatch | null {
 }
 
 /** The info was assembled from model output: bring it to the shape the contract promises. */
-function cleanInfo(raw: UtteranceInfo): UtteranceInfo {
+export function cleanInfo(raw: UtteranceInfo): UtteranceInfo {
   const known = (c: unknown): c is UtteranceCategory => UTTERANCE_CATEGORIES.includes(c as UtteranceCategory);
   // Nothing usable at all is heard as thinking aloud: a throw here would stop the interview.
   const info: Partial<UtteranceInfo> = raw && typeof raw === 'object' ? raw : {};
@@ -79,12 +79,12 @@ function cleanInfo(raw: UtteranceInfo): UtteranceInfo {
   };
 }
 
-function has(info: UtteranceInfo, category: UtteranceCategory): boolean {
+export function has(info: UtteranceInfo, category: UtteranceCategory): boolean {
   return info.category === category || info.also.includes(category);
 }
 
 /** How much was said. Only its size matters, and only up to a point (the text can be anything). */
-function wordCount(text: string): number {
+export function wordCount(text: string): number {
   return text.slice(0, 2000).split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
 }
 
@@ -99,13 +99,13 @@ const GOING_ALONG: ReadonlySet<string> = new Set([
  * cases: it is not the reply itself, and must not close the request (or the interviewer would
  * jump ahead just as they start). Anything with content in it still is the reply.
  */
-function goingAlong(text: string): boolean {
+export function goingAlong(text: string): boolean {
   const words = text.slice(0, 200).toLowerCase().replace(/[\u2018\u2019]/g, "'").match(/[a-z']+/g) ?? [];
   return words.length > 0 && words.length <= 4 && words.every((w) => GOING_ALONG.has(w));
 }
 
 /** The interviewer is waiting to hear a complexity: it was asked for, questioned, or the go-ahead hangs on it. */
-function complexityWanted(s: State): boolean {
+export function complexityWanted(s: State): boolean {
   return isComplexityAsk(s.pending) || s.pending === 'confirmComplexity' || s.gate !== null;
 }
 
@@ -125,7 +125,7 @@ export function effectiveCategory(info: UtteranceInfo): UtteranceCategory {
   return primary;
 }
 
-function tagFor(info: UtteranceInfo, effective: UtteranceCategory): string {
+export function tagFor(info: UtteranceInfo, effective: UtteranceCategory): string {
   if (effective !== 'approach') return TAGS[effective];
   // The tag is shown to the candidate: an approach that does not hold up is just "approach".
   if (info.approach?.quality === 'optimal') return 'approach · optimal';
@@ -149,7 +149,7 @@ export function answerQuestion(s: State, t: Turn, aboutProblem = true): void {
 }
 
 /** Recorded whatever the primary category: complexity stated, edge cases raised, tracing. */
-function recordSideInfo(s: State, t: Turn, info: UtteranceInfo, effective: UtteranceCategory, pending: PendingAsk | null): void {
+export function recordSideInfo(s: State, t: Turn, info: UtteranceInfo, effective: UtteranceCategory, pending: PendingAsk | null): void {
   // During a follow-up or the wrap-up they are talking about something else than their solution.
   if (s.phase === 'followUp' || s.phase === 'wrapUp') return;
   recordClaims(s, t, { time: info.time, space: info.space });
@@ -280,11 +280,11 @@ export function onUtterance(s: State, t: Turn, raw: UtteranceInfo): void {
   }
 }
 
-function isSolid(match: ApproachMatch | null): boolean {
+export function isSolid(match: ApproachMatch | null): boolean {
   return match?.quality === 'optimal' || match?.quality === 'better' || match?.quality === 'brute';
 }
 
-function replyToFollowUp(
+export function replyToFollowUp(
   s: State, t: Turn, info: UtteranceInfo, effective: UtteranceCategory, pending: PendingAsk | null,
 ): void {
   if (pending !== 'followUp') {
@@ -305,7 +305,7 @@ function replyToFollowUp(
   answerFollowUp(s, t);
 }
 
-function onStuck(s: State, t: Turn, pending: PendingAsk | null): void {
+export function onStuck(s: State, t: Turn, pending: PendingAsk | null): void {
   // "I don't know the complexity" answers the question; a hint about the algorithm would not help.
   if (isComplexityAsk(pending) || pending === 'confirmComplexity') {
     onComplexityTalk(s, t, pending);
@@ -322,7 +322,7 @@ function onStuck(s: State, t: Turn, pending: PendingAsk | null): void {
 }
 
 /** They stated a complexity, or answered a question about it. */
-function onComplexityTalk(s: State, t: Turn, pending: PendingAsk | null): void {
+export function onComplexityTalk(s: State, t: Turn, pending: PendingAsk | null): void {
   if (isComplexityAsk(pending) || pending === 'confirmComplexity') setPending(s, null, t.at);
   if (s.gate) {
     // The go-ahead (or the push) was waiting for this.

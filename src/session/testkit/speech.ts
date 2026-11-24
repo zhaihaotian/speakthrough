@@ -73,16 +73,51 @@ export class FakeSpeech implements SpeechInput {
     this.phrases = phrases;
   }
 
-  // ITER2-STUB(session): v0.3 members; make them scriptable (voice times, clips) for the turn assembler tests.
+  // ---- v0.3: voice activity, the audio path and clips, scriptable for the turn assembler tests.
+  /** performance.now() of the last voiced frame while the candidate is not talking. */
   voiceAt = 0;
+  /** The clock lastVoiceAt() reads while `talking` (the harness wires the fake clock in). */
+  clock: () => number = () => 0;
+  /** True between voiceOn() and voiceOff(): lastVoiceAt() follows the clock. */
+  talking = false;
   audio: AudioPath = { capture: 'off', trackFed: false, punctuation: false, reason: null };
+  /** Every clip() asked for, in order. */
+  readonly clips: { from: number; to: number }[] = [];
+  /** What clip() gives; null = capture is not live. Default: a small WAV-typed Blob naming the range. */
+  clipResult: ((from: number, to: number) => Blob | null) | null = (from, to) =>
+    new Blob([`${Math.round(from)}-${Math.round(to)}`], { type: 'audio/wav' });
 
   lastVoiceAt(): number {
-    return this.voiceAt;
+    return this.talking ? this.clock() : this.voiceAt;
   }
 
-  async clip(): Promise<Blob | null> {
-    return null;
+  async clip(from: number, to: number): Promise<Blob | null> {
+    this.clips.push({ from, to });
+    return this.clipResult ? this.clipResult(from, to) : null;
+  }
+
+  /** The VAD hears voice from now on. */
+  voiceOn(): void {
+    this.talking = true;
+    this.voiceAt = this.clock();
+    this.emitter.emit('voice', true);
+  }
+
+  /** The VAD hears silence from now on; the last voiced frame was now. */
+  voiceOff(): void {
+    this.voiceAt = this.clock();
+    this.talking = false;
+    this.emitter.emit('voice', false);
+  }
+
+  setAudio(path: AudioPath): void {
+    this.audio = path;
+    this.emitter.emit('audio', path);
+  }
+
+  /** One recogniser segment that does not clear the interim first (as a promoted interim would). */
+  segment(text: string): void {
+    this.emitter.emit('final', { id: `s${this.log.length}`, text, confidence: 0.9, startedAt: 0, endedAt: 0 });
   }
 
   on<E extends keyof SpeechInputEvents>(event: E, cb: SpeechInputEvents[E]): Unsubscribe {
@@ -210,6 +245,7 @@ export class FakeZh implements ZhHelp {
 
   async translate(zh: string): Promise<string> {
     this.log.push(`translate:${zh}`);
+    if (this.translateGate) await this.translateGate.promise;
     if (this.translateError) throw this.translateError;
     return this.translations[zh] ?? `translated ${zh.length} characters`;
   }
@@ -219,8 +255,20 @@ export class FakeZh implements ZhHelp {
     return cjk * 2 >= [...text.replace(/\s/g, '')].length;
   }
 
-  // ITER2-STUB(session): v0.3 members.
+  // ---- v0.3: the hold with its audio, warm-up and readiness, scriptable.
+  /** What endHold() returns; undefined = built from end() with no audio. */
+  hold: ZhHold | null | undefined = undefined;
+  ready: ZhReadiness = { state: 'ready' };
+  private readonly readinessListeners = new Set<(r: ZhReadiness) => void>();
+  /** When set, translate() waits for it. */
+  translateGate: Deferred<void> | null = null;
+
   async endHold(): Promise<ZhHold | null> {
+    if (this.hold !== undefined) {
+      this.log.push('endHold');
+      this.active = false;
+      return this.hold;
+    }
     const heard = await this.end();
     return heard ? { zh: heard.zh, en: heard.en, clip: null, durationMs: 0 } : null;
   }
@@ -230,10 +278,16 @@ export class FakeZh implements ZhHelp {
   }
 
   readiness(): ZhReadiness {
-    return { state: 'ready' };
+    return this.ready;
   }
 
-  onReadiness(): Unsubscribe {
-    return () => {};
+  setReadiness(r: ZhReadiness): void {
+    this.ready = r;
+    for (const cb of [...this.readinessListeners]) cb(r);
+  }
+
+  onReadiness(cb: (r: ZhReadiness) => void): Unsubscribe {
+    this.readinessListeners.add(cb);
+    return () => { this.readinessListeners.delete(cb); };
   }
 }

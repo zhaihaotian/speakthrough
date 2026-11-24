@@ -14,14 +14,14 @@ describe('certain cues (used by the prefilter)', () => {
     all(saysDone, [
       "I think I'm done.", "I'm done", 'im done', 'i am done', 'Okay, I think I am finished.', "ok so i think i'm done now",
       "Okay, I think this version is O(n), because we only go one time. I'm done.", "I'll only move left forward, never back. I'm done.",
-      "i'm done with the code", "I've finished", 'i think i am done coding', "alright i'm all done",
+      "i'm done with the code", "I've finished", 'I think I finished.', 'yeah i finished it', 'i think i am done coding', "alright i'm all done",
       'okay i think this version is o of n because we only go one time i am done',
     ], [
       "I'm not done yet", "I'm almost done", "am I done?", "I'm done?", "when I'm done with the loop I return best", "once i'm done",
       "I'm done with the first part, now the second", "after the loop finishes we are done iterating", 'the loop is done', 'I think it works',
       "if i'm done", "let me check before i say i'm finished with this part", 'done is better than perfect', '',
       "I'm done with the brute force, now let me optimize", "so when the loop is finished i'm done", 'then I am done iterating',
-      'I think we are done here right', "after the last character I'm done",
+      'I think we are done here right', "after the last character I'm done", 'I finished the loop, now the return',
     ]);
   });
 
@@ -89,6 +89,21 @@ describe('questionCue', () => {
       'Let me trace "abba". At the second b, left moves to 2. At the last a, its last index is 0, which is before left, so left stays. Best is 2. Good.',
       'when I see a repeat, I move the left edge', 'what I do is keep a window', 'so I can use a set here', 'the answer is the length', "I think I'm done.",
       'that is how many we have', 'so what happens is the left edge moves', '',
+    ]) expect(questionCue(u), u).toBe('none');
+  });
+
+  it('"like" and "what will": the evidence questions are direct, thinking aloud with the same words is not (review M2)', () => {
+    for (const u of [
+      'Like how many consent will it have', 'coins is like how many coins will it have', 'like what size can it be',
+      'Okay so there are most 12 coin values and what will be the like maximum of the amount', 'what will the amount be',
+      'what will happen if the amount is zero',
+    ]) expect(questionCue(u), u).toBe('direct');
+    for (const u of [
+      'so dp of i is like what is the smallest number of coins that make i',
+      'what will happen is dp of i becomes the min of the two',
+      'so the loop goes over the coins and like what is left is i minus value',
+      'it is kind of like how many ways but we want the minimum',
+      'what happens is the inner loop tries every coin', 'what we do is take the min',
     ]) expect(questionCue(u), u).toBe('none');
   });
 });

@@ -2,9 +2,13 @@
 // the backends in order with a deadline on each, validates what comes back, falls to the task's
 // deterministic rule when no model can answer, and records what really happened.
 
-import { AiAbortedError, AiMissError, AiUnavailableError, DIRECT_TASKS } from '@/contracts';
-import type { AiClient, AiDeps, AiResult, AiSource, RunOpts, SpeechChunk, TaskIO, TaskName } from '@/contracts';
+import { AiAbortedError, AiUnavailableError, DIRECT_TASKS } from '@/contracts';
+import type { AiClient, AiDeps, AiResult, AiSource, BrainNotes, RunOpts, SpeechChunk, TaskIO, TaskName } from '@/contracts';
 import { callModel, withDeadline } from './attempt';
+import { createDirectRunner } from './direct';
+import type { DirectRecord, DirectTask } from './direct';
+import { browserDeviceModel, createDeviceSessions } from './deviceSession';
+import type { DeviceModel } from './deviceSession';
 import { CloudRun, ModelHealth, interactivePolicy, strongPolicy } from './cloudChain';
 import type { AttemptInfo } from './cloudChain';
 import { createDeviceQueue } from './deviceQueue';
@@ -79,7 +83,11 @@ function concat(chunks: readonly SpeechChunk[]): ArrayBuffer {
   return out.buffer;
 }
 
-export function createClient(deps: AiDeps, port: ModelPort, timers: Timers = realTimers): AiClient {
+/**
+ * `device` is Chrome's LanguageModel for the v0.3 direct sessions (interviewerTurn, hearTurn);
+ * null when this browser has none. Tests pass a fake.
+ */
+export function createClient(deps: AiDeps, port: ModelPort, timers: Timers = realTimers, device: DeviceModel | null = browserDeviceModel()): AiClient {
   let cached: { value: Availability; at: number } | null = null;
   let probing: Promise<Availability> | null = null;
   let warming: Promise<void> | null = null;
@@ -87,6 +95,22 @@ export function createClient(deps: AiDeps, port: ModelPort, timers: Timers = rea
   const queue = createDeviceQueue(timers);
   // Models out of daily quota (or gone) are skipped for the rest of this page session.
   const health = new ModelHealth();
+  const direct = createDirectRunner({
+    deps, port, device: createDeviceSessions(device), queue, timers,
+    record(call: DirectRecord) {
+      const source: AiSource = call.engine === 'cloud' ? 'cloud' : 'on_device';
+      try {
+        deps.meter.record({
+          t: deps.sessionClock(), task: call.task, source, latencyMs: call.latencyMs, ok: call.ok,
+          ...(source === 'cloud' && call.model ? { model: call.model } : {}),
+          ...(call.speculative ? { speculative: true } : {}),
+          ...(call.discarded ? { discarded: true } : {}),
+        });
+      } catch (err) {
+        console.warn('[ai] could not record a call', err);
+      }
+    },
+  });
 
   function record(task: TaskName, started: number, outcome: { source: AiSource; model?: string; fellBack?: boolean; ok: boolean }, endedAt = timers.now()): number {
     const latencyMs = Math.max(0, Math.round(endedAt - started));
@@ -241,6 +265,8 @@ export function createClient(deps: AiDeps, port: ModelPort, timers: Timers = rea
     } catch {
       // A shortcut that throws is just not taken.
     }
+    // v0.3 layer 1: the rule alone, no model (ignored by tasks that have no rule).
+    if (opts.ruleOnly && spec.rule) return finish({ value: spec.rule(input), source: 'rule', fellBack: false });
 
     const trace: Trace = { deviceFailed: false };
     let route: Route | null = null;
@@ -286,14 +312,17 @@ export function createClient(deps: AiDeps, port: ModelPort, timers: Timers = rea
   return {
     run<K extends TaskName>(task: K, input: TaskIO[K]['in'], opts?: RunOpts): Promise<AiResult<TaskIO[K]['out']>> {
       if (task === 'speak') return runSpeak(input as TaskIO['speak']['in'], opts ?? {}) as Promise<AiResult<TaskIO[K]['out']>>;
-      // ITER2-STUB(ai): the direct device session and the cloud brain leg are not built yet.
-      if (DIRECT_TASKS.includes(task)) return Promise.reject(new AiMissError(task, null, 'unavailable', `${task} is not built yet`));
+      if (DIRECT_TASKS.includes(task)) return direct.run(task as DirectTask, input as TaskIO[DirectTask]['in'], opts) as Promise<AiResult<TaskIO[K]['out']>>;
       return runText(task as TextTaskName, input as TaskIO[TextTaskName]['in'], opts) as Promise<AiResult<TaskIO[K]['out']>>;
     },
 
     speakStream(text: string, opts?: RunOpts): AsyncIterable<SpeechChunk> {
       // No telemetry here: the Speaker records the lines it actually plays.
       return speakLine(deps, port, timers, health, text, undefined, opts ?? {}, null, { source: 'cloud', latencyMs: 0 });
+    },
+
+    prepareInterview(notes: BrainNotes): Promise<void> {
+      return direct.prepareInterview(notes);
     },
 
     warmUp(): Promise<void> {

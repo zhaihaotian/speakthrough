@@ -3,6 +3,8 @@
 
 import type { AiDeps, OnDeviceState, Readiness } from '@/contracts';
 import { withDeadline } from './attempt';
+import { browserDeviceModel, createDeviceSessions } from './deviceSession';
+import type { DeviceModel } from './deviceSession';
 import { realTimers } from './port';
 import type { ModelPort, Timers } from './port';
 
@@ -11,25 +13,32 @@ export const AVAILABILITY_TIMEOUT_MS = 8000;
 
 const STATES: readonly OnDeviceState[] = ['unsupported', 'unavailable', 'downloadable', 'downloading', 'available'];
 
+/** Asks Chrome with a deadline; an answer we do not know (an older or newer Chrome) means "cannot run it". */
+async function probe(ask: () => Promise<AvailabilityStatus | 'unsupported'>, timers: Timers): Promise<OnDeviceState> {
+  try {
+    const status = await withDeadline(ask(), AVAILABILITY_TIMEOUT_MS, timers, 'not_responding' as const);
+    return STATES.includes(status) || status === 'not_responding' ? status : 'unavailable';
+  } catch {
+    return 'unavailable';
+  }
+}
+
+/** `device` is Chrome's LanguageModel (the audio probe asks it directly); null when this browser has none. */
 export function createReadinessWith(
   deps: Pick<AiDeps, 'getAi' | 'routing' | 'online'>,
   port: ModelPort,
   timers: Timers = realTimers,
+  device: DeviceModel | null = browserDeviceModel(),
 ): Readiness {
+  const sessions = createDeviceSessions(device);
   return {
-    async onDevice(): Promise<OnDeviceState> {
-      try {
-        const status = await withDeadline(port.onDeviceAvailability(), AVAILABILITY_TIMEOUT_MS, timers, 'not_responding' as const);
-        // An answer we do not know (an older or newer Chrome) is treated as "cannot run it".
-        return STATES.includes(status) || status === 'not_responding' ? status : 'unavailable';
-      } catch {
-        return 'unavailable';
-      }
+    onDevice(): Promise<OnDeviceState> {
+      return probe(() => port.onDeviceAvailability(), timers);
     },
 
-    // ITER2-STUB(ai): probe LanguageModel.availability with expectedInputs [audio, text en] (sdk.ts).
-    async onDeviceAudio(): Promise<OnDeviceState> {
-      return 'unavailable';
+    /** Audio + English text input (hearTurn, the Chinese hold), with the same timeout as onDevice. */
+    onDeviceAudio(): Promise<OnDeviceState> {
+      return probe(() => sessions.audioAvailability(), timers);
     },
 
     async downloadOnDevice(onProgress: (fraction: number) => void): Promise<void> {

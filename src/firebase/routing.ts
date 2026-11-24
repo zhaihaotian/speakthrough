@@ -24,6 +24,47 @@ export const ROUTING_LIMITS = {
   maxHintLevel: [1, 5],
 } as const;
 
+/**
+ * v0.3: inclusive [min, max] for the brain, hearing and floor groups. Counts must be whole numbers.
+ * The floor keeps a fourth rule on top (see FLOOR_ORDER).
+ */
+export const ROUTING_GROUP_LIMITS = {
+  brain: {
+    cloudDeadlineMs: [1_000, 10_000],
+    deviceDeadlineMs: [1_000, 10_000],
+    missesBeforeSwitch: [1, 5],
+    cloudRetryAfterMs: [10_000, 600_000],
+    recentLines: [4, 20],
+  },
+  hearing: {
+    deadlineMs: [1_000, 10_000],
+    speculativeAfterMs: [300, 1_500],
+    maxClipMs: [5_000, 30_000],
+    padMs: [0, 600],
+  },
+  floor: {
+    addressedMs: [500, 10_000],
+    completeMs: [500, 10_000],
+    danglingMs: [500, 10_000],
+    maxTurnMs: [15_000, 90_000],
+    unpromptedQuietMs: [500, 10_000],
+    unpromptedGiveUpMs: [5_000, 60_000],
+  },
+} as const satisfies { [G in 'brain' | 'hearing' | 'floor']: Record<keyof RoutingPolicy[G], readonly [number, number]> };
+
+const WHOLE_NUMBERS: ReadonlySet<string> = new Set(['brain.missesBeforeSwitch', 'brain.recentLines']);
+
+/**
+ * Floor values that must not decrease from left to right once merged: a turn addressed to the
+ * interviewer never waits longer than a complete sentence, which never waits longer than a
+ * dangling one; an unprompted line gives up only after the quiet it waits for.
+ * `maxTurnMs` is left out: its range (15 s and up) already puts it after every pause (10 s at most).
+ */
+const FLOOR_ORDER: readonly (readonly (keyof RoutingPolicy['floor'])[])[] = [
+  ['addressedMs', 'completeMs', 'danglingMs'],
+  ['unpromptedQuietMs', 'unpromptedGiveUpMs'],
+];
+
 const MAX_CHAIN = 4;
 const MAX_WARNINGS = 5;
 const VOICE_NAME = /^[A-Za-z][A-Za-z0-9_-]{0,39}$/;
@@ -189,7 +230,51 @@ export function validateRouting(defaults: RoutingPolicy, remote: unknown): Routi
     return true;
   });
 
+  validateGroups(root, policy, defaults, rejected, field, number);
+
   return { policy, rejected };
+}
+
+type FieldFn = (obj: Dict, key: string, path: string, apply: (value: unknown) => boolean) => void;
+type NumberFn = (
+  obj: Dict, key: string, path: string, range: readonly [number, number], set: (value: number) => void,
+) => void;
+
+/** v0.3 groups: each field on its own, then the floor's order rule over the merged values. */
+function validateGroups(
+  root: Dict, policy: RoutingPolicy, defaults: RoutingPolicy, rejected: string[], field: FieldFn, number: NumberFn,
+): void {
+  const applied: string[] = [];
+  for (const group of ['brain', 'hearing', 'floor'] as const) {
+    const limits: Record<string, readonly [number, number]> = ROUTING_GROUP_LIMITS[group];
+    const target = policy[group] as unknown as Record<string, number>;
+    field(root, group, group, (value) => {
+      if (!isDict(value)) return false;
+      for (const [key, range] of Object.entries(limits)) {
+        const path = `${group}.${key}`;
+        if (WHOLE_NUMBERS.has(path) && has(value, key) && !Number.isInteger(value[key])) {
+          rejected.push(path);
+          continue;
+        }
+        number(value, key, path, range, (n) => { target[key] = n; applied.push(path); });
+      }
+      return true;
+    });
+  }
+
+  const floor = policy.floor;
+  for (const chain of FLOOR_ORDER) {
+    const broken = chain.some((key, i) => i > 0 && floor[chain[i - 1]!] > floor[key]);
+    if (!broken) continue;
+    // An out-of-order chain would close turns in the wrong order: refuse the remote values of that
+    // chain only and keep its bundled values, which are in order. Other floor values still apply.
+    for (const key of chain) {
+      const path = `floor.${key}`;
+      if (!applied.includes(path)) continue;
+      floor[key] = defaults.floor[key];
+      rejected.push(path);
+    }
+  }
 }
 
 /** The effective policy: `defaults` with every valid remote field applied. Always a fresh object. */

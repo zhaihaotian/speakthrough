@@ -19,7 +19,8 @@ describe('room fixtures render their key content', () => {
   it.each(FIXTURES.map((f) => [f.id, f.view] as const))('%s renders without crashing', (_id, view) => {
     const { container } = renderRoom(view);
     expect(container.querySelector('.app.room')).not.toBeNull();
-    expect(text(container)).toContain('Longest Substring Without Repeating Characters · Medium · Python');
+    // The v0.3 scenes replay the coin-change session; the others use the walkthrough's problem.
+    expect(text(container)).toContain(`${view.problem.title} · Medium · Python`);
   });
 
   it('start: one button, the headphones line and a privacy line', () => {

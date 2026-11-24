@@ -84,8 +84,8 @@ describe("code: I'm done", () => {
     expect(h.policy.events.find((e) => e.kind === 'judged')).toEqual({
       kind: 'judged', at: 15, version: 1,
       result: {
-        passed: 11, total: 12, allPassed: false, tooSlow: false, error: null,
-        shortestFail: { input: '"abba"', expected: '2', got: '3', edgeId: 'left-backwards' },
+        passed: 11, total: 12, allPassed: false, tooSlow: false, error: null, crashed: 0,
+        shortestFail: { input: '"abba"', expected: '2', got: '3', edgeId: 'left-backwards', crash: null },
       },
     });
     expect(h.view()).toMatchObject({ version: 1, judging: false });

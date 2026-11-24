@@ -1,100 +1,132 @@
 import { describe, expect, it } from 'vitest';
-import { privacyMode, privacySummary, startBlocker } from './privacy';
+import { privacyMode, privacySummary, shownMode, startBlocker } from './privacy';
+
+const ready = { state: 'available' as const, checking: false };
 
 describe('privacyMode', () => {
-  it('is on-device whenever the model is available, whatever was agreed before', () => {
-    expect(privacyMode({ state: 'available', checking: false }, false)).toBe('device');
-    expect(privacyMode({ state: 'available', checking: false }, true)).toBe('device');
+  it('follows the chosen mode whenever the model is available, whatever was agreed before', () => {
+    expect(privacyMode(ready, { cloudModeAccepted: false, interviewMode: 'private' })).toBe('private');
+    expect(privacyMode(ready, { cloudModeAccepted: true, interviewMode: 'hybrid' })).toBe('hybrid');
+    expect(privacyMode(ready, { cloudModeAccepted: true, interviewMode: null })).toBe('unchosen');
   });
 
-  it('is cloud only with consent, and blocked without it', () => {
-    expect(privacyMode({ state: 'unsupported', checking: false }, true)).toBe('cloud');
-    expect(privacyMode({ state: 'unsupported', checking: false }, false)).toBe('blocked');
-    expect(privacyMode({ state: 'downloadable', checking: false }, false)).toBe('blocked');
+  it('without the model, Hybrid is cloud mode and needs the consent given in that situation', () => {
+    const none = { state: 'unsupported' as const, checking: false };
+    expect(privacyMode(none, { cloudModeAccepted: true, interviewMode: 'hybrid' })).toBe('cloud');
+    expect(privacyMode(none, { cloudModeAccepted: false, interviewMode: 'hybrid' })).toBe('unchosen');
+    expect(privacyMode(none, { cloudModeAccepted: true, interviewMode: null })).toBe('unchosen');
+    expect(privacyMode({ state: 'downloadable', checking: false }, { cloudModeAccepted: true, interviewMode: 'private' })).toBe('blocked');
   });
 
-  it('waits for the first probe before calling it blocked, or cloud', () => {
-    expect(privacyMode({ state: 'not_responding', checking: true }, false)).toBe('checking');
-    // An agreement from an earlier visit does not decide the mode while the model may be there.
-    expect(privacyMode({ state: 'not_responding', checking: true }, true)).toBe('checking');
-    expect(privacyMode({ state: 'not_responding', checking: false }, true)).toBe('cloud');
+  it('waits for the first probe before deciding', () => {
+    const probing = { state: 'not_responding' as const, checking: true };
+    expect(privacyMode(probing, { cloudModeAccepted: true, interviewMode: 'hybrid' })).toBe('checking');
+    expect(privacyMode({ state: 'not_responding', checking: false }, { cloudModeAccepted: true, interviewMode: 'hybrid' })).toBe('cloud');
+  });
+
+  it('shows Hybrid as chosen on a laptop without the model only with the consent', () => {
+    const none = { state: 'unavailable' as const, checking: false };
+    expect(shownMode(none, { cloudModeAccepted: false, interviewMode: 'hybrid' })).toBeNull();
+    expect(shownMode(none, { cloudModeAccepted: true, interviewMode: 'hybrid' })).toBe('hybrid');
+    expect(shownMode(none, { cloudModeAccepted: true, interviewMode: 'private' })).toBeNull();
+    expect(shownMode(ready, { cloudModeAccepted: false, interviewMode: 'private' })).toBe('private');
   });
 });
 
 describe('privacySummary', () => {
   const text = (input: Parameters<typeof privacySummary>[0]) => privacySummary(input).lines.join(' ');
 
-  it('on-device: words stay here; names the two cloud uploads', () => {
-    const summary = privacySummary({ mode: 'device', speech: 'ready', voice: 'browser' });
-    expect(summary.label).toBe('On-device mode');
+  it('private: words stay here; names the two cloud uploads (rule 8 b and c)', () => {
+    const summary = privacySummary({ mode: 'private', speech: 'ready', voice: 'browser' });
+    expect(summary.label).toBe('Private mode');
     const all = summary.lines.join(' ');
-    expect(all).toContain('Your voice, what you type and your code are processed on this laptop');
-    // "Of these": the claim is about voice, typing and code, not about everything the app syncs.
-    expect(all).toContain('Of these, two things go to the cloud');
+    expect(all).toContain('runs on this laptop with Gemini Nano');
+    expect(all).toContain('Your voice never leaves this device');
+    expect(all).toContain('Of what you say, type and code, two things go to the cloud');
     expect(all).toContain('once it passes every hidden test');
     expect(all).toContain('only after you approve exactly what is sent');
     expect(all).not.toContain('natural voice');
   });
 
-  it('on-device without the speech pack: does not claim the voice stays here', () => {
-    const all = text({ mode: 'device', speech: 'installable', voice: 'browser' });
-    expect(all).not.toContain('Your voice, what you type');
-    expect(all).toContain("online speech service");
+  it('private: the two-uploads sentence stays scoped when the natural voice is also made in the cloud', () => {
+    for (const voice of ['cloud', 'browser'] as const) {
+      const all = text({ mode: 'private', speech: 'ready', voice });
+      expect(all).toContain(`Of what you say, type and code, two things go to the cloud: your code with the problem once it passes every hidden test, for a complexity check; and the final report, only after you approve exactly what is sent.`);
+      expect(all).not.toMatch(/(^|\. )Two things go to the cloud/);
+    }
+    expect(text({ mode: 'private', speech: 'ready', voice: 'cloud' })).toContain('natural voice is made in the cloud');
   });
 
-  it('does not stay silent about the voice when speech recognition could not be checked', () => {
-    // The speech module then starts the browser's online recogniser, so the voice may leave the laptop.
-    for (const mode of ['device', 'cloud'] as const) {
-      const all = text({ mode, speech: 'unknown', voice: 'browser' });
-      expect(all).not.toContain('Your voice, what you type');
-      expect(all).toContain("your voice may be turned into text by the browser's online speech service");
+  it('cloud: says "no on-device model" only when that is known, not for a model that is downloading or slow', () => {
+    expect(text({ mode: 'cloud', speech: 'ready', voice: 'browser', noModelHere: true })).toContain('This laptop has no on-device model');
+    const notReady = text({ mode: 'cloud', speech: 'ready', voice: 'browser', noModelHere: false });
+    expect(notReady).not.toContain('has no on-device model');
+    expect(notReady).toContain('Without a ready on-device model, what you say and type');
+  });
+
+  it('hybrid: says the text, code and test results go to the cloud per turn, and the voice does not (rule 8 a)', () => {
+    const summary = privacySummary({ mode: 'hybrid', speech: 'ready', voice: 'browser' });
+    expect(summary.label).toBe('Hybrid mode');
+    const all = summary.lines.join(' ');
+    expect(all).toContain('its text, your code and your test results are sent to Gemini in the cloud');
+    expect(all).toContain('Your voice never leaves this device');
+    expect(all).not.toMatch(/never uploaded|nothing leaves this device/i);
+  });
+
+  it('does not claim the voice stays here when the browser may use its online speech service', () => {
+    for (const mode of ['private', 'hybrid', 'cloud'] as const) {
+      for (const speech of ['installable', 'online', 'unknown'] as const) {
+        const all = text({ mode, speech, voice: 'browser' });
+        expect(all).not.toContain('Your voice never leaves this device');
+        expect(all).toContain('online speech service');
+      }
     }
   });
 
-  it('cloud: says plainly that words and code are sent', () => {
+  it('cloud: says plainly that words and code are sent (rule 8 d)', () => {
     const summary = privacySummary({ mode: 'cloud', speech: 'ready', voice: 'cloud' });
     expect(summary.label).toBe('Cloud mode');
     const all = summary.lines.join(' ');
     expect(all).toContain('are sent to Gemini in the cloud');
-    expect(all).toContain('only the text is sent');
     expect(all).toContain('natural voice is made in the cloud');
-    expect(all).not.toContain('on this laptop while you practice');
+    expect(all).not.toContain('processed here');
   });
 
   it('never claims privacy before a mode is settled', () => {
-    expect(text({ mode: 'blocked', speech: 'ready', voice: 'cloud' })).not.toMatch(/stay|sent to Gemini/);
-    // Where there is no model, "on this laptop" is not one of the choices.
-    expect(text({ mode: 'blocked', speech: 'ready', voice: 'cloud' })).toContain('on this laptop, or in the cloud with your agreement');
-    const none = text({ mode: 'blocked', speech: 'ready', voice: 'cloud', noModelHere: true });
-    expect(none).toContain('cannot run on this laptop');
-    expect(none).not.toMatch(/stay|sent to Gemini|on this laptop, or/);
+    for (const mode of ['unchosen', 'blocked', 'checking'] as const) {
+      expect(text({ mode, speech: 'ready', voice: 'cloud' })).not.toMatch(/stays|never leaves|sent to Gemini/);
+    }
+    expect(text({ mode: 'blocked', speech: 'ready', voice: 'cloud', noModelHere: true })).toContain('this laptop cannot run it');
     expect(privacySummary({ mode: 'checking', speech: 'checking', voice: 'cloud' }).label).toBe('Checking');
   });
 });
 
 describe('startBlocker', () => {
-  it('is null only with a problem and a settled mode', () => {
-    expect(startBlocker({ hasProblem: true, mode: 'device', modelState: 'available' })).toBeNull();
-    expect(startBlocker({ hasProblem: true, mode: 'cloud', modelState: 'unsupported' })).toBeNull();
+  it('is null only with a problem and a usable mode', () => {
+    for (const mode of ['private', 'hybrid', 'cloud'] as const) {
+      expect(startBlocker({ hasProblem: true, mode, modelState: 'available' })).toBeNull();
+    }
+  });
+
+  it('A23: asks for a mode before anything else once a problem is picked', () => {
+    expect(startBlocker({ hasProblem: true, mode: 'unchosen', modelState: 'available' })).toBe('Choose how the interviewer runs.');
+    expect(startBlocker({ hasProblem: false, mode: 'unchosen', modelState: 'available' }))
+      .toBe('To start: pick a problem, and choose how the interviewer runs.');
   });
 
   it('names each missing step', () => {
-    expect(startBlocker({ hasProblem: false, mode: 'device', modelState: 'available' })).toBe('To start: pick a problem.');
-    expect(startBlocker({ hasProblem: true, mode: 'blocked', modelState: 'unsupported' })).toContain('tick the cloud mode box');
-    expect(startBlocker({ hasProblem: true, mode: 'blocked', modelState: 'downloadable' })).toContain('download the on-device model or tick');
-    expect(startBlocker({ hasProblem: false, mode: 'blocked', modelState: 'unavailable' })).toMatch(/pick a problem, and tick/);
+    expect(startBlocker({ hasProblem: false, mode: 'private', modelState: 'available' })).toBe('To start: pick a problem.');
     expect(startBlocker({ hasProblem: true, mode: 'checking', modelState: 'not_responding' })).toBe('Checking this laptop…');
-    expect(startBlocker({ hasProblem: false, problemLoading: true, mode: 'device', modelState: 'available' })).toBe('Loading your saved problems…');
+    expect(startBlocker({ hasProblem: false, problemLoading: true, mode: 'private', modelState: 'available' })).toBe('Loading your saved problems…');
   });
 
-  it('names a step the user can actually take in each model state', () => {
+  it('names a step the user can actually take when Private was chosen and the model is not usable', () => {
     const step = (modelState: Parameters<typeof startBlocker>[0]['modelState'], downloading = false) =>
       startBlocker({ hasProblem: true, mode: 'blocked', modelState, downloading });
-    expect(step('downloadable')).toBe('To start: download the on-device model or tick the cloud mode box.');
-    // Already downloading (here or in another tab): "download it" would be no help.
-    expect(step('downloadable', true)).toBe('To start: wait for the download to finish, or tick the cloud mode box.');
-    expect(step('downloading')).toBe('To start: wait for the download to finish, or tick the cloud mode box.');
-    expect(step('not_responding')).toBe('To start: retry the on-device model, or tick the cloud mode box.');
-    expect(step('unsupported')).toBe('To start: tick the cloud mode box under “Get ready”.');
+    expect(step('downloadable')).toBe('To start: download the on-device model, or choose Hybrid.');
+    expect(step('downloadable', true)).toBe('To start: wait for the model download to finish, or choose Hybrid.');
+    expect(step('downloading')).toBe('To start: wait for the model download to finish, or choose Hybrid.');
+    expect(step('not_responding')).toBe('To start: retry the on-device model, or choose Hybrid.');
+    expect(step('unsupported')).toBe('To start: choose Hybrid (Private needs an on-device model).');
   });
 });

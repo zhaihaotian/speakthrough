@@ -18,6 +18,67 @@ function gate(log: string[], name: string) {
   return { job, done: (value = name) => finish(value), runs: () => runs };
 }
 
+describe('device queue: v0.3 speculative hearing', () => {
+  it('keeps hearing ahead of polishEnglish: a waiting hearing goes first, a running polish gives way', async () => {
+    const queue = createDeviceQueue(new ManualTimers());
+    const log: string[] = [];
+    const polish = gate(log, 'polish');
+    const hearing = gate(log, 'hearing');
+    const tip = queue.run(polish.job, { priority: 'background', maxWaitMs: 10_000 });
+    await settle();
+    const heard = queue.run(hearing.job, { priority: 'speculative' });
+    await settle();
+    expect(log).toEqual(['start polish', 'stop polish', 'start hearing']);
+    hearing.done();
+    expect(await heard).toBe('hearing');
+    await settle();
+    polish.done();
+    expect(await tip).toBe('polish');
+    expect(log).toEqual(['start polish', 'stop polish', 'start hearing', 'start polish']);
+  });
+
+  it('a speculative hearing never blocks the brain: it is stopped for an interactive job and runs again after it', async () => {
+    const queue = createDeviceQueue(new ManualTimers());
+    const log: string[] = [];
+    const hearing = gate(log, 'hearing');
+    const brain = gate(log, 'brain');
+    const polish = gate(log, 'polish');
+    const heard = queue.run(hearing.job, { priority: 'speculative' });
+    const tip = queue.run(polish.job, { priority: 'background', maxWaitMs: 10_000 });
+    await settle();
+    const turn = queue.run(brain.job, { priority: 'interactive' });
+    await settle();
+    expect(log).toEqual(['start hearing', 'stop hearing', 'start brain']);
+    brain.done();
+    await turn;
+    await settle();
+    hearing.done();
+    await heard;
+    await settle();
+    polish.done();
+    await tip;
+    expect(log).toEqual(['start hearing', 'stop hearing', 'start brain', 'start hearing', 'start polish']);
+    expect(hearing.runs()).toBe(2);
+  });
+
+  it('an interactive hearing (not speculative) is never interrupted', async () => {
+    const queue = createDeviceQueue(new ManualTimers());
+    const log: string[] = [];
+    const hearing = gate(log, 'hearing');
+    const brain = gate(log, 'brain');
+    const heard = queue.run(hearing.job, { priority: 'interactive' });
+    const turn = queue.run(brain.job, { priority: 'interactive' });
+    await settle();
+    expect(log).toEqual(['start hearing']);
+    hearing.done();
+    await heard;
+    await settle();
+    brain.done();
+    await turn;
+    expect(log).toEqual(['start hearing', 'start brain']);
+  });
+});
+
 describe('device queue', () => {
   it('runs one job at a time, in order', async () => {
     const timers = new ManualTimers();

@@ -27,7 +27,11 @@ function safely(what: string, fn: () => void): void {
   }
 }
 
-export function createMic(core: SessionCore, voice: Voice, onUtterance: (text: string) => void): Mic {
+/**
+ * `turns` (v0.3): the turn assembler listens to the words itself; this only keeps the state, the
+ * speech-start signal, the button and the shutdown.
+ */
+export function createMic(core: SessionCore, voice: Voice, onUtterance: (text: string) => void, opts: { turns?: boolean } = {}): Mic {
   const { deps, memory, store } = core;
   const unsubs: (() => void)[] = [];
   let userMuted = false;
@@ -51,6 +55,14 @@ export function createMic(core: SessionCore, voice: Voice, onUtterance: (text: s
   }
 
   function listen(): void {
+    if (opts.turns) {
+      unsubs.push(deps.speech.on('state', () => {
+        if (!core.alive()) return;
+        noteSpeech();
+        core.refreshMic();
+      }));
+      return;
+    }
     unsubs.push(
       deps.speech.on('interim', (text) => {
         if (!core.live() || store.get().mic === 'zh') return;

@@ -145,7 +145,7 @@ describe('a question about the input that uses a technique word is still answere
     // Nothing in the notes: an assumption is the candidate's to make, not a deflection.
     expect(task.rule!(input(question))).toEqual({ answer: UP_TO_YOU });
     // The candidate's own word may come back in a plain answer that judges nothing.
-    expect(model(assumption, question)).toBe(assumption);
+    expect(model(assumption, question)).toBe(assumption.replace('Good question. ', ''));
     // Never a verdict on an idea, and never a technique word they did not use.
     expect(model('Yes, and sorting it first would help.', question)).toBe(UP_TO_YOU);
     expect(model('Good question. Assume a hash of each index.', question)).toBe(UP_TO_YOU);
@@ -159,7 +159,8 @@ describe('a question about the input that uses a technique word is still answere
 describe('a model answer is checked before it is spoken', () => {
   it('passes a plain fact', () => {
     expect(model('Yes, it can be empty. Return 0 in that case.', 'Can the string be empty?')).toBe('Yes, it can be empty. Return 0 in that case.');
-    expect(model('Good question. Assume a single thread.', 'will several threads call this at once')).toBe('Good question. Assume a single thread.');
+    // v0.3: "Good question." is removed from every answer.
+    expect(model('Good question. Assume a single thread.', 'will several threads call this at once')).toBe('Assume a single thread.');
     expect(model('No, only the length.', 'should i return the substring itself or just the length')).toBe('No, only the length.');
   });
 
@@ -193,7 +194,7 @@ describe('a model answer is checked before it is spoken', () => {
   it('never lets a yes or a no answer a question about what the candidate may do', () => {
     expect(model('Yes, you can use extra memory.', 'can I use extra memory')).toBe(UP_TO_YOU);
     expect(model('No, please do not.', 'can I modify it while I go')).toBe(UP_TO_YOU);
-    expect(model('Good question. Assume extra memory is available.', 'can I use extra memory')).toBe('Good question. Assume extra memory is available.');
+    expect(model('Good question. Assume extra memory is available.', 'can I use extra memory')).toBe('Assume extra memory is available.');
   });
 
   it('keeps a model deflection, in the fixed words, unless the notes answer the question', () => {

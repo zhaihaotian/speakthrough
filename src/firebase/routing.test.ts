@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ALLOWED_MODELS, CLOUD_ONLY_TASKS, DEFAULT_ROUTING, DIRECT_TASKS, ON_DEVICE_TASKS } from '@/contracts';
 import type { InferenceModeName, RoutingPolicy } from '@/contracts';
-import { mergeRouting, ROUTING_LIMITS, validateRouting } from './routing';
+import { mergeRouting, ROUTING_GROUP_LIMITS, ROUTING_LIMITS, validateRouting } from './routing';
 
 const MODES: InferenceModeName[] = ['PREFER_ON_DEVICE', 'ONLY_ON_DEVICE', 'ONLY_IN_CLOUD', 'PREFER_IN_CLOUD'];
 
@@ -321,6 +321,120 @@ describe('mergeRouting: interviewer', () => {
       expectRejected({ interviewer: { maxHintLevel } }, ['interviewer.maxHintLevel']);
     },
   );
+});
+
+const GROUP_FIELDS = (['brain', 'hearing', 'floor'] as const).flatMap((group) =>
+  Object.entries(ROUTING_GROUP_LIMITS[group]).map(([key, range]) => [`${group}.${key}`, group, key, range] as const));
+
+/** A value inside `range` that is not a limit and keeps the default floor in order. */
+function within(range: readonly [number, number], fallback: number): number {
+  return fallback > range[0] && fallback < range[1] ? fallback + 1 : Math.round((range[0] + range[1]) / 2);
+}
+
+describe('mergeRouting: v0.3 brain, hearing and floor', () => {
+  it.each(GROUP_FIELDS)('%s: accepts a value inside its range on its own', (_path, group, key, range) => {
+    const value = within(range, (DEFAULT_ROUTING[group] as Record<string, number>)[key]!);
+    const policy = merged({ [group]: { [key]: value } });
+    expect(policy[group]).toEqual({ ...DEFAULT_ROUTING[group], [key]: value });
+  });
+
+  it.each(GROUP_FIELDS)('%s: refuses values outside its range or not a finite number', (path, group, key, [min, max]) => {
+    for (const value of [min - 1, max + 1, Number.NaN, Number.POSITIVE_INFINITY, String(min), null, true]) {
+      expectRejected({ [group]: { [key]: value } }, [path]);
+    }
+  });
+
+  it('every bundled default is inside its range', () => {
+    for (const [, group, key, [min, max]] of GROUP_FIELDS) {
+      const value = (DEFAULT_ROUTING[group] as Record<string, number>)[key]!;
+      expect(value, `${group}.${key}`).toBeGreaterThanOrEqual(min);
+      expect(value, `${group}.${key}`).toBeLessThanOrEqual(max);
+    }
+  });
+
+  it('the ranges are the ones the lead brief names', () => {
+    expect(ROUTING_GROUP_LIMITS).toEqual({
+      brain: {
+        cloudDeadlineMs: [1000, 10_000], deviceDeadlineMs: [1000, 10_000], missesBeforeSwitch: [1, 5],
+        cloudRetryAfterMs: [10_000, 600_000], recentLines: [4, 20],
+      },
+      hearing: { deadlineMs: [1000, 10_000], speculativeAfterMs: [300, 1500], maxClipMs: [5000, 30_000], padMs: [0, 600] },
+      floor: {
+        addressedMs: [500, 10_000], completeMs: [500, 10_000], danglingMs: [500, 10_000], maxTurnMs: [15_000, 90_000],
+        unpromptedQuietMs: [500, 10_000], unpromptedGiveUpMs: [5000, 60_000],
+      },
+    });
+  });
+
+  it.each([['brain.missesBeforeSwitch', 'brain', 'missesBeforeSwitch', 1.5], ['brain.recentLines', 'brain', 'recentLines', 9.5]] as const)(
+    'refuses a fraction for the count %s', (path, group, key, value) => {
+      expectRejected({ [group]: { [key]: value } }, [path]);
+    },
+  );
+
+  it.each(['brain', 'hearing', 'floor'] as const)('refuses %s given as something other than an object', (group) => {
+    for (const value of [3, 'x', null, [1]]) expectRejected({ [group]: value }, [group]);
+  });
+
+  it('keeps the valid fields of a group when another one is invalid, and ignores unknown keys', () => {
+    const result = validateRouting(DEFAULT_ROUTING, {
+      brain: { cloudDeadlineMs: 3000, missesBeforeSwitch: 0, model: 'x' },
+      hearing: { padMs: 0, maxClipMs: 60_000 },
+    });
+    expect(result.rejected).toEqual(['brain.missesBeforeSwitch', 'hearing.maxClipMs']);
+    expect(result.policy.brain).toEqual({ ...DEFAULT_ROUTING.brain, cloudDeadlineMs: 3000 });
+    expect(result.policy.hearing).toEqual({ ...DEFAULT_ROUTING.hearing, padMs: 0 });
+  });
+
+  it('accepts a whole floor that is in order (addressed <= complete <= dangling <= cap; quiet <= give-up)', () => {
+    const floor = { addressedMs: 900, completeMs: 900, danglingMs: 6000, maxTurnMs: 30_000, unpromptedQuietMs: 3000, unpromptedGiveUpMs: 9000 };
+    expect(merged({ floor }).floor).toEqual(floor);
+  });
+
+  it.each([
+    ['addressed longer than complete', { addressedMs: 3000 }, ['floor.addressedMs']],
+    ['dangling shorter than complete', { completeMs: 4000, danglingMs: 3000 }, ['floor.completeMs', 'floor.danglingMs']],
+    ['quiet longer than the give-up', { unpromptedQuietMs: 9000, unpromptedGiveUpMs: 6000 },
+      ['floor.unpromptedQuietMs', 'floor.unpromptedGiveUpMs']],
+  ])('refuses the remote values of the out-of-order chain: %s', (_label, floor, paths) => {
+    const result = validateRouting(DEFAULT_ROUTING, { floor, brain: { recentLines: 12 } });
+    expect(result.rejected).toEqual(paths);
+    expect(result.policy.floor).toEqual(DEFAULT_ROUTING.floor);
+    expect(result.policy.brain.recentLines).toBe(12);
+  });
+
+  it('keeps valid floor values outside the broken chain (an inverted addressed/complete leaves maxTurnMs and the unprompted pair)', () => {
+    const result = validateRouting(DEFAULT_ROUTING, {
+      floor: { addressedMs: 3000, maxTurnMs: 60_000, unpromptedQuietMs: 3000, unpromptedGiveUpMs: 9000 },
+    });
+    expect(result.rejected).toEqual(['floor.addressedMs']);
+    expect(result.policy.floor).toEqual({
+      ...DEFAULT_ROUTING.floor, maxTurnMs: 60_000, unpromptedQuietMs: 3000, unpromptedGiveUpMs: 9000,
+    });
+  });
+
+  it('refuses only the unprompted pair when only that pair is inverted', () => {
+    const result = validateRouting(DEFAULT_ROUTING, {
+      floor: { completeMs: 2000, unpromptedQuietMs: 9000, unpromptedGiveUpMs: 6000 },
+    });
+    expect(result.rejected).toEqual(['floor.unpromptedQuietMs', 'floor.unpromptedGiveUpMs']);
+    expect(result.policy.floor).toEqual({ ...DEFAULT_ROUTING.floor, completeMs: 2000 });
+  });
+
+  it('A18 (lead part): whatever Remote Config sends, hearTurn and interviewerTurn keep a fixed route and no group field moves them', () => {
+    const hostile = {
+      tasks: Object.fromEntries(DIRECT_TASKS.map((task) => [task, { mode: 'ONLY_IN_CLOUD' }])),
+      brain: { cloudDeadlineMs: 0, engines: ['cloud'] },
+      hearing: { deadlineMs: 999_999, cloud: true },
+    };
+    const result = validateRouting(DEFAULT_ROUTING, hostile);
+    for (const task of DIRECT_TASKS) expect(result.policy.tasks[task].mode).toBe('ONLY_ON_DEVICE');
+    expect(result.policy.tasks.hearTurn.mode).toBe('ONLY_ON_DEVICE');
+    expect(result.policy).toEqual(DEFAULT_ROUTING);
+    expect(result.rejected).toEqual([
+      ...DIRECT_TASKS.map((task) => `tasks.${task}.mode`), 'brain.cloudDeadlineMs', 'hearing.deadlineMs',
+    ]);
+  });
 });
 
 describe('mergeRouting: a realistic override', () => {

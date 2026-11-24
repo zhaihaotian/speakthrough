@@ -1,17 +1,179 @@
-// ITER2-STUB(ai): the brain task. Replace this whole file (docs/briefs/iter2/ai.md): prompt, schema,
-// parse with the content guards, few-shot for the device leg. Nothing calls it yet: client.ts and
-// fake.ts reject DIRECT_TASKS with AiMissError until the AI package builds them.
+// interviewerTurn: the brain. One call per closed candidate turn, on the cloud (hybrid) or on the
+// device (private, or after a switch), with the same prompt and schema. parse() reads the JSON,
+// repairs what it safely can, and runs the content guards (brainGuard.ts). The policy supervises
+// the result; this file never decides what the interview does next.
 
-import type { TaskSpec } from './types';
-import { BadOutputError } from '../json';
-import { obj } from '../schema';
+import { BRAIN_INTENTS, UTTERANCE_CATEGORIES } from '@/contracts';
+import type { ApproachMatch, BrainIntent, BrainVerdict, PendingAsk, TaskIO, UtteranceCategory } from '@/contracts';
+import { extractComplexity } from '../complexity';
+import { BadOutputError, enumValue, extractObject, list, looseText, textList } from '../json';
+import { words } from '../text';
+import { brainFewShot } from './brainFewShot';
+import { contentProblem, normaliseValue } from './brainGuard';
+import { BRAIN_SYSTEM, NO_INTENT, brainSchema, cloudPrompt, notesText, turnPrompt } from './brainPrompt';
+import { classifyUtterance } from './classifyUtterance';
+import { GOOD_QUESTION } from './answerClarification';
 
-export const interviewerTurn: TaskSpec<'interviewerTurn'> = {
+type In = TaskIO['interviewerTurn']['in'];
+
+/** More than this share of the heard words changed: the model rewrote the turn, not repaired it. */
+export const HEARD_MAX_CHANGE = 0.4;
+
+/** Word-level edit distance (insertions, deletions, substitutions). */
+function wordDistance(a: readonly string[], b: readonly string[]): number {
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i += 1) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      cur.push(Math.min((prev[j] ?? 0) + 1, (cur[j - 1] ?? 0) + 1, (prev[j - 1] ?? 0) + cost));
+    }
+    prev = cur;
+  }
+  return prev[b.length] ?? 0;
+}
+
+/** Share of the given turn's words the model changed (0 = same words). */
+export function heardChange(modelHeard: string, given: string): number {
+  const a = words(modelHeard);
+  const b = words(given);
+  if (b.length === 0) return a.length === 0 ? 0 : 1;
+  return wordDistance(a, b) / b.length;
+}
+
+/** Pending asks the layer-1 classifier knows, for the fallback labels. */
+function pendingOf(input: In): PendingAsk | null {
+  return input.brief.pending?.ask ?? null;
+}
+
+/**
+ * The model's labels, or layer 1's where it gave none it could stand on. The brain may return the
+ * v0.3 categories; anything else unknown falls back to the rule (recorded outputs of the measured
+ * prompt carried only heard/act/say).
+ */
+function labels(raw: Record<string, unknown>, input: In, heard: string): { kind: UtteranceCategory; also: UtteranceCategory[]; time: string | null; space: string | null } {
+  const rule = classifyUtterance.rule?.({ utterance: heard, recent: input.recent.slice(-4), pending: pendingOf(input), coding: input.code.trim().length > 0, edgeCases: [] });
+  let kind: UtteranceCategory;
+  try {
+    kind = enumValue(raw.kind, UTTERANCE_CATEGORIES, 'kind');
+  } catch {
+    kind = rule?.category ?? 'thinking';
+  }
+  const also = [...new Set(list(raw.also).filter((c): c is UtteranceCategory => UTTERANCE_CATEGORIES.includes(c as UtteranceCategory)))].filter((c) => c !== kind);
+  return { kind, also, time: bigO(raw.time), space: bigO(raw.space) };
+}
+
+function bigO(value: unknown): string | null {
+  const v = looseText(value);
+  if (!v || /^(?:none|null|n\/a|unknown)$/i.test(v)) return null;
+  // The same canonical form the layer-1 classifier writes ("O(n log n)").
+  return extractComplexity(`time ${v}`).time ?? (/^O\(.+\)$/i.test(v) ? v : null);
+}
+
+function approachOf(raw: Record<string, unknown>, input: In, kind: UtteranceCategory, also: readonly UtteranceCategory[]): ApproachMatch | null {
+  const id = looseText(raw.approachId);
+  const matched = input.notes.approaches.find((a) => a.id.toLowerCase() === id.toLowerCase());
+  // The quality follows from the matched approach's tier, never from the model's word for it.
+  if (matched) return { id: matched.id, quality: matched.tier };
+  if (kind !== 'approach' && !also.includes('approach')) return null;
+  const quality = looseText(raw.approachQuality).toLowerCase();
+  return { id: null, quality: quality === 'wrong' ? 'wrong' : 'unclear' };
+}
+
+function lineRefsOf(value: unknown): number[] {
+  const out: number[] = [];
+  for (const item of list(value)) {
+    const n = typeof item === 'string' ? Number(item.trim()) : item;
+    if (typeof n === 'number' && Number.isInteger(n) && n > 0 && !out.includes(n)) out.push(n);
+  }
+  return out;
+}
+
+function intentOf(value: unknown): BrainIntent | null {
+  const v = looseText(value);
+  if (!v || v.toLowerCase() === NO_INTENT) return null;
+  return BRAIN_INTENTS.find((i) => i.toLowerCase() === v.toLowerCase()) ?? null;
+}
+
+/** The repaired turn: the model's, unless it rewrote more than 40 % of the words it was given. */
+function heardOf(raw: Record<string, unknown>, input: In): string {
+  const given = input.turn.heard.trim();
+  const model = looseText(raw.heard);
+  if (!model || input.turn.typed) return given;
+  // The draft of Mandarin speech is noise; its English meaning is what the model was given.
+  if (input.turn.lang !== 'en') return model;
+  return heardChange(model, given) > HEARD_MAX_CHANGE ? given : model;
+}
+
+function capitalised(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+export function parseBrain(rawText: string, input: In): BrainVerdict {
+  const raw = extractObject(rawText);
+  const act = enumValue(raw.act, ['silent', 'reply'] as const, 'act');
+  const heard = heardOf(raw, input);
+  const { kind, also, time, space } = labels(raw, input, heard);
+  const edgeIds = textList(raw.edgeIds).filter((id, i, all) => input.notes.edgeCases.some((e) => e.id === id) && all.indexOf(id) === i);
+  const answerValue = normaliseValue(looseText(raw.answerValue));
+  // "Good question." is removed everywhere (decisions.md); what follows it is the reply.
+  const sayText = capitalised(looseText(raw.say).replace(GOOD_QUESTION, '').trim());
+  const replying = act === 'reply' && sayText.length > 0;
+  const verdict: BrainVerdict = {
+    heard,
+    kind,
+    also,
+    answersPending: input.brief.pending !== null && raw.answersPending === true,
+    approach: approachOf(raw, input, kind, also),
+    time,
+    space,
+    edgeIds,
+    answerValue,
+    lineRefs: lineRefsOf(raw.lineRefs),
+    act: replying ? 'reply' : 'silent',
+    say: replying ? sayText : null,
+    intent: replying ? intentOf(raw.intent) : null,
+    guardNote: null,
+  };
+  if (verdict.say !== null) {
+    const problem = contentProblem(verdict.say, input, answerValue);
+    if (problem) return { ...verdict, say: null, guardNote: problem };
+  }
+  return verdict;
+}
+
+export interface BrainSpec {
+  name: 'interviewerTurn';
+  system: string;
+  schema: typeof BRAIN_SCHEMA;
+  schemaFor: typeof brainSchema;
+  notesText: typeof notesText;
+  /** The cloud leg's whole prompt (notes + turn). */
+  buildPrompt(input: In): string;
+  /** The device leg's per-turn prompt (its base session holds the notes and the practice turns). */
+  turnPrompt(input: In): string;
+  fewShot(): LanguageModelMessage[];
+  parse(raw: string, input: In): BrainVerdict;
+}
+
+/** The generic schema (no problem): what the hygiene tests check. Calls use brainSchema(notes). */
+const BRAIN_SCHEMA = brainSchema(null);
+
+export const interviewerTurn: BrainSpec = {
   name: 'interviewerTurn',
-  system: 'Not built yet. Reply with JSON only: {}',
-  schema: obj({}),
-  buildPrompt: () => '',
-  parse() {
-    throw new BadOutputError('interviewerTurn is not built yet');
+  system: BRAIN_SYSTEM,
+  schema: BRAIN_SCHEMA,
+  schemaFor: brainSchema,
+  notesText,
+  buildPrompt: cloudPrompt,
+  turnPrompt,
+  fewShot: brainFewShot,
+  parse(raw, input) {
+    try {
+      return parseBrain(raw, input);
+    } catch (err) {
+      if (err instanceof BadOutputError) throw err;
+      throw new BadOutputError(err instanceof Error ? err.message : String(err));
+    }
   },
 };

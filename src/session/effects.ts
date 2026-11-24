@@ -1,14 +1,17 @@
 // Carrying out a policy decision: the checklist, the tag on the candidate's line, the system
-// note, the interviewer's line (optionally reworded on-device) and the effects the policy asked for.
+// note, the interviewer's line (reworded on-device on the iteration-1 path; v0.3: through the outbox) and the effects the policy asked for.
 
-import type { AiSource, Checklist, Decision, PolicyEvent, Problem, TranscriptLine, UtteranceCategory } from '@/contracts';
+import type { AiSource, Checklist, Decision, TranscriptLine, UtteranceCategory } from '@/contracts';
 import { DEFLECTION, addsTechnique, avoidTerms, clarificationFacts, guardTerms, safeAnswer } from './clarify';
 import type { CodeWork } from './codeWork';
 import type { SessionCore } from './core';
 import { quotesCandidate } from './echo';
 import { endingLines } from './prefetch';
+import { acceptableRewording, interviewerWords, quotesProgramError } from './effectsText';
 import { followOn, str } from './types';
 import type { Origin, Ports, Step } from './types';
+import { decisionLine, plainLine } from './effectsLines';
+import type { Outbox, OutLine, Outcome } from './outbox';
 import type { Voice } from './voice';
 
 /** How long a rewording may take before the prewritten line is used instead. */
@@ -23,7 +26,7 @@ const CATEGORY_TAGS: Record<UtteranceCategory, string> = {
   tracing: 'tracing', startCoding: 'starting to code', thinking: 'thinking aloud', done: 'done coding',
   stuck: 'stuck', repeat: 'repeat request', slower: 'repeat request', timeAsk: 'question',
   howToSay: 'English help', answer: 'answer', smallTalk: 'small talk', unsure: 'not sure it was a question',
-  // ITER2-STUB(session): v0.3 categories (the policy sends its own tags).
+  // v0.3 layer-1 categories (the policy normally sends its own tags).
   codeQuestion: 'question about the code', checkIdea: 'checking an idea', clarifyLast: 'asked what I meant', willRun: 'about to run it',
 };
 
@@ -47,64 +50,22 @@ export interface EffectsDeps {
   finish(): void;
   /** The quiet coach card that goes with a check-in after a long silence. */
   silenceTip(seconds: number): void;
+  /**
+   * v0.3: lines go out through the outbox (floor rules, 'spoken' events) instead of being spoken
+   * inside the queue job; no rewording models; the judge runs in the background.
+   */
+  outbox?: Outbox;
 }
+
+export { acceptableRewording, quotesProgramError } from './effectsText';
 
 function sameChecklist(a: Checklist, b: Checklist): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-/** Asking the candidate to write the brute force: the interviewer never does (CLAUDE.md rule 10). */
-const ASKS_FOR_BRUTE_FORCE = /\b(?:code|write|implement|type|start with|begin with)\b[^.?!]{0,40}\bbrute[\s-]?force\b/i;
-
-/**
- * A rewording is only used when it is safe: not empty, not much longer than the line it replaces,
- * without the word the interviewer never says, and without a request to write the brute force.
- * Anything else falls back to the canonical line.
- */
-export function acceptableRewording(text: string, canonical: string): boolean {
-  const t = text.trim();
-  if (t === '') return false;
-  if (t.length > canonical.length * 2 + 60) return false;
-  if (/\bwrong\b/i.test(t) && !/\bwrong\b/i.test(canonical)) return false;
-  if (ASKS_FOR_BRUTE_FORCE.test(t) && !ASKS_FOR_BRUTE_FORCE.test(canonical)) return false;
-  return true;
-}
-
-function oneLine(text: string): string {
-  return text.replace(/\s+/g, ' ').trim();
-}
-
-/**
- * True when an interviewer line repeats text that the candidate's own program produced: the error
- * message of code that does not run. Such a line carries a piece of their code (a name, a
- * string), and code only leaves this device after every hidden test has passed.
- */
-export function quotesProgramError(event: PolicyEvent, text: string): boolean {
-  if (event.kind !== 'judged' || !event.result) return false;
-  const said = oneLine(text);
-  // What the candidate's code returned on a hidden test is about their code: device voice only.
-  const got = event.result.shortestFail?.got;
-  if (got && said.includes(`returns ${oneLine(got)}`)) return true;
-  if (typeof event.result.error !== 'string') return false;
-  return event.result.error.split('\n').map(oneLine).some((line) => line.length >= 8 && said.includes(line));
-}
-
-/** Everything the interviewer knows in its own words: the problem, its notes, the reference. */
-function interviewerWords(problem: Problem): string {
-  const { hidden } = problem;
-  return [
-    problem.title, problem.statement, problem.spoken, problem.entry, problem.starterCode,
-    ...problem.examples.flatMap((e) => [e.input, e.output, e.explain ?? '']),
-    ...hidden.constraints.map((c) => c.fact), ...hidden.edgeCases.map((e) => e.label),
-    ...hidden.approaches.flatMap((a) => [a.name, a.summary, a.nudge ?? '']),
-    ...Object.values(hidden.hints), ...hidden.followUps.map((f) => f.ask),
-    hidden.referenceSolution,
-  ].join('\n');
-}
-
 export function createEffects(core: SessionCore, deps: EffectsDeps): Effects {
   const { memory, problem, store, policy } = core;
-  const { voice, code, ports } = deps;
+  const { voice, code, ports, outbox } = deps;
   const facts = clarificationFacts(problem);
   const avoid = avoidTerms(problem);
   /** What no interviewer line may name unless its prewritten version does. */
@@ -160,6 +121,7 @@ export function createEffects(core: SessionCore, deps: EffectsDeps): Effects {
       const patch: Partial<TranscriptLine> = { askChip: decision.askChip };
       if (decision.tag !== null) patch.tag = decision.tag;
       else if (event.kind === 'utterance') patch.tag = CATEGORY_TAGS[event.info.category];
+      else if (event.kind === 'turn') patch.tag = CATEGORY_TAGS[event.turn.info.category];
       else if (event.kind === 'ask') patch.tag = CATEGORY_TAGS.question;
       core.patchLine(origin.lineId, patch);
     }
@@ -167,10 +129,9 @@ export function createEffects(core: SessionCore, deps: EffectsDeps): Effects {
     // The policy's tag says what the utterance was taken as; what was pending is only the fallback
     // (a "could you repeat that?" while the question is pending is not the self-assessment).
     const selfAssessed = decision.tag === 'self-assessment' || (decision.tag === null && before.pending === 'selfAssess');
-    if (event.kind === 'utterance' && selfAssessed) {
-      memory.selfAssessment = memory.selfAssessment === null
-        ? event.info.text
-        : `${memory.selfAssessment} ${event.info.text}`;
+    const saidText = event.kind === 'utterance' ? event.info.text : event.kind === 'turn' ? event.turn.text : null;
+    if (saidText !== null && selfAssessed) {
+      memory.selfAssessment = memory.selfAssessment === null ? saidText : `${memory.selfAssessment} ${saidText}`;
     }
 
     const silentCheckIn = decision.move === 'checkIn' && event.kind === 'tick';
@@ -255,7 +216,7 @@ export function createEffects(core: SessionCore, deps: EffectsDeps): Effects {
         facts,
         avoid,
         secLeft: core.secLeft(),
-      });
+      }, outbox ? { run: { ruleOnly: true } } : {});
       const text = str(result?.value?.answer);
       if (result && text !== '') {
         // The AI layer deflects "should I use …" questions itself. This is the same rule again on
@@ -269,10 +230,17 @@ export function createEffects(core: SessionCore, deps: EffectsDeps): Effects {
     } finally {
       done();
     }
+    const localOnly = worded.source !== 'bank' && quotesThem(worded.text, '');
+    if (outbox) {
+      // v0.3 never says the same line twice (acceptance 17): a fact already given is marked as such.
+      const again = store.get().lines.some((l) => l.who === 'interviewer' && l.text === worded.text);
+      const said = again ? `Like I said, ${worded.text.charAt(0).toLowerCase()}${worded.text.slice(1)}` : worded.text;
+      void out({ ...plainLine('answer', said), source: worded.source, latencyMs: worded.latencyMs, localOnly });
+      return;
+    }
     await voice.waitForQuiet(origin.quietMs);
     if (!core.live()) return;
     const line = core.addLine({ who: 'interviewer', text: worded.text, source: worded.source, latencyMs: worded.latencyMs });
-    const localOnly = worded.source !== 'bank' && quotesThem(worded.text, '');
     if (localOnly) localVoiceOnly.add(line.id);
     await voice.speak(worded.text, { localOnly });
   }
@@ -333,6 +301,15 @@ export function createEffects(core: SessionCore, deps: EffectsDeps): Effects {
     const verbalOnly = decision.followUp?.verbalOnly === true && !/\bcode\b/i.test(leadIn);
     const text = [leadIn, chosen.ask.trim(), verbalOnly ? VERBAL_ONLY : ''].filter(Boolean).join(' ');
 
+    if (outbox) {
+      memory.followUpsAsked.push(index);
+      const outcome = out({ ...plainLine('followUp', text), source, latencyMs });
+      pendingOut.push(outcome);
+      void outcome.then((how) => {
+        if (how !== 'dropped' && core.live()) ports.enqueue(() => ({ kind: 'followUpAsked', at: core.eventAt(), index }), followOn(origin));
+      });
+      return;
+    }
     await voice.waitForQuiet(origin.quietMs);
     if (!core.live()) return;
     core.addLine({ who: 'interviewer', text, source, latencyMs });
@@ -342,9 +319,56 @@ export function createEffects(core: SessionCore, deps: EffectsDeps): Effects {
     await ports.dispatch({ kind: 'followUpAsked', at: core.eventAt(), index }, followOn(origin));
   }
 
+  /** v0.3: a line through the outbox. */
+  function out(line: OutLine): Promise<Outcome> {
+    if (!outbox) return Promise.resolve('dropped');
+    return outbox.push(line);
+  }
+
+  /** v0.3: the decision's own line: the brain's words or the bank line, never reworded. */
+  function lineOf(step: Step, text: string): OutLine {
+    return decisionLine(step, text, (t) => quotesThem(t, ''));
+  }
+
+  /** Lines of the decision being carried out (v0.3), so 'finish' can wait for them. */
+  let pendingOut: Promise<Outcome>[] = [];
+
+  async function carryOutV3(step: Step): Promise<void> {
+    const { decision, origin } = step;
+    const effects = decision.effects;
+    pendingOut = [];
+    if (effects.includes('review')) code.review();
+    const say = decision.say?.trim() ?? '';
+    if (decision.move === 'repeat') {
+      const last = store.get().lines.findLast((l) => l.who === 'interviewer');
+      const rate = decision.replayRate ?? 1;
+      if (last) {
+        core.addLine({ who: 'system', text: describeRate(rate) });
+        pendingOut.push(out({ ...plainLine('repeat', last.text), rate, replay: true, localOnly: localVoiceOnly.has(last.id) }));
+      }
+    } else if (say !== '' && !effects.includes('pickFollowUp')) {
+      pendingOut.push(out(lineOf(step, say)));
+    }
+    for (const effect of effects) {
+      if (!core.live()) return;
+      // The hidden tests run in the background: the 'judged' event waits for any turn in flight.
+      if (effect === 'judge') void code.judge(origin);
+      else if (effect === 'answerQuestion') await answer(step);
+      else if (effect === 'pickFollowUp') await followUp(decision, origin);
+    }
+    if (effects.includes('finish') && core.live()) {
+      await Promise.all(pendingOut);
+      if (core.live()) deps.finish();
+    }
+  }
+
   async function carryOut(step: Step): Promise<void> {
     const { decision, origin } = step;
     record(step);
+    if (outbox) {
+      await carryOutV3(step);
+      return;
+    }
     const effects = decision.effects;
     // The cloud review starts first so it runs while the interviewer is talking.
     if (effects.includes('review')) code.review();
@@ -363,6 +387,7 @@ export function createEffects(core: SessionCore, deps: EffectsDeps): Effects {
   }
 
   function replay(lineId: string, rate: number): void {
+    // v0.3 too: the Replay buttons are the candidate's own action, played at once.
     const line = store.get().lines.find((l) => l.id === lineId && l.who === 'interviewer');
     if (!line || !core.live()) return;
     // A rate that is not a sensible number plays at normal speed.

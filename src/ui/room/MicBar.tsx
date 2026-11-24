@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react';
 import type { SessionActions, SessionView } from '@/contracts';
+import { zhStateText } from './format';
 import { micPill, micSwitch, micSwitchToRemember } from './micText';
 import type { MicPermission, SwitchMemory } from './micText';
 import type { ZhHold } from './hotkeys';
@@ -30,8 +31,14 @@ export function MicBar({
   view, actions, hold, permission, zhBlocked, draft, onDraft, inputRef, onAsk, wrapUp, onEnd,
 }: MicBarProps) {
   const live = view.status === 'live';
-  const pill = micPill(view.mic, view.status, view.speechLocal, permission);
+  const pill = micPill(view.mic, view.status, view.speechLocal, permission, view.turnOpen ?? false);
+  const zh = zhStateText(view.zh);
+  // Debug only: the app could not open its own microphone, so nothing is re-heard (see AudioPath).
+  const capture = view.debug.enabled && view.audio?.capture === 'recogniserOnly' ? view.audio : null;
   const { on: micOn, usable: micUsable } = useMicSwitch(view, permission);
+  // While a turn is open its words already grow in the conversation's bubble; only the Chinese
+  // being held (which never becomes a line) is shown here then.
+  const caption = view.turnOpen === true && view.mic !== 'zh' ? '' : view.liveCaption;
 
   const say = (e: FormEvent) => {
     e.preventDefault();
@@ -51,7 +58,7 @@ export function MicBar({
       {/* Always in the DOM (empty when there is nothing to do), so a new hint is announced. */}
       <span className="michint" aria-live="polite" title={pill.hint ?? undefined}>{pill.hint ?? ''}</span>
       <span className="live" aria-live="polite" aria-atomic="true" lang={view.mic === 'zh' ? 'zh' : undefined}>
-        {view.liveCaption !== '' && <span className="livetext">“{view.liveCaption}”</span>}
+        {caption !== '' && <span className="livetext">“{caption}”</span>}
       </span>
       <form className="sayform" onSubmit={say}>
         <label className="sr-only" htmlFor="room-say-input">Type what you want to say, then press Enter</label>
@@ -68,7 +75,22 @@ export function MicBar({
         />
         <button type="submit" className="sr-only" disabled={!live} tabIndex={-1}>Send</button>
       </form>
-      <ZhButton hold={hold} disabled={!live || zhBlocked} blocked={zhBlocked} pressed={view.mic === 'zh'} />
+      {capture !== null && (
+        <span className="capturehint" title={capture.reason ?? undefined}>
+          Debug: recogniser only{capture.reason === null ? '' : ` (${capture.reason})`}
+        </span>
+      )}
+      {/* Downloading never disables the button: the Chinese said meanwhile is kept. */}
+      <ZhButton
+        hold={hold}
+        disabled={!live || zhBlocked}
+        blocked={zhBlocked}
+        pressed={view.mic === 'zh'}
+        stateTitle={zh.title}
+      />
+      {/* Not live: the percentage changes on every tick. Only a change of state is announced. */}
+      <span className={`zhstate ${zh.state}`} title={zh.title ?? undefined}>{zh.text ?? ''}</span>
+      <span className="sr-only zhannounce" aria-live="polite">{zhAnnouncement(zh.state)}</span>
       <button
         type="button"
         className="askbtn"
@@ -112,6 +134,20 @@ export function MicBar({
   );
 }
 
+/** The spoken form of the Chinese help state, without the percentage (the visible text has it). */
+function zhAnnouncement(state: ReturnType<typeof zhStateText>['state']): string {
+  switch (state) {
+    case 'idle':
+      return '';
+    case 'downloading':
+      return 'Chinese help is downloading.';
+    case 'ready':
+      return 'Chinese help is ready.';
+    case 'unavailable':
+      return 'Chinese help is unavailable.';
+  }
+}
+
 /**
  * Whether the microphone switch is on, and whether it can be used. The view says so only between
  * the interviewer's turns, so what it last said is remembered (per session) for the turns themselves.
@@ -136,7 +172,16 @@ const ZH_TITLE = 'Hold, say it in Chinese, let go: the English appears in the co
 const ZH_BLOCKED_TITLE = 'Chinese help listens through the microphone, which this site may not use. Type Chinese in '
   + 'the English coach box instead.';
 
-function ZhButton({ hold, disabled, blocked, pressed }: { hold: ZhHold; disabled: boolean; blocked: boolean; pressed: boolean }) {
+interface ZhButtonProps {
+  hold: ZhHold;
+  disabled: boolean;
+  blocked: boolean;
+  pressed: boolean;
+  /** v0.3: the readiness sentence (downloading, unavailable…), added to the tooltip; null for nothing. */
+  stateTitle: string | null;
+}
+
+function ZhButton({ hold, disabled, blocked, pressed, stateTitle }: ZhButtonProps) {
   const pointerDown = useRef(false);
 
   const release = () => {
@@ -189,7 +234,7 @@ function ZhButton({ hold, disabled, blocked, pressed }: { hold: ZhHold; disabled
       disabled={disabled}
       aria-pressed={pressed}
       aria-keyshortcuts="Control+Shift+Space"
-      title={blocked ? ZH_BLOCKED_TITLE : ZH_TITLE}
+      title={blocked ? ZH_BLOCKED_TITLE : stateTitle === null ? ZH_TITLE : `${ZH_TITLE} ${stateTitle}`}
       onPointerDown={press}
       onPointerUp={release}
       onPointerCancel={release}

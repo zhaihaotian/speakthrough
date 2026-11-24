@@ -74,7 +74,7 @@ async function replay(steps: Step[], problem: Problem, createPolicy: CreatePolic
       const policy = createPolicy(init);
       return {
         view: () => policy.view(),
-        brief: (request) => policy.brief(request), // ITER2-STUB(session)
+        brief: (request) => policy.brief(request),
         dispatch(event) {
           const decision = policy.dispatch(event);
           log.push({ event, decision });
@@ -150,6 +150,16 @@ async function replay(steps: Step[], problem: Problem, createPolicy: CreatePolic
   return { h, log };
 }
 
+function withoutCrashFacts(result: JudgeSummary | null): JudgeSummary | null {
+  if (!result) return null;
+  const { crashed: _crashed, ...rest } = result;
+  void _crashed;
+  if (!rest.shortestFail) return rest;
+  const { crash: _crash, ...fail } = rest.shortestFail;
+  void _crash;
+  return { ...rest, shortestFail: fail };
+}
+
 /** Finds, in order, the decision each scenario step led to. */
 function matchSteps(steps: Step[], log: { event: PolicyEvent; decision: Decision }[]) {
   let cursor = 0;
@@ -215,7 +225,8 @@ describe.skipIf(real === null)('end-to-end replay with the real policy', () => {
         expect(event.heardAt, step.label).toBeLessThanOrEqual(event.at);
       }
       if (step.event.kind === 'judged' && event.kind === 'judged') {
-        expect({ version: event.version, result: event.result }, step.label)
+        // The scenarios predate the v0.3 crash facts (crashed, shortestFail.crash): compare the rest.
+        expect({ version: event.version, result: withoutCrashFacts(event.result) }, step.label)
           .toEqual({ version: step.event.version, result: step.event.result });
       }
       if (step.event.kind === 'reviewed' && event.kind === 'reviewed') {

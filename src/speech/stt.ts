@@ -1,6 +1,12 @@
 // Always-on speech input: keeps one English SpeechRecognition session alive, restarts it when
 // Chrome ends it (about every 60 seconds, and after silence), and feeds turn-taking.
 //
+// v0.3: start() opens the app's own microphone in the click (sttAudio.ts): the one track feeds the
+// recogniser (start(track), reused by every restart), the clip ring buffer and the VAD. Without it
+// (no getUserMedia, a failed recorder) the recogniser opens its own microphone as in iteration 1.
+// Words are never dropped on a stall: a stable interim is promoted (turnTaking.ts) and its late
+// final is de-duplicated (sttResults.ts) instead of aborting the recogniser.
+//
 // "Nothing leaks from a pause" is enforced by never letting a recogniser listen across a pause: the
 // session is aborted when the pause begins and a fresh one starts after the last resume. A session
 // that has been aborted is marked dead and everything it still reports is ignored.
@@ -9,8 +15,11 @@
 // the microphone prompt is still open: aborting it would make the next session ask again, once per
 // interviewer line. It is dropped the moment the prompt is answered during a pause.
 
-import type { AudioPath, MicState, SpeechAvailability, SpeechInput, SpeechInputEvents } from '@/contracts';
+import type { AudioPath, MicState, PackState, SpeechAvailability, SpeechInput, SpeechInputEvents } from '@/contracts';
 import { Emitter } from '@/shared/emitter';
+import { browserCaptureDeps } from './capture/capture';
+import type { CaptureDeps } from './capture/capture';
+import type { VadConfig } from './capture/vad';
 import { getRecognitionCtor, installSpeechPack, onDeviceSpeechStatus, realTimers } from './env';
 import type { Timers } from './env';
 import { queryMicPermission, watchMicPermission } from './micPermission';
@@ -18,9 +27,11 @@ import type { MicPermission, PermissionStatusLike } from './micPermission';
 import { cleanPhrases } from './phrases';
 import {
   END_WAIT_MS, GRANT_WAIT_MS, HEALTHY_MS, LANG, QUICK_END_MS, START_SETTLE_MS,
-  abortQuietly, clearSessionTimers, createSession, micState, readResults, releaseSession, restartDelay,
+  abortQuietly, clearSessionTimers, createSession, micState, releaseSession, restartDelay,
 } from './sttSession';
 import type { Session } from './sttSession';
+import { createSpeechAudio } from './sttAudio';
+import { markPromoted, readResultsOnce } from './sttResults';
 import { createTurnTaking } from './turnTaking';
 import type { TurnTakingConfig } from './turnTaking';
 
@@ -31,11 +42,30 @@ export interface SttEnv extends Timers {
   /** The microphone's PermissionStatus; null when this browser has no answer. */
   micPermission: () => Promise<PermissionStatusLike | null>;
   turn?: Partial<TurnTakingConfig>;
+  /** The app-owned microphone (getUserMedia, AudioContext, worklet). Default: the browser's. */
+  capture?: CaptureDeps;
+  vad?: Partial<VadConfig>;
+  /** Ask Chrome about the en-US pack at construction (the app's factory does; tests opt in). */
+  probeOnCreate?: boolean;
 }
 
 export function createSpeechInputWith(overrides: Partial<SttEnv> = {}): SpeechInput {
   const env: SttEnv = { ...realTimers, recognition: getRecognitionCtor, micPermission: queryMicPermission, ...overrides };
   const emitter = new Emitter<SpeechInputEvents>();
+  const audio = createSpeechAudio(env.capture ?? browserCaptureDeps(), env, {
+    voice: (active) => { emitter.emit('voice', active); },
+    audio: (path) => { emitter.emit('audio', path); },
+  }, env.vad);
+  /**
+   * The last answer Chrome gave about the en-US on-device pack (availability(), called by the room
+   * and Setup, or an earlier start()), so the Start click knows without awaiting whether it must
+   * call install() inside the gesture. Unknown counts as "install": it returns at once when the
+   * pack is there.
+   */
+  let knownStatus: PackState | null = null;
+  if (env.probeOnCreate) {
+    void onDeviceSpeechStatus(env.recognition(), LANG, env).then((s) => { knownStatus ??= s; });
+  }
 
   let state: MicState = env.recognition() ? 'off' : 'unsupported';
   let local = false;
@@ -61,8 +91,8 @@ export function createSpeechInputWith(overrides: Partial<SttEnv> = {}): SpeechIn
       interim: (text) => { emitter.emit('interim', text); },
       final: (utterance) => { emitter.emit('final', utterance); },
       speechStart: () => { emitter.emit('speechStart'); },
-      // The words were emitted from an interim guess; a new session cannot deliver them again.
-      stalled: () => { closeSession(); },
+      // Those results' late finals must not say the same words again.
+      promoted: () => { if (session && !session.dead) markPromoted(session.memory); },
     },
     env,
     env.turn,
@@ -124,7 +154,7 @@ export function createSpeechInputWith(overrides: Partial<SttEnv> = {}): SpeechIn
     rec.onend = () => { onEnd(sess); };
     session = sess;
     try {
-      rec.start();
+      audio.startRecogniser(rec);
     } catch (err) {
       if (session !== sess) return;
       releaseSession(sess, env);
@@ -197,11 +227,17 @@ export function createSpeechInputWith(overrides: Partial<SttEnv> = {}): SpeechIn
     }
     // A listener may pause or stop the input from inside an event; nothing more may get through.
     if (sess.dead) return;
-    const interim = readResults(ev, (text, confidence) => {
+    const before = sess.memory.lastInterim;
+    let finals = false;
+    const interim = readResultsOnce(ev, sess.memory, (text, confidence) => {
+      finals = true;
       turn.segment(text, confidence);
       return !sess.dead;
     });
-    if (interim !== null) turn.interim(interim);
+    if (interim === null) return;
+    sess.memory.lastInterim = interim;
+    if (finals || interim !== before) audio.noteText(env.now());
+    turn.interim(interim);
   }
 
   function onError(sess: Session, ev: SpeechRecognitionErrorEvent): void {
@@ -242,6 +278,18 @@ export function createSpeechInputWith(overrides: Partial<SttEnv> = {}): SpeechIn
       // Allowed after a refusal: listen without asking for another click on the microphone button.
       wantFresh();
       refreshState();
+      if (!audio.holding && env.capture?.getUserMedia !== null && audio.path.capture !== 'recogniserOnly') {
+        // The app's own microphone was the one refused: open it now (no prompt once allowed).
+        probing = true;
+        const gen = startGen;
+        void audio.open().then((outcome) => {
+          if (gen !== startGen) return;
+          probing = false;
+          if (outcome.kind === 'denied') refuse();
+          else scheduleRestart();
+        });
+        return;
+      }
       // Waits for the refused session's `end` when it is still closing.
       scheduleRestart();
       return;
@@ -277,11 +325,11 @@ export function createSpeechInputWith(overrides: Partial<SttEnv> = {}): SpeechIn
     scheduleRestart();
   }
 
-  async function start(): Promise<void> {
+  function start(): Promise<void> {
     const Ctor = env.recognition();
     if (!Ctor) {
       refreshState();
-      return;
+      return Promise.resolve();
     }
     if (wanted) {
       // Asked again while it is failing (the mic button): do not sit out the rest of the backoff.
@@ -289,8 +337,14 @@ export function createSpeechInputWith(overrides: Partial<SttEnv> = {}): SpeechIn
         cancelRestart();
         openSession();
       }
-      return starting ?? undefined;
+      return starting ?? Promise.resolve();
     }
+
+    // The click, before anything is awaited: the interview's one getUserMedia, the speech pack
+    // (measured: a new origin says 'downloadable' and start() fails until install() runs in a
+    // gesture) and the AudioContext's resume(), all inside capture/open.
+    const opened = audio.holding ? null : audio.open();
+    const installing = knownStatus === 'available' ? null : installSpeechPack(Ctor, LANG);
 
     wantFresh();
     probing = true;
@@ -298,8 +352,28 @@ export function createSpeechInputWith(overrides: Partial<SttEnv> = {}): SpeechIn
     permission.watch();
     refreshState();
 
+    // An open microphone prompt must not hold start() for ever: it resolves at the cap and the
+    // recogniser opens whenever the prompt is answered.
+    let releaseEarly = (): void => {};
+    const early = new Promise<void>((resolve) => { releaseEarly = resolve; });
+    const promptCap = opened ? env.setTimeout(releaseEarly, START_SETTLE_MS) : null;
+
     const run = (async () => {
+      if (opened) {
+        const outcome = await opened;
+        if (promptCap !== null) env.clearTimeout(promptCap);
+        if (gen !== startGen) return;
+        if (outcome.kind === 'denied') {
+          probing = false;
+          refuse();
+          return;
+        }
+      }
+      // Measured: install() in the click makes a 'downloadable' pack 'available' at once. Asked
+      // again rather than assumed: audio stays on the device only when Chrome says so.
+      if (installing) await installing;
       const status = await onDeviceSpeechStatus(Ctor, LANG, env);
+      knownStatus = status;
       if (gen !== startGen) return;
       local = status === 'available';
       probing = false;
@@ -316,12 +390,10 @@ export function createSpeechInputWith(overrides: Partial<SttEnv> = {}): SpeechIn
         refreshState();
       });
     })();
-    starting = run;
-    try {
-      await run;
-    } finally {
-      if (starting === run) starting = null;
-    }
+    const settled = Promise.race([run, early]);
+    starting = settled;
+    void settled.then(() => { if (starting === settled) starting = null; });
+    return settled;
   }
 
   function stop(): void {
@@ -337,9 +409,12 @@ export function createSpeechInputWith(overrides: Partial<SttEnv> = {}): SpeechIn
     failures = 0;
     // A pause left behind by a caller that was interrupted must not mute the next start().
     pauses.clear();
+    audio.setGate(false);
     permission.unwatch();
     cancelRestart();
     closeSession();
+    // The interview is over: the track ends here and the next start() asks for a new one.
+    audio.close();
     refreshState();
     onFirstOutcome?.();
   }
@@ -347,6 +422,8 @@ export function createSpeechInputWith(overrides: Partial<SttEnv> = {}): SpeechIn
   function pause(reason: PauseReason): void {
     const wasPaused = isPaused();
     pauses.set(reason, (pauses.get(reason) ?? 0) + 1);
+    // The interviewer's voice and held Chinese must not count as the candidate speaking.
+    audio.setGate(true);
     if (!wasPaused) {
       // Words heard before the pause still count. Everything after it is dropped with the session.
       if (wanted) turn.flush();
@@ -364,6 +441,7 @@ export function createSpeechInputWith(overrides: Partial<SttEnv> = {}): SpeechIn
     if (count <= 1) pauses.delete(reason);
     else pauses.set(reason, count - 1);
     if (isPaused()) return;
+    audio.setGate(false);
     refreshState();
     // A session that waited through the pause may only go on while the prompt is still open:
     // once the microphone is allowed it may already have heard what was said during the pause.
@@ -376,6 +454,7 @@ export function createSpeechInputWith(overrides: Partial<SttEnv> = {}): SpeechIn
     const Ctor = env.recognition();
     if (!Ctor) return { supported: false, onDevice: 'unavailable' };
     const onDevice = await onDeviceSpeechStatus(Ctor, LANG, env);
+    knownStatus = onDevice;
     // Before a session, `local` reports what the next start() will use.
     if (!wanted) local = onDevice === 'available';
     return { supported: true, onDevice };
@@ -384,6 +463,7 @@ export function createSpeechInputWith(overrides: Partial<SttEnv> = {}): SpeechIn
   async function install(): Promise<boolean> {
     // No await before this call: Chrome only starts the download inside the user gesture.
     const installed = await installSpeechPack(env.recognition(), LANG);
+    if (installed) knownStatus = 'available';
     if (installed && !wanted) local = true;
     return installed;
   }
@@ -405,11 +485,8 @@ export function createSpeechInputWith(overrides: Partial<SttEnv> = {}): SpeechIn
     resume,
     setPhrases,
     on: (event, cb) => emitter.on(event, cb),
-    // ITER2-STUB(speech): the owned microphone, ring buffer and VAD (docs/briefs/iter2/speech.md).
-    lastVoiceAt: () => 0,
-    clip: () => Promise.resolve(null),
-    get audio(): AudioPath {
-      return { capture: 'off', trackFed: false, punctuation: false, reason: 'not built yet' };
-    },
+    lastVoiceAt: () => audio.lastVoiceAt(),
+    clip: (from, to) => audio.clip(from, to),
+    get audio(): AudioPath { return audio.path; },
   };
 }

@@ -48,6 +48,12 @@ export interface WorkerLink {
   /** Starts a worker if there is none and resolves when Pyodide is loaded. Rejects when it cannot load. */
   load(): Promise<void>;
   call<K extends EngineOp>(op: K, payload: EnginePayload<K>, timeoutMs: number): Promise<Outcome<EngineResult<K>>>;
+  /**
+   * The same call on the idle spare, when there is one with Python loaded; null otherwise. For short
+   * work that must not wait behind a long job on the active worker (the v0.3 syntax check). A spare
+   * that dies or times out here is replaced like any lost spare.
+   */
+  callSpare<K extends EngineOp>(op: K, payload: EnginePayload<K>, timeoutMs: number): Promise<Outcome<EngineResult<K>>> | null;
   /** Terminates every worker. Calls in flight resolve as unavailable; a later `load` starts again. */
   shutdown(message: string): void;
 }
@@ -243,6 +249,15 @@ export function createWorkerLink(deps: LinkDeps): WorkerLink {
   async function call<K extends EngineOp>(op: K, payload: EnginePayload<K>, timeoutMs: number): Promise<Outcome<EngineResult<K>>> {
     const target = await loaded();
     if (typeof target === 'string') return { kind: 'unavailable', message: target };
+    return exchange(target, op, payload, timeoutMs);
+  }
+
+  function callSpare<K extends EngineOp>(op: K, payload: EnginePayload<K>, timeoutMs: number): Promise<Outcome<EngineResult<K>>> | null {
+    if (!spare || !spare.ready) return null;
+    return exchange(spare, op, payload, timeoutMs);
+  }
+
+  async function exchange<K extends EngineOp>(target: PyWorker, op: K, payload: EnginePayload<K>, timeoutMs: number): Promise<Outcome<EngineResult<K>>> {
     const settled = await target.send({ op, payload } as Unsent, timeoutMs);
     switch (settled.kind) {
       case 'response':
@@ -285,6 +300,7 @@ export function createWorkerLink(deps: LinkDeps): WorkerLink {
     },
     load,
     call,
+    callSpare,
     shutdown,
   };
 }

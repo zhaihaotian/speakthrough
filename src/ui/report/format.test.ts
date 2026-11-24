@@ -54,6 +54,30 @@ describe('hybrid numbers', () => {
     expect(rows.find((r) => r.task === 'finalReport')).toMatchObject({ cloud: 1, label: 'Writing this report' });
   });
 
+  it('A18 (lead part, report): lists the v0.3 tasks with their own labels and only what the meter recorded', () => {
+    const hybrid: MeterSnapshot = {
+      ...EMPTY_METER, onDevice: 30, cloud: 20, rule: 3,
+      byTask: {
+        interviewerTurn: { onDevice: 2, cloud: 20, rule: 3 },
+        hearTurn: { onDevice: 22, cloud: 0, rule: 0 },
+        polishEnglish: { onDevice: 6, cloud: 0, rule: 0 },
+      },
+    };
+    expect(taskRows(hybrid)).toEqual([
+      { task: 'interviewerTurn', label: "The interviewer's replies, one per turn", onDevice: 2, cloud: 20, rule: 3 },
+      { task: 'hearTurn', label: 'Hearing your words from the audio', onDevice: 22, cloud: 0, rule: 0 },
+      { task: 'polishEnglish', label: 'English tips', onDevice: 6, cloud: 0, rule: 0 },
+    ]);
+  });
+
+  it('puts the v0.3 live path first when calls tie, then the older tasks', () => {
+    const one = { onDevice: 1, cloud: 0, rule: 0 };
+    const hybrid: MeterSnapshot = {
+      ...EMPTY_METER, byTask: { classifyUtterance: one, hearTurn: one, reviewCode: { ...one, onDevice: 0, cloud: 1 }, interviewerTurn: one },
+    };
+    expect(taskRows(hybrid).map((r) => r.task)).toEqual(['interviewerTurn', 'hearTurn', 'classifyUtterance', 'reviewCode']);
+  });
+
   it('keeps the voice out of the per-task inference counts', () => {
     expect(CLOUD_REPORT_B.hybrid.byTask.speak).toEqual({ onDevice: 0, cloud: 14, rule: 0 });
     const rows = taskRows(CLOUD_REPORT_B.hybrid);

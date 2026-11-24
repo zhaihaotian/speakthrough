@@ -13,6 +13,7 @@
 // - Every timing assertion built on this file is PROVISIONAL until a recording with real segment
 //   start times exists.
 
+import { FILLER_WORDS } from '@/contracts';
 import type {
   ApproachMatch, BrainEngine, BrainIntent, BrainTurn, BrainVerdict, CrashInfo, JudgeResult, JudgeSummary, JudgeTestResult,
   PendingAsk, TurnLang, UtteranceCategory, UtteranceInfo,
@@ -307,6 +308,18 @@ export function layer1Info(lastSeg: number, which: 'heard' | 'draft'): Utterance
     text: turnText(lastSeg, which), category: row.category, also: row.also ?? [], approach: row.approach ?? null,
     time: null, space: null, edgeIds: row.edgeIds ?? [],
   };
+}
+
+/**
+ * A filler-only segment heard as a turn of its own ("Um ah" before a pause, item 10): its text and
+ * the cue rules' reading (filler-only → smallTalk, no side effects). Throws for a segment that is
+ * not filler-only.
+ */
+export function fillerTurn(seg: number, which: 'heard' | 'draft'): { text: string; info: UtteranceInfo } {
+  const text = EVIDENCE_SEGMENTS[seg]?.[which] ?? '';
+  const words = text.toLowerCase().match(/[a-z]+/g) ?? [];
+  if (words.length === 0 || !words.every((w) => FILLER_WORDS.includes(w))) throw new Error(`segment ${seg} is not filler-only`);
+  return { text, info: { text, category: 'smallTalk', also: [], approach: null, time: null, space: null, edgeIds: [] } };
 }
 
 // ---- scripted brain outputs (track S) --------------------------------------------------------------

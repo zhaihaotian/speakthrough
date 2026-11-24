@@ -61,9 +61,11 @@ describe('speech input: starting', () => {
   });
 
   it.each(['downloadable', 'downloading', 'unavailable'] as const)(
-    'recognises without processLocally and reports local = false when the pack is %s',
+    'recognises without processLocally and reports local = false when the pack is %s and install() fails',
     async (status) => {
       FakeRecognition.availability = status;
+      // v0.3: start() installs the pack in the click; only a failed install leaves it off the device.
+      FakeRecognition.installResult = false;
       const speech = createSpeechInputWith(clock);
       const rec = await startListening(speech);
       expect(rec.processLocally).toBe(false);
@@ -195,20 +197,20 @@ describe('speech input: results', () => {
     expect(heard.finals.map((f) => f.text)).toEqual(['The first half and the second half.']);
   });
 
-  it('restarts the recogniser when it never finalises what it showed, so the words cannot come twice', async () => {
+  it('promotes an interim it never finalises without restarting, and its late final adds nothing', async () => {
     const speech = createSpeechInputWith(clock);
     const heard = listen(speech);
     const first = await startListening(speech);
     first.fireResult({ text: 'stuck guess' });
-    clock.advance(1800);
+    clock.advance(800);
     expect(heard.finals.map((f) => f.text)).toEqual(['stuck guess']);
-    expect(first.abortCalls).toBe(1);
+    // v0.3: no stall abort, the recogniser keeps listening.
+    expect(first.abortCalls).toBe(0);
 
-    // The old session finalises late: ignored.
+    // Chrome finalises the same result late (after stop() or the next words): nothing twice.
     first.fireResult({ text: 'Stuck guess.', final: true, confidence: 0.9 });
-    first.fireEnd();
-    expect(FakeRecognition.last).not.toBe(first);
     clock.advance(5000);
     expect(heard.finals).toHaveLength(1);
+    expect(FakeRecognition.instances).toHaveLength(1);
   });
 });

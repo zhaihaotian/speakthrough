@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react';
 import { ServicesProvider } from '@/app/context';
 import { PROBLEMS } from '@/content';
-import type { OnDeviceState, RunnerStatus, SpeechAvailability } from '@/contracts';
+import type { InterviewMode, OnDeviceState, RunnerStatus, SpeechAvailability } from '@/contracts';
 import { fakeServices, makeProblem } from './fakeServices';
 import type { FakeOptions } from './fakeServices';
 import { SetupScreen } from './index';
 
 const MODEL_STATES: readonly OnDeviceState[] = ['available', 'downloadable', 'downloading', 'not_responding', 'unavailable', 'unsupported'];
+const MODES: readonly InterviewMode[] = ['hybrid', 'private'];
 const RUNNER_STATES: readonly RunnerStatus[] = ['ready', 'loading', 'error'];
 const SPEECH: Record<string, SpeechAvailability> = {
   ready: { supported: true, onDevice: 'available' },
@@ -15,14 +16,15 @@ const SPEECH: Record<string, SpeechAvailability> = {
   none: { supported: false, onDevice: 'unavailable' },
 };
 
-function oneOf<T extends string>(value: string | null, allowed: readonly T[], fallback: T): T {
+function oneOf<T extends string, F extends T | null>(value: string | null, allowed: readonly T[], fallback: F): T | F {
   return allowed.find((item) => item === value) ?? fallback;
 }
 
 /**
  * Scene from the address bar, so each state of the screen can be opened (and screenshot) directly:
  * `model` (an OnDeviceState), `python` (ready | loading | error), `speech` (ready | installable |
- * online | none), and the flags `offline`, `clouddown`, `consent`, `own`, `picked`, `demo`.
+ * online | none), `mode` (hybrid | private), `audio` (an OnDeviceState: can Nano take audio), and the
+ * flags `offline`, `clouddown`, `consent`, `own`, `picked`, `demo`.
  */
 function sceneFromUrl(): FakeOptions {
   const params = new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search);
@@ -30,6 +32,7 @@ function sceneFromUrl(): FakeOptions {
   const bank = PROBLEMS.length > 0 ? [...PROBLEMS] : [makeProblem()];
   return {
     onDevice: oneOf(params.get('model'), MODEL_STATES, 'available'),
+    onDeviceAudio: oneOf(params.get('audio'), MODEL_STATES, 'available'),
     online: !params.has('offline'),
     cloud: !params.has('clouddown'),
     runnerStatus: python,
@@ -41,6 +44,7 @@ function sceneFromUrl(): FakeOptions {
       : [],
     settings: {
       cloudModeAccepted: params.has('consent'),
+      interviewMode: oneOf(params.get('mode'), MODES, null),
       debug: params.has('demo'),
       lastProblemId: params.has('picked') ? bank[0]?.id ?? null : null,
     },

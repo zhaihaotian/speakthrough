@@ -476,7 +476,14 @@ export interface TurnBrief {
   answersPending: boolean;
   /** The turn speaks to the interviewer: a question, a request, "is that okay", "line N", done, Ask. */
   addressed: boolean;
-  /** A reply is required (answersPending or addressed). A null or rejected brain reply then falls to layer 1's line. */
+  /**
+   * A reply is required (answersPending or addressed). A null or rejected brain reply then falls to layer 1's line.
+   * v0.3 (lead decision at integration): the brain's verdict may relax a timing-only answersPending
+   * (a deliberate silence when an explanation is cut off mid-sentence) ONLY when it carries nothing the
+   * question asked for: a stated time/space under a complexity question, or an answerValue under
+   * failingInput, keeps the reply owed. policy.brief() reports layer 1's view before the brain; the
+   * brief recomputed at dispatch reports the combined one. An addressed turn is always answered.
+   */
   mustReply: boolean;
   /** Speaking at all is allowed (false while the candidate thinks aloud or codes and nothing is addressed). */
   maySpeak: boolean;
@@ -549,7 +556,7 @@ export interface BrainVerdict {
   /** What the turn mainly does, same labels as layer 1. */
   kind: UtteranceCategory;
   also: UtteranceCategory[];
-  /** Answers the pending question (any attempt, right or wrong). */
+  /** Answers the pending question (any attempt, right or wrong). false may relax TurnBrief.mustReply (see there). */
   answersPending: boolean;
   /** Same meaning as UtteranceInfo: the checklist logic reads these. */
   approach: ApproachMatch | null;

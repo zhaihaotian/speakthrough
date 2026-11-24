@@ -2,7 +2,7 @@
 // functions as JSON calls. No DOM, no Node, no worker APIs here, so the browser worker and the
 // Node worker run exactly the same code and the judge semantics live in one place (harness.py).
 
-import type { EngineOp, EnginePayload, EngineResult } from './protocol';
+import type { EngineOp, EnginePayload, EngineResult, HarnessOp } from './protocol';
 
 /** The slice of the Pyodide API the engine needs; the real `PyodideInterface` satisfies it. */
 export interface PyodideLike {
@@ -13,7 +13,7 @@ export interface PyodideLike {
 /** Every public harness function takes one JSON string and returns one JSON string. */
 type HarnessFunction = (json: string) => string;
 
-const PYTHON_NAMES: Record<EngineOp, string> = {
+const PYTHON_NAMES: Record<HarnessOp, string> = {
   prepare: 'prepare',
   runCase: 'run_case',
   referenceFor: 'reference_for',
@@ -36,6 +36,44 @@ def _speakthrough_install(source):
 _speakthrough_install
 `;
 
+// v0.3 syntax check, kept out of harness.py (lead-owned) and out of its module state. Parse, then
+// compile the tree: compile also finds what the parser lets through ("'return' outside function")
+// and that the harness would report as a SyntaxError when the code loads. Nothing is executed.
+// Warnings (an invalid escape sequence) are not errors and have no reader in the worker.
+// Everything it uses is bound once, when the engine starts (before any candidate code runs), so code
+// that Run or the judge executed in this interpreter cannot change later results by patching
+// json.dumps, ast.parse, builtins.compile or a builtin exception class.
+const CHECK = `
+def _speakthrough_make_check():
+    import ast
+    import builtins
+    import json
+    import warnings
+    compile_, only_ast, loads, dumps = builtins.compile, ast.PyCF_ONLY_AST, json.loads, json.dumps
+    catch_warnings, simplefilter = warnings.catch_warnings, warnings.simplefilter
+    syntax_error, isinstance_, int_, type_, str_ = SyntaxError, builtins.isinstance, int, builtins.type, builtins.str
+    other_errors = (ValueError, RecursionError, MemoryError)
+
+    def check(payload_json):
+        code = loads(payload_json)["code"]
+        try:
+            with catch_warnings():
+                simplefilter("ignore")
+                # What ast.parse does, without its call-time lookup of builtins.compile.
+                tree = compile_(code, "solution.py", "exec", only_ast)
+                compile_(tree, "solution.py", "exec")
+        except syntax_error as exc:
+            line = exc.lineno if isinstance_(exc.lineno, int_) and exc.lineno > 0 else None
+            return dumps({"ok": False, "line": line, "message": exc.msg or type_(exc).__name__})
+        except other_errors as exc:
+            return dumps({"ok": False, "line": None, "message": str_(exc) or type_(exc).__name__})
+        return dumps({"ok": True, "line": None, "message": None})
+
+    return check
+
+_speakthrough_make_check()
+`;
+
 export interface Engine {
   /** Loads the candidate's code and/or the reference solution. Must precede the other calls. */
   prepare(payload: EnginePayload<'prepare'>): EngineResult<'prepare'>;
@@ -47,7 +85,9 @@ export interface Engine {
   judgeTest(payload: EnginePayload<'judgeTest'>): EngineResult<'judgeTest'>;
   /** The reference solution against one of its own tests. */
   validateTest(payload: EnginePayload<'validateTest'>): EngineResult<'validateTest'>;
-  /** The same five calls by name, for the worker's message loop. */
+  /** v0.3: Python syntax check of the editor text (parse + compile, never executed). */
+  check(payload: EnginePayload<'check'>): EngineResult<'check'>;
+  /** The same calls by name, for the worker's message loop. */
   call<K extends EngineOp>(op: K, payload: EnginePayload<K>): EngineResult<K>;
 }
 
@@ -61,7 +101,8 @@ export function createEngine(pyodide: PyodideLike, harnessSource: string): Engin
   const install = pyodide.runPython(INSTALL) as (source: string) => (name: string) => HarnessFunction;
   const lookup = install(harnessSource);
   const functions = {} as Record<EngineOp, HarnessFunction>;
-  for (const op of Object.keys(PYTHON_NAMES) as EngineOp[]) functions[op] = lookup(PYTHON_NAMES[op]);
+  for (const op of Object.keys(PYTHON_NAMES) as HarnessOp[]) functions[op] = lookup(PYTHON_NAMES[op]);
+  functions.check = pyodide.runPython(CHECK) as HarnessFunction;
 
   function call<K extends EngineOp>(op: K, payload: EnginePayload<K>): EngineResult<K> {
     const fn = functions[op];
@@ -75,6 +116,7 @@ export function createEngine(pyodide: PyodideLike, harnessSource: string): Engin
     referenceFor: (payload) => call('referenceFor', payload),
     judgeTest: (payload) => call('judgeTest', payload),
     validateTest: (payload) => call('validateTest', payload),
+    check: (payload) => call('check', payload),
     call,
   };
 }

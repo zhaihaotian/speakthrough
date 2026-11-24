@@ -172,3 +172,48 @@ describe('speakable: text that comes from the notes, the review or the runner', 
     expect(lines.speakable('How does the brute force waste work?')).toBe('How does the brute force waste work?');
   });
 });
+
+describe('v0.3: the crash ladder never says "what does your code return"', () => {
+  const v1: lines.CrashFacts = {
+    input: 'coins = [2], amount = 3', expected: '-1', type: 'IndexError', line: 10,
+    lineText: 'dp[i] = min(dp[i] , dp[i - value] + 1)',
+  };
+
+  it('rung 1 names the input, the exception and the line, and asks', () => {
+    expect(lines.crashLine(v1, 1, false)).toBe(
+      "Let's try coins = [2], amount = 3. Your code raises an IndexError on line 10 there. Can you see why?",
+    );
+  });
+
+  it('rung 2 adds the line text; rung 3 stays on it; collaborative names the expected value', () => {
+    expect(lines.crashLine(v1, 2, false)).toBe(
+      'On coins = [2], amount = 3, line 10, `dp[i] = min(dp[i] , dp[i - value] + 1)`, raises an IndexError. What do the values look like there?',
+    );
+    expect(lines.crashLine(v1, 3, false)).toBe("Let's stay on coins = [2], amount = 3. Where does line 10 stop doing what you expect?");
+    expect(lines.crashLine(v1, 1, true)).toBe(
+      "Let's try coins = [2], amount = 3. I'd expect -1, but your code raises an IndexError on line 10 there. Can you see why?",
+    );
+  });
+
+  it('a timeout and a crash outside their file are said plainly', () => {
+    expect(lines.crashLine({ ...v1, type: 'Timeout' }, 1, false)).toContain("Your code doesn't finish there.");
+    expect(lines.crashLine({ ...v1, type: 'KeyError', line: null, lineText: null }, 1, false)).toContain('Your code raises a KeyError there.');
+  });
+
+  it('every rung on every input is free of "return", "wrong" and fixes', () => {
+    for (const rung of [1, 2, 3] as const) {
+      for (const withExpected of [false, true]) {
+        const line = lines.crashLine(v1, rung, withExpected);
+        expect(line).not.toMatch(/what does your code return|wrong|amount \+ 1/i);
+        expect(line.trim().endsWith('?')).toBe(true);
+      }
+    }
+  });
+
+  it('progress first after a fix', () => {
+    expect(lines.progressLine(11, 15)).toBe('Most tests pass now, 11 of 15.');
+    expect(lines.progressLine(3, 15)).toBe('More tests pass now, 3 of 15.');
+    expect(lines.withArticle('IndexError')).toBe('an IndexError');
+    expect(lines.withArticle('ValueError')).toBe('a ValueError');
+  });
+});

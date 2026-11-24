@@ -23,12 +23,10 @@ describe('Setup: double clicks', () => {
     const { controls } = await renderSetup({
       runnerStatus: 'error',
       speech: { supported: true, onDevice: 'downloadable' },
-      zh: { speech: 'downloadable', translator: 'downloadable' },
       ownProblems: [makeProblem({ id: 'own-islands', title: 'Count Islands', source: 'pasted' })],
     });
     const hold = deferred<never>();
     controls.handlers.speechInstall = () => hold.promise;
-    controls.handlers.zhInstall = () => hold.promise;
     controls.handlers.preload = () => hold.promise;
     controls.handlers.signInWithGoogle = () => hold.promise;
     controls.handlers.deleteProblem = () => hold.promise;
@@ -40,7 +38,6 @@ describe('Setup: double clicks', () => {
       fireEvent.click(button);
     };
     twice('Install the English speech pack');
-    twice('Install Chinese help');
     twice('Retry');
     twice('Sign in with Google to sync your history');
     fireEvent.click(screen.getByRole('button', { name: 'Remove Count Islands' }));
@@ -48,7 +45,6 @@ describe('Setup: double clicks', () => {
     await flush();
 
     expect(controls.calls.speechInstall).toBe(1);
-    expect(controls.calls.zhInstall).toBe(1);
     expect(controls.calls.preload).toBe(preloadsBefore + 1);
     expect(controls.calls.signIn).toBe(1);
     expect(controls.calls.deleted).toEqual(['own-islands']);
@@ -61,20 +57,16 @@ describe('Setup: answers that arrive after the screen is gone', () => {
     const { controls, view, services } = await renderSetup({
       onDevice: 'downloadable',
       speech: { supported: true, onDevice: 'downloadable' },
-      zh: { speech: 'downloadable', translator: 'downloadable' },
     });
     const download = deferred<void>();
     const speech = deferred<boolean>();
-    const zh = deferred<void>();
     const writing = deferred<Problem>();
     controls.handlers.download = () => download.promise;
     controls.handlers.speechInstall = () => speech.promise;
-    controls.handlers.zhInstall = () => zh.promise;
     controls.handlers.generate = () => writing.promise;
 
     fireEvent.click(screen.getByRole('button', { name: 'Download (about 4 GB, one time)' }));
     fireEvent.click(screen.getByRole('button', { name: 'Install the English speech pack' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Install Chinese help' }));
     paste();
     fireEvent.click(screen.getByRole('button', { name: 'Prepare this problem' }));
     await flush();
@@ -83,7 +75,6 @@ describe('Setup: answers that arrive after the screen is gone', () => {
     controls.setOnDevice('available');
     download.resolve();
     speech.resolve(true);
-    zh.reject(new Error('the tab is closing'));
     writing.resolve(written());
     await flush();
 

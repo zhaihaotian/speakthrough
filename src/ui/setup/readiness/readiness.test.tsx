@@ -45,35 +45,89 @@ describe('Get ready: speech, Chinese help, Python, cloud', () => {
     expect(row('Speech recognition').textContent).toContain('online speech service will hear your voice');
   });
 
-  it('installs Chinese help with progress', async () => {
-    const { controls } = await renderSetup({ zh: { speech: 'downloadable', translator: 'downloadable' } });
-    const install = deferred<void>();
-    let report: (fraction: number) => void = () => {};
-    controls.handlers.zhInstall = (onProgress) => { report = onProgress ?? report; return install.promise; };
-
-    fireEvent.click(screen.getByRole('button', { name: 'Install Chinese help' }));
-    act(() => report(0.5));
-    expect(screen.getByRole('progressbar', { name: 'Chinese help download' }).getAttribute('aria-valuenow')).toBe('50');
-
-    controls.setZh({ speech: 'available', translator: 'available' });
-    install.resolve();
-    await flush();
-    expect(row('Chinese help').textContent).toContain('Chinese help is ready');
-    expect(controls.calls.zhInstall).toBe(1);
-  });
-
-  it('treats Chinese help as optional when the browser cannot offer it', async () => {
-    const { controls } = await renderSetup({ zh: { speech: 'unavailable', translator: 'unavailable' }, settings: { lastProblemId: 'two-sum' } });
-    expect(row('Chinese help').textContent).toContain('not available in this browser');
-    expect(startButton().disabled).toBe(false);
+  it('A23: Chinese help is ready with no download where Gemini Nano takes audio', async () => {
+    const { controls } = await renderSetup({ onDeviceAudio: 'available' });
+    expect(row('Chinese help').textContent).toContain('Chinese help: ready (understood on this device)');
+    expect(row('Chinese help').querySelector('button')).toBeNull();
+    // A click anywhere on Setup starts no download here.
+    fireEvent.click(screen.getByRole('radio', { name: 'Hybrid' }));
+    expect(controls.calls.zhWarmUp).toBe(0);
     expect(controls.calls.zhInstall).toBe(0);
   });
 
-  it('treats a failed Chinese-help check the same way', async () => {
-    await renderSetup({}, (controls) => {
-      controls.handlers.zhAvailability = async () => { throw new Error('boom'); };
+  it('A23: elsewhere the first click on Setup warms up the Translator path, with progress and no install button', async () => {
+    const { controls } = await renderSetup({ onDeviceAudio: 'unavailable' });
+    expect(row('Chinese help').textContent).toContain('after your first click on this page');
+    expect(row('Chinese help').querySelector('button')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Install Chinese help/ })).toBeNull();
+    expect(row('Chinese help').textContent).not.toContain('optional');
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Hybrid' }));
+    fireEvent.click(screen.getByRole('radio', { name: /Practice/ }));
+    expect(controls.calls.zhWarmUp).toBe(1);
+
+    act(() => controls.setZhReadiness({ state: 'downloading', fraction: 0.5 }));
+    expect(screen.getByRole('progressbar', { name: 'Chinese help download' }).getAttribute('aria-valuenow')).toBe('50');
+    expect(row('Chinese help').textContent).toContain('50%');
+
+    act(() => controls.setZhReadiness({ state: 'ready' }));
+    expect(row('Chinese help').textContent).toContain('Chinese help: ready (translated on this device)');
+    expect(controls.calls.zhInstall).toBe(0);
+  });
+
+  it('A23: downloading Gemini Nano from Setup does not start the Translator path; audio is asked again once the model is there', async () => {
+    const download = deferred<void>();
+    const { controls } = await renderSetup({ onDevice: 'downloadable', onDeviceAudio: 'downloadable' }, (c) => {
+      c.handlers.download = () => download.promise;
+    });
+    expect(row('Chinese help').textContent).toContain('after your first click on this page');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Download (about 4 GB, one time)' }));
+    expect(controls.calls.download).toBe(1);
+    expect(controls.calls.zhWarmUp).toBe(0);
+    // Other clicks while the model downloads do not start it either.
+    fireEvent.click(screen.getByRole('radio', { name: 'Hybrid' }));
+    expect(controls.calls.zhWarmUp).toBe(0);
+
+    controls.handlers.onDeviceAudio = async () => 'available';
+    controls.setOnDevice('available');
+    download.resolve();
+    await flush();
+    await flush();
+    expect(row('Chinese help').textContent).toContain('Chinese help: ready (understood on this device)');
+    fireEvent.click(screen.getByRole('radio', { name: 'Private' }));
+    expect(controls.calls.zhWarmUp).toBe(0);
+  });
+
+  it('starts the Translator path on the next click when the model download fails', async () => {
+    const { controls } = await renderSetup({ onDevice: 'downloadable', onDeviceAudio: 'downloadable' }, (c) => {
+      c.handlers.download = async () => { throw new Error('Not enough disk space'); };
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Download (about 4 GB, one time)' }));
+    await flush();
+    expect(controls.calls.zhWarmUp).toBe(0);
+    fireEvent.click(screen.getByRole('radio', { name: 'Hybrid' }));
+    expect(controls.calls.zhWarmUp).toBe(1);
+  });
+
+  it('treats Chinese help as optional when the browser cannot offer it', async () => {
+    await renderSetup({
+      onDeviceAudio: 'unavailable',
+      zhReadiness: { state: 'unavailable', reason: 'no translator in this browser' },
+      settings: { lastProblemId: 'two-sum' },
     });
     expect(row('Chinese help').textContent).toContain('not available in this browser');
+    expect(row('Chinese help').textContent).toContain('(no translator in this browser)');
+    expect(startButton().disabled).toBe(false);
+  });
+
+  it('treats a failed audio check as no audio model', async () => {
+    const { controls } = await renderSetup({}, (c) => {
+      c.handlers.onDeviceAudio = async () => { throw new Error('boom'); };
+    });
+    expect(row('Chinese help').textContent).toContain('after your first click on this page');
+    fireEvent.click(screen.getByRole('radio', { name: 'Hybrid' }));
+    expect(controls.calls.zhWarmUp).toBe(1);
   });
 
   it('offers a re-check when speech recognition could not be checked', async () => {
@@ -108,10 +162,13 @@ describe('Get ready: speech, Chinese help, Python, cloud', () => {
   it('stops waiting for a Chinese-help check that never answers', async () => {
     vi.useFakeTimers();
     try {
-      await renderSetup({}, (c) => { c.handlers.zhAvailability = () => new Promise(() => {}); });
+      const { controls } = await renderSetup({}, (c) => { c.handlers.onDeviceAudio = () => new Promise(() => {}); });
       expect(row('Chinese help').textContent).toContain('Checking Chinese help…');
+      // No download while it is unknown whether one is needed at all.
+      fireEvent.click(screen.getByRole('radio', { name: 'Hybrid' }));
+      expect(controls.calls.zhWarmUp).toBe(0);
       await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
-      expect(row('Chinese help').textContent).toContain('not available in this browser');
+      expect(row('Chinese help').textContent).toContain('after your first click on this page');
     } finally {
       vi.useRealTimers();
     }
@@ -160,7 +217,7 @@ describe('Get ready: speech, Chinese help, Python, cloud', () => {
   });
 
   it('checks Firebase once, reports an outage, and retries on request', async () => {
-    const { controls } = await renderSetup({ cloud: false });
+    const { controls } = await renderSetup({ cloud: false, settings: { interviewMode: 'private' } });
     expect(controls.calls.cloud).toBe(1);
     expect(row('Cloud').textContent).toContain('Firebase is not reachable right now. You can still practice');
 
@@ -172,7 +229,7 @@ describe('Get ready: speech, Chinese help, Python, cloud', () => {
   });
 
   it('reports that Firebase is reachable without promising that the cloud model will answer', async () => {
-    await renderSetup();
+    await renderSetup({ settings: { interviewMode: 'private' } });
     const text = row('Cloud').textContent ?? '';
     expect(text).toContain('Firebase is reachable');
     expect(text).toContain('does not test the model itself');
@@ -186,10 +243,18 @@ describe('Get ready: speech, Chinese help, Python, cloud', () => {
     expect(needed).toContain('Firebase is reachable');
     expect(needed).toContain('the interviewer runs on cloud Gemini');
     expect(needed).not.toMatch(/Gemini is reachable|Gemini is ready|will answer/);
+
+    // Hybrid with the model: the cloud writes the replies, and this device takes over without it.
+    cleanup();
+    const { controls } = await renderSetup({ onDevice: 'available', settings: { interviewMode: 'hybrid' } });
+    expect(row('Cloud').textContent).toContain("In Hybrid mode cloud Gemini writes the interviewer's replies");
+    act(() => controls.setOnline(false));
+    await flush();
+    expect(row('Cloud').textContent).toContain('In Hybrid mode the interviewer continues on this device');
   });
 
   it('shows the offline message, makes no cloud call, and re-checks when the network returns', async () => {
-    const { controls } = await renderSetup({ online: false });
+    const { controls } = await renderSetup({ online: false, settings: { interviewMode: 'private' } });
     expect(row('Cloud').textContent).toContain("You're offline. You can still practice; the full report is generated when you're back online.");
     expect(controls.calls.cloud).toBe(0);
 

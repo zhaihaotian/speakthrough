@@ -1,0 +1,166 @@
+// What happened to a decided line (v0.3 'spoken' event) and who holds the floor ('floor'). A
+// question counts from the end of its playback; a dropped line was never said: its question was
+// never asked, its cooldown never started, and a reply it carried is still owed.
+
+import type { Decision, InterviewPhase, InterviewerMove, PolicyEvent } from '@/contracts';
+import { markActivity, setPending } from './state';
+import type { State } from './state';
+import type { MarkChange, Marks, SaidEntry } from './v3state';
+
+const KEEP_SAID = 12;
+const KEEP_RECENT = 10;
+
+export function onFloor(s: State, at: number, open: boolean): void {
+  s.v3.floorOpen = open === true;
+  // Talking is a sign of life: it ends a stuck episode like any edit or utterance.
+  if (s.v3.floorOpen) markActivity(s, at);
+}
+
+function findEntry(s: State, move: string, line: string): number {
+  const said = s.v3.said;
+  for (let i = said.length - 1; i >= 0; i -= 1) {
+    const e = said[i];
+    if (e && (e.line === null ? e.move === move : e.line === line)) return i;
+  }
+  for (let i = said.length - 1; i >= 0; i -= 1) if (said[i]?.move === move) return i;
+  return -1;
+}
+
+export function onSpoken(s: State, at: number, move: string, line: string, outcome: string): void {
+  s.v3.sawSpoken = true;
+  const index = findEntry(s, move, typeof line === 'string' ? line : '');
+  const entry = index >= 0 ? s.v3.said[index] : undefined;
+  if (index >= 0) s.v3.said.splice(index, 1);
+  const said = outcome === 'played' || outcome === 'interrupted';
+  if (said) {
+    if (typeof line === 'string' && line.trim() !== '') s.v3.lastSpokenLine = line;
+    s.lastLineAt = Math.max(s.lastLineAt, at);
+    // A line decided before the first v0.3 event has no entry: its words still identify the question.
+    const asked = entry
+      ? entry.pendingSeq !== null && entry.pendingSeq === s.v3.pendingSeq
+      : s.v3.pendingPlayedAt === null && line === s.v3.pendingLine;
+    if (asked && s.pending !== null) {
+      s.pendingAt = Math.max(s.pendingAt, at);
+      s.v3.pendingPlayedAt = at;
+      if (typeof line === 'string' && line.trim() !== '') s.v3.pendingLine = line;
+    }
+    if (!entry) return;
+    if (entry.owedReply) s.v3.owedReply = false;
+    if (move === 'answer' && typeof line === 'string' && line.trim() !== '') s.v3.told = [...s.v3.told, line].slice(-8);
+    return;
+  }
+  if (outcome !== 'dropped' || !entry) return;
+  undoDropped(s, entry);
+}
+
+function undoDropped(s: State, e: SaidEntry): void {
+  if (e.pendingSeq !== null && e.pendingSeq === s.v3.pendingSeq && s.pending !== null) {
+    const pending = s.pending;
+    setPending(s, null, s.now);
+    if (e.reask && e.line !== null) s.v3.reask = { move: e.reask.move, line: e.line, pending };
+  }
+  if (e.approachFirst) {
+    s.approachAsked = false;
+    s.v3.approachFirstDue = true;
+    if (s.phase === 'discussing' && e.phaseBefore === 'coding') s.phase = 'coding';
+  }
+  if (e.encourageBefore !== undefined) s.v3.lastEncourageAt = e.encourageBefore;
+  // A mark is put back only while it still holds what this line set (nothing newer changed it).
+  for (const c of e.started ?? []) if (marks(s)[c.key] === c.after) setMark(s, c.key, c.before);
+  if (e.owedReply) s.v3.owedReply = true;
+  if (e.line !== null) {
+    const at = s.v3.recent.lastIndexOf(e.line);
+    if (at >= 0) s.v3.recent.splice(at, 1);
+    if (s.lastSay === e.line) {
+      s.lastSay = e.lastSayBefore;
+      s.lastMove = e.lastMoveBefore;
+    }
+    // A later line that followed this one now follows what came before it: a dropped line must not
+    // come back as "the last thing said" when that later line is dropped too.
+    for (const later of s.v3.said) {
+      if (later.lastSayBefore === e.line) {
+        later.lastSayBefore = e.lastSayBefore;
+        later.lastMoveBefore = e.lastMoveBefore;
+      }
+    }
+  }
+}
+
+export function marks(s: State): Marks {
+  return {
+    hintLevel: s.hintLevel, hintsUsed: s.checklist.hintsUsed, hintsExhaustedSaid: s.hintsExhaustedSaid,
+    checkedIn: s.stuck.checkedIn, hinted: s.stuck.hinted, warnDone: s.time.warnDone, scopeCutDone: s.time.scopeCutDone,
+    halfDone: s.time.halfDone,
+  };
+}
+
+function setMark(s: State, key: keyof Marks, value: number | boolean): void {
+  const n = Number(value);
+  const b = value === true;
+  switch (key) {
+    case 'hintLevel': s.hintLevel = n; break;
+    case 'hintsUsed': s.checklist.hintsUsed = n; break;
+    case 'hintsExhaustedSaid': s.hintsExhaustedSaid = b; break;
+    case 'checkedIn': s.stuck = { ...s.stuck, checkedIn: b }; break;
+    case 'hinted': s.stuck = { ...s.stuck, hinted: b }; break;
+    case 'warnDone': s.time.warnDone = b; break;
+    case 'scopeCutDone': s.time.scopeCutDone = b; break;
+    case 'halfDone': s.time.halfDone = b; break;
+    default:
+  }
+}
+
+/** Marks this decision set (false → true, or a count that went up); a reset by candidate activity is not one. */
+function started(b: Marks, a: Marks): MarkChange[] {
+  const out: MarkChange[] = [];
+  for (const key of Object.keys(b) as (keyof Marks)[]) {
+    const was = b[key];
+    const now = a[key];
+    if (was !== now && Number(now) > Number(was)) out.push({ key, before: was, after: now });
+  }
+  return out;
+}
+
+export interface Before {
+  lastSay: string | null;
+  lastMove: InterviewerMove | null;
+  pendingSeq: number;
+  lastEncourageAt: number | null;
+  phase: InterviewPhase;
+  approachAsked: boolean;
+  marks: Marks;
+}
+
+export function before(s: State): Before {
+  return {
+    lastSay: s.lastSay, lastMove: s.lastMove, pendingSeq: s.v3.pendingSeq, lastEncourageAt: s.v3.lastEncourageAt, phase: s.phase,
+    approachAsked: s.approachAsked, marks: marks(s),
+  };
+}
+
+/** After every v0.3 decision that speaks: remember it until the controller says what became of it. */
+export function remember(s: State, event: PolicyEvent, d: Decision, b: Before, owedReply: boolean): void {
+  // A turn handed to the judge or ending the interview has had its reply: nothing is owed any more.
+  if (event.kind === 'turn' && d.effects.some((e) => e === 'judge' || e === 'finish')) s.v3.owedReply = false;
+  if (d.move === 'silent') return;
+  const asksAgain = d.move === 'repeat' || d.move === 'rephraseLast' || (d.say !== null && d.say.includes('?'));
+  const setNow = s.v3.pendingSeq !== b.pendingSeq;
+  const pendingSeq = s.pending !== null && (setNow || asksAgain) ? s.v3.pendingSeq : null;
+  const pipeline = d.move === 'askFailingInput' || d.move === 'pointAtBug';
+  const entry: SaidEntry = {
+    line: d.move === 'repeat' ? null : d.say,
+    move: d.move,
+    pendingSeq,
+    owedReply,
+    lastSayBefore: b.lastSay,
+    lastMoveBefore: b.lastMove,
+    encourageBefore: s.v3.lastEncourageAt !== b.lastEncourageAt ? b.lastEncourageAt : undefined,
+    approachFirst: d.move === 'askApproachFirst',
+    phaseBefore: b.phase,
+    reask: pipeline && s.pending === 'failingInput' && (event.kind === 'judged' || event.kind === 'tick')
+      ? { move: d.move, pending: 'failingInput' } : null,
+    started: started(b.marks, marks(s)),
+  };
+  s.v3.said = [...s.v3.said, entry].slice(-KEEP_SAID);
+  if (d.say !== null && d.replayRate === null) s.v3.recent = [...s.v3.recent, d.say].slice(-KEEP_RECENT);
+}

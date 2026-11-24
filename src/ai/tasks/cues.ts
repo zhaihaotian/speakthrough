@@ -3,7 +3,7 @@
 // flat() text: lowercase, no punctuation, apostrophes kept.
 
 import type { UtteranceCategory } from '@/contracts';
-import { flat } from '../text';
+import { flat, words } from '../text';
 
 const LEAD_IN = String.raw`(?:(?:ok(?:ay)?|alright|all right|so|yeah|yes|yep|and|well|cool|great|good|now|then|sorry|excuse me|um|uh|hey|hi|please|wait|actually) )*`;
 
@@ -11,7 +11,7 @@ const LEAD_IN = String.raw`(?:(?:ok(?:ay)?|alright|all right|so|yeah|yes|yep|and
 
 const DONE_TAIL = new RegExp(
   String.raw`^(.*?)(?:\b(?:i think|i believe|i guess|i feel like|i'd say|looks like|so|and|ok(?:ay)?|now|yeah|alright|well|then) )*`
-  + String.raw`\b(?:(?:i'?m|i am|we'?re|we are) (?:all |pretty much |basically |finally )?(?:done|finished)|i(?:'ve| have) finished)`
+  + String.raw`\b(?:(?:i'?m|i am|we'?re|we are) (?:all |pretty much |basically |finally )?(?:done|finished)|i(?:'ve| have)? finished)`
   + String.raw`(?: (?:now|here|i think|(?:with )?(?:it|this|that|the code|my code|the coding|coding|the solution|my solution|the implementation|writing(?: the code)?)))?$`,
 );
 // "when the loop ends I'm done", "once I'm done with it": part of a plan, not an announcement.
@@ -86,11 +86,17 @@ export type QuestionCue = 'direct' | 'self' | 'none';
 
 const MODAL_INVERSION = /\b(?:can|could|should|shall|may|must) (?:i|we|you|it|the|this|that|there|they|a|an|my|our|each|every|any|all)\b/;
 const AUX_START = String.raw`(?:do|does|did|is|are|was|were|will|would|am|have|has) (?:i|we|you|it|the|this|that|there|they|these|those|a|an|my|our|any|all)\b`;
-const WH_START = String.raw`(?:what (?:is|are|about|should|do|does|did|happens (?:if|when|with|to|for)|would|kind|type|size|range|exactly|can|counts)|what's|how (?:many|much|long|large|big|should|do|does|would|is|are|about|can)|which (?:one|should|of)|why (?:is|does|do|not|can't)|where (?:is|does|do|should)|who\b)`;
+const WH_START = String.raw`(?:what (?:is|are|about|should|do|does|did|happens (?:if|when|with|to|for)|will happen (?:if|when|with|to|for)|would|will (?:it|the|this|that|i|we|you|they|be)\b|kind|type|size|range|exactly|can|counts)|what's|how (?:many|much|long|large|big|should|do|does|would|is|are|about|can)|which (?:one|should|of)|why (?:is|does|do|not|can't)|where (?:is|does|do|should)|who\b)`;
 // A clause start: the beginning, after sentence punctuation or a comma, or after a short lead-in.
+// "like" is NOT a clause start: in speech it mostly fills in front of an explanation ("dp of i is
+// like what is the smallest…"). LIKE_QUESTION below takes the one shape that is a question.
 const CLAUSE = String.raw`(?:^|[.?!,;:]\s*|\b(?:and|but|so|also|then|or|sorry|ok(?:ay)?|wait|um|uh)[, ]+)`;
 const AUX_QUESTION = new RegExp(`${CLAUSE}(?:${AUX_START})`);
 const WH_QUESTION = new RegExp(`${CLAUSE}(?:${WH_START})`);
+// "like how many coins will it have": a like + WH clause that ends on an inverted auxiliary and subject.
+const LIKE_QUESTION = /\blike (?:how (?:many|much|long|big)|what) [^.?!,]*\b(?:will|would|can|could|does|do|is|are) (?:it|they|there|we|you)(?: \w+){0,2}$/;
+// "what will happen is…", "what we do is…": a pseudo-cleft, which explains instead of asking.
+const PSEUDO_CLEFT = /\bwhat (?:will happen|happens|we do|i do|you do|we need|i need|we want|i want) is\b/g;
 const MUSING = /\bwhat if\b|\bi wonder\b|\bi'm wondering\b|\bi am wondering\b/;
 // "um" is not here on purpose: it comes before real questions too.
 const SELF_TALK = /^(?:hm+|let me (?:think|see))\b|\blet me think\b/;
@@ -101,11 +107,14 @@ const ADDRESSING = /\b(?:can|could|should|shall|may|do|would|will) (?:i|we|you)\
  * 'direct' = phrased as a question to the interviewer; 'self' = a question the candidate is
  * asking themself ("hmm, what if…"); 'none' = not a question at all.
  */
+// "then we can see how can we make the amount": a question inside a statement, not to the interviewer.
+const EMBEDDED = /\b(?:see|know|figure out|find out|decide|think about|understand|work out) (?:how|what|which|where|why|whether|if) (?:can|could|should|shall|may|must|do|does|did|is|are|will|would) (?:i|we|you|it|the|this|that|there|they)\b/g;
+
 export function questionCue(utterance: string): QuestionCue {
-  const lower = utterance.toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim();
-  const f = flat(utterance);
+  const lower = utterance.toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim().replace(EMBEDDED, ' ').replace(PSEUDO_CLEFT, ' ');
+  const f = flat(utterance).replace(EMBEDDED, ' ').replace(PSEUDO_CLEFT, ' ');
   const marked = lower.includes('?');
-  const inverted = MODAL_INVERSION.test(f) || AUX_QUESTION.test(lower) || WH_QUESTION.test(lower);
+  const inverted = MODAL_INVERSION.test(f) || AUX_QUESTION.test(lower) || WH_QUESTION.test(lower) || LIKE_QUESTION.test(f);
   // Speech recognition often drops the question mark, so "what if" and "I wonder" count on their own.
   const musing = MUSING.test(f);
   if (!marked && !inverted && !musing) return 'none';
@@ -141,7 +150,7 @@ export function opensAsQuestion(utterance: string): boolean {
   const first = utterance.split(/[.!?]+/).map((part) => part.trim()).find(Boolean) ?? '';
   const f = flat(first);
   if (!OPENS_AS_QUESTION.test(f)) return false;
-  return !MUSING.test(f) && !SELF_TALK.test(f) && !ABOUT_OWN_CODE.test(f);
+  return !MUSING.test(f) && !SELF_TALK.test(f) && !ABOUT_OWN_CODE.test(f) && !new RegExp(PSEUDO_CLEFT.source).test(f);
 }
 
 // Saying the problem back in their own words: not an idea yet, and nothing to react to.
@@ -228,4 +237,111 @@ export function fillerShare(utterance: string): number {
   const tokens = f ? f.split(' ') : [];
   if (tokens.length === 0) return 0;
   return tokens.filter((t) => FILLER.test(t)).length / tokens.length;
+}
+
+// ---- v0.3 layer-1 cues ------------------------------------------------------------------------
+// The four categories the policy answers from layer 1 when the brain is not there (LAYER1_CATEGORIES),
+// plus the turns that must have no side effect at all (filler, frustration). Each needs words that
+// point at the interviewer: thinking aloud about "line 5" while typing is not a question.
+
+const SMALL_NUMBER = String.raw`(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty)(?: (?:one|two|three|four|five|six|seven|eight|nine))?`;
+const ORDINAL = String.raw`(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|twentieth)`;
+const LINE_REF = new RegExp([
+  String.raw`\bline (?:number )?(?:\d+(?:st|nd|rd|th)?|${SMALL_NUMBER})\b`,
+  String.raw`\b(?:\d+(?:st|nd|rd|th)|${ORDINAL}) line\b`,
+  String.raw`\b(?:this|that|the last|the first|the second|my) line\b`,
+].join('|'));
+const CODE_TROUBLE = /\b(?:wrong|error|errors|bug|bugs|crash(?:es|ed|ing)?|fail(?:s|ed|ing)?|syntax|grammar|compile[sd]?|compiling|parse[sd]?|indent\w*|typo|broken|invalid)\b/;
+const CODE_REQUEST = /\b(?:can|could|would|will) (?:you|i) (?:please |just )?(?:help|check|look|tell|see)\b|\bhelp me\b|\btake a look\b/;
+const MY_CODE = /\b(?:my|the|this) (?:code|function|solution|program|implementation)\b/;
+const WHY_CRASH = /\bwhy (?:does|did|is|do|would) (?:it|this|that|my code|the code|my function|line \S+) (?:crash|fail|break|error|throw|not work|not run|give an error)/;
+
+/** "Can you check line 11?", "is there something wrong with this line?", "why does it crash?". */
+export function asksAboutCode(utterance: string): boolean {
+  const f = flat(utterance);
+  if (WHY_CRASH.test(f)) return true;
+  const direct = questionCue(utterance) === 'direct';
+  if (LINE_REF.test(f)) return direct || CODE_REQUEST.test(f) || CODE_TROUBLE.test(f);
+  if (MY_CODE.test(f)) return (direct || CODE_REQUEST.test(f)) && (CODE_TROUBLE.test(f) || /\b(?:check|look at|take a look)\b/.test(f));
+  return direct && /\b(?:syntax|grammar|compile|compiles|indentation)\b/.test(f);
+}
+
+const IDEA_CHECK = new RegExp(String.raw`(?:\b(?:is|does|would|will|did) (?:that|this|it) (?:sound |look |seem )?(?:ok(?:ay)?|alright|all right|right|fine|correct|good|reasonable|acceptable|make sense|work)|\b(?:makes|make) sense|\bsounds? (?:good|ok(?:ay)?|right|reasonable)|\bam i on the right track)(?: (?:to you|for you|with you|so far))?$`);
+
+/** "Is that okay?", "does that make sense?": asks for a reaction to what was just said. */
+export function checksIdea(utterance: string): boolean {
+  const last = utterance.split(/(?<=[.!])\s+/).map((part) => part.trim()).filter(Boolean).pop() ?? '';
+  const f = flat(last);
+  if (!IDEA_CHECK.test(f)) return false;
+  // "sounds good" alone is small talk; asked, it wants a reaction.
+  if (/^(?:ok(?:ay)? |so |yeah |yes |great |cool )*(?:sounds? (?:good|ok(?:ay)?|right|reasonable)|makes sense)$/.test(f)) return /\?\s*$/.test(last);
+  return true;
+}
+
+const CLARIFY_LAST = new RegExp([
+  String.raw`\bwhat do you mean\b`,
+  String.raw`^${LEAD_IN}what\??$`,
+  String.raw`\bi (?:don'?t|do not|didn'?t|did not) (?:quite |really )?(?:understand|get) (?:the question|what you mean|you|that|your question|what you said|it)\b`,
+  String.raw`\bwhat does (?:that|this|it) mean\b`,
+  String.raw`\bwhat are you asking\b`,
+  String.raw`\b(?:can|could) you (?:please )?(?:explain|clarify) (?:that|what you mean|the question|your question)\b`,
+].join('|'));
+
+/** "What do you mean?", "sorry, what?": the interviewer's last line was not understood. */
+export const asksWhatYouMean = (utterance: string): boolean => CLARIFY_LAST.test(flat(utterance));
+
+const RUN_FIRST = /\b(?:let me|let's|i'll|i will|i'm going to|i am going to|i'm gonna|i want to|i need to|i'd like to|i would like to|i should) (?:just |quickly )?(?:run|test|try|check)(?: (?:it|this|that|the code|my code|the tests?|the examples?|a test|some tests|a few tests))? first\b/;
+const RUN_INTENT = /\b(?:let me|let's|i'll|i will|i'm going to|i am going to|i want to|i need to) (?:just |quickly )?(?:run|test|try)\b|\bbefore that\b/;
+// "before that, let me run the tests": the same request without "first".
+const BEFORE_THAT_RUN = /^(?:ok(?:ay)? |so |wait |but |and |actually |um |uh )*before that (?:i think )?(?:let me|let's|i'?ll|i will|i'm going to|i want to|i need to) (?:just |quickly )?(?:run|test|try|check)\b/;
+const DONE_SOMEWHERE = /\b(?:(?:i'?m|i am|we'?re|we are) (?:all |pretty much |basically )?(?:done|finished)|i(?:'ve| have)? finished|i think (?:that'?s|that is) it)\b/;
+
+/**
+ * "Let me run it first", "I'll test it first", and the done veto: a done phrase followed by an
+ * intent to run or test ("I think I finished … let me run first") is not done yet.
+ */
+export function willRunFirst(utterance: string): boolean {
+  const f = flat(utterance);
+  if (RUN_FIRST.test(f)) return true;
+  if (BEFORE_THAT_RUN.test(f)) return true;
+  const done = DONE_SOMEWHERE.exec(f);
+  return done !== null && RUN_INTENT.test(f.slice(done.index + done[0].length));
+}
+
+const FILLER_WORD = /^(?:u+m+|u+h+|a+h+|e+r+m*|h+m+|m+|mhm|uhm)$/;
+
+/** Nothing but "um", "uh", "ah", "hmm": never reaches the interviewer, answers nothing. */
+export function fillerOnly(utterance: string, fillerWords: readonly string[]): boolean {
+  const tokens = words(utterance);
+  return tokens.length > 0 && tokens.every((t) => fillerWords.includes(t) || FILLER_WORD.test(t));
+}
+
+const FRUSTRATED = /\b(?:so|really|very|this is|that'?s|it'?s|getting) (?:so |really )?(?:frustrating|annoying|annoyed|frustrated)\b|\bi(?:'m| am) (?:so |really )?(?:frustrated|annoyed)\b|\bi hate this\b/;
+
+/** Frustration said aloud: no answer, no checklist note. The policy decides whether to encourage. */
+export const soundsFrustrated = (utterance: string): boolean => FRUSTRATED.test(flat(utterance));
+
+const STUTTER = /^(?:because|cause|'cause|and|so|but|or|like|well|um+|uh+|ah+|er+|hm+)$/;
+
+/** "because, because yeah, exactly": small talk after a false start. */
+export function smallTalkAfterFalseStart(utterance: string): boolean {
+  const tokens = words(utterance);
+  if (tokens.length === 0 || tokens.length > 8) return false;
+  const rest = tokens.filter((t) => !STUTTER.test(t)).join(' ');
+  return rest !== '' && rest !== tokens.join(' ') && (SMALL_TALK.test(rest) || /^(?:(?:yeah|yes|yep|right) )?exactly$/.test(rest));
+}
+
+const PROPOSES = /\bto solve (?:this|the|it)\b|\b(?:i|we) (?:can|could|should|would) (?:use|solve|do it|do this)\b|\bmy (?:idea|approach|plan)\b|\bthe (?:idea|approach|plan) is\b|\bmeans the (?:smallest|largest|fewest|minimum|maximum|number|best|answer|length)\b/;
+
+/**
+ * While code is being typed, "I'll use a map here" is narration. An approach told as a proposal
+ * ("I will use dynamic programming to solve this problem", "dp[i] means the fewest coins") is
+ * still an approach.
+ */
+export const proposesApproach = (utterance: string): boolean => soundsLikeApproach(utterance) && (PROPOSES.test(flat(utterance)) || words(utterance).length >= 40);
+
+/** Two or more "dp 5 is one" style values: the candidate steps through an example. */
+export function stepsThroughValues(utterance: string): boolean {
+  const re = new RegExp(String.raw`\b[a-z]{1,6} ?(?:of )?\d+ (?:is|equals|would be|will be|becomes) (?:\d+|${NUMBER_WORD})\b`, 'g');
+  return (flat(utterance).match(re) ?? []).length >= 2;
 }

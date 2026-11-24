@@ -84,6 +84,11 @@ export const HELD_OUT_UTTERANCE_CASES: UtteranceCase[] = [
     utterance: 'sure for a b b a the left starts at zero then jumps to two when it sees the second b',
     expect: ['tracing', 'answer'], pending: 'walkthrough', asked: ASK_WALK, coding: true,
   },
+  // ---- v0.3 layer-1 categories ----
+  { utterance: 'does that sound right to you', expect: ['checkIdea'] },
+  { utterance: "I don't understand the question", expect: ['clarifyLast'] },
+  { utterance: 'let me test it first before you look at it', expect: ['willRun'], coding: true },
+  { utterance: 'is there something wrong with line four', expect: ['codeQuestion'], coding: true },
 ];
 
 const DEFLECTED = /what do you think|walk me through|hear your|up to you/i;

@@ -62,6 +62,19 @@ export function wordsInSharedRuns(heard: readonly string[], line: readonly strin
   return covered;
 }
 
+/** How one line's playback ended. `interrupted`: cut off (barge-in, stop()) before its end. */
+export interface SpeakOutcome {
+  interrupted: boolean;
+}
+
+export interface VoiceOptions {
+  /**
+   * How long after a line ends the recogniser's words may still be its echo. v0.3: 0 (the echo
+   * filter drops words only while a line is actually playing). Default ECHO_TAIL_MS.
+   */
+  echoTailMs?: number;
+}
+
 export interface Voice {
   /**
    * Speaks one line; resolves when playback ended, was interrupted, or failed. Never rejects.
@@ -69,7 +82,7 @@ export interface Voice {
    * `protect`: the candidate cannot cut this line off by talking (the opening: they need to hear
    * the whole problem). What they say meanwhile is still heard and handled afterwards.
    */
-  speak(text: string, opts?: { rate?: number; localOnly?: boolean; protect?: boolean }): Promise<void>;
+  speak(text: string, opts?: { rate?: number; localOnly?: boolean; protect?: boolean }): Promise<SpeakOutcome>;
   stop(): void;
   readonly speaking: boolean;
   /**
@@ -93,8 +106,9 @@ export interface Voice {
   prefetch(texts: string[]): void;
 }
 
-export function createVoice(core: SessionCore): Voice {
+export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voice {
   const { deps, timers } = core;
+  const echoTailMs = options.echoTailMs ?? ECHO_TAIL_MS;
   // A replay can start while a line is still playing, so playback is counted, not flagged.
   let active = 0;
   let heldForTts = false;
@@ -154,7 +168,7 @@ export function createVoice(core: SessionCore): Voice {
   /** The words of the line the microphone could be hearing right now, or null. */
   function audibleWords(): string[] | null {
     if (playing) return playing.words;
-    if (justPlayed && timers.now() - justPlayed.endedAt <= ECHO_TAIL_MS) return justPlayed.words;
+    if (justPlayed && echoTailMs > 0 && timers.now() - justPlayed.endedAt <= echoTailMs) return justPlayed.words;
     return null;
   }
 
@@ -190,8 +204,9 @@ export function createVoice(core: SessionCore): Voice {
     core.addLine({ who: 'system', text: ECHO_NOTE });
   }
 
-  async function speak(text: string, opts: { rate?: number; localOnly?: boolean; protect?: boolean } = {}): Promise<void> {
-    if (!core.alive()) return;
+  async function speak(text: string, opts: { rate?: number; localOnly?: boolean; protect?: boolean } = {}): Promise<SpeakOutcome> {
+    if (!core.alive()) return { interrupted: true };
+    let interrupted = false;
     const rate = opts.rate ?? 1;
     requested.add(text.trim());
     begin();
@@ -204,6 +219,8 @@ export function createVoice(core: SessionCore): Voice {
         ...(opts.localOnly === true || !deps.online() ? { localOnly: true } : {}),
       }));
       const result = await timers.withTimeout(playback, capMs);
+      // Cut off by barge-in or stop(): the line was not heard to its end.
+      if (playing !== mine || (result.ok && result.value.interrupted === true)) interrupted = true;
       if (result.ok) {
         if (result.value.voice === 'cloud') {
           core.memory.cloudVoiceLines += 1;
@@ -211,6 +228,7 @@ export function createVoice(core: SessionCore): Voice {
         }
       } else if (result.reason === 'timeout') {
         stop();
+        interrupted = true;
       } else if (result.reason === 'error') {
         // The line is already in the transcript; a silent voice must not stop the interview.
         console.warn('[session] the voice failed', result.error);
@@ -222,6 +240,7 @@ export function createVoice(core: SessionCore): Voice {
       }
       end();
     }
+    return { interrupted };
   }
 
   function isQuiet(minQuietMs: number): boolean {

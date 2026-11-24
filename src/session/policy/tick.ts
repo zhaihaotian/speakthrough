@@ -9,7 +9,8 @@ import {
   FOLLOW_UP_TALK_WORDS, QUESTIONS_WAIT_SEC, SELF_ASSESS_WAIT_SEC, STALL_AFTER_REPLY_SEC, left, quietFor,
 } from './state';
 import type { State } from './state';
-import { isFresh, say, spoke } from './turn';
+import { ask, isFresh, say, spoke } from './turn';
+import { askApproachFirst } from './approach';
 import type { Turn } from './turn';
 import { afterFollowUp, answerFollowUp, askLastQuestions, finish, leaveFollowUp, startSelfAssess } from './wrap';
 
@@ -71,7 +72,30 @@ function followUpTick(s: State, t: Turn): void {
   if (quiet >= 2 * s.cfg.stuckAfterSec) leaveFollowUp(s, t);
 }
 
+/**
+ * v0.3: nothing unprompted while the candidate holds the floor (it is decided on a later tick), then
+ * first what was owed: a judge question whose line was dropped, the deferred approach question.
+ */
+function floorTick(s: State, t: Turn): boolean {
+  if (!s.v3.on) return false;
+  if (s.v3.floorOpen) return true;
+  const reask = s.v3.reask;
+  if (reask && s.pending === null && (s.phase === 'coding' || s.phase === 'afterDone')) {
+    s.v3.reask = null;
+    if (isFresh(s, reask.line)) {
+      ask(s, t, reask.move, reask.line, reask.pending, 'none');
+      return true;
+    }
+  }
+  if (s.v3.approachFirstDue) {
+    askApproachFirst(s, t);
+    if (spoke(t)) return true;
+  }
+  return false;
+}
+
 export function onTick(s: State, t: Turn): void {
+  if (floorTick(s, t)) return;
   if (s.phase === 'wrapUp') {
     wrapUpTick(s, t);
     return;

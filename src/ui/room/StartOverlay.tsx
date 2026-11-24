@@ -77,7 +77,7 @@ export function StartOverlay({ view, permission, onStart }: StartOverlayProps) {
           <p className="starterror" role="alert">Could not start: {error}. You can try again.</p>
         )}
         <p className="startnote"><b>Headphones:</b> {headphonesLine(view.headphones)}</p>
-        <p className="startnote"><b>Privacy:</b> {privacyLine(view.cloudMode, view.speechLocal)}</p>
+        <p className="startnote"><b>Privacy:</b> {privacyLine(view.cloudMode, view.speechLocal, view.interviewer?.mode ?? null)}</p>
       </div>
     </section>
   );

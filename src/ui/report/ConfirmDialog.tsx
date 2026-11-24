@@ -57,8 +57,11 @@ export function ConfirmDialog({ payload, online, cloudMode, privacyLog, when, on
       <h2 id="rp-confirm-title">Send this session to write your report?</h2>
       <p id="rp-confirm-desc">
         The full report is written by Gemini in the cloud. Below is everything that would be sent for it,
-        and nothing else. Nothing is sent until you choose.
+        and nothing else. Nothing is sent until you choose. It is text and code, never audio: the app
+        does not send your microphone audio.
       </p>
+      {/* Not "audio never leaves this device": when the browser's online speech service did the
+          captions, the log says so below, and that sentence would be false (CLAUDE.md rule 9). */}
 
       {payload && summary ? (
         <>
@@ -118,7 +121,8 @@ export function ConfirmDialog({ payload, online, cloudMode, privacyLog, when, on
           by Gemini in the cloud. This choice is only about the report.
         </p>
       )}
-      {/* "Keep everything on this device" cannot take back what the interview itself already sent. */}
+      {/* "Keep my report on this device" cannot take back what the interview itself already sent
+          (hybrid interviewer turns, the complexity check, cloud mode): the log says what that was. */}
       {before.length > 0 && (
         <div className="muted rp-before">
           <p>Already sent to the cloud in this session, whatever you choose here:</p>
@@ -133,8 +137,8 @@ export function ConfirmDialog({ payload, online, cloudMode, privacyLog, when, on
 
       <p className="muted rp-keephint">
         {when === 'first'
-          ? 'If you keep everything on this device, you get a shorter report made by fixed rules, without the written coaching.'
-          : 'If you keep everything on this device, you keep the short report you already have.'}
+          ? 'If you keep your report on this device, you get a shorter report made by fixed rules, without the written coaching.'
+          : 'If you keep your report on this device, you keep the short report you already have.'}
       </p>
       <div className="rp-choices">
         {payload && (
@@ -143,7 +147,7 @@ export function ConfirmDialog({ payload, online, cloudMode, privacyLog, when, on
           </button>
         )}
         <button type="button" className="btn" aria-disabled={locked} onClick={() => choose(onKeep)}>
-          Keep everything on this device
+          Keep my report on this device
         </button>
       </div>
     </Dialog>

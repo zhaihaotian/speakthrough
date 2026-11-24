@@ -3,7 +3,8 @@ import { EMPTY_METER } from '@/contracts';
 import type { MeterSnapshot, RunCaseResult } from '@/contracts';
 import {
   caseStatus, errorText, headphonesLine, meterText, mostlyChinese, offlineLine, privacyLine, runSeconds, runnerNote,
-  splitInlineCode, taskRows, timeLevel, timerLabel, timerText, voiceNote,
+  splitInlineCode, taskRows, timeLevel, timerLabel, timerText, voiceNote, engineSwitchText, TASK_ORDER, zhStateText,
+  percent,
 } from './format';
 
 describe('timer', () => {
@@ -210,5 +211,47 @@ describe('mostlyChinese', () => {
     expect(mostlyChinese('should i return the substring or only the length')).toBe(false);
     expect(mostlyChinese('   ')).toBe(false);
     expect(mostlyChinese('')).toBe(false);
+  });
+});
+
+describe('v0.3 copy', () => {
+  it('A20 (room-ui part): one true sentence per switch reason', () => {
+    const at = 1;
+    expect(engineSwitchText({ at, from: 'cloud', to: 'device', reason: 'misses' }))
+      .toBe('The cloud model is slow right now, so the interviewer runs on this device.');
+    expect(engineSwitchText({ at, from: 'cloud', to: 'device', reason: 'quota' }))
+      .toBe("The cloud model's free quota is used up for now, so the interviewer runs on this device.");
+    expect(engineSwitchText({ at, from: 'cloud', to: 'device', reason: 'offline' }))
+      .toBe("You're offline, so the interviewer runs on this device.");
+    expect(engineSwitchText({ at, from: 'cloud', to: 'rules', reason: 'quota' }))
+      .toBe("The cloud model's free quota is used up for now, so the interviewer uses its built-in replies.");
+    expect(engineSwitchText({ at, from: 'device', to: 'cloud', reason: 'back' })).toBe('The interviewer is back on the cloud model.');
+    // Private mode: the device is what missed, so the cloud is not blamed.
+    expect(engineSwitchText({ at, from: 'device', to: 'rules', reason: 'misses' }))
+      .toBe('The on-device model is slow right now, so the interviewer uses its built-in replies.');
+  });
+
+  it('lists the v0.3 tasks first in the meter table', () => {
+    expect(TASK_ORDER.slice(0, 2)).toEqual(['hearTurn', 'interviewerTurn']);
+    expect(TASK_ORDER).not.toContain('speak');
+  });
+
+  it('formats Chinese help readiness, clamping the percentage', () => {
+    expect(zhStateText(undefined)).toEqual({ state: 'idle', text: null, title: null });
+    expect(zhStateText({ state: 'downloading', fraction: 0.437 }).text).toBe('Chinese: downloading 44 %');
+    expect(zhStateText({ state: 'downloading', fraction: 3 }).text).toBe('Chinese: downloading 100 %');
+    expect(percent(Number.NaN)).toBe(0);
+    expect(zhStateText({ state: 'unavailable', reason: '' }).title)
+      .toBe('Chinese help is unavailable. You can type Chinese in the English coach box instead.');
+  });
+
+  it('hybrid privacy line says the conversation text and code go to the cloud, and the audio does not', () => {
+    const line = privacyLine(false, true, 'hybrid');
+    expect(line).toContain('sent to Gemini in the cloud');
+    expect(line).toContain('Your voice stays on this device');
+    expect(line).not.toMatch(/handled on this device|only after it passes/);
+    expect(privacyLine(false, false, 'hybrid')).toContain("browser's online speech service");
+    // Private mode keeps the on-device sentence.
+    expect(privacyLine(false, true, 'private')).toBe(privacyLine(false, true));
   });
 });

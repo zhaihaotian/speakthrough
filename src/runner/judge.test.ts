@@ -229,6 +229,20 @@ describe('judge', () => {
     expect(result.shortestFail).toBeNull();
   });
 
+  it('words a crash of the reference solution as the reference\'s, never as the candidate\'s crash', async () => {
+    for (const [message, error] of [
+      ['out of memory', 'The reference solution stopped: out of memory'],
+      ['Maximum call stack size exceeded', 'The reference solution stopped: stack overflow (the recursion is too deep for Python in the browser)'],
+    ] as const) {
+      const rig = createRig(scripted({
+        referenceFor: (payload) => (payload.index === 1 ? { error: message, crashed: true } : undefined),
+      }));
+      const result = await rig.runner.judge('code', TINY_PROBLEM);
+      expect(result.tests[1]?.error).toBe(error);
+      expect(result.shortestFail).toBeNull();
+    }
+  });
+
   it('refuses to judge a problem that has no tests, instead of reporting that everything passed', async () => {
     const rig = createRig();
     const judged = rig.runner.judge('code', withTests([]));

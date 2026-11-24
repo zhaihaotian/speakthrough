@@ -3,6 +3,7 @@ import type { Readiness } from '@/contracts';
 import { ModelError } from './port';
 import { AVAILABILITY_TIMEOUT_MS, createReadinessWith } from './readiness';
 import { FakePort, ManualTimers, NEVER, testWorld } from './testing';
+import { FakeLanguageModel } from './testingDevice';
 import type { TestWorld } from './testing';
 
 let world: TestWorld;
@@ -83,5 +84,24 @@ describe('cloud', () => {
     world.deps.getAi = () => { throw new Error('Firebase is not initialised'); };
     expect(await readiness.cloud()).toBe(false);
     expect(port.calls).toHaveLength(0);
+  });
+});
+
+describe('onDeviceAudio (v0.3)', () => {
+  it.each(['unavailable', 'downloadable', 'downloading', 'available'] as const)('reports %s for audio + English text input', async (state) => {
+    const lm = new FakeLanguageModel();
+    lm.audio = state;
+    const audio = createReadinessWith(world.deps, port, timers, lm);
+    expect(await audio.onDeviceAudio()).toBe(state);
+    expect(lm.availabilityAsked).toEqual([{ expectedInputs: [{ type: 'audio' }, { type: 'text', languages: ['en'] }] }]);
+  });
+
+  it("reports 'unsupported' without a LanguageModel, and 'not_responding' after the same timeout as onDevice", async () => {
+    expect(await createReadinessWith(world.deps, port, timers, null).onDeviceAudio()).toBe('unsupported');
+    const lm = new FakeLanguageModel();
+    lm.availability = () => NEVER;
+    const pending = createReadinessWith(world.deps, port, timers, lm).onDeviceAudio();
+    await timers.advance(AVAILABILITY_TIMEOUT_MS);
+    expect(await pending).toBe('not_responding');
   });
 });

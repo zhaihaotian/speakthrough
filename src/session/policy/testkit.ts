@@ -1,7 +1,7 @@
 // Shared helpers for the policy tests: build events, replay a scenario, and collect what was said.
 
 import type {
-  ApproachMatch, CodeReview, Decision, InterviewerConfig, InterviewerStyle, JudgeSummary, Policy,
+  ApproachMatch, CandidateTurn, CodeReview, Decision, InterviewerConfig, InterviewerStyle, JudgeSummary, Policy,
   PolicyEvent, PolicyInit, Problem, UtteranceCategory, UtteranceInfo,
 } from '@/contracts';
 import { SCENARIO_INIT, SCENARIO_PROBLEM } from '../fixtures/scenarios';
@@ -110,4 +110,15 @@ export function problemWith(change: (notes: Problem['hidden']) => void): Problem
   const copy = structuredClone(PROBLEM);
   change(copy.hidden);
   return copy;
+}
+
+/** A v0.3 candidate turn built by hand (for scenario tests, not evidence data). */
+export function turnOf(
+  text: string, category: UtteranceCategory, extra: Partial<UtteranceInfo> = {}, turn: Partial<CandidateTurn> = {},
+): CandidateTurn {
+  return {
+    id: 't', text, draft: text, typed: false, lang: 'en', closedBy: 'silence', startedAt: 0,
+    info: { text, category, also: [], approach: null, time: null, space: null, edgeIds: [], ...extra },
+    ...turn,
+  };
 }

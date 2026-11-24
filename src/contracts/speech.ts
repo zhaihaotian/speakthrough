@@ -54,9 +54,12 @@ export interface SpeechInputEvents {
  * - 'off': not started.
  * - 'live': our getUserMedia track feeds the recogniser, the ring buffer and the VAD: clip() and
  *   lastVoiceAt() are exact.
- * - 'recogniserOnly': getUserMedia, start(track) or the AudioWorklet failed; Chrome's recogniser
- *   opened its own microphone (iteration-1 behaviour). clip() returns null; lastVoiceAt() is the time
- *   of the last interim/final change.
+ * - 'recogniserOnly': getUserMedia or the AudioWorklet failed (or no audio arrived); Chrome's
+ *   recogniser opened its own microphone (iteration-1 behaviour). clip() returns null; lastVoiceAt()
+ *   is the time of the last interim/final change.
+ * Only start(track) failing while our capture works is 'live' with `trackFed: false` (lead decision):
+ * the recogniser falls back to start() on its own microphone, while the ring buffer and the VAD still
+ * record our track, so clip() and lastVoiceAt() stay exact.
  */
 export interface AudioPath {
   capture: 'off' | 'live' | 'recogniserOnly';
@@ -94,8 +97,8 @@ export interface SpeechInput {
    * is not 'available' (measured: a new origin reports 'downloadable' and start() fails with
    * 'language-not-supported' until install() runs in a gesture), and creates or resume()s the
    * AudioContext (it starts 'suspended' on an origin without mic permission). Any failure there
-   * falls back to 'recogniserOnly' (see AudioPath); start() itself rejects only when no recogniser
-   * exists at all.
+   * falls back to 'recogniserOnly' (see AudioPath). start() does not reject when no recogniser exists:
+   * it resolves with state 'unsupported' (iteration-1 behaviour; typing still works).
    */
   start(): Promise<void>;
   stop(): void;

@@ -189,7 +189,14 @@ export function sourceLabel(source: Report['source']): string {
   return source === 'cloud' ? 'Full report written in the cloud' : 'Short on-device report (fixed rules, no AI model)';
 }
 
+/**
+ * The task table's labels, in its order for rows with the same number of calls. The v0.3 live
+ * path comes first: the interviewer's replies (one call per turn, cloud in hybrid, device in
+ * private) and hearing (device only). The older model tasks are its rule fallbacks and helpers.
+ */
 export const TASK_LABELS: Record<TaskName, string> = {
+  interviewerTurn: "The interviewer's replies, one per turn",
+  hearTurn: 'Hearing your words from the audio',
   classifyUtterance: 'Understanding what you said',
   classifyApproach: 'Recognising your approach',
   answerClarification: 'Answering your questions',
@@ -198,9 +205,6 @@ export const TASK_LABELS: Record<TaskName, string> = {
   polishEnglish: 'English tips',
   howToSay: 'How to say it',
   pickFollowUp: 'Choosing a follow-up',
-  // v0.3 tasks (the task table lists TASK_LABELS in this order).
-  interviewerTurn: 'Interviewer turns',
-  hearTurn: 'Hearing what you said',
   reviewCode: 'Complexity check of your code',
   finalReport: 'Writing this report',
   generateProblem: 'Writing the problem notes',
@@ -216,7 +220,8 @@ export interface TaskRow {
 }
 
 /**
- * Per-task counts of model inference with at least one call, busiest first. The voice (`speak`)
+ * Per-task counts of model inference with at least one call, busiest first (ties keep the
+ * TASK_LABELS order). The voice (`speak`)
  * is left out: it is not inference, and it has its own line.
  */
 export function taskRows(hybrid: MeterSnapshot): TaskRow[] {

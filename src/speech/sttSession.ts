@@ -4,6 +4,8 @@
 import type { MicState } from '@/contracts';
 import type { Timers } from './env';
 import { applyPhrases } from './phrases';
+import { newResultMemory } from './sttResults';
+import type { ResultMemory } from './sttResults';
 
 export const LANG = 'en-US';
 /** A session that survives this long without an error proves the recogniser works again. */
@@ -36,6 +38,8 @@ export interface Session {
   endTimer: unknown;
   /** Runs out when the microphone was allowed but this session still has not started. */
   grantTimer: unknown;
+  /** Which of this session's results were already emitted through a promoted interim. */
+  memory: ResultMemory;
 }
 
 /** What the input reports, most decisive fact first. */
@@ -87,28 +91,8 @@ export function createSession(Ctor: SpeechRecognitionStatic, local: boolean, phr
   if (local) applyPhrases(rec, phrases);
   return {
     rec, dead: false, startedAt: null, gotResult: false, noSpeech: false, error: null,
-    healthTimer: null, endTimer: null, grantTimer: null,
+    healthTimer: null, endTimer: null, grantTimer: null, memory: newResultMemory(),
   };
-}
-
-/**
- * Hands the finals of a result event to `onFinal`, in order, and returns the interim words that
- * follow them (Chrome splits the unstable tail of a guess into a result of its own). Stops early
- * and returns null when `onFinal` answers false: the session was closed from inside the event.
- */
-export function readResults(
-  ev: SpeechRecognitionEvent,
-  onFinal: (text: string, confidence: number) => boolean,
-): string | null {
-  let interim = '';
-  for (let i = ev.resultIndex; i < ev.results.length; i++) {
-    const result = ev.results[i];
-    const best = result?.[0];
-    if (!result || !best) continue;
-    if (!result.isFinal) interim += ` ${best.transcript}`;
-    else if (!onFinal(best.transcript, best.confidence)) return null;
-  }
-  return interim;
 }
 
 /** Cancels the session's timers. */

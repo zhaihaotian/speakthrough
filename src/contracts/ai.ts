@@ -240,7 +240,10 @@ export interface TaskIO {
     out: {
       /** The transcript in English (for Mandarin, the English meaning). Never empty (an empty answer is a miss). */
       text: string;
-      /** 'en': no Han characters; 'zh': mostly Han; 'mixed': Han and English words. Decided in code, never by the model. */
+      /**
+       * 'en': no Han characters; 'zh': mostly Han; 'mixed': Han and English words. Decided in code, never
+       * by the model. purpose 'zhHold' is Mandarin by definition: a transcript without Han is 'mixed'.
+       */
       lang: TurnLang;
       /**
        * The transcript as spoken (Han characters, English terms kept) when lang is 'zh' or 'mixed', for
@@ -329,7 +332,11 @@ export interface RunOpts {
    * Default ['device'].
    */
   engines?: readonly BrainEngine[];
-  /** v0.3, DIRECT_TASKS only: overall deadline in ms; default from routing.brain / routing.hearing. */
+  /**
+   * v0.3, DIRECT_TASKS only: overall deadline in ms, covering every engine listed together; default
+   * from routing.brain / routing.hearing (by the first engine). A network error of the cloud brain is
+   * a miss with reason 'offline'.
+   */
   deadlineMs?: number;
   /**
    * v0.3: a speculative call (hearTurn); recorded with CallRecord.speculative. When the caller aborts

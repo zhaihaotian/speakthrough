@@ -1,0 +1,107 @@
+// What the v0.3 supervisor remembers on top of the iteration-1 state: the floor, what was really
+// spoken (the 'spoken' event), the last judged result, cooldowns and the variant counters. All of
+// it stays untouched on the iteration-1 path (no turn, spoken or floor event): `on` is false there.
+
+import type { InterviewerMove, JudgeSummary, PendingAsk } from '@/contracts';
+
+/** A decision whose line the controller may still report as played, interrupted or dropped. */
+export interface SaidEntry {
+  /** The canonical line; null when an effect produces it (an answer to a question). */
+  line: string | null;
+  move: InterviewerMove;
+  /** `pendingSeq` of the question this line asked (or asked again); null when it asked nothing. */
+  pendingSeq: number | null;
+  /** It was the reply to a turn that required one: if dropped, the reply is still owed. */
+  owedReply: boolean;
+  /** The interviewer's last line before this one, to put back if it is dropped. */
+  lastSayBefore: string | null;
+  lastMoveBefore: InterviewerMove | null;
+  /** The encourage cooldown before this line, when it started one. */
+  encourageBefore: number | null | undefined;
+  /** An askApproachFirst: if dropped it may come again later. */
+  approachFirst: boolean;
+  phaseBefore: string;
+  /** A judge-pipeline question: if dropped it is asked again once the floor is free. */
+  reask: { move: InterviewerMove; pending: PendingAsk } | null;
+  /** What the line started (a check-in, a hint rung, a time checkpoint): undone if it is dropped. */
+  started?: MarkChange[];
+}
+
+/** The once-only marks a line can set: a dropped line never said them, so they are undone. */
+export interface Marks {
+  hintLevel: number;
+  hintsUsed: number;
+  hintsExhaustedSaid: boolean;
+  checkedIn: boolean;
+  hinted: boolean;
+  warnDone: boolean;
+  scopeCutDone: boolean;
+  halfDone: boolean;
+}
+
+export interface MarkChange {
+  key: keyof Marks;
+  before: number | boolean;
+  after: number | boolean;
+}
+
+export interface V3State {
+  /** True once any v0.3 event (turn, spoken, floor) arrived. */
+  on: boolean;
+  floorOpen: boolean;
+  /** The controller reports playback ('spoken'): pending questions count from the end of playback. */
+  sawSpoken: boolean;
+  /** End of playback of the line that asked the pending question; null while not yet played. */
+  pendingPlayedAt: number | null;
+  /** The exact words of the pending question, as spoken (or decided). */
+  pendingLine: string | null;
+  /** Bumped on every setPending, so a 'spoken' event can tell which question its line asked. */
+  pendingSeq: number;
+  /** The last line the controller reports as played or interrupted. */
+  lastSpokenLine: string | null;
+  /** Lines decided and not dropped, newest last (the repeat guard reads the last three). */
+  recent: string[];
+  said: SaidEntry[];
+  lastJudge: { version: number; at: number; summary: JudgeSummary } | null;
+  /** Passed count of the judged result before the last one, for "most tests pass now". */
+  prevPassed: number | null;
+  /** Any approach talk heard (an approach category or plan words), for askApproachFirst. */
+  approachTalk: boolean;
+  /** Real code arrived while the floor was open: askApproachFirst is decided on a later tick. */
+  approachFirstDue: boolean;
+  lastEncourageAt: number | null;
+  /** A reply to a mustReply turn was dropped: the next turn must be answered. */
+  owedReply: boolean;
+  /** How often each kind of variant line was used: the next use takes the next variant. */
+  uses: Record<string, number>;
+  /** Answers given to the current failing-input question (the reply ladder). */
+  failAnswers: number;
+  /** A dropped judge-pipeline question, asked again on a tick with the floor free. */
+  reask: { move: InterviewerMove; line: string; pending: PendingAsk } | null;
+  /** Facts the brain already told the candidate (its accepted 'answer' lines). */
+  told: string[];
+}
+
+export function createV3(): V3State {
+  return {
+    on: false, floorOpen: false, sawSpoken: false, pendingPlayedAt: null, pendingLine: null, pendingSeq: 0,
+    lastSpokenLine: null, recent: [], said: [], lastJudge: null, prevPassed: null, approachTalk: false,
+    approachFirstDue: false, lastEncourageAt: null, owedReply: false, uses: {}, failAnswers: 0, reask: null, told: [],
+  };
+}
+
+/** Takes the next variant of a line kind: chosen by how often it was used, never by chance. */
+export function variant(
+  v: V3State, kind: string, options: readonly string[], avoid: readonly string[] = [], ban: readonly string[] = [],
+): string {
+  const n = v.uses[kind] ?? 0;
+  v.uses[kind] = n + 1;
+  // First a line that is neither recent nor banned; then a recent one rather than a banned one.
+  for (const skip of [[...avoid, ...ban], ban]) {
+    for (let k = 0; k < options.length; k += 1) {
+      const line = options[(n + k) % options.length] ?? '';
+      if (!skip.includes(line)) return line;
+    }
+  }
+  return options[n % options.length] ?? '';
+}

@@ -8,10 +8,12 @@ import { ModelError } from './port';
 import type { Timers } from './port';
 
 /**
- * 'interactive': the interviewer is waiting on it. 'warmUp': loads the model; never interrupted.
- * 'background': nobody is waiting (the English coach); interrupted and dropped as needed.
+ * 'interactive': the interviewer is waiting on it. 'speculative': hearing started before the turn
+ * closed (v0.3); ahead of everything but interactive work, and it gives way to interactive work
+ * (it is stopped and queued again) so it never blocks the brain. 'warmUp': loads the model; never
+ * interrupted. 'background': nobody is waiting (the English coach); interrupted and dropped as needed.
  */
-export type QueuePriority = 'interactive' | 'warmUp' | 'background';
+export type QueuePriority = 'interactive' | 'speculative' | 'warmUp' | 'background';
 
 export interface QueueOptions {
   priority: QueuePriority;
@@ -33,7 +35,13 @@ export interface DeviceQueue {
   readonly size: number;
 }
 
-const RANK: Record<QueuePriority, number> = { interactive: 0, warmUp: 1, background: 2 };
+const RANK: Record<QueuePriority, number> = { interactive: 0, speculative: 1, warmUp: 2, background: 3 };
+
+/** Running work that gives way when `incoming` arrives. */
+function yieldsTo(running: QueuePriority, incoming: QueuePriority): boolean {
+  if (running === 'background') return incoming === 'interactive' || incoming === 'speculative';
+  return running === 'speculative' && incoming === 'interactive';
+}
 
 interface Entry {
   rank: number;
@@ -143,7 +151,7 @@ export function createDeviceQueue(timers: Timers): DeviceQueue {
         outer?.addEventListener('abort', onAbort, { once: true });
         if (armDrop()) return;
         waiting.push(entry);
-        if (entry.rank === RANK.interactive && running?.priority === 'background' && !running.interrupted) {
+        if (running && yieldsTo(running.priority, opts.priority) && !running.interrupted) {
           running.interrupted = true;
           running.controller?.abort();
         }

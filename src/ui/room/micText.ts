@@ -111,8 +111,23 @@ function livePill(mic: MicView, speechLocal: boolean, permission: MicPermission)
   }
 }
 
+/** The microphone states in which an open turn means the candidate has the floor. */
+const TURN_MICS: ReadonlySet<MicView> = new Set<MicView>(['listening', 'speaking', 'thinking']);
+
+/** v0.3: a candidate turn is open, so the interviewer waits for it to end. */
+function openTurnPill(speechLocal: boolean): PillText {
+  return {
+    cls: 'listening',
+    text: 'listening…',
+    title: `The interviewer waits until you finish. ${speechLocal
+      ? 'Speech is turned into text on this device.'
+      : "Speech is turned into text by your browser's speech service."}`,
+    hint: null,
+  };
+}
+
 export function micPill(
-  mic: MicView, status: SessionStatus, speechLocal: boolean, permission: MicPermission = 'unknown',
+  mic: MicView, status: SessionStatus, speechLocal: boolean, permission: MicPermission = 'unknown', turnOpen = false,
 ): PillText {
   if (status === 'finishing' || status === 'ended') {
     return { cls: '', text: 'Interview ended', title: 'The microphone is off.', hint: null };
@@ -120,7 +135,7 @@ export function micPill(
   if (status === 'idle') {
     return { cls: '', text: 'Mic off', title: 'The microphone turns on when you start the interview.', hint: null };
   }
-  const pill = livePill(mic, speechLocal, permission);
+  const pill = turnOpen && status === 'live' && TURN_MICS.has(mic) ? openTurnPill(speechLocal) : livePill(mic, speechLocal, permission);
   // While the room is still getting ready there is nothing to press yet: the overlay explains.
   return status === 'preparing' ? { ...pill, hint: null } : pill;
 }

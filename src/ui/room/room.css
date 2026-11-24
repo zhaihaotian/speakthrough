@@ -53,6 +53,23 @@
 .room .line .tag.hint { border-color: var(--warn); color: var(--warn); }
 .room .newlines { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); border: 1px solid var(--accent); background: var(--panel); color: var(--accent); border-radius: 999px; padding: 2px 12px; font-size: 12px; font-weight: 600; box-shadow: 0 4px 14px rgb(0 0 0 / .18); }
 
+/* v0.3: one growing bubble per turn. The draft recogniser's text is lighter until hearing settles
+   it; nothing animates while it grows (the line is mounted once, so .enter runs once). */
+.room .line.you.draft .said { color: var(--muted); }
+.room .line.you { border: 1px solid transparent; }
+.room .line.you.open { border: 1px dashed var(--border); }
+.room .line .said[title] { text-decoration: underline dotted var(--border); text-underline-offset: 3px; }
+.room .line .heardas { display: block; margin-top: 2px; font-size: 11.5px; color: var(--muted); }
+.room .line .tag.zh { border-color: var(--accent); color: var(--accent); }
+.room .line.thinkingrow { align-self: flex-start; color: var(--muted); font-size: 12.5px; font-style: italic; padding: 2px 10px; }
+
+/* v0.3: the engine switch banner, under the app bar like the offline one. */
+/* Never display: none, so the status region stays in the accessibility tree and its sentence is announced. */
+.room .enginebanner:not(.show) { height: 0; padding: 0; border: 0; overflow: hidden; }
+.room .enginebanner.show { display: flex; align-items: center; gap: 10px; background: var(--accent-soft); color: var(--text); padding: 6px 14px; font-size: 13px; border-bottom: 1px solid var(--border); }
+.room .enginebanner-text { flex: 1; min-width: 0; }
+.room .enginebanner-close { border: 0; background: transparent; color: var(--muted); font-size: 18px; line-height: 1; padding: 0 4px; }
+
 /* ---------- editor and output ---------- */
 .room .codewrap { flex: 1; min-height: 0; overflow: hidden; background: var(--code-bg); }
 .room .codewrap .cm-editor { height: 100%; }
@@ -113,6 +130,10 @@
 .room .iconbtn.off { color: var(--muted); }
 .room .micbar .zhbtn { touch-action: none; user-select: none; -webkit-user-select: none; }
 .room .micbar .zhbtn[aria-pressed="true"] { background: var(--warn-soft); border-style: solid; }
+.room .micbar .zhstate { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.room .micbar .zhstate.unavailable { color: var(--warn); }
+.room .micbar .zhstate:empty { display: none; }
+.room .micbar .capturehint { font-size: 11.5px; color: var(--muted); max-width: 26ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .room .pill.thinking .d { background: var(--accent); animation: room-think .8s infinite alternate ease-in-out; }
 @keyframes room-think { from { opacity: .3; } to { opacity: 1; } }
 

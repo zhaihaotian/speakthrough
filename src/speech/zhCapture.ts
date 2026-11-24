@@ -7,6 +7,10 @@ import { ZH_MESSAGES } from './zhMessages';
 
 export interface ZhCaptureEnv extends Timers {
   recognition: () => SpeechRecognitionStatic | null;
+  /** v0.3: the interview's microphone track to listen on (null: the recogniser opens its own). */
+  track?: () => MediaStreamTrack | null;
+  /** v0.3: the zh tag Chrome reports available ('zh-CN' or 'cmn-Hans-CN'). */
+  lang?: () => string;
 }
 
 export interface ZhCapture {
@@ -98,7 +102,7 @@ export function createZhCapture(overrides: Partial<ZhCaptureEnv> = {}): ZhCaptur
     const rec = new Ctor();
     // Without this property the recogniser would send the audio to a server. Never for Chinese help.
     if (!('processLocally' in rec)) throw new Error(ZH_MESSAGES.noSpeech);
-    rec.lang = ZH_LANG;
+    rec.lang = env.lang?.() ?? ZH_LANG;
     rec.continuous = true;
     rec.interimResults = true;
     rec.maxAlternatives = 1;
@@ -161,6 +165,19 @@ export function createZhCapture(overrides: Partial<ZhCaptureEnv> = {}): ZhCaptur
       }
       wake(cap);
     };
+    startOn(rec, env.track?.() ?? null);
+  }
+
+  /** The shared track when there is a live one; the recogniser's own microphone otherwise. */
+  function startOn(rec: SpeechRecognition, track: MediaStreamTrack | null): void {
+    if (track && track.readyState !== 'ended') {
+      try {
+        rec.start(track);
+        return;
+      } catch (err) {
+        console.warn('[speech] the Chinese recogniser refused the microphone track', err);
+      }
+    }
     rec.start();
   }
 

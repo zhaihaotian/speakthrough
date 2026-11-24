@@ -16,9 +16,12 @@ import { createStore, initialView } from './store';
 import { createTimers } from './timers';
 import { UNPROMPTED } from './types';
 import type { Origin, Ports } from './types';
-import { createPipeline } from './utterances';
+import { createClassifier, createPipeline } from './utterances';
 import type { Pipeline } from './utterances';
+import { createV3, isV3 } from './v3';
+import type { V3 } from './v3';
 import { createVoice } from './voice';
+import { isMostlyChinese } from './coach';
 
 const TICK_MS = 1000;
 /** The policy hears about edits at most this often. */
@@ -77,21 +80,28 @@ export function createController(deps: SessionDeps, options: ControllerOptions):
   });
   const store = createStore(initialView(deps, uid('session')));
   const timers = createTimers(deps);
-  const core = createCore({ deps, store, timers, policy });
+  // v0.3 (interviewMode chosen): the turn path. Otherwise the iteration-1 path, unchanged.
+  const v3on = isV3(deps.interviewMode);
+  const core = createCore({ deps, store, timers, policy, precise: v3on });
   const { memory } = core;
   const queue = createQueue((err) => { console.error('[session] an event could not be handled', err); });
-  const voice = createVoice(core);
+  // v0.3: the echo filter drops words only while a line is actually playing.
+  const voice = createVoice(core, v3on ? { echoTailMs: 0 } : {});
   const coach = createCoach(core, voice);
+  const v3: V3 | null = v3on
+    ? createV3(core, { voice, coach, queue, classifier: createClassifier(core), dispatch: (event, origin) => pipeline.dispatch(event, origin) })
+    : null;
 
   // The pipeline and the effects need each other: effects feed results back as new events.
   const ports: Ports = {
     dispatch: (event, origin) => pipeline.dispatch(event, origin),
-    enqueue: (make, origin) => pipeline.enqueue(make, origin),
+    // v0.3: late results wait for the turn in flight (Ordering 3).
+    enqueue: (make, origin) => (v3 ? v3.flow.deliver(make, origin) : pipeline.enqueue(make, origin)),
   };
   const flow = createReportFlow(core, { stopLive: () => stopLive(true) });
-  const code = createCodeWork(core, ports);
+  const code = createCodeWork(core, ports, { background: v3on });
   const effects = createEffects(core, {
-    voice, code, ports, finish: flow.finish, silenceTip: coach.silenceTip,
+    voice, code, ports, finish: flow.finish, silenceTip: coach.silenceTip, ...(v3 ? { outbox: v3.outbox } : {}),
   });
   const pipeline: Pipeline = createPipeline({ core, queue, coach, effects: () => effects });
 
@@ -103,7 +113,7 @@ export function createController(deps: SessionDeps, options: ControllerOptions):
   const mic = createMic(core, voice, (text) => {
     flushCode();
     pipeline.utterance(text, false);
-  });
+  }, { turns: v3on });
 
   let stopTick: (() => void) | null = null;
   let cancelCodeTimer: (() => void) | null = null;
@@ -154,7 +164,9 @@ export function createController(deps: SessionDeps, options: ControllerOptions):
     cancelCodeTimer = null;
     queue.clear();
     voice.stop();
+    v3?.closing(keepLastWords);
     mic.shutdown(keepLastWords);
+    v3?.stop();
     coach.shutdown();
   }
 
@@ -166,17 +178,21 @@ export function createController(deps: SessionDeps, options: ControllerOptions):
         // The opening is spoken as soon as the microphone has answered: fetch its audio meanwhile.
         voice.prefetch(startLines(deps.problem, totalSec));
         mic.listen();
-        inBackground('load Python', () => deps.runner.preload());
-        inBackground('warm up the on-device model', () => deps.ai.warmUp());
-        safely('set the speech phrases', () => deps.speech.setPhrases(deps.problem.speechPhrases));
+        if (!v3) safely('set the speech phrases', () => deps.speech.setPhrases(deps.problem.speechPhrases));
 
         // Called inside the click itself: the browser only opens the microphone from a user gesture.
+        // It goes before everything else that wants the gesture (v3.start warms up Chinese help,
+        // whose install() can use up the click's activation: seen in the v0.3 end-to-end run, where
+        // the en-US pack install then failed with NotAllowedError).
         let listening: Promise<void>;
         try {
           listening = deps.speech.start();
         } catch (err) {
           listening = Promise.reject(err);
         }
+        inBackground('load Python', () => deps.runner.preload());
+        inBackground('warm up the on-device model', () => deps.ai.warmUp());
+        if (v3) v3.start();
         core.refreshMic();
         const started = await timers.withTimeout(listening, MIC_START_CAP_MS);
         if (!core.alive() || store.get().status !== 'preparing') return;
@@ -211,6 +227,7 @@ export function createController(deps: SessionDeps, options: ControllerOptions):
       if (!core.alive() || status === 'finishing' || status === 'ended' || current === next) return;
       store.patch({ code: next });
       if (!core.live()) return;
+      v3?.codeChanged();
       codeDirty = true;
       if (cancelCodeTimer) return;
       const wait = lastCodeEventAt + CODE_EVENT_GAP_MS - timers.now();
@@ -247,11 +264,24 @@ export function createController(deps: SessionDeps, options: ControllerOptions):
 
     ask(lineId) {
       flushCode();
+      // v0.3: Ask / Ctrl+Enter closes the open turn at once (closedBy 'ask').
+      if (v3 && lineId === undefined && v3.turns.ask()) return;
       pipeline.ask(lineId);
     },
 
     say(text) {
       flushCode();
+      if (v3) {
+        const typed = text.trim();
+        if (typed === '' || !core.live()) return;
+        // Chinese in the message box is a request for English help, as in iteration 1.
+        if (isMostlyChinese(typed)) {
+          coach.zhText(typed).catch((err: unknown) => { console.warn('[session] English help failed', err); });
+          return;
+        }
+        v3.turns.typed(typed);
+        return;
+      }
       pipeline.utterance(text, true);
     },
 
@@ -260,11 +290,13 @@ export function createController(deps: SessionDeps, options: ControllerOptions):
     },
 
     zhBegin() {
-      coach.zhBegin();
+      if (v3) v3.zh.begin();
+      else coach.zhBegin();
     },
 
     zhEnd() {
-      coach.zhEnd().catch((err: unknown) => { console.warn('[session] Chinese help failed', err); });
+      const ending = v3 ? v3.zh.end() : coach.zhEnd();
+      ending.catch((err: unknown) => { console.warn('[session] Chinese help failed', err); });
     },
 
     zhText(text) {

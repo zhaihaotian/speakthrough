@@ -50,7 +50,7 @@ describe('review: one approval, one upload', () => {
 
     // Second round: the user changes their mind.
     fireEvent.click(generate());
-    fireEvent.click(within(dialog()).getByRole('button', { name: 'Keep everything on this device' }));
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Keep my report on this device' }));
     expect(screen.queryByRole('dialog')).toBeNull();
 
     // The session now asks to confirm the same payload: the last answer was "keep", so it must ask.

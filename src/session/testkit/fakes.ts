@@ -1,9 +1,9 @@
 // Hand-written fakes for the AI client, the code runner and the meter. They record what was asked
 // of them and let a test decide when and how each call answers. (Speech fakes: ./speech.)
 
-import { AiUnavailableError, CLOUD_ONLY_TASKS, EMPTY_METER } from '@/contracts';
+import { AiMissError, AiUnavailableError, CLOUD_ONLY_TASKS, EMPTY_METER } from '@/contracts';
 import type {
-  AiClient, AiResult, AiSource, CallRecord, CodeRunner, JudgeResult, Meter, MeterSnapshot, PrivacyEntry,
+  AiClient, AiResult, AiSource, BrainNotes, CallRecord, CodeRunner, JudgeResult, Meter, MeterSnapshot, PrivacyEntry,
   Problem, ProblemValidation, ReportAi, RunOpts, RunResult, RunnerStatus, SpeechChunk, SyntaxCheck, TaskIO, TaskName,
 } from '@/contracts';
 import { judgeResult, runResult } from './problem';
@@ -77,6 +77,16 @@ export class FakeAi implements AiClient {
       time: 'O(n)', space: 'O(k)', optimal: true, approachId: 'window', quality: [], praise: "Nice, that's clean.",
     }));
     this.on('finalReport', () => CLOUD_REPORT);
+    // v0.3 DIRECT_TASKS have no rule: by default they miss as on a machine without the engines.
+    this.on('hearTurn', () => { throw new AiMissError('hearTurn', null, 'unavailable', 'no audio model in tests'); });
+    this.on('interviewerTurn', () => { throw new AiMissError('interviewerTurn', null, 'unavailable', 'no brain in tests'); });
+  }
+
+  /** v0.3: every prepareInterview() call, in order. */
+  readonly prepared: BrainNotes[] = [];
+
+  async prepareInterview(notes: BrainNotes): Promise<void> {
+    this.prepared.push(notes);
   }
 
   on<K extends TaskName>(task: K, handler: Handler<K>): this {
@@ -169,10 +179,16 @@ export class FakeRunner implements CodeRunner {
     return { ok: true, badTests: [], error: null };
   }
 
-  // ITER2-STUB(session): v0.3; make the result scriptable for the code-question tests.
-  syntax: SyntaxCheck = { ok: true, line: null, message: null };
+  // ---- v0.3: the syntax check, scriptable for the code-question tests.
+  syntax: SyntaxCheck | Error = { ok: true, line: null, message: null };
+  /** When set, check() waits for it (a busy worker). */
+  checkGate: Deferred<void> | null = null;
+  readonly checked: string[] = [];
 
-  async check(): Promise<SyntaxCheck> {
+  async check(code: string): Promise<SyntaxCheck> {
+    this.checked.push(code);
+    if (this.checkGate) await this.checkGate.promise;
+    if (this.syntax instanceof Error) throw this.syntax;
     return this.syntax;
   }
 

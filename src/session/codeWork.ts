@@ -25,7 +25,11 @@ export interface CodeWork {
   run(): Promise<void>;
 }
 
-export function createCodeWork(core: SessionCore, ports: Ports): CodeWork {
+/**
+ * `background` (v0.3): the judge runs outside the event queue and its 'judged' event is delivered
+ * through ports.enqueue, which holds it while a candidate turn is in the pipeline.
+ */
+export function createCodeWork(core: SessionCore, ports: Ports, opts: { background?: boolean } = {}): CodeWork {
   const { deps, memory, problem, store, timers } = core;
   const reviewsInFlight = new Set<number>();
 
@@ -72,10 +76,16 @@ export function createCodeWork(core: SessionCore, ports: Ports): CodeWork {
           + "You can say “I'm done” again to retry.",
       });
     }
-    await ports.dispatch(
-      { kind: 'judged', at: core.eventAt(), version, result: result ? summarizeJudge(result, code) : null },
-      followOn(origin),
-    );
+    const summary = result ? summarizeJudge(result, code) : null;
+    if (opts.background) {
+      ports.enqueue(() => {
+        // From now on the policy knows this judge: the code facts may compare against its code.
+        memory.judgedCodeSeen = code;
+        return { kind: 'judged', at: core.eventAt(), version, result: summary };
+      }, followOn(origin));
+      return;
+    }
+    await ports.dispatch({ kind: 'judged', at: core.eventAt(), version, result: summary }, followOn(origin));
   }
 
   function review(): void {

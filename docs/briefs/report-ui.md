@@ -22,7 +22,7 @@ Read: `CLAUDE.md`, `src/contracts/report.ts`, `session.ts` (`SessionView.report`
 - `confirm`: a dialog that shows **exactly** what will be uploaded (`report.payload`): a readable
   summary (N transcript lines, N code versions, the checklist) and the full payload in an
   expandable, scrollable block. Two buttons: "Send and generate my report" →
-  `actions.confirmReport()`; "Keep everything on this device" → `actions.declineReport()` (explain:
+  `actions.confirmReport()`; "Keep my report on this device" (v0.3; was "Keep everything on this device", untrue in hybrid and cloud mode) → `actions.declineReport()` (explain:
   you get a shorter report made by fixed rules). Focus is trapped, Escape does not send.
 - `generating`: progress with a truthful line ("Usually under 30 seconds").
 - `error`: what failed, Retry (`retryReport`), or use the on-device report (`declineReport`).

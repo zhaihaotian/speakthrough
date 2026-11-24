@@ -20,10 +20,11 @@ export interface Readiness {
 
 /** Everything the "Get ready" checklist shows, probed when Setup opens. */
 export function useReadiness(services: Services, online: boolean): Readiness {
+  const model = useOnDeviceModel(services);
   return {
-    model: useOnDeviceModel(services),
+    model,
     speech: useSpeechPack(services.speech),
-    zh: useZhPack(services.zh),
+    zh: useZhPack(services.zh, services.readiness, model),
     python: usePython(services.runner),
     cloud: useCloud(services, online),
   };

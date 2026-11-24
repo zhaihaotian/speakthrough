@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { LAYER1_CATEGORIES, UTTERANCE_CATEGORIES } from '@/contracts';
+import { UTTERANCE_CATEGORIES } from '@/contracts';
 import type { AiClient } from '@/contracts';
 import { APPROACH_CASES, CLARIFY_CASES, HOW_TO_SAY_CASES, POLISH_CASES, UTTERANCE_CASES } from './evalCases';
+import { BRAIN_MOMENTS } from './evidence/brainMoments';
+import { brainFewShot } from './tasks/brainFewShot';
+import { interviewerTurn } from './tasks/interviewerTurn';
 import { HELD_OUT_CLARIFY_CASES, HELD_OUT_POLISH_CASES, HELD_OUT_UTTERANCE_CASES } from './evalCasesHeldOut';
 import { evalOptionsFromUrl, runEvals } from './evals';
 import { createFakeAiClient } from './fake';
@@ -11,8 +14,11 @@ import { recordingMeter } from './testing';
 
 const ruleClient = (): AiClient => createFakeAiClient({ meter: recordingMeter(), sessionClock: () => 0 });
 
-const TUNING_TOTAL = UTTERANCE_CASES.length + APPROACH_CASES.length + CLARIFY_CASES.length + POLISH_CASES.length + HOW_TO_SAY_CASES.length;
-const HELD_OUT_TOTAL = HELD_OUT_UTTERANCE_CASES.length + HELD_OUT_CLARIFY_CASES.length + HELD_OUT_POLISH_CASES.length;
+const BRAIN_TUNING = BRAIN_MOMENTS.filter((m) => !m.heldOut).length;
+const BRAIN_HELD_OUT = BRAIN_MOMENTS.length - BRAIN_TUNING;
+// The brain's moments run on both engines (two columns).
+const TUNING_TOTAL = UTTERANCE_CASES.length + APPROACH_CASES.length + CLARIFY_CASES.length + POLISH_CASES.length + HOW_TO_SAY_CASES.length + 2 * BRAIN_TUNING;
+const HELD_OUT_TOTAL = HELD_OUT_UTTERANCE_CASES.length + HELD_OUT_CLARIFY_CASES.length + HELD_OUT_POLISH_CASES.length + 2 * BRAIN_HELD_OUT;
 
 describe('labelled sets', () => {
   it('are as large as the briefs ask, and the tuning set covers every utterance category', () => {
@@ -23,8 +29,10 @@ describe('labelled sets', () => {
     expect(HOW_TO_SAY_CASES).toHaveLength(4);
     expect(HELD_OUT_UTTERANCE_CASES.length).toBeGreaterThanOrEqual(40);
     const intended = new Set(UTTERANCE_CASES.map((c) => c.expect[0]));
-    // ITER2-STUB(ai): eval cases for the v0.3 layer-1 categories come with the AI package.
-    for (const category of UTTERANCE_CATEGORIES.filter((c) => !LAYER1_CATEGORIES.includes(c))) expect(intended.has(category), category).toBe(true);
+    for (const category of UTTERANCE_CATEGORIES) expect(intended.has(category), category).toBe(true);
+    // The brain's moments: one per acceptance moment, half held out.
+    expect(BRAIN_MOMENTS.length).toBeGreaterThanOrEqual(10);
+    expect(Math.abs(BRAIN_TUNING - BRAIN_HELD_OUT)).toBeLessThanOrEqual(1);
   });
 
   it('have no duplicates, and the held-out set shares nothing with the tuning set', () => {
@@ -41,7 +49,7 @@ describe('labelled sets', () => {
   });
 
   it('are not leaked into any prompt as a few-shot example', () => {
-    const prompts = squash(TEXT_TASK_NAMES.map((name) => TASKS[name].system).join(' '));
+    const prompts = squash([...TEXT_TASK_NAMES.map((name) => TASKS[name].system), interviewerTurn.system, JSON.stringify(brainFewShot())].join(' '));
     const sentences = [
       ...UTTERANCE_CASES.map((c) => c.utterance), ...APPROACH_CASES.map((c) => c.utterance), ...CLARIFY_CASES.map((c) => c.question),
       ...POLISH_CASES.map((c) => c.utterance), ...HOW_TO_SAY_CASES.map((c) => c.english),
@@ -55,15 +63,22 @@ describe('runEvals', () => {
   it('reports accuracy, latency, sources and every miss per task, with the held-out set apart', async () => {
     const progress: string[] = [];
     const report = await runEvals(ruleClient(), (message) => progress.push(message));
-    expect(report.tasks.map((t) => t.task)).toEqual(['classifyUtterance', 'classifyApproach', 'answerClarification', 'polishEnglish', 'howToSay']);
+    expect(report.tasks.map((t) => t.task)).toEqual(['classifyUtterance', 'classifyApproach', 'answerClarification', 'polishEnglish', 'howToSay', 'interviewerTurn', 'interviewerTurn']);
+    expect(report.tasks.filter((t) => t.task === 'interviewerTurn').map((t) => t.engine)).toEqual(['device', 'cloud']);
     expect(report.total).toBe(TUNING_TOTAL);
     expect(report.correct).toBe(report.tasks.reduce((sum, t) => sum + t.correct, 0));
     expect(report.accuracy).toBeCloseTo(report.correct / report.total);
-    expect(report.heldOut.tasks.map((t) => t.task)).toEqual(['classifyUtterance', 'answerClarification', 'polishEnglish']);
+    expect(report.heldOut.tasks.map((t) => t.task)).toEqual(['classifyUtterance', 'answerClarification', 'polishEnglish', 'interviewerTurn', 'interviewerTurn']);
     expect(report.heldOut.total).toBe(HELD_OUT_TOTAL);
     expect(report.heldOut.correct).toBe(report.heldOut.tasks.reduce((sum, t) => sum + t.correct, 0));
     for (const task of [...report.tasks, ...report.heldOut.tasks]) {
       expect(task.misses).toHaveLength(task.total - task.correct);
+      if (task.task === 'interviewerTurn') {
+        // The rule-only client has no brain: every case is a miss, reported, not thrown.
+        expect(task.correct).toBe(0);
+        expect(task.misses.every((m) => m.source === 'error' && /interviewerTurn has no rule/.test(m.got))).toBe(true);
+        continue;
+      }
       expect(task.sources).toEqual({ on_device: 0, cloud: 0, rule: task.total });
       expect(task.accuracy).toBeCloseTo(task.correct / task.total);
       for (const miss of task.misses) expect(miss).toMatchObject({ input: expect.any(String) as unknown, expected: expect.any(String) as unknown, got: expect.any(String) as unknown, source: 'rule' });
@@ -90,6 +105,7 @@ describe('runEvals', () => {
     expect(evalOptionsFromUrl('?evals')).toEqual({});
     expect(evalOptionsFromUrl('?evals&set=tuning')).toEqual({ sets: ['tuning'] });
     expect(evalOptionsFromUrl('?evals&set=heldout&task=classifyUtterance,answerClarification,nonsense')).toEqual({ sets: ['heldOut'], tasks: ['classifyUtterance', 'answerClarification'] });
+    expect(evalOptionsFromUrl('?evals&task=interviewerTurn')).toEqual({ tasks: ['interviewerTurn'] });
     expect(evalOptionsFromUrl('?evals&set=everything&task=speak')).toEqual({});
   });
 

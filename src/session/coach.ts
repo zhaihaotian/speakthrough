@@ -2,7 +2,7 @@
 // typed Chinese, or "how do you say …"). Nothing in this file talks to the policy, and the
 // how-to-say path never lets a call reach the cloud.
 
-import type { AiSource, CoachTip, TranscriptLine, UtteranceCategory } from '@/contracts';
+import type { AiSource, CoachTip, TranscriptLine, UtteranceCategory, ZhHold } from '@/contracts';
 import type { SessionCore } from './core';
 import { messageOf, str } from './types';
 import type { Voice } from './voice';
@@ -32,6 +32,8 @@ export interface Coach {
   explain(question: string): Promise<void>;
   zhBegin(): void;
   zhEnd(): Promise<void>;
+  /** v0.3 key up: stops the Chinese recogniser and hands back the hold with its audio (no card here). */
+  zhEndHold(): Promise<{ hold: ZhHold | null; failure: string | null }>;
   zhText(text: string): Promise<void>;
   /** The card that goes with a check-in after a long silence. */
   silenceTip(seconds: number): void;
@@ -319,6 +321,24 @@ export function createCoach(core: SessionCore, voice: Voice): Coach {
     await howTo({ english: heard.en, zh: heard.zh.trim() || null, said: null });
   }
 
+  async function zhEndHold(): Promise<{ hold: ZhHold | null; failure: string | null }> {
+    if (!zhHeld || zhEnding) return { hold: null, failure: null };
+    zhEnding = true;
+    let hold: ZhHold | null = null;
+    let failure: string | null = null;
+    try {
+      failure = await zhStarted;
+      // Even when the Chinese recogniser did not start, the held audio may be there.
+      hold = await deps.zh.endHold();
+    } catch (err) {
+      failure = messageOf(err);
+    } finally {
+      zhEnding = false;
+      releaseZh();
+    }
+    return { hold, failure };
+  }
+
   function shutdown(): void {
     backlog.length = 0;
     if (!zhHeld) return;
@@ -333,6 +353,7 @@ export function createCoach(core: SessionCore, voice: Voice): Coach {
     explain,
     zhBegin,
     zhEnd,
+    zhEndHold,
     zhText,
     silenceTip(seconds) {
       if (!core.live() || !deps.routing().english.enabled) return;

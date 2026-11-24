@@ -3,7 +3,8 @@ import { useOnline, useServices, useSettings } from '@/app/context';
 import type { Settings, SetupScreenProps } from '@/contracts';
 import { errorText } from '@/ui/components/errorText';
 import { InterviewerOptions, offeredStyle } from './InterviewerOptions';
-import { privacyMode, privacySummary, startBlocker } from './privacy';
+import { ModeChooser } from './ModeChooser';
+import { privacyMode, privacySummary, shownMode, startBlocker } from './privacy';
 import { buildCatalog } from './problems/catalog';
 import { ProblemSection } from './problems/ProblemSection';
 import { useOwnProblems } from './problems/useOwnProblems';
@@ -16,7 +17,7 @@ import './setup.css';
 /** If the app is still showing Setup this long after Start, something upstream failed: let the user press again. */
 const START_RELEASE_MS = 3000;
 
-/** The first screen: get the machine ready, pick a problem, pick the interviewer's style, start. */
+/** The first screen: get the machine ready, pick a problem, choose where the interviewer runs and its style, start. */
 export function SetupScreen({ onStart, onHistory }: SetupScreenProps) {
   const services = useServices();
   const settings = useSettings();
@@ -32,7 +33,10 @@ export function SetupScreen({ onStart, onHistory }: SetupScreenProps) {
 
   const update = useCallback((patch: Partial<Settings>) => services.updateSettings(patch), [services]);
   const selectProblem = useCallback((id: string | null) => services.updateSettings({ lastProblemId: id }), [services]);
-  const setCloudMode = useCallback((accepted: boolean) => services.updateSettings({ cloudModeAccepted: accepted }), [services]);
+  const createMicCheck = useCallback(() => services.createMicCheck(), [services]);
+  // A running mic check is cancelled before the session starts: Chrome runs one recogniser at a time.
+  const cancelMicCheck = useRef<(() => void) | null>(null);
+  const registerMicCheck = useCallback((cancel: (() => void) | null) => { cancelMicCheck.current = cancel; }, []);
 
   // Consent covers the situation it was given in. Once this laptop runs the model itself, cloud
   // mode is over; if the model ever goes away again the user is asked again, not assumed to agree.
@@ -45,7 +49,8 @@ export function SetupScreen({ onStart, onHistory }: SetupScreenProps) {
   // device). While still checking, or while the model can be downloaded, this is false.
   const noModelHere = !readiness.model.checking
     && (readiness.model.state === 'unsupported' || readiness.model.state === 'unavailable');
-  const mode = privacyMode(readiness.model, settings.cloudModeAccepted);
+  const mode = privacyMode(readiness.model, settings);
+  const chosenMode = shownMode(readiness.model, settings);
   const privacy = privacySummary({ mode, speech: readiness.speech.status, voice: settings.voice, noModelHere });
   const blocker = startBlocker({
     hasProblem: selected !== null,
@@ -69,6 +74,7 @@ export function SetupScreen({ onStart, onHistory }: SetupScreenProps) {
     startLock.current = true;
     setStarting(true);
     setStartError(null);
+    cancelMicCheck.current?.();
     const release = () => {
       releaseTimer.current = null;
       startLock.current = false;
@@ -85,16 +91,13 @@ export function SetupScreen({ onStart, onHistory }: SetupScreenProps) {
   };
 
   return (
-    <div className="setup-screen">
-      <SetupHeader backend={services.backend} onHistory={onHistory} onLaptop={!noModelHere} />
+    // Capture phase: any click on Setup is the user gesture the Chinese-help downloads need.
+    <div className="setup-screen" onClickCapture={(event) => readiness.zh.onGesture(event.target)}>
+      <SetupHeader backend={services.backend} onHistory={onHistory} onLaptop={mode === 'private'} />
       <main className="setup-main">
         <section className="card setup-card" aria-labelledby="setup-ready-title">
           <h2 id="setup-ready-title"><span className="setup-step" aria-hidden="true">1</span>Get ready</h2>
-          <ReadyChecklist
-            readiness={readiness}
-            cloudModeAccepted={settings.cloudModeAccepted}
-            onCloudModeChange={setCloudMode}
-          />
+          <ReadyChecklist readiness={readiness} interviewMode={chosenMode} createMicCheck={createMicCheck} onMicCheck={registerMicCheck} />
         </section>
         <section className="card setup-card setup-problem-card" aria-labelledby="setup-problem-title">
           <h2 id="setup-problem-title"><span className="setup-step" aria-hidden="true">2</span>Pick a problem</h2>
@@ -108,6 +111,7 @@ export function SetupScreen({ onStart, onHistory }: SetupScreenProps) {
         </section>
         <section className="card setup-card" aria-labelledby="setup-style-title">
           <h2 id="setup-style-title"><span className="setup-step" aria-hidden="true">3</span>Interviewer</h2>
+          <ModeChooser model={readiness.model} speech={readiness.speech.status} settings={settings} onChange={update} />
           <InterviewerOptions settings={settings} onChange={update} />
         </section>
       </main>

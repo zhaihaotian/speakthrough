@@ -3,9 +3,11 @@
 
 import { ON_DEVICE_TASKS, PRIVATE_TASKS } from '@/contracts';
 import type {
-  AiResult, Checklist, CoachTip, CodeReview, InterviewerMove, JudgeResult, MicView, Policy, Problem,
-  RunOpts, SessionDeps, SessionView, SolutionVersion, TaskIO, TaskName, TranscriptLine, Turn,
+  AiResult, MicView, Policy, Problem,
+  RunOpts, SessionDeps, SessionView, TaskIO, TaskName, TranscriptLine, Turn,
 } from '@/contracts';
+import { emptyMemory } from './memory';
+import type { SessionMemory } from './memory';
 import { withLine, withLinePatch } from './store';
 import type { Store } from './store';
 import type { TimedResult, Timers } from './timers';
@@ -15,41 +17,8 @@ export const QUIET_MS = 1500;
 /** Turns of context handed to the on-device tasks. */
 const RECENT_TURNS = 6;
 
-/** Facts the session collects for the report and the record; nothing here is rendered directly. */
-export interface SessionMemory {
-  /** Epoch ms of the Start click; 0 until then. */
-  startedAt: number;
-  /** Injected-clock ms of the Start click; null until then. */
-  startMs: number | null;
-  /** Interview length, frozen when the report flow begins. */
-  endSec: number | null;
-  versions: SolutionVersion[];
-  /** Every coach tip, shown live or held back by the throttle. */
-  tips: CoachTip[];
-  moves: { t: number; move: InterviewerMove }[];
-  followUpsAsked: number[];
-  selfAssessment: string | null;
-  /** Candidate lines that were requests for English help: kept out of AI context and uploads. */
-  privateLineIds: Set<string>;
-  /** Candidate lines the interviewer has already answered (so Ask cannot answer one twice). */
-  answeredLineIds: Set<string>;
-  checklist: Checklist;
-  lastJudge: JudgeResult | null;
-  /** Cloud review per version; null = asked for but skipped (offline) or failed. */
-  reviews: Map<number, AiResult<CodeReview> | null>;
-  /** Versions whose code and problem the cloud review answered for: they certainly left this device. */
-  reviewedVersions: number[];
-  /** Versions whose review was attempted but got no answer: they may or may not have left. */
-  unansweredReviews: number[];
-  /** The report request: not made, answered by the cloud, or attempted without an answer. */
-  reportUpload: 'none' | 'sent' | 'unanswered';
-  cloudVoiceLines: number;
-  /**
-   * How speech was recognised, noted whenever the recogniser listens; 'none' until then. 'mixed':
-   * the recogniser was restarted and came back in the other mode, so both happened.
-   */
-  speech: 'device' | 'browser-cloud' | 'mixed' | 'none';
-}
+export { emptyMemory } from './memory';
+export type { SessionMemory } from './memory';
 
 export interface MicFlags {
   zh: boolean;
@@ -71,6 +40,8 @@ export interface AskOpts {
    * contract's RunOpts; a client that does not know it simply never calls it.
    */
   onAttempt?: (...info: unknown[]) => void;
+  /** v0.3 run options passed through to the client as they are. */
+  run?: Pick<RunOpts, 'ruleOnly' | 'engines' | 'deadlineMs' | 'speculative'>;
 }
 
 /** RunOpts plus the optional progress callback (wave 2: not in the contract, see AskOpts.onAttempt). */
@@ -90,8 +61,16 @@ export interface SessionCore {
   live(): boolean;
   /** Whole seconds since the Start click (the frozen length once finished). */
   nowSec(): number;
-  /** nowSec(), never going backwards: the `at` of the next policy event. */
+  /**
+   * nowSec(), never going backwards: the `at` of the next policy event. On the v0.3 path
+   * (`precise`) it keeps the fraction, so that "finished before the question's playback ended"
+   * is decided on the real times.
+   */
   eventAt(): number;
+  /** v0.3: an injected-clock time in seconds since the Start click (fraction kept); 0 before it. */
+  secAt(ms: number): number;
+  /** v0.3: `at` for an event that happened at `sec`, never before an event already dispatched. */
+  clampAt(sec: number): number;
   secLeft(): number | null;
   addLine(init: LineInit): TranscriptLine;
   patchLine(id: string, patch: Partial<TranscriptLine>): void;
@@ -120,29 +99,6 @@ export interface SessionCore {
   abort(): void;
 }
 
-export function emptyMemory(): SessionMemory {
-  return {
-    startedAt: 0,
-    startMs: null,
-    endSec: null,
-    versions: [],
-    tips: [],
-    moves: [],
-    followUpsAsked: [],
-    selfAssessment: null,
-    privateLineIds: new Set(),
-    answeredLineIds: new Set(),
-    checklist: { hintsUsed: 0, stuckSec: 0 },
-    lastJudge: null,
-    reviews: new Map(),
-    reviewedVersions: [],
-    unansweredReviews: [],
-    reportUpload: 'none',
-    cloudVoiceLines: 0,
-    speech: 'none',
-  };
-}
-
 /** Pure: what the microphone pill shows, most specific state first. */
 export function micView(input: {
   status: SessionView['status'];
@@ -167,8 +123,11 @@ export function createCore(args: {
   store: Store<SessionView>;
   timers: Timers;
   policy: Policy;
+  /** v0.3: event times keep their fraction (see eventAt). */
+  precise?: boolean;
 }): SessionCore {
   const { deps, store, timers, policy } = args;
+  const precise = args.precise === true;
   const memory = emptyMemory();
   const controller = new AbortController();
   const flags: MicFlags = { zh: false, speaking: false, userMuted: false };
@@ -184,6 +143,12 @@ export function createCore(args: {
 
   const alive = () => !controller.signal.aborted;
   const live = () => alive() && store.get().status === 'live';
+
+  function secAt(ms: number): number {
+    if (memory.startMs === null) return 0;
+    const end = memory.endSec === null ? Number.POSITIVE_INFINITY : memory.endSec;
+    return Math.min(end, Math.max(0, Math.round(ms - memory.startMs) / 1000));
+  }
 
   function nowSec(): number {
     if (memory.endSec !== null) return memory.endSec;
@@ -262,7 +227,7 @@ export function createCore(args: {
     if (opts.signal?.aborted) attempt.abort();
     let settled = false;
     try {
-      const clientOpts: ClientOpts = { signal: attempt.signal };
+      const clientOpts: ClientOpts = { ...opts.run, signal: attempt.signal };
       if (deviceOnly) clientOpts.deviceOnly = true;
       const onAttempt = opts.onAttempt;
       if (onAttempt) {
@@ -313,7 +278,12 @@ export function createCore(args: {
     live,
     nowSec,
     eventAt() {
-      lastAt = Math.max(lastAt, nowSec());
+      lastAt = Math.max(lastAt, precise ? secAt(timers.now()) : nowSec());
+      return lastAt;
+    },
+    secAt,
+    clampAt(sec) {
+      lastAt = Math.max(lastAt, sec);
       return lastAt;
     },
     secLeft() {

@@ -12,10 +12,11 @@ type PythonFunctions = Record<string, (json: string) => string>;
 function fakePyodide(functions: PythonFunctions, installed: string[] = []): PyodideLike {
   return {
     version: '9.9.9',
-    runPython: () => (source: string) => {
+    // The second snippet is the v0.3 syntax check: it yields the check function itself.
+    runPython: (code: string) => (code.includes('_speakthrough_make_check') ? functions.check : (source: string) => {
       installed.push(source);
       return (name: string) => functions[name];
-    },
+    }),
   };
 }
 
@@ -39,6 +40,7 @@ describe('engine', () => {
       reference_for: record('reference_for', { refMs: 3 }),
       judge_test: record('judge_test', { ok: false }),
       validate_test: record('validate_test', { ok: true }),
+      check: record('check', { ok: false, line: 2, message: "expected ':'" }),
     }, installed), 'HARNESS SOURCE');
 
     expect(installed).toEqual(['HARNESS SOURCE']);
@@ -48,6 +50,7 @@ describe('engine', () => {
     expect(engine.judgeTest({ kind: 'edge', args: [''], expected: 0, index: 2, compare: 'unordered' })).toEqual({ ok: false });
     expect(engine.validateTest({ kind: 'edge', args: [''], index: 0, compare: 'float' })).toEqual({ ok: true });
     expect(engine.call('prepare', { functionName: 'g' })).toEqual({ fatal: null, stdout: 'hi' });
+    expect(engine.check({ code: 'if x\n' })).toEqual({ ok: false, line: 2, message: "expected ':'" });
     expect(calls).toEqual([
       ['prepare', { functionName: 'f', code: 'x = 1' }],
       ['run_case', { argsText: '"a"', compare: 'exact' }],
@@ -55,6 +58,7 @@ describe('engine', () => {
       ['judge_test', { kind: 'edge', args: [''], expected: 0, index: 2, compare: 'unordered' }],
       ['validate_test', { kind: 'edge', args: [''], index: 0, compare: 'float' }],
       ['prepare', { functionName: 'g' }],
+      ['check', { code: 'if x\n' }],
     ]);
   });
 

@@ -72,6 +72,8 @@ export function onFollowUpAsked(s: State, t: Turn, index: number): void {
   // The question itself has just been spoken: the wait for an answer starts now.
   s.lastLineAt = t.at;
   setPending(s, 'followUp', t.at);
+  // Reported after it was spoken: it already counts as heard (v0.3 'spoken' timing).
+  s.v3.pendingPlayedAt = t.at;
 }
 
 /** The candidate answered the follow-up: it counts as discussed, and that is enough. */

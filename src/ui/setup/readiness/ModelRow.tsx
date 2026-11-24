@@ -1,6 +1,6 @@
 import type { OnDeviceState } from '@/contracts';
 import { BusyButton } from '@/ui/components/BusyButton';
-import { CheckField } from '@/ui/components/CheckField';
+import { ZH_SKIP_ATTR } from './useZhPack';
 import { Notice } from '@/ui/components/Notice';
 import { ProgressBar } from '@/ui/components/ProgressBar';
 import type { StatusTone } from '@/ui/components/StatusIcon';
@@ -9,13 +9,12 @@ import type { OnDeviceModel } from './useOnDeviceModel';
 
 interface ModelRowProps {
   model: OnDeviceModel;
-  cloudModeAccepted: boolean;
-  onCloudModeChange(accepted: boolean): void;
 }
 
-const NO_MODEL: ReadonlySet<OnDeviceState> = new Set<OnDeviceState>(['unsupported', 'unavailable']);
-
-/** What the user agrees to. The wording is the consent itself, so it is spelled out per situation. */
+/**
+ * What the user agrees to by choosing Hybrid without a usable model (shown on the Hybrid card).
+ * The wording is the consent itself, so it is spelled out per situation.
+ */
 export function cloudConsentLabel(state: OnDeviceState): string {
   if (state === 'unsupported') {
     return 'This browser has no on-device model. To run the interviewer, what I say and type will be sent to Gemini in the cloud.';
@@ -34,7 +33,7 @@ function describe(model: OnDeviceModel): { tone: StatusTone; text: string } {
   if (model.checking) return { tone: 'busy', text: 'Checking for the on-device model…' };
   switch (model.state) {
     case 'available':
-      return { tone: 'ok', text: 'The on-device model is ready. The interviewer runs on this laptop.' };
+      return { tone: 'ok', text: 'The on-device model is ready on this laptop. In Private mode the interviewer runs on it.' };
     case 'downloadable':
       return { tone: 'todo', text: 'This laptop can run the interviewer itself. The model is a one-time download.' };
     case 'downloading':
@@ -48,7 +47,7 @@ function describe(model: OnDeviceModel): { tone: StatusTone; text: string } {
   }
 }
 
-export function ModelRow({ model, cloudModeAccepted, onCloudModeChange }: ModelRowProps) {
+export function ModelRow({ model }: ModelRowProps) {
   const { tone, text } = describe(model);
   const { state } = model;
 
@@ -56,7 +55,7 @@ export function ModelRow({ model, cloudModeAccepted, onCloudModeChange }: ModelR
   if (!model.checking && !model.downloading) {
     if (state === 'downloadable') {
       action = (
-        <BusyButton className="small primary" busy={false} onClick={model.download}>
+        <BusyButton className="small primary" busy={false} onClick={model.download} {...{ [ZH_SKIP_ATTR]: true }}>
           Download (about 4 GB, one time)
         </BusyButton>
       );
@@ -72,10 +71,6 @@ export function ModelRow({ model, cloudModeAccepted, onCloudModeChange }: ModelR
     }
   }
 
-  // Consent is offered whenever the model is not usable right now, so nobody has to wait for a
-  // 4 GB download before the first interview. It is never shown while the model is available.
-  const showConsent = !model.checking && state !== 'available';
-
   return (
     <ReadyRow tone={tone} title="On-device model" text={text} action={action}>
       {model.downloading && <ProgressBar value={model.fraction} label="On-device model download" />}
@@ -83,19 +78,6 @@ export function ModelRow({ model, cloudModeAccepted, onCloudModeChange }: ModelR
         <ProgressBar value={null} label="On-device model download" />
       )}
       {model.error && <Notice tone="error">{model.error}</Notice>}
-      {showConsent && (
-        <div className="cloud-consent">
-          <div className="cloud-consent-head">
-            <span className="badge cloud">Cloud mode</span>
-            {!NO_MODEL.has(state) && <span className="muted">or start right away</span>}
-          </div>
-          <CheckField
-            label={cloudConsentLabel(state)}
-            checked={cloudModeAccepted}
-            onChange={onCloudModeChange}
-          />
-        </div>
-      )}
     </ReadyRow>
   );
 }

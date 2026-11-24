@@ -36,11 +36,16 @@ export interface TranscriptLine {
   /**
    * Candidate lines: 'draft' = `text` is the draft recogniser's (shown in a lighter tone);
    * 'heard' = hearing replaced it (= 'draft' for spoken lines, 'heard' for typed ones).
+   * The v0.3 session sets it on every candidate line; the absent default applies only to views that
+   * carry `SessionView.interviewer` (the v0.3 marker): iteration-1 lines keep the normal tone.
    */
   stage?: 'draft' | 'heard';
   /** Candidate lines: the draft as the recogniser wrote it, kept when hearing changed `text`; null when unchanged (= null). For hover and debug. */
   heardAs?: string | null;
-  /** Candidate lines: who heard it ('on_device' = Gemini Nano) or null when the draft stands (= null). */
+  /**
+   * Candidate lines: who heard it ('on_device' = Gemini Nano) or null when the draft stands (= null).
+   * Also null when the Translator gave the English of a Chinese draft (no model heard it).
+   */
   heardBy?: AiSource | null;
   /** Candidate lines: 'zh' / 'mixed' = said in Chinese; `text` is the English meaning; shows a "said in Chinese" tag (= 'en'). */
   lang?: TurnLang;
@@ -88,6 +93,8 @@ export interface InterviewerView {
    * null when none. `reason`: 'misses' (2 cloud misses in a row), 'quota' (429), 'offline', 'back'
    * (returned to the cloud after routing.brain.cloudRetryAfterMs). An engine that does not exist
    * here (miss reason 'unavailable' / 'refused', e.g. `?fake=1`) is skipped WITHOUT a switch entry.
+   * `at`: seconds since the interview started (an identity key for the banner). 'misses' counts cloud
+   * misses only; device misses never switch (the next engine after the device is layer 1 anyway).
    */
   lastSwitch: { at: number; from: BrainEngine | 'rules'; to: BrainEngine | 'rules'; reason: 'misses' | 'quota' | 'offline' | 'back' } | null;
 }

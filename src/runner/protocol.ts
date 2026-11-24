@@ -1,10 +1,18 @@
 // Messages between the main thread and the Python worker, and the JSON payloads that travel on to
 // harness.py. One request, one response, matched by id. Everything here is plain JSON.
 
-import type { CompareMode, HiddenTest, JudgeTestResult, RunCaseResult } from '@/contracts';
+import type { CompareMode, HiddenTest, JudgeTestResult, RunCaseResult, SyntaxCheck } from '@/contracts';
 
 /** The harness functions the engine exposes, one worker round trip each. */
-export type EngineOp = 'prepare' | 'runCase' | 'referenceFor' | 'judgeTest' | 'validateTest';
+export type HarnessOp = 'prepare' | 'runCase' | 'referenceFor' | 'judgeTest' | 'validateTest';
+
+/** Every engine call: the harness functions plus the syntax check, which lives in the engine, not harness.py. */
+export type EngineOp = HarnessOp | 'check';
+
+/** v0.3 syntax check: parsed and compiled in Python, never executed. */
+export interface CheckPayload {
+  code: string;
+}
 
 /** `code` omitted loads only the reference (validate); `reference` omitted loads only the code (Run). */
 export interface PreparePayload {
@@ -49,6 +57,7 @@ export interface EngineCalls {
   referenceFor: { payload: TestPayload; result: ReferenceResult };
   judgeTest: { payload: TestPayload; result: JudgeTestResult };
   validateTest: { payload: TestPayload; result: ValidateTestResult };
+  check: { payload: CheckPayload; result: SyntaxCheck };
 }
 
 export type EnginePayload<K extends EngineOp> = EngineCalls[K]['payload'];

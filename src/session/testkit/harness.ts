@@ -2,7 +2,7 @@
 
 import { DEFAULT_ROUTING, DEFAULT_STYLE } from '@/contracts';
 import type {
-  CreatePolicy, InterviewerStyle, OnDeviceState, Problem, RoutingPolicy, SessionDeps, SessionRecord, SessionStore,
+  CreatePolicy, InterviewMode, InterviewerStyle, OnDeviceState, Problem, RoutingPolicy, SessionDeps, SessionRecord, SessionStore,
   SessionView,
 } from '@/contracts';
 import { createController } from '../controller';
@@ -26,6 +26,10 @@ export interface HarnessOptions {
   routing?: Partial<RoutingPolicy>;
   /** A real policy instead of the scripted one (`policy` in the result is then unused). */
   createPolicy?: CreatePolicy;
+  /** v0.3: SessionDeps.interviewMode ('hybrid' / 'private' run the v0.3 turn path). */
+  interviewMode?: InterviewMode | null;
+  /** v0.3: SessionDeps.onDeviceAudio. */
+  onDeviceAudio?: OnDeviceState;
 }
 
 export const STARTED_AT = 1_800_000_000_000;
@@ -43,6 +47,7 @@ export function setup(options: HarnessOptions = {}) {
   const world = { online: options.online ?? true };
   const routing: RoutingPolicy = { ...DEFAULT_ROUTING, ...options.routing };
   ai.meter = meter;
+  speech.clock = clock.now;
 
   const deps: SessionDeps = {
     problem: options.problem ?? TEST_PROBLEM,
@@ -59,6 +64,8 @@ export function setup(options: HarnessOptions = {}) {
     headphones: options.headphones ?? false,
     ...(options.cloudMode === undefined ? {} : { cloudMode: options.cloudMode }),
     ...(options.voiceMuted === undefined ? {} : { voiceMuted: options.voiceMuted }),
+    ...(options.interviewMode === undefined ? {} : { interviewMode: options.interviewMode }),
+    ...(options.onDeviceAudio === undefined ? {} : { onDeviceAudio: options.onDeviceAudio }),
   };
 
   const session: SessionStore = createController(deps, {

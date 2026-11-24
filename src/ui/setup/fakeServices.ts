@@ -2,9 +2,13 @@
 // control. No test-framework imports, so any suite (or a demo page) can use it.
 
 import { AiUnavailableError, DEFAULT_ROUTING, DEFAULT_SETTINGS, EMPTY_METER } from '@/contracts';
+import { fakeMicCheck } from './fakeMicCheck';
+
+export { fakeMicCheck } from './fakeMicCheck';
+export type { FakeMicCheck } from './fakeMicCheck';
 import type {
-  AiClient, AiResult, BackendUser, OnDeviceState, Problem, ProblemValidation, RunnerStatus, RunOpts,
-  Services, SessionStore, Settings, SpeechAvailability, TaskIO, TaskName, ZhHelpAvailability,
+  AiClient, AiResult, BackendUser, MicCheck, OnDeviceState, Problem, ProblemValidation, RunnerStatus,
+  RunOpts, Services, SessionStore, Settings, SpeechAvailability, TaskIO, TaskName, ZhHelpAvailability, ZhReadiness,
 } from '@/contracts';
 
 export interface Deferred<T> {
@@ -81,6 +85,10 @@ export interface FakeOptions {
   ownProblems?: Problem[];
   speech?: SpeechAvailability;
   zh?: ZhHelpAvailability;
+  /** v0.3: can Gemini Nano take audio here. Default 'available'. */
+  onDeviceAudio?: OnDeviceState;
+  /** v0.3: the Translator path's readiness. Default idle. */
+  zhReadiness?: ZhReadiness;
   runnerStatus?: RunnerStatus;
   /** What runner.lastError says (the contract promises it only while the status is 'error'). */
   runnerError?: string | null;
@@ -97,6 +105,9 @@ export interface FakeHandlers {
   speechInstall(): Promise<boolean>;
   zhAvailability(): Promise<ZhHelpAvailability>;
   zhInstall(onProgress?: (fraction: number) => void): Promise<void>;
+  onDeviceAudio(): Promise<OnDeviceState>;
+  /** Builds the MicCheck behind services.createMicCheck(). */
+  createMicCheck(): MicCheck;
   preload(): Promise<void>;
   generate(input: TaskIO['generateProblem']['in'], opts?: RunOpts): Promise<Problem>;
   validate(problem: Problem): Promise<ProblemValidation>;
@@ -114,6 +125,9 @@ export interface FakeCalls {
   cloud: number;
   speechInstall: number;
   zhInstall: number;
+  zhWarmUp: number;
+  /** Every MicCheck services.createMicCheck() handed out, in order. */
+  micChecks: MicCheck[];
   preload: number;
   warmUp: number;
   generate: TaskIO['generateProblem']['in'][];
@@ -138,6 +152,8 @@ export interface FakeControls {
   setRunnerStatus(status: RunnerStatus, lastError?: string | null): void;
   setSpeech(availability: SpeechAvailability): void;
   setZh(availability: ZhHelpAvailability): void;
+  /** The Translator path's readiness changed: listeners are told at once. */
+  setZhReadiness(readiness: ZhReadiness): void;
   setCloud(ok: boolean): void;
   setUser(user: BackendUser | null): void;
 }
@@ -151,6 +167,9 @@ export function fakeServices(options: FakeOptions = {}): { services: Services; c
   };
   let speech: SpeechAvailability = options.speech ?? { supported: true, onDevice: 'available' };
   let zh: ZhHelpAvailability = options.zh ?? { speech: 'available', translator: 'available' };
+  const onDeviceAudio: OnDeviceState = options.onDeviceAudio ?? 'available';
+  let zhReadiness: ZhReadiness = options.zhReadiness ?? { state: 'idle' };
+  const zhReadinessListeners = new Set<(r: ZhReadiness) => void>();
   let runnerStatus: RunnerStatus = options.runnerStatus ?? 'ready';
   let runnerError: string | null = runnerStatus === 'error' ? options.runnerError ?? null : null;
   let cloudOk = options.cloud ?? true;
@@ -180,7 +199,7 @@ export function fakeServices(options: FakeOptions = {}): { services: Services; c
   };
 
   const calls: FakeCalls = {
-    updateSettings: [], refreshOnDevice: 0, download: 0, cloud: 0, speechInstall: 0, zhInstall: 0, preload: 0,
+    updateSettings: [], refreshOnDevice: 0, download: 0, cloud: 0, speechInstall: 0, zhInstall: 0, zhWarmUp: 0, micChecks: [], preload: 0,
     warmUp: 0, generate: [], validate: [], saved: [], deleted: [], signIn: 0, signOut: 0,
   };
 
@@ -192,6 +211,8 @@ export function fakeServices(options: FakeOptions = {}): { services: Services; c
     speechInstall: async () => { speech = { supported: true, onDevice: 'available' }; return true; },
     zhAvailability: async () => zh,
     zhInstall: async (onProgress) => { onProgress?.(1); zh = { speech: 'available', translator: 'available' }; },
+    onDeviceAudio: async () => onDeviceAudio,
+    createMicCheck: () => fakeMicCheck(),
     preload: async () => { if (runnerStatus === 'idle' || runnerStatus === 'loading') setRunnerStatus('ready'); },
     generate: async () => { throw new AiUnavailableError('generateProblem', 'the fake has no problem to return'); },
     validate: async () => ({ ok: true, badTests: [], error: null }),
@@ -258,7 +279,7 @@ export function fakeServices(options: FakeOptions = {}): { services: Services; c
       onDevice: () => handlers.refreshOnDevice(),
       downloadOnDevice: (onProgress) => { calls.download += 1; return handlers.download(onProgress); },
       cloud: () => { calls.cloud += 1; return handlers.cloud(); },
-      onDeviceAudio: async () => 'unavailable', // ITER2-STUB(setup-ui)
+      onDeviceAudio: () => handlers.onDeviceAudio(),
     },
     speech: {
       state: 'off',
@@ -268,7 +289,7 @@ export function fakeServices(options: FakeOptions = {}): { services: Services; c
       start: async () => {},
       stop() {}, pause() {}, resume() {}, setPhrases() {},
       on: () => () => {},
-      // ITER2-STUB(setup-ui): v0.3 members.
+      // v0.3 members Setup never uses: inert.
       lastVoiceAt: () => 0,
       clip: async () => null,
       audio: { capture: 'off', trackFed: false, punctuation: false, reason: null },
@@ -287,11 +308,13 @@ export function fakeServices(options: FakeOptions = {}): { services: Services; c
       translate: async (text) => text,
       isChinese: async () => false,
       active: false,
-      // ITER2-STUB(setup-ui): v0.3 members.
       endHold: async () => null,
-      warmUp: () => {},
-      readiness: () => ({ state: 'idle' }),
-      onReadiness: () => () => {},
+      warmUp: () => { calls.zhWarmUp += 1; },
+      readiness: () => zhReadiness,
+      onReadiness(cb) {
+        zhReadinessListeners.add(cb);
+        return () => { zhReadinessListeners.delete(cb); };
+      },
     },
     runner: {
       get status() { return runnerStatus; },
@@ -305,7 +328,8 @@ export function fakeServices(options: FakeOptions = {}): { services: Services; c
       judge: unsupported('runner.judge'),
       validate: (problem) => { calls.validate.push(problem); return handlers.validate(problem); },
       dispose() {},
-      check: async () => ({ ok: true, line: null, message: null }), // ITER2-STUB(setup-ui)
+      // Setup never checks syntax: an inert answer.
+      check: async () => ({ ok: true, line: null, message: null }),
     },
     problems: options.problems ?? [makeProblem()],
 
@@ -338,7 +362,11 @@ export function fakeServices(options: FakeOptions = {}): { services: Services; c
     },
 
     createSession: unsupported('createSession') as () => SessionStore,
-    createMicCheck: unsupported('createMicCheck') as Services['createMicCheck'], // ITER2-STUB(setup-ui)
+    createMicCheck() {
+      const check = handlers.createMicCheck();
+      calls.micChecks.push(check);
+      return check;
+    },
   };
 
   const controls: FakeControls = {
@@ -357,6 +385,10 @@ export function fakeServices(options: FakeOptions = {}): { services: Services; c
     setRunnerStatus,
     setSpeech(availability) { speech = availability; },
     setZh(availability) { zh = availability; },
+    setZhReadiness(next) {
+      zhReadiness = next;
+      for (const cb of [...zhReadinessListeners]) cb(next);
+    },
     setCloud(ok) { cloudOk = ok; },
     setUser,
   };

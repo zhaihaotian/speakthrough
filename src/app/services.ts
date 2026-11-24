@@ -11,21 +11,34 @@ import type {
 import { createBackend } from '@/firebase';
 import { createRunner } from '@/runner';
 import { createSession } from '@/session';
+import { buildVocabulary } from '@/session/codeFacts';
 import { createMicCheck, createSpeaker, createSpeechInput, createZhHelp } from '@/speech';
 import { createLocalArchive } from '@/storage';
 import { createMeter } from '@/telemetry/meter';
 
 const SETTINGS_KEY = 'speakthrough.settings.v1';
+/**
+ * `?fake=1` keeps what it changes apart: a mode chosen (or defaulted) in the demo must never become
+ * a choice, or a cloud-mode consent, of the real app on the same browser.
+ */
+const DEMO_SETTINGS_KEY = 'speakthrough.settings.v1.demo';
 
-function loadSettings(): Settings {
+function readSaved(key: string): Partial<Settings> {
   try {
-    const raw = localStorage.getItem(SETTINGS_KEY);
-    if (!raw) return DEFAULT_SETTINGS;
-    const saved = JSON.parse(raw) as Partial<Settings>;
-    return { ...DEFAULT_SETTINGS, ...saved, style: { ...DEFAULT_SETTINGS.style, ...saved.style } };
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) as Partial<Settings> : {};
   } catch {
-    return DEFAULT_SETTINGS;
+    return {};
   }
+}
+
+function loadSettings(demo: boolean): Settings {
+  const saved = { ...readSaved(SETTINGS_KEY), ...(demo ? readSaved(DEMO_SETTINGS_KEY) : {}) };
+  const settings: Settings = { ...DEFAULT_SETTINGS, ...saved, style: { ...DEFAULT_SETTINGS.style, ...saved.style } };
+  // The rule-only demo sends nothing anywhere and has no model to choose: it runs the v0.3 path in
+  // hybrid mode (the brain misses at once and layer 1 answers) without asking for a mode or consent.
+  if (demo && settings.interviewMode === null) return { ...settings, interviewMode: 'hybrid', cloudModeAccepted: true };
+  return settings;
 }
 
 export function toSummary(report: Report): SessionSummary {
@@ -59,11 +72,17 @@ export interface CreateServicesOptions {
    * reported as 'unsupported' and every task goes to the cloud once the user accepts cloud mode.
    */
   simulateNoOnDevice?: boolean;
+  /**
+   * The `?evals` page: the brain's cloud column is measured whatever mode Setup has (the evals send
+   * only the labelled cases, never the user's words).
+   */
+  evals?: boolean;
 }
 
 export function createServices(options: CreateServicesOptions = {}): Services {
   // ---- settings ---------------------------------------------------------------------------
-  let settings = loadSettings();
+  const demo = options.fakeAi === true;
+  let settings = loadSettings(demo);
   const settingsListeners = new Set<(s: Settings) => void>();
 
   // ---- online -----------------------------------------------------------------------------
@@ -112,7 +131,7 @@ export function createServices(options: CreateServicesOptions = {}): Services {
   const cloudAllowedForPrivate = () => onDeviceState !== 'available' && settings.cloudModeAccepted;
   // v0.3: the user chose hybrid on Setup → the brain (interviewerTurn only) may run in the cloud.
   // Text, code and test facts; never audio (AUDIO_TASKS are refused whatever this says).
-  const cloudBrainAllowed = () => settings.interviewMode === 'hybrid';
+  const cloudBrainAllowed = () => options.evals === true || settings.interviewMode === 'hybrid';
 
   const realAi: AiClient = options.fakeAi
     ? createFakeAiClient({ meter, sessionClock: () => sessionClock() })
@@ -163,7 +182,8 @@ export function createServices(options: CreateServicesOptions = {}): Services {
   void refreshOnDevice().then((state) => {
     if (state === 'available') void ai.warmUp();
     if (state === 'available') {
-      void readiness.onDeviceAudio().then((audio) => { onDeviceAudioState = audio; }, () => {});
+      // The rule-only client has no audio model to hear with: the draft stands, Chinese uses the Translator.
+      if (!options.fakeAi) void readiness.onDeviceAudio().then((audio) => { onDeviceAudioState = audio; }, () => {});
     }
   });
   if (backendReady) {
@@ -194,7 +214,7 @@ export function createServices(options: CreateServicesOptions = {}): Services {
     updateSettings(patch) {
       settings = { ...settings, ...patch, style: { ...settings.style, ...patch.style } };
       try {
-        localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+        localStorage.setItem(demo ? DEMO_SETTINGS_KEY : SETTINGS_KEY, JSON.stringify(settings));
       } catch {
         // Storage can be full or blocked; the setting still applies for this visit.
       }
@@ -214,7 +234,11 @@ export function createServices(options: CreateServicesOptions = {}): Services {
       return () => { onDeviceListeners.delete(cb); };
     },
 
-    createMicCheck: () => createMicCheck({ ai, vocabulary: [] }),
+    // Words of the problem picked last (or none): hearing gets the same vocabulary as in the room.
+    createMicCheck: () => {
+      const problem = PROBLEMS.find((p) => p.id === settings.lastProblemId);
+      return createMicCheck({ ai, vocabulary: problem ? buildVocabulary(problem, '') : [] });
+    },
 
     createSession(problem: Problem, style: InterviewerStyle, opts?: { debug?: boolean }): SessionStore {
       meter.reset();
@@ -229,9 +253,10 @@ export function createServices(options: CreateServicesOptions = {}): Services {
         // The rule-only client sends nothing anywhere, so it is never cloud mode.
         cloudMode: !options.fakeAi && cloudAllowedForPrivate(),
         voiceMuted: settings.voiceMuted,
-        // v0.3: null until chosen on Setup = the iteration-1 path. The rule-only client has no brain
-        // engine, but the v0.3 path still runs layer 1 with it.
-        interviewMode: settings.interviewMode,
+        // v0.3 always (the room never starts on the iteration-1 path). Setup disables Start until a
+        // mode is chosen; should a session start without one anyway, 'private' sends nothing new to
+        // the cloud. The rule-only client has no brain engine: the v0.3 path runs on layer 1.
+        interviewMode: settings.interviewMode ?? 'private',
         onDeviceAudio: onDeviceAudioState,
       });
       sessionClock = () => session.getState().elapsedSec;

@@ -48,33 +48,21 @@ export function SpeechRow({ speech }: { speech: SpeechPack }) {
 
 const ZH: Record<ZhStatus, { tone: StatusTone; text: string }> = {
   checking: { tone: 'busy', text: 'Checking Chinese help…' },
-  ready: {
-    tone: 'ok',
-    text: 'Chinese help is ready. Stuck on the English? In the interview, hold the Chinese help button, say it in Chinese, and see how to say it.',
-  },
-  typed_only: {
-    tone: 'ok',
-    text: 'Chinese help is ready for typed Chinese. Spoken Chinese is not available in this browser.',
-  },
-  installable: {
-    tone: 'todo',
-    text: 'Stuck on the English? Say it in Chinese and see how to say it. Needs a one-time download of the Chinese speech pack and translator.',
-  },
-  installing: { tone: 'busy', text: 'Installing the Chinese speech pack and translator…' },
+  audio: { tone: 'ok', text: 'Chinese help: ready (understood on this device)' },
+  ready: { tone: 'ok', text: 'Chinese help: ready (translated on this device)' },
+  downloading: { tone: 'busy', text: 'Chinese help: getting the Chinese speech pack and translator onto this device…' },
+  idle: { tone: 'info', text: 'Chinese help: gets ready on this device after your first click on this page.' },
   unavailable: { tone: 'info', text: 'Chinese help is not available in this browser. Everything else works without it.' },
 };
 
+/** No button: the download (when one is needed at all) starts with the first click anywhere on Setup. */
 export function ZhRow({ zh }: { zh: ZhPack }) {
-  const status: ZhStatus = zh.busy ? 'installing' : zh.status;
-  const { tone, text } = ZH[status];
-  const pct = zh.busy && zh.fraction !== null ? ` ${Math.round(zh.fraction * 100)}%` : '';
-  const action = zh.status === 'installable' || zh.busy ? (
-    <BusyButton className="small" busy={zh.busy} busyLabel="Installing…" onClick={zh.install}>Install Chinese help</BusyButton>
-  ) : null;
+  const { tone, text } = ZH[zh.status];
+  const pct = zh.status === 'downloading' && zh.fraction !== null ? ` ${Math.round(zh.fraction * 100)}%` : '';
+  const why = zh.status === 'unavailable' && zh.reason ? ` (${zh.reason})` : '';
   return (
-    <ReadyRow tone={tone} title="Chinese help" tag="optional" text={`${text}${pct}`} action={action}>
-      {status === 'installing' && <ProgressBar value={zh.busy ? zh.fraction : null} label="Chinese help download" />}
-      {zh.error && <Notice tone="error">{zh.error}</Notice>}
+    <ReadyRow tone={tone} title="Chinese help" text={`${text}${pct}${why}`}>
+      {zh.status === 'downloading' && <ProgressBar value={zh.fraction} label="Chinese help download" />}
     </ReadyRow>
   );
 }
@@ -103,13 +91,27 @@ interface CloudRowProps {
   cloud: CloudState;
   /** True when the interviewer itself depends on the cloud (no usable on-device model). */
   interviewerNeedsCloud: boolean;
+  /** Hybrid mode with the on-device model: cloud first, this device when the cloud fails. */
+  hybrid?: boolean;
 }
 
 /**
  * The check behind this row asks Firebase for an App Check token and never calls a model, so the
  * wording stops at "Firebase is reachable": whether cloud Gemini answers is only known when it is asked.
  */
-function describeCloud({ cloud, interviewerNeedsCloud }: CloudRowProps): { tone: StatusTone; text: string } {
+function describeCloud({ cloud, interviewerNeedsCloud, hybrid = false }: CloudRowProps): { tone: StatusTone; text: string } {
+  if (hybrid && !interviewerNeedsCloud) {
+    switch (cloud.status) {
+      case 'offline':
+        return { tone: 'warn', text: "You're offline. In Hybrid mode the interviewer continues on this device; the full report is generated when you're back online." };
+      case 'checking':
+        return { tone: 'busy', text: 'Checking the connection to Firebase…' };
+      case 'ok':
+        return { tone: 'ok', text: "Firebase is reachable. In Hybrid mode cloud Gemini writes the interviewer's replies; this check does not test the model itself." };
+      default:
+        return { tone: 'warn', text: 'Firebase is not reachable right now. In Hybrid mode the interviewer continues on this device until the cloud is back.' };
+    }
+  }
   switch (cloud.status) {
     case 'offline':
       return interviewerNeedsCloud

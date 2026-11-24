@@ -1,0 +1,145 @@
+// The integration replay, part 2 (part 1: evidenceReplay.test.ts): whole acceptance items that
+// need their own run of the evidence session through the real session + policy + rule-only client:
+// engine switching (A20), brain replies that break a rule (A21), and the immediate closes (A27).
+
+import { describe, expect, it } from 'vitest';
+import { AiMissError, DEFAULT_ROUTING } from '@/contracts';
+import type { TranscriptLine } from '@/contracts';
+import { parseBrain } from '@/ai/tasks/interviewerTurn';
+import { goTo, speak } from '@/session/testkit/v3';
+import { replayEvidence, replyTo, replyToLine, turnStep, turnSteps } from './evidenceReplayDriver';
+
+const text = (ls: TranscriptLine[]): string => ls.map((l) => l.text).join(' ');
+const must = <T>(value: T | undefined | null, what: string): T => {
+  if (value === undefined || value === null) throw new Error(`missing: ${what}`);
+  return value;
+};
+
+describe('A20: the brain switches engines (hybrid)', () => {
+  it('A20: two cloud timeouts in a row: each missed turn gets layer 1\'s line; the device runs from the next turn and lastSwitch says why; the cloud is tried again after 60 s', async () => {
+    const r = await replayEvidence({
+      track: 'S', routing: { brain: DEFAULT_ROUTING.brain }, until: 300, zhHold: false,
+      brain: ({ lastSeg, engine }) => (engine === 'cloud' && (lastSeg === 2 || lastSeg === 3)
+        ? new AiMissError('interviewerTurn', 'cloud', 'timeout', 'deadline') : undefined),
+    });
+    for (const seg of [2, 3]) {
+      const reply = replyTo(r, seg);
+      expect(reply.length, `turn ${seg}`).toBeGreaterThan(0);
+      expect(reply[0]?.words).toBe('bank');
+    }
+    const switchAt = must(turnStep(r, 3), 'turn 3').clockSec;
+    const brainCalls = r.calls.filter((c) => c.task === 'interviewerTurn');
+    const next = must(brainCalls.find((c) => c.atSec > switchAt + 0.5), 'the next brain call');
+    expect(next.opts?.engines).toEqual(['device']);
+    const back = must(brainCalls.find((c) => c.opts?.engines?.[0] === 'cloud' && c.atSec > switchAt), 'the cloud again');
+    expect(back.atSec - switchAt).toBeGreaterThanOrEqual(DEFAULT_ROUTING.brain.cloudRetryAfterMs / 1000);
+    // Turn 25 is the first scripted turn after the retry time: the cloud answers it again ('back').
+    expect(must(turnStep(r, 25), 'turn 25').event.brain?.engine).toBe('cloud');
+  });
+
+  it('A20: a 429 switches at once: the next turn runs on the device and lastSwitch says quota', async () => {
+    const r = await replayEvidence({
+      track: 'S', until: 75, zhHold: false,
+      brain: ({ lastSeg, engine }) => (engine === 'cloud' && lastSeg === 2 ? new AiMissError('interviewerTurn', 'cloud', 'quota', 'HTTP 429') : undefined),
+    });
+    expect(replyTo(r, 2)[0]?.words).toBe('bank');
+    const step3 = must(turnStep(r, 3), 'turn 3');
+    expect(step3.event.brain?.engine).toBe('device');
+    expect(r.h.view().interviewer?.lastSwitch).toMatchObject({ from: 'cloud', to: 'device', reason: 'quota' });
+    expect(replyTo(r, 3)[0]?.source).toBe('on_device');
+  });
+});
+
+describe('A21: brain replies that break a rule never reach the candidate', () => {
+  const raw = (verdict: object, say: string): string => JSON.stringify({ ...verdict, act: 'reply', say });
+
+  it('A21: content rules: the AI guard drops a "wrong" reply (guardNote) and the policy answers with layer 1', async () => {
+    const r = await replayEvidence({
+      track: 'S', until: 45, zhHold: false,
+      brain: ({ lastSeg, scripted, input }) => (lastSeg === 2 && scripted
+        ? parseBrain(raw(scripted, "That's wrong. There are at most twelve coin values."), input) : undefined),
+    });
+    const step = must(turnStep(r, 2), 'turn 2');
+    expect(step.event.brain?.verdict.say).toBeNull();
+    expect(step.event.brain?.verdict.guardNote).toBeTruthy();
+    const reply = replyTo(r, 2);
+    expect(reply).toHaveLength(1);
+    expect(reply[0]?.words).toBe('bank');
+    expect(text(reply)).not.toMatch(/wrong/i);
+  });
+
+  it('A21: content rules: code, three sentences and "I will add a check" are dropped by the guard', async () => {
+    for (const bad of [
+      'Use dp = [0] * (amount + 1) here.',
+      'There are twelve values. They are small. The amount is large.',
+      'I will add a check for that.',
+    ]) {
+      const r = await replayEvidence({
+        track: 'S', until: 45, zhHold: false,
+        brain: ({ lastSeg, scripted, input }) => (lastSeg === 2 && scripted ? parseBrain(raw(scripted, bad), input) : undefined),
+      });
+      const reply = replyTo(r, 2);
+      expect(reply.length, bad).toBe(1);
+      expect(text(reply), bad).not.toBe(bad);
+      expect(reply[0]?.words, bad).toBe('bank');
+    }
+  });
+
+  it('A21: policy rules: silence on a mustReply turn, a hint nobody asked for, and a repeat of the last question are replaced', async () => {
+    const r = await replayEvidence({
+      track: 'S', until: 300, zhHold: false,
+      brain: ({ lastSeg, scripted }) => {
+        if (!scripted) return undefined;
+        if (lastSeg === 26) return { ...scripted, act: 'silent', say: null, intent: null, answersPending: true };
+        if (lastSeg === 27) return { ...scripted, say: 'Try a dp array of size amount + 1.', intent: 'hint' };
+        return undefined;
+      },
+    });
+    const r26 = replyTo(r, 26);
+    expect(r26.length).toBeGreaterThan(0);
+    expect(r26[0]?.words).toBe('bank');
+    const r27 = text(replyTo(r, 27));
+    expect(r27).not.toMatch(/amount \+ 1/);
+    expect(replyTo(r, 27).length).toBeGreaterThan(0);
+  });
+});
+
+describe('A27: typed text, Ask, Ctrl+Enter and the 45 s cap close the turn at once', () => {
+  it('A27: a typed turn closes at once, skips hearing and is answered by the real policy', async () => {
+    const r = await replayEvidence({ track: 'S', until: 20, zhHold: false });
+    const { h } = r;
+    const before = r.calls.filter((c) => c.task === 'hearTurn').length;
+    h.actions.say('Can the amount be zero?');
+    await h.settle();
+    await goTo(h, 21);
+    const step = must(turnSteps(r).find((s) => s.event.turn.typed), 'the typed turn');
+    expect(step.event.turn.closedBy).toBe('typed');
+    expect(step.clockSec).toBeLessThanOrEqual(20.1);
+    expect(r.calls.filter((c) => c.task === 'hearTurn').length).toBe(before);
+    await goTo(h, 30);
+    expect(replyToLine(r, step.event.turn.id).length).toBeGreaterThan(0);
+  });
+
+  it('A27: Ask (Ctrl+Enter) closes an open spoken turn at once', async () => {
+    const r = await replayEvidence({ track: 'R', until: 20, zhHold: false });
+    const { h } = r;
+    h.speech.voiceOn();
+    h.speech.segment('so how big can the amount get');
+    await goTo(h, 21);
+    h.speech.voiceOff();
+    h.actions.ask();
+    await h.settle();
+    const step = must(turnSteps(r).find((s) => s.event.turn.closedBy === 'ask'), 'the asked turn');
+    expect(step.clockSec).toBeLessThanOrEqual(21.1);
+    await goTo(h, 30);
+    expect(replyToLine(r, step.event.turn.id).length).toBeGreaterThan(0);
+  });
+
+  it('A27: 45 s of talk closes at the cap', async () => {
+    const r = await replayEvidence({ track: 'R', until: 20, zhHold: false });
+    const { h } = r;
+    await speak(h, { startedAt: 20, endedAt: 70, draft: 'so I keep an array and I keep going and going without a pause' });
+    const step = must(turnSteps(r).find((s) => s.event.turn.closedBy === 'cap'), 'the capped turn');
+    expect(step.clockSec).toBeLessThanOrEqual(20 + DEFAULT_ROUTING.floor.maxTurnMs / 1000 + 0.2);
+  });
+});

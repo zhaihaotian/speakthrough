@@ -1,9 +1,9 @@
 // Contextual biasing: technical phrases ('sliding window', 'hash map') that the on-device
 // recogniser should prefer over similar-sounding everyday words.
 
-/** Boost is 0–10. A moderate value helps "hash map" win over "hash nap" without inventing terms. */
-const PHRASE_BOOST = 3;
-const MAX_PHRASES = 100;
+/** Boost is 0–10. Measured: 5.0 is accepted on-device with start(track) (device-measurements.md, 11:30). */
+export const PHRASE_BOOST = 5;
+export const MAX_PHRASES = 100;
 
 /**
  * Trimmed, de-duplicated (ignoring case) and capped. Anything that is not text is skipped: the

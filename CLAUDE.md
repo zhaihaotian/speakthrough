@@ -73,7 +73,9 @@ python3 scripts/verify_problems.py [id ...]   # problem bank check (reference so
    `reviewCode` after every hidden test passes; (c) `finalReport` after the user confirms the exact
    payload; (d) cloud mode on a machine without an on-device model, after consent. The ⚡/☁ badges
    and the Hybrid meter show only what telemetry recorded (`response.inferenceSource`), never
-   constants.
+   constants. The app never sends audio itself; only where Chrome has no on-device English speech
+   pack (install() failed) does Chrome's own recogniser use its online service, as in iteration 1:
+   Setup says so in that case and the privacy log records it ("Speech → text").
 9. **Honest copy.** Do not write UI text that is not true in every mode ("never uploaded" is false
    in cloud mode). Do not name third-party sites or trademarks.
 10. **The interviewer never** asks the candidate to code the brute force, never re-asks a covered

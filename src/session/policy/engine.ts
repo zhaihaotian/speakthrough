@@ -4,10 +4,13 @@
 import type { InterviewerMove, Policy, PolicyEvent, PolicyInit, TurnBrief } from '@/contracts';
 import { openingLine } from '../lines';
 import { onCodeChanged } from './approach';
+import { computeBrief } from './brief';
 import { onDone } from './done';
 import { onJudged, onReviewed, onRun } from './pipeline';
+import { before, onFloor, onSpoken, remember } from './spoken';
 import { createState, markActivity, setPending, toView } from './state';
 import type { State } from './state';
+import { onTurnEvent } from './supervise';
 import { onTick, syncClock } from './tick';
 import { newTurn, say } from './turn';
 import type { Turn } from './turn';
@@ -28,19 +31,23 @@ const QUESTIONS: ReadonlySet<InterviewerMove> = new Set<InterviewerMove>([
   'hint', 'scopeCut', 'askFailingInput', 'pointAtBug', 'askOtherCases', 'selfAssess', 'wrapUp',
 ]);
 
+/** Events whose lines nobody asked for right now: they wait for the floor (v0.3). */
+const UNPROMPTED_EVENTS: ReadonlySet<PolicyEvent['kind']> = new Set<PolicyEvent['kind']>(['tick', 'codeChanged']);
+
 /**
- * When the candidate did what the event reports. Only an utterance can be older than its event:
- * it was heard, then waited its turn. A missing or impossible `heardAt` is the event time.
+ * When the candidate did what the event reports. Only an utterance or a turn can be older than its
+ * event: it was heard, then waited its turn. A missing or impossible `heardAt` is the event time.
  */
 function heardAt(event: PolicyEvent | null | undefined, at: number): number {
-  if (event?.kind !== 'utterance' || !Number.isFinite(event.heardAt)) return at;
+  if ((event?.kind !== 'utterance' && event?.kind !== 'turn') || !Number.isFinite(event.heardAt)) return at;
   return Math.min(event.heardAt, at);
 }
 
-function handle(s: State, t: Turn, event: PolicyEvent): void {
+/** Handles the event; returns true when it was a turn that required a reply. */
+function handle(s: State, t: Turn, event: PolicyEvent): boolean {
   switch (event.kind) {
     case 'start':
-      return;
+      return false;
     case 'utterance':
       s.handlingHeard = event.heardAt;
       try {
@@ -48,41 +55,54 @@ function handle(s: State, t: Turn, event: PolicyEvent): void {
       } finally {
         s.handlingHeard = null;
       }
-      return;
+      return false;
     case 'ask':
       // Ctrl+Enter or the chip: whatever the line was taken as, answer it as a question.
       markActivity(s, t.at);
       if (s.pending === 'checkIn') setPending(s, null, t.at);
       t.out.tag = 'question';
       answerQuestion(s, t);
-      return;
+      return false;
     case 'codeChanged':
       onCodeChanged(s, t, Number(event.lines) || 0, Number(event.chars) || 0);
-      return;
+      return false;
     case 'run':
       onRun(s, t);
-      return;
+      return false;
     case 'doneButton':
       if (s.phase === 'followUp') doneWithFollowUp(s, t);
       else onDone(s, t, false);
-      return;
+      return false;
     case 'judged':
       onJudged(s, t, event.version, event.result);
-      return;
+      return false;
     case 'reviewed':
       onReviewed(s, t, event.version, event.review);
-      return;
+      return false;
     case 'followUpAsked':
       onFollowUpAsked(s, t, event.index);
-      return;
+      return false;
     case 'tick':
       onTick(s, t);
-      return;
+      return false;
     case 'endPressed':
       onEndPressed(s, t);
-      return;
+      return false;
+    case 'turn':
+      return onTurnEvent(s, t, event)?.mustReply ?? false;
+    case 'spoken':
+      onSpoken(s, t.at, event.move, event.line, event.outcome);
+      return false;
+    case 'floor':
+      onFloor(s, t.at, event.open);
+      return false;
     default:
+      return false;
   }
+}
+
+function isV3(event: PolicyEvent): boolean {
+  return event.kind === 'turn' || event.kind === 'spoken' || event.kind === 'floor';
 }
 
 export function createEngine(init: PolicyInit, hooks: EngineHooks = {}): Policy {
@@ -102,9 +122,11 @@ export function createEngine(init: PolicyInit, hooks: EngineHooks = {}): Policy 
         say(s, t, 'opening', openingLine(s.problem.spoken ?? '', s.cfg.totalSec), 'none');
         return t.out;
       }
+      if (isV3(event)) s.v3.on = true;
       const lastSaid = s.lastSay;
+      const b = before(s);
       syncClock(s, at);
-      handle(s, t, event);
+      const mustReply = handle(s, t, event);
       if (t.out.say !== null && t.out.say === lastSaid && QUESTIONS.has(t.out.move)) {
         hooks.onRepeatedQuestion?.(t.out.say);
         t.out.move = 'silent';
@@ -112,17 +134,19 @@ export function createEngine(init: PolicyInit, hooks: EngineHooks = {}): Policy 
         t.out.rephrase = 'none';
         t.out.hintLevel = null;
       }
+      if (s.v3.on) {
+        // Every v0.3 decision says where its words come from and whether it waits for the floor.
+        t.out.rephrase = 'none';
+        t.out.words ??= 'bank';
+        t.out.intent ??= null;
+        t.out.unprompted = UNPROMPTED_EVENTS.has(event.kind) && t.out.move !== 'silent';
+        remember(s, event, t.out, b, mustReply);
+      }
       return t.out;
     },
     view: () => toView(s),
-    // ITER2-STUB(policy): the supervisor's brief (docs/briefs/iter2/policy.md). Neutral until built:
-    // callBrain false, so no brain call is ever made from it.
-    brief(): TurnBrief {
-      return {
-        callBrain: false, phase: s.phase, strictness: init.style.strictness, secLeft: null, pending: null, lastLine: null,
-        answersPending: false, addressed: false, mustReply: false, maySpeak: false, covered: [], missing: [],
-        nextGoal: null, hint: null, facts: [], fallback: { move: 'silent', say: null }, mandatory: false, failing: null,
-      };
+    brief(request): TurnBrief {
+      return computeBrief(s, request).brief;
     },
   };
 }

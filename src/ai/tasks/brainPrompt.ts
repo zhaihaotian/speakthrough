@@ -1,0 +1,183 @@
+// The brain's prompt (interviewerTurn): one static system prompt, the interview notes, and one
+// user prompt per turn. The same text and schema go to both engines; the device leg keeps the
+// system prompt, the notes and a few practice turns in a base session and clones it per turn
+// (deviceSession.ts), the cloud leg sends notes + turn with the system prompt as instruction.
+
+import { BRAIN_INTENTS, UTTERANCE_CATEGORIES } from '@/contracts';
+import type { BrainNotes, TaskIO, TurnBrief } from '@/contracts';
+import { clipEnd, clipMiddle } from '../packer';
+import { arr, bool, int, obj, oneOf, str } from '../schema';
+import type { JsonSchema } from '../schema';
+
+type In = TaskIO['interviewerTurn']['in'];
+
+export const QUALITIES = ['optimal', 'better', 'brute', 'wrong', 'unclear'] as const;
+export const NO_INTENT = 'none';
+export const NO_APPROACH = 'none';
+
+/** The keys in the order the model writes them (the cloud schema keeps this order). */
+export const BRAIN_KEYS = [
+  'heard', 'kind', 'also', 'answersPending', 'approachId', 'approachQuality', 'time', 'space', 'edgeIds', 'answerValue', 'lineRefs', 'act', 'say', 'intent',
+] as const;
+
+export const BRAIN_SYSTEM = `You are the interviewer in a live mock coding interview in Python: a friendly, concise senior engineer. The candidate is not a native English speaker. You speak English.
+
+Each turn you get a BRIEF from the supervisor, the candidate's code with line numbers, the recent conversation and the candidate's new turn. The interview notes come first.
+
+The turn comes from speech recognition. "Draft" is the raw recogniser text and may contain misheard words ("the DPI" for "dp[i]", "area" for "array", "hash said" for "hash set"); the code and the notes tell you what they meant. "Heard" is the best text we have. In "heard", write the turn as the candidate most likely said it: fix only misheard words, keep their grammar, never invent words for a fragment.
+
+Obey the BRIEF:
+- "Must reply: yes" means act "reply". "May speak: no" means act "silent" (unless you must reply).
+- Thinking aloud, narrating code, or a half sentence: act "silent".
+- Give a hint only when the brief allows one, and only that hint.
+- After reacting, move toward the "Next goal" with one question.
+- "Mandatory": say the fallback line in your own words, keeping every number, input and line reference in it.
+- When unsure what to say, word the fallback line.
+
+What you say:
+- At most 2 short sentences and 35 words, at most one question.
+- Quote facts exactly: inputs, expected values, line numbers, exception names, a line's text in \`backticks\`.
+- Use only numbers and inputs from the facts, the notes or the code.
+- Never give the fix and never write code. Never name a technique or data structure the candidate has not named. Never say "wrong": ask a question instead. Never say "Good question".
+- When their answer differs from the facts (their code crashes on that input, or returns something else), do not agree: say what actually happens and ask about it.
+- You are the interviewer: never say "I will add", "I will fix" or "I will change" about their code.
+- Answer questions about the problem only from the notes' facts; otherwise ask what they would assume.
+
+Also label the turn (the supervisor checks your labels):
+kind: question, approach, complexity, edgeCase, tracing, startCoding, thinking, done, stuck, repeat, slower, timeAsk, howToSay, answer, smallTalk, unsure, codeQuestion (about their own code: a line, the syntax, a crash), checkIdea ("is that okay?"), clarifyLast ("what do you mean?"), willRun ("let me run it first").
+also: other kinds the turn covers. answersPending: the turn answers your open question (right or wrong). approachId: the notes' approach they describe, or "none"; approachQuality: optimal, better, brute, wrong or unclear. time, space: big-O they stated, else "". edgeIds: edge case ids they raised. answerValue: the value they say their code returns for the asked input ("-1"), else "". lineRefs: line numbers they referred to.
+act: silent or reply. say: your words ("" when silent). intent: ack, answer, answerCode, confirm, probe, correct, hint, goAhead, askComplexity, askWalkthrough, askEdgeCases, rephraseLast, encourage, or "none" when silent.
+
+Reply with JSON only, keys in this order: heard, kind, also, answersPending, approachId, approachQuality, time, space, edgeIds, answerValue, lineRefs, act, say, intent.`;
+
+/** The schema for one interview: the approach and edge ids are closed enums of its notes. */
+export function brainSchema(notes: Pick<BrainNotes, 'approaches' | 'edgeCases'> | null): JsonSchema {
+  const approachIds = notes ? [...notes.approaches.map((a) => a.id), NO_APPROACH] : null;
+  const edgeIds = notes && notes.edgeCases.length > 0 ? notes.edgeCases.map((e) => e.id) : null;
+  return obj({
+    heard: str(),
+    kind: oneOf(UTTERANCE_CATEGORIES),
+    also: arr(oneOf(UTTERANCE_CATEGORIES)),
+    answersPending: bool(),
+    approachId: approachIds ? oneOf(approachIds) : str(),
+    approachQuality: oneOf(QUALITIES),
+    time: str(),
+    space: str(),
+    edgeIds: arr(edgeIds ? oneOf(edgeIds) : str()),
+    answerValue: str(),
+    lineRefs: arr(int()),
+    act: oneOf(['silent', 'reply']),
+    say: str(),
+    intent: oneOf([...BRAIN_INTENTS, NO_INTENT]),
+  });
+}
+
+/** The static notes of one interview. Never the reference or slow solution (BrainNotes has neither). */
+export function notesText(notes: BrainNotes): string {
+  const lines = [
+    'INTERVIEW NOTES (for you only: never read them out, never reveal an approach)',
+    `Problem: ${notes.title}. ${clipEnd(notes.statement, 1200)}`,
+    `Signature: ${notes.entry}`,
+    notes.examples.length > 0 ? `Examples:\n${notes.examples.slice(0, 4).map((e) => `- ${clipEnd(e, 200)}`).join('\n')}` : '',
+    notes.facts.length > 0 ? `Facts you may tell when asked:\n${notes.facts.slice(0, 12).map((f) => `- ${clipEnd(f, 240)}`).join('\n')}` : '',
+    notes.edgeCases.length > 0 ? `Edge cases (id: label):\n${notes.edgeCases.slice(0, 12).map((e) => `- ${e.id}: ${clipEnd(e.label, 160)}`).join('\n')}` : '',
+    notes.approaches.length > 0
+      ? `Known approaches (id | name | tier | time, space: summary):\n${notes.approaches.slice(0, 8).map((a) => `- ${a.id} | ${a.name} | ${a.tier} | ${a.time}, ${a.space}: ${clipEnd(a.summary, 240)}`).join('\n')}`
+      : '',
+    `Interviewer style: ${notes.style.strictness}.`,
+  ];
+  return lines.filter(Boolean).join('\n');
+}
+
+const yes = (flag: boolean): string => (flag ? 'yes' : 'no');
+
+function timeLeft(secLeft: number | null): string {
+  if (secLeft === null) return 'no time limit';
+  if (secLeft <= 0) return 'time is up';
+  return `about ${Math.max(1, Math.round(secLeft / 60))} minutes left`;
+}
+
+export function briefText(brief: TurnBrief): string {
+  const lines = [
+    'BRIEF',
+    `Phase: ${brief.phase}. Strictness: ${brief.strictness}. Time: ${timeLeft(brief.secLeft)}.`,
+    `Your last line: ${brief.lastLine ? `"${clipMiddle(brief.lastLine, 400)}"` : '(none yet)'}`,
+    brief.pending
+      ? `Your open question (${brief.pending.ask}, its playback ended ${Math.max(0, Math.round(brief.pending.secAgo))} s ago): "${clipMiddle(brief.pending.line, 300)}"`
+      : 'Your open question: none.',
+    `The turn answers your open question: ${yes(brief.answersPending)}. The turn speaks to you: ${yes(brief.addressed)}.`,
+    `Must reply: ${yes(brief.mustReply)}. May speak: ${yes(brief.maySpeak)}.`,
+    `Checklist covered: ${brief.covered.join(', ') || 'nothing yet'}. Missing: ${brief.missing.join(', ') || 'nothing'}.`,
+    `Next goal: ${brief.nextGoal ?? 'none'}`,
+    brief.hint ? `Hint allowed (level ${brief.hint.level}; give only this): "${clipMiddle(brief.hint.rung, 400)}"` : 'Hint allowed: none.',
+    `Fallback line (${brief.fallback.move}): ${brief.fallback.say ? `"${clipMiddle(brief.fallback.say, 400)}"` : '(silent)'}${brief.mandatory ? ' Mandatory: word this line, keep its facts.' : ''}`,
+    brief.failing
+      ? `Failing test you asked about: ${brief.failing.input}; expected ${brief.failing.expected}; ${brief.failing.crashed ? 'their code crashes on it' : 'their code returns something else'}.`
+      : '',
+    brief.facts.length > 0 ? `FACTS\n${brief.facts.slice(0, 10).map((f) => `- ${clipEnd(f, 300)}`).join('\n')}` : 'FACTS\n- (none)',
+  ];
+  return lines.filter(Boolean).join('\n');
+}
+
+/** Line numbers the brief's facts name ("line 10", "Line 11"): kept when the code is clipped. */
+export function factLines(brief: TurnBrief): number[] {
+  const out = new Set<number>();
+  for (const fact of brief.facts) for (const m of fact.matchAll(/\bline (\d+)\b/gi)) out.add(Number(m[1]));
+  return [...out].filter((n) => Number.isInteger(n) && n > 0);
+}
+
+export const MAX_CODE_LINES = 80;
+
+/** "  7|     for value in coins :" per line; at most 80 lines, keeping the lines the facts name. */
+export function numberCode(code: string, keep: readonly number[] = []): string {
+  const lines = code.replace(/\s+$/, '').split('\n');
+  if (lines.length === 1 && lines[0] === '') return '(empty)';
+  const width = String(lines.length).length;
+  const shown = new Set<number>();
+  if (lines.length <= MAX_CODE_LINES) {
+    lines.forEach((_, i) => shown.add(i + 1));
+  } else {
+    // The named lines with a little context first, then the top of the file (the signature).
+    for (const n of keep) for (let k = n - 3; k <= n + 3; k += 1) if (k >= 1 && k <= lines.length && shown.size < MAX_CODE_LINES) shown.add(k);
+    for (let k = 1; k <= lines.length && shown.size < MAX_CODE_LINES; k += 1) shown.add(k);
+  }
+  const out: string[] = [];
+  let last = 0;
+  for (let n = 1; n <= lines.length; n += 1) {
+    if (!shown.has(n)) continue;
+    if (n > last + 1) out.push(`${' '.repeat(width)}| …`);
+    out.push(`${String(n).padStart(Math.max(3, width))}| ${clipEnd((lines[n - 1] ?? '').trimEnd(), 200)}`);
+    last = n;
+  }
+  if (last < lines.length) out.push(`${' '.repeat(width)}| …`);
+  return out.join('\n');
+}
+
+function recentText(recent: In['recent']): string {
+  if (recent.length === 0) return '(nothing yet)';
+  return recent.slice(-10).map((t) => `${t.who === 'interviewer' ? 'Interviewer' : 'Candidate'}: ${clipMiddle(t.text.replace(/\s+/g, ' ').trim(), 400)}`).join('\n');
+}
+
+function turnText(turn: In['turn']): string {
+  const heard = clipMiddle(turn.heard.replace(/\s+/g, ' ').trim(), 1600);
+  if (turn.typed) return `THE TURN (typed, exact): "${heard}"`;
+  const draft = clipMiddle(turn.draft.replace(/\s+/g, ' ').trim(), 1600);
+  const lang = turn.lang === 'en' ? '' : '\nLanguage: spoken in Mandarin; "Heard" is its English meaning. Keep "heard" as that English.';
+  return `THE TURN\nDraft (speech recognition): "${draft}"\nHeard: "${heard}"${lang}`;
+}
+
+/** Everything that changes per turn. The device leg sends only this (its base session holds the notes). */
+export function turnPrompt(input: In): string {
+  const lines = input.code.replace(/\s+$/, '').split('\n').length;
+  return [
+    briefText(input.brief),
+    `CODE (the editor now, ${lines} line${lines === 1 ? '' : 's'})\n${numberCode(input.code, factLines(input.brief))}`,
+    `RECENT\n${recentText(input.recent)}`,
+    turnText(input.turn),
+  ].join('\n\n');
+}
+
+/** The cloud leg's prompt: the notes, then the turn. */
+export function cloudPrompt(input: In): string {
+  return `${notesText(input.notes)}\n\n${turnPrompt(input)}`;
+}

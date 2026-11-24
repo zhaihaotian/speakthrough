@@ -4,6 +4,7 @@ import { AppBar } from './AppBar';
 import { CoachCard } from './CoachCard';
 import { Conversation } from './Conversation';
 import { EditorCard } from './EditorCard';
+import { EngineBanner } from './EngineBanner';
 import { mostlyChinese, offlineLine } from './format';
 import { useRoomHotkeys, useZhHold } from './hotkeys';
 import { MicBar } from './MicBar';
@@ -104,13 +105,23 @@ export function RoomView({ view, actions, onLeave, permissions = browserPermissi
     <div className="app room" data-status={view.status}>
       <AppBar view={view} onLeave={onLeave} />
       {view.offline && <div className="offline show" role="status">{offlineLine(view.cloudMode)}</div>}
+      <EngineBanner lastSwitch={view.interviewer?.lastSwitch ?? null} />
 
       <div className="roombody">
         <main className="cols" inert={gated}>
           <div className="col">
             <ProblemCard problem={view.problem} />
             {debug.enabled && debug.notes !== null && <HiddenNotes notes={debug.notes} />}
-            <Conversation lines={view.lines} maxHints={view.hints.max} live={live} onReplay={replay} onAsk={askLine} />
+            <Conversation
+              lines={view.lines}
+              maxHints={view.hints.max}
+              live={live}
+              thinking={view.interviewer?.thinking ?? false}
+              debug={debug.enabled}
+              v03={view.interviewer !== undefined}
+              onReplay={replay}
+              onAsk={askLine}
+            />
           </div>
           <div className="col">
             <EditorCard view={view} actions={actions} onAsk={askByKey} />

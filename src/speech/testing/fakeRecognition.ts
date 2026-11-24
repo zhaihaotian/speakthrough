@@ -25,6 +25,8 @@ export class FakeRecognition {
   static installCalls: SpeechRecognitionAvailabilityOptions[] = [];
   /** When set, start() throws it (Chrome throws InvalidStateError on a double start). */
   static startThrows: Error | null = null;
+  /** v0.3: when set, start(track) throws it (start() without a track still works). */
+  static trackThrows: Error | null = null;
 
   static reset(): void {
     FakeRecognition.instances = [];
@@ -33,6 +35,7 @@ export class FakeRecognition {
     FakeRecognition.availableCalls = [];
     FakeRecognition.installCalls = [];
     FakeRecognition.startThrows = null;
+    FakeRecognition.trackThrows = null;
   }
 
   static async available(options: SpeechRecognitionAvailabilityOptions): Promise<AvailabilityStatus> {
@@ -44,6 +47,11 @@ export class FakeRecognition {
   static async install(options: SpeechRecognitionAvailabilityOptions): Promise<boolean> {
     FakeRecognition.installCalls.push(options);
     if (FakeRecognition.installResult instanceof Error) throw FakeRecognition.installResult;
+    // Measured: a successful install makes a downloadable pack available at once.
+    const status = FakeRecognition.availability;
+    if (FakeRecognition.installResult && (status === 'downloadable' || status === 'downloading')) {
+      FakeRecognition.availability = 'available';
+    }
     return FakeRecognition.installResult;
   }
 
@@ -72,6 +80,8 @@ export class FakeRecognition {
   onresult: ((ev: SpeechRecognitionEvent) => unknown) | null = null;
 
   startCalls = 0;
+  /** v0.3: the track each successful start() got (undefined = the recogniser's own microphone). */
+  startTracks: (MediaStreamTrack | undefined)[] = [];
   stopCalls = 0;
   abortCalls = 0;
   ended = false;
@@ -81,9 +91,11 @@ export class FakeRecognition {
     FakeRecognition.instances.push(this);
   }
 
-  start(): void {
+  start(track?: MediaStreamTrack): void {
     if (FakeRecognition.startThrows) throw FakeRecognition.startThrows;
+    if (track && FakeRecognition.trackThrows) throw FakeRecognition.trackThrows;
     this.startCalls += 1;
+    this.startTracks.push(track);
   }
 
   stop(): void { this.stopCalls += 1; }

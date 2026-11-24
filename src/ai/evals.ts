@@ -6,14 +6,19 @@
 // and a held-out set (evalCasesHeldOut.ts) that is only ever read as a score. In the browser,
 // `?evals&set=tuning`, `&set=heldout` and `&task=classifyUtterance,answerClarification` narrow a run.
 
-import type { AiClient, AiResult, AiSource, TaskIO, TaskName, Turn } from '@/contracts';
+import type { AiClient, AiResult, AiSource, BrainEngine, BrainVerdict, TaskIO, TaskName, Turn } from '@/contracts';
 import {
   APPROACH_CASES, APPROACH_LEAK, CLARIFY_CASES, HOW_TO_SAY_CASES, POLISH_CASES, UTTERANCE_CASES,
 } from './evalCases';
 import type { ClarifyCase, PolishCase, UtteranceCase } from './evalCases';
 import { HELD_OUT_CLARIFY_CASES, HELD_OUT_POLISH_CASES, HELD_OUT_UTTERANCE_CASES } from './evalCasesHeldOut';
+import { BRAIN_MOMENTS } from './evidence/brainMoments';
+import type { BrainMoment } from './evidence/brainMoments';
 import { APPROACHES, AVOID, EDGE_CASES, EXAMPLES, FACTS, STATEMENT } from './fixtures';
 import { countSentences, squash, words } from './text';
+
+export { runHearEvals, wordErrorRate } from './hearEvals';
+export type { HearClip, HearClipResult, HearEvalReport } from './hearEvals';
 
 export type EvalSet = 'tuning' | 'heldOut';
 
@@ -28,6 +33,8 @@ export interface EvalMiss {
 export interface EvalTaskReport {
   task: TaskName;
   set: EvalSet;
+  /** interviewerTurn only: the engine this column ran on (the same cases run on both). */
+  engine?: BrainEngine;
   total: number;
   correct: number;
   /** 0–1. */
@@ -157,16 +164,37 @@ function howToSayCases(): Case[] {
   }));
 }
 
-async function runTask(task: TaskName, set: EvalSet, cases: Case[], client: AiClient, onProgress?: (message: string) => void): Promise<EvalTaskReport> {
+/**
+ * interviewerTurn at the acceptance moments of the evidence session, on one engine: the act it
+ * must take, and regexes its words must (and must never) match.
+ */
+function brainCases(moments: readonly BrainMoment[], engine: BrainEngine): Case[] {
+  return moments.map((m): Case => ({
+    input: `${m.id} (item ${m.item}): "${m.input.turn.heard}"`,
+    expected: `${m.act}${m.must.length ? ` matching ${m.must.map(String).join(' and ')}` : ''}${m.never.length ? `, never ${m.never.map(String).join(' or ')}` : ''}`,
+    run: (client) => client.run('interviewerTurn', m.input, { engines: [engine] }),
+    judge(value) {
+      const v = value as BrainVerdict;
+      const shown = `${v.act}: ${v.say ?? (v.guardNote ? `(guard: ${v.guardNote})` : '(nothing)')}`;
+      if (m.act === 'silent') return v.act === 'silent' ? null : shown;
+      if (m.act === 'reply' && v.say === null) return shown;
+      const say = v.say ?? '';
+      const ok = m.must.every((re) => re.test(say)) && !m.never.some((re) => re.test(say));
+      return ok ? null : shown;
+    },
+  }));
+}
+
+async function runTask(task: TaskName, set: EvalSet, cases: Case[], client: AiClient, onProgress?: (message: string) => void, engine?: BrainEngine): Promise<EvalTaskReport> {
   const report: EvalTaskReport = {
-    task, set, total: cases.length, correct: 0, accuracy: 0, avgLatencyMs: 0, maxLatencyMs: 0,
+    task, set, ...(engine ? { engine } : {}), total: cases.length, correct: 0, accuracy: 0, avgLatencyMs: 0, maxLatencyMs: 0,
     sources: { on_device: 0, cloud: 0, rule: 0 }, misses: [],
   };
   let latencySum = 0;
   let answered = 0;
   // One at a time: the on-device model runs one prompt at a time, and latency should mean one call.
   for (const [i, c] of cases.entries()) {
-    onProgress?.(`${set === 'heldOut' ? 'held-out ' : ''}${task} ${i + 1}/${cases.length}`);
+    onProgress?.(`${set === 'heldOut' ? 'held-out ' : ''}${task}${engine ? ` (${engine})` : ''} ${i + 1}/${cases.length}`);
     try {
       const result = await c.run(client);
       answered += 1;
@@ -191,7 +219,7 @@ function summed(tasks: EvalTaskReport[]): EvalSetReport {
   return { total, correct, accuracy: total ? correct / total : 0, tasks };
 }
 
-const TASK_NAMES: readonly TaskName[] = ['classifyUtterance', 'classifyApproach', 'answerClarification', 'polishEnglish', 'howToSay'];
+const TASK_NAMES: readonly TaskName[] = ['classifyUtterance', 'classifyApproach', 'answerClarification', 'polishEnglish', 'howToSay', 'interviewerTurn'];
 
 /** `?evals&set=tuning&task=classifyUtterance` → which part of the evals to run. Unknown values are ignored. */
 export function evalOptionsFromUrl(search: string): EvalOptions {
@@ -216,20 +244,28 @@ function optionsHere(): EvalOptions {
  */
 export async function runEvals(client: AiClient, onProgress?: (message: string) => void, options: EvalOptions = optionsHere()): Promise<EvalReport> {
   const wanted = (set: EvalSet): boolean => !options.sets || options.sets.includes(set);
-  const plan: [TaskName, EvalSet, Case[]][] = [
+  const tuningMoments = BRAIN_MOMENTS.filter((m) => !m.heldOut);
+  const heldOutMoments = BRAIN_MOMENTS.filter((m) => m.heldOut);
+  const plan: [TaskName, EvalSet, Case[], BrainEngine?][] = [
     ['classifyUtterance', 'tuning', utteranceCases(UTTERANCE_CASES)],
     ['classifyApproach', 'tuning', approachCases()],
     ['answerClarification', 'tuning', clarifyCases(CLARIFY_CASES)],
     ['polishEnglish', 'tuning', polishCases(POLISH_CASES)],
     ['howToSay', 'tuning', howToSayCases()],
+    // The brain: the same moments on both engines, two columns. The cloud column needs hybrid
+    // (AiDeps.cloudBrainAllowed); without it every case is a 'refused' miss.
+    ['interviewerTurn', 'tuning', brainCases(tuningMoments, 'device'), 'device'],
+    ['interviewerTurn', 'tuning', brainCases(tuningMoments, 'cloud'), 'cloud'],
     ['classifyUtterance', 'heldOut', utteranceCases(HELD_OUT_UTTERANCE_CASES)],
     ['answerClarification', 'heldOut', clarifyCases(HELD_OUT_CLARIFY_CASES)],
     ['polishEnglish', 'heldOut', polishCases(HELD_OUT_POLISH_CASES)],
+    ['interviewerTurn', 'heldOut', brainCases(heldOutMoments, 'device'), 'device'],
+    ['interviewerTurn', 'heldOut', brainCases(heldOutMoments, 'cloud'), 'cloud'],
   ];
   const done: EvalTaskReport[] = [];
-  for (const [task, set, cases] of plan) {
+  for (const [task, set, cases, engine] of plan) {
     if (!wanted(set) || (options.tasks && !options.tasks.includes(task))) continue;
-    done.push(await runTask(task, set, cases, client, onProgress));
+    done.push(await runTask(task, set, cases, client, onProgress, engine));
   }
   const tuning = summed(done.filter((t) => t.set === 'tuning'));
   const heldOut = summed(done.filter((t) => t.set === 'heldOut'));

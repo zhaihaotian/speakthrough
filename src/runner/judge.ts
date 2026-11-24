@@ -4,7 +4,7 @@
 import type { HiddenTest, JudgeResult, JudgeTestResult, Problem, ProblemValidation } from '@/contracts';
 import { RunnerError } from './protocol';
 import type { TestPayload } from './protocol';
-import { crashMessage, createSteps, seconds, timedOutMessage } from './steps';
+import { crashMessage, createSteps, referenceCrash, seconds, timedOutMessage } from './steps';
 import type { JobContext, RunnerLimits, Steps } from './steps';
 
 /** What the reference-only pass learned about one test before the candidate's code touches it. */
@@ -62,7 +62,8 @@ async function describe(ctx: JobContext, steps: Steps, payload: TestPayload): Pr
     case 'ok': return { label: out.value.label, expected: out.value.expected, refMs: out.value.refMs, wallMs, unusable: null };
     case 'error': return { ...unknown, unusable: `This test could not be set up: ${out.message}` };
     case 'timeout': return { ...unknown, unusable: `The reference solution timed out after ${seconds(out.limitMs)} s` };
-    case 'crash': return { ...unknown, unusable: crashMessage('running the reference solution', out.message) };
+    // Worded "The reference solution …" like the timeout, so nothing downstream reads it as the candidate's crash.
+    case 'crash': return { ...unknown, unusable: `The reference solution stopped: ${referenceCrash(out.message)}` };
     case 'unavailable': return { ...unknown, unusable: `Not run: ${out.message}` };
   }
 }

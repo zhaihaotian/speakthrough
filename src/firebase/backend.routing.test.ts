@@ -107,6 +107,25 @@ describe('routing', () => {
     expect(String(log.warn.mock.calls[0]?.[0])).toContain('tasks.reviewCode.mode, cloudModelChain');
   });
 
+  it('applies the v0.3 brain, hearing and floor fields, and refuses an out-of-order floor by name', async () => {
+    const { backend, port, log } = harness();
+    backend.init();
+    port.serverValue = JSON.stringify({
+      brain: { cloudDeadlineMs: 3000, recentLines: 12 },
+      hearing: { padMs: 200 },
+      floor: { addressedMs: 5000 },
+    });
+
+    await backend.refreshRouting();
+
+    expect(backend.routing()).toEqual({
+      ...DEFAULT_ROUTING,
+      brain: { ...DEFAULT_ROUTING.brain, cloudDeadlineMs: 3000, recentLines: 12 },
+      hearing: { ...DEFAULT_ROUTING.hearing, padMs: 200 },
+    });
+    expect(String(log.warn.mock.calls[0]?.[0])).toContain('floor.addressedMs');
+  });
+
   it('falls back to the defaults for a remote value that is not JSON', async () => {
     const { backend, port } = harness();
     backend.init();

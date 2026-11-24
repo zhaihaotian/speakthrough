@@ -1,7 +1,7 @@
 // Test doubles for the client: a scriptable worker, a manual clock and a stand-in for harness.py.
 // Test fixtures only: nothing in the app imports this file.
 
-import type { JudgeTestResult, Problem, RunCaseResult } from '@/contracts';
+import type { JudgeTestResult, Problem, RunCaseResult, SyntaxCheck } from '@/contracts';
 import { createRunnerClient } from '../client';
 import type { RunnerClient } from '../client';
 import type { TimerHandle } from '../link';
@@ -99,6 +99,8 @@ function defaultResult(request: WorkerRequest): unknown {
     }
     case 'validateTest':
       return { index: request.payload.index, ok: true, error: null, ms: 1 } satisfies ValidateTestResult;
+    case 'check':
+      return { ok: true, line: null, message: null } satisfies SyntaxCheck;
   }
 }
 
@@ -113,6 +115,7 @@ export function scripted(overrides: Overrides = {}): Script {
       case 'referenceFor': custom = overrides.referenceFor?.(request.payload, worker); break;
       case 'judgeTest': custom = overrides.judgeTest?.(request.payload, worker); break;
       case 'validateTest': custom = overrides.validateTest?.(request.payload, worker); break;
+      case 'check': custom = overrides.check?.(request.payload, worker); break;
     }
     return custom ?? { result: defaultResult(request) };
   };

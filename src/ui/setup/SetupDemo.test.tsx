@@ -14,10 +14,10 @@ describe('SetupDemo', () => {
     window.history.replaceState(null, '', '/?model=unsupported&picked&python=error');
     render(<SetupDemo />);
     await flush();
-    expect(screen.getByRole('checkbox', { name: /This browser has no on-device model/ })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: 'Hybrid' }).closest('label')?.textContent).toMatch(/This browser has no on-device model/);
     expect(screen.getByText(/Python did not load \(The Python files could not be downloaded\)/)).toBeTruthy();
     expect(screen.getAllByRole('radio').filter((el) => el.closest('.problem-row')).length).toBeGreaterThan(5);
-    // A problem is picked, so only the agreement is missing.
-    expect(screen.getByText('To start: tick the cloud mode box under “Get ready”.')).toBeTruthy();
+    // A problem is picked, so only the mode (here also the cloud agreement) is missing.
+    expect(screen.getByText('Choose how the interviewer runs.')).toBeTruthy();
   });
 });

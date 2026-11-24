@@ -2,7 +2,8 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
 // A whole interview in the real app with the rule-only AI client (`?fake=1`): no model calls,
-// no microphone, the voice muted. It walks walkthrough scenario B's key beats: the classic bug is
+// no microphone, the voice muted. v0.3: the room runs the turn path (typed turns close at once,
+// layer 1 answers every turn that needs an answer, the brain is skipped without a banner). It walks walkthrough scenario B's key beats: the classic bug is
 // caught by the hidden tests and the interviewer asks about "abba" instead of saying "wrong",
 // the fix passes, a follow-up comes, the wrap-up, the consent dialog, the on-device report.
 
@@ -66,22 +67,29 @@ test('a full interview: abba is caught, fixed, followed up, and reported on the 
   test.setTimeout(180_000);
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
+  // Acceptance 25: the Start click installs the en-US speech pack with its own user activation
+  // (nothing else that needs the gesture may run before it).
+  const installFailures: string[] = [];
+  page.on('console', (msg) => { if (/speech pack failed/i.test(msg.text())) installFailures.push(msg.text()); });
 
   await page.goto('/?fake=1');
   await page.getByLabel(/search problems/i).fill('longest');
   await page.getByText('Longest Substring Without Repeating Characters').first().click();
-  // Headless Chrome has no on-device model, so Setup asks for cloud-mode consent first. With the
-  // rule-only client nothing is actually sent anywhere.
-  const consent = page.getByRole('checkbox', { name: /what I say and type will be sent/i });
-  if (await consent.count()) await consent.check();
+  // v0.3: `?fake=1` needs no mode choice and no consent (the rule-only client sends nothing): Hybrid
+  // is pre-chosen for the demo, and Start is enabled at once.
+  await expect(page.getByRole('radio', { name: /Hybrid/i })).toBeChecked();
   await page.getByRole('button', { name: 'Start interview' }).last().click();
 
   // The room: start from the overlay (audio and microphone need a click).
   await page.getByRole('button', { name: 'Start interview' }).click();
   await expect(interviewerLine(page, /Here's the problem/)).toBeVisible();
+  // No engine exists in the demo: it is skipped silently, so no engine-switch banner ever shows.
+  const banner = /is slow right now|free quota is used up|back on the cloud model|so the interviewer (uses its built-in replies|runs on this device)/i;
+  await expect(page.getByText(banner)).toHaveCount(0);
 
   await say(page, 'Can the string be empty? And is it case-sensitive?');
   await expect(interviewerLine(page, /empty/i)).toBeVisible();
+  await expect(page.getByText(banner)).toHaveCount(0);
 
   await say(page, "I think a sliding window works. I keep the last index where each character appeared, and when I see a repeat, I move the left edge past it. That's O(n) time and O(k) space.");
   await expect(interviewerLine(page, /go ahead/i)).toBeVisible();
@@ -96,6 +104,14 @@ test('a full interview: abba is caught, fixed, followed up, and reported on the 
   const abba = interviewerLine(page, /"abba"/);
   await expect(abba).toBeVisible({ timeout: 60_000 });
   await expect(abba).not.toContainText(/wrong/i);
+
+  // v0.3 reply-always: an answer to the interviewer's own question gets words, never silence, and
+  // never an agreement word while the value is not the expected one.
+  const before = await page.locator('.line.ivw').count();
+  await say(page, 'For abba it returns 3, because left jumps back to 1 at the last a.');
+  await expect.poll(() => page.locator('.line.ivw').count(), { timeout: 15_000 }).toBeGreaterThan(before);
+  const reply = page.locator('.line.ivw').last();
+  await expect(reply).not.toContainText(/\b(wrong|correct|right|exactly)\b/i);
 
   // A person needs a few seconds to hear the question and change the code. Edits reported within
   // three seconds of "I'm done" count as part of the code that was submitted (src/session/policy/done.ts).
@@ -113,13 +129,14 @@ test('a full interview: abba is caught, fixed, followed up, and reported on the 
   await expect(interviewerLine(page, /questions for me/i)).toBeVisible({ timeout: 20_000 });
   await say(page, 'No, thank you.', { last: true });
 
-  // Consent dialog → keep everything on the device → the on-device report.
-  await page.getByRole('button', { name: /Keep everything on this device/i }).click();
+  // Consent dialog → keep the report on the device → the on-device report.
+  await page.getByRole('button', { name: /Keep my report on this device/i }).click();
   await expect(page.getByRole('heading', { name: /Interview report/i })).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText(/12 \/ 12|13 \/ 13/).first()).toBeVisible();
   await expect(page.getByText(/abba/).first()).toBeVisible();
 
   expect(errors, `page errors: ${errors.join(' | ')}`).toEqual([]);
+  expect(installFailures).toEqual([]);
 });
 
 test('Setup never shows a problem\'s hidden notes', async ({ page }) => {

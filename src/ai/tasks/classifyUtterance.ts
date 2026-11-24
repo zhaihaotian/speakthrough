@@ -2,21 +2,23 @@
 // whether the interviewer should respond at all, so a wrong 'question' is the costly mistake:
 // it makes the interviewer interrupt someone who was only thinking aloud.
 
-import { LAYER1_CATEGORIES, UTTERANCE_CATEGORIES as ALL_CATEGORIES } from '@/contracts';
+import { FILLER_WORDS, LAYER1_CATEGORIES, UTTERANCE_CATEGORIES as ALL_CATEGORIES } from '@/contracts';
 import type { PendingAsk, TaskIO, UtteranceCategory } from '@/contracts';
 import { extractComplexity } from '../complexity';
 import { enumValue, extractObject, list, textList } from '../json';
 import { clipMiddle, packTurns, sections } from '../packer';
 import { arr, obj, oneOf, str } from '../schema';
-import { contentStems, hasPhrase, stems, words } from '../text';
+import { contentStems, flat, hasPhrase, stems, words } from '../text';
 import {
-  asksForAMoment, asksForHint, asksForSlower, asksForTime, asksHowToSay, asksToRepeat, hasEdgeCue, isSmallTalk, opensAsQuestion, plausible,
-  probablyDone, questionCue, restatesProblem, saysDone, saysStartCoding, saysStuck, soundsLikeApproach, soundsLikeTracing,
+  asksAboutCode, asksForAMoment, asksForHint, asksForSlower, asksForTime, asksHowToSay, asksToRepeat, asksWhatYouMean, checksIdea, fillerOnly,
+  hasEdgeCue, isSmallTalk, opensAsQuestion, plausible, probablyDone, proposesApproach, questionCue, restatesProblem, saysDone, saysStartCoding,
+  saysStuck, smallTalkAfterFalseStart, soundsFrustrated, soundsLikeApproach, soundsLikeTracing, stepsThroughValues, willRunFirst,
 } from './cues';
 import type { TaskSpec } from './types';
 
-// ITER2-STUB(ai): the model keeps the iteration-1 label set; the v0.3 layer-1 categories come from
-// the cue prefilter/rule (to be built in docs/briefs/iter2/ai.md), never from this model call.
+// The model keeps the iteration-1 label set. The v0.3 layer-1 categories (codeQuestion, checkIdea,
+// clarifyLast, willRun) come from the cue prefilter alone: that model call left the live path, and
+// the brain (interviewerTurn) returns them itself.
 const UTTERANCE_CATEGORIES: readonly UtteranceCategory[] = ALL_CATEGORIES.filter((c) => !LAYER1_CATEGORIES.includes(c));
 
 type In = TaskIO['classifyUtterance']['in'];
@@ -89,7 +91,8 @@ const SCHEMA = obj({
 
 /** Edge cases whose keyword phrases appear in the utterance. */
 function edgeIdsByKeyword(input: In): string[] {
-  const said = stems(input.utterance);
+  // Spoken "negative one" is the bank's "minus one".
+  const said = stems(flat(input.utterance).replace(/\b(?:the )?negative one\b/g, 'minus one'));
   return input.edgeCases.filter((edge) => edge.keywords.some((k) => hasPhrase(said, k))).map((edge) => edge.id);
 }
 
@@ -119,7 +122,8 @@ function assemble(category: UtteranceCategory, also: readonly UtteranceCategory[
   const stated = extractComplexity(input.utterance, input.pending);
   const extra = new Set<UtteranceCategory>(also);
   if (stated.time !== null || stated.space !== null) extra.add('complexity');
-  if (saysDone(input.utterance) && input.pending !== 'selfAssess' && input.pending !== 'questions') extra.add('done');
+  // The done veto: "I'm done… let me run it first" is not done.
+  if (category !== 'willRun' && saysDone(input.utterance) && input.pending !== 'selfAssess' && input.pending !== 'questions') extra.add('done');
   const edgeIds = [...new Set([...edgeIdsByKeyword(input), ...corroborated(input, modelEdgeIds)])];
   return { category, also: ordered(extra, category), time: stated.time, space: stated.space, edgeIds };
 }
@@ -160,11 +164,11 @@ function ruleCategory(input: In): UtteranceCategory {
   if (probablyDone(u)) return 'done';
   if (soundsLikeTracing(u)) return 'tracing';
   const stated = extractComplexity(u, null);
-  if (stated.time !== null || stated.space !== null) return !input.coding && soundsLikeApproach(u) ? 'approach' : 'complexity';
+  if (stated.time !== null || stated.space !== null) return (!input.coding || proposesApproach(u)) && soundsLikeApproach(u) ? 'approach' : 'complexity';
   if (hasEdgeCue(u) && edgeIdsByKeyword(input).length > 0) return 'edgeCase';
   if (isSmallTalk(u)) return 'smallTalk';
   // While typing, "I'll use a map here" is narration, not a proposal to discuss.
-  if (soundsLikeApproach(u)) return input.coding ? 'thinking' : 'approach';
+  if (soundsLikeApproach(u)) return input.coding && !proposesApproach(u) ? 'thinking' : 'approach';
   return 'thinking';
 }
 
@@ -178,21 +182,33 @@ function ruleAlso(category: UtteranceCategory, input: In): UtteranceCategory[] {
     if (wantsAnIdea(input.pending) && soundsLikeApproach(u)) also.push('approach');
   }
   if (category === 'startCoding' && soundsLikeApproach(u)) also.push('approach');
+  if (category === 'approach' && (soundsLikeTracing(u) || stepsThroughValues(u))) also.push('tracing');
   return also;
 }
+
+/** Pending questions to which a plain "yeah" is the answer. */
+const YES_ANSWERS: readonly (PendingAsk | null)[] = ['confirmComplexity', 'questions', 'selfAssess'];
 
 function prefilter(input: In): Out | null {
   const u = input.utterance;
   if (!u.trim()) return assemble('thinking', [], [], input);
+  // A filler-only turn has no side effect at all: no answer, no edge, no complexity.
+  if (fillerOnly(u, FILLER_WORDS)) return { category: 'smallTalk', also: [], time: null, space: null, edgeIds: [] };
   if (asksForSlower(u)) return assemble('slower', [], [], input);
   if (asksToRepeat(u)) return assemble('repeat', [], [], input);
+  if (asksWhatYouMean(u)) return assemble('clarifyLast', [], [], input);
+  if (willRunFirst(u)) return assemble('willRun', [], [], input);
   if (asksForTime(u)) return assemble('timeAsk', [], [], input);
   if (asksHowToSay(u)) return assemble('howToSay', [], [], input);
   // After "How do you think it went?" or "Any questions for me?", "I'm done" answers that
   // question; it does not announce finished code.
   if (saysDone(u) && input.pending !== 'selfAssess' && input.pending !== 'questions') return assemble('done', [], [], input);
+  if (asksAboutCode(u)) return assemble('codeQuestion', [], [], input);
+  if (checksIdea(u)) return assemble('checkIdea', soundsLikeApproach(u) && (!input.coding || proposesApproach(u)) ? ['approach'] : [], [], input);
+  if (soundsFrustrated(u) && questionCue(u) === 'none') return { category: 'thinking', also: [], time: null, space: null, edgeIds: [] };
   if (asksForHint(u)) return assemble('stuck', [], [], input);
   if (onlyBuyingTime(input)) return assemble('thinking', [], [], input);
+  if (smallTalkAfterFalseStart(u) && !YES_ANSWERS.includes(input.pending)) return assemble('smallTalk', [], [], input);
   // "Can I start coding?" opens like a question too, and a model tells the two apart better.
   if (opensAsQuestion(u) && !saysStartCoding(u) && !asksForAMoment(u)) return assemble('question', [], [], input);
   return shortClaim(input);

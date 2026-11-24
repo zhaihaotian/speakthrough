@@ -10,6 +10,7 @@ import {
   PRIVACY_RUN, PRIVACY_SPEECH, RUN_EXAMPLES, RUN_FAILING, at, check, howto, ivw, judgeAbba, meterOf, sys, tip,
   withIds, you,
 } from './fixtureData';
+import { v03Fixtures } from './fixturesV03';
 
 export interface RoomFixture {
   id: string;
@@ -313,6 +314,7 @@ export const FIXTURES: readonly RoomFixture[] = [
       meter: meterOf(1, 0),
     }),
   },
+  ...v03Fixtures(view),
 ];
 
 /** Throws on a typo, so a test never silently renders the wrong scene. */

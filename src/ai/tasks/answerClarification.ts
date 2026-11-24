@@ -28,7 +28,7 @@ const SYSTEM = `You are a coding interviewer. The candidate asked one clarifying
 Rules:
 - Answer only what was asked, in one or two short spoken sentences. No lists, no code.
 - Use the notes. Reveal only the fact that was asked about, not the other notes.
-- If the notes do not cover it, give a reasonable assumption that starts with "Good question. Assume", or say "That's up to you. Tell me what you'd assume."
+- If the notes do not cover it, give a short reasonable assumption ("Assume they are all integers."), or say "That's up to you. Tell me what you'd assume." Never start with "Good question".
 - Never suggest, confirm or reject an approach, a data structure, an algorithm or a complexity, and never give a hint. Never use a word from the "Off limits" list, not even to agree.
 - If the candidate asks whether an idea is right, which technique to use, how fast it must be or what to do next, reply exactly: "What do you think? Walk me through your reasoning."
 
@@ -39,7 +39,7 @@ Notes: Either list can be empty; return the other list. / Values can repeat; kee
 Off limits: two pointers, merge step, heap
 Question: "can one of the lists be empty" -> {"answer":"Yes, either list can be empty. In that case, return the other one."}
 Question: "are there duplicate values and should I remove them" -> {"answer":"Values can repeat, and you should keep the duplicates."}
-Question: "are the numbers always integers" -> {"answer":"Good question. Assume they are all integers."}
+Question: "are the numbers always integers" -> {"answer":"Assume they are all integers."}
 Question: "should I use two pointers here" -> {"answer":"What do you think? Walk me through your reasoning."}
 Question: "would it be fine to put everything in one list and sort it" -> {"answer":"What do you think? Walk me through your reasoning."}`;
 
@@ -137,13 +137,19 @@ function rule(input: In): Out {
   return fromNotes(input, questionKind(input.question, hiddenOf(input)));
 }
 
+// The formula the owner heard on every answer; v0.3 removes it everywhere.
+export const GOOD_QUESTION = /^\s*(?:that'?s a |a )?(?:good|great|nice) question[.!,]?\s*/i;
+// "Assume you'd assume that…": the model echoed the question back as its assumption.
+const ECHO = /\bassume (?:that )?(?:you'?d|you would|i'?d|i would|we'?d|we would) assume\b/;
+
 /** Checks a model's answer; anything doubtful is replaced by the answer from the notes. */
 function guarded(raw: string, input: In): Out {
   const hidden = hiddenOf(input);
   const kind = questionKind(input.question, hidden);
   // The prefilter already keeps these away from a model. This is the second lock on that door.
   if (kind === 'approach') return { answer: DEFLECTION };
-  const answer = firstSentences(raw, 2);
+  const answer = asSentence(firstSentences(raw.replace(GOOD_QUESTION, ''), 2));
+  if (!answer || ECHO.test(flat(answer))) return fromNotes(input, kind);
   if (deflects(answer)) {
     // The model declined to answer. A fact from the notes still beats a deflection; without one,
     // its caution stands, in our own fixed words.

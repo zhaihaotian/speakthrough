@@ -4,8 +4,12 @@
 import type { TaskIO, TaskName } from '@/contracts';
 import type { JsonSchema } from '../schema';
 
-/** Every task that goes through a text model. 'speak' is audio and has its own path. */
-export type TextTaskName = Exclude<TaskName, 'speak'>;
+/**
+ * Every task that goes through the routed text path (router.ts, Firebase hybrid inference). 'speak'
+ * is audio and has its own path; the v0.3 DIRECT_TASKS (interviewerTurn, hearTurn) have their own
+ * engines (direct.ts) and specs (interviewerTurn.ts, hearTurn.ts).
+ */
+export type TextTaskName = Exclude<TaskName, 'speak' | 'interviewerTurn' | 'hearTurn'>;
 
 export interface TaskSpec<K extends TextTaskName> {
   name: K;

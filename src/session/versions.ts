@@ -2,7 +2,7 @@
 // code version is described in the report.
 
 import type {
-  ApproachMatch, CodeReview, JudgeResult, JudgeSummary, JudgeTestResult, Problem, RunResult, SolutionVersion,
+  ApproachMatch, CodeReview, CrashInfo, JudgeResult, JudgeSummary, JudgeTestResult, Problem, RunResult, SolutionVersion,
 } from '@/contracts';
 
 /** 'O(n^2)' → 'O(n²)': the canonical form is for comparing, this one is for reading. */
@@ -27,11 +27,61 @@ export function firstFailLabel(result: JudgeResult): string | null {
   return test ? failText(test) : null;
 }
 
-// ITER2-STUB(runner): v0.3 crash facts (shortestFail.crash, crashed) from the harness error text and
-// `judgedCode` (docs/briefs/iter2/runner.md). The runner package owns this file this iteration.
+/** CrashInfo.lineText and CodeFacts line texts are cut to this length. */
+export const LINE_TEXT_MAX = 120;
+
+export function clipLine(text: string): string {
+  return text.length <= LINE_TEXT_MAX ? text : `${text.slice(0, LINE_TEXT_MAX - 1)}…`;
+}
+
+// The harness's frame lines: "  line 10, in coin_change" (only frames of the candidate's file).
+const FRAME = /^\s+line (\d+), in .+$/;
+// "IndexError: list index out of range", "ZeroDivisionError", "module.Error: text".
+const HEAD = /^([A-Za-z_][\w.]*)(?::\s?([\s\S]*))?$/;
+const TIMED_OUT = /^Timed out after /;
+// Failures that are not the candidate's doing (judge.ts): never counted as a crash of their code.
+// "The reference solution timed out / stopped" and "Reference solution …" are the reference's fault;
+// "Python stopped while running the reference solution" is the wording of judges before v0.3.
+const NOT_THEIR_CODE = /^(Not run: |Reference solution |The reference solution |This test could not be |Python stopped while running the reference solution)/;
+
+/**
+ * How one test crashed, from the harness error text: `"<Type>: <message>"`, then up to three frames
+ * of the candidate's file, innermost last. `lineText` is that line of the judged code (the editor
+ * may have changed since). null when the text says nothing about the candidate's code.
+ */
+export function parseCrash(error: string, judgedCode?: string): CrashInfo | null {
+  if (NOT_THEIR_CODE.test(error)) return null;
+  if (TIMED_OUT.test(error)) return { type: 'Timeout', message: '', line: null, lineText: null };
+  const rows = error.replace(/\r\n?/g, '\n').split('\n');
+  let line: number | null = null;
+  while (rows.length > 0 && rows[rows.length - 1]?.trim() === '') rows.pop();
+  // Frames are at the end; the innermost is the last one.
+  let cut = rows.length;
+  while (cut > 0 && FRAME.test(rows[cut - 1] ?? '')) cut -= 1;
+  const innermost = rows[rows.length - 1];
+  if (cut < rows.length && innermost !== undefined) line = Number(FRAME.exec(innermost)?.[1]);
+  const head = rows.slice(0, cut).join('\n').trim();
+  const match = HEAD.exec(head);
+  // A crash the runner words itself ("Python stopped while running this test: ...") has no class name.
+  const type = match ? (match[1] ?? 'Error') : 'Error';
+  const message = match ? (match[2] ?? '').trim() : head;
+  return { type, message, line, lineText: line === null ? null : lineOf(judgedCode, line) };
+}
+
+function lineOf(code: string | undefined, line: number): string | null {
+  if (code === undefined || line < 1) return null;
+  const text = code.split(/\r\n?|\n/)[line - 1];
+  return text === undefined ? null : clipLine(text.trim());
+}
+
+/**
+ * What the policy is told about a hidden-test run. v0.3: `shortestFail.crash` says how that test
+ * crashed (null for a wrong returned value) and `crashed` counts the failing tests that raised or
+ * timed out; `judgedCode` gives the crash its line text. The older fields are as in v0.2.
+ */
 export function summarizeJudge(result: JudgeResult, judgedCode?: string): JudgeSummary {
-  void judgedCode;
   const fail = result.shortestFail;
+  const crashed = result.tests.filter((t) => !t.ok && t.got === null && t.error !== null && parseCrash(t.error) !== null).length;
   return {
     passed: result.passed,
     total: result.total,
@@ -45,8 +95,10 @@ export function summarizeJudge(result: JudgeResult, judgedCode?: string): JudgeS
         got: fail.got ?? (fail.error?.startsWith('Timed out') ? 'nothing (it keeps running)'
           : fail.error ? 'an error' : 'no result'),
         edgeId: fail.edgeId,
+        crash: fail.got === null && fail.error ? parseCrash(fail.error, judgedCode) : null,
       }
       : null,
+    crashed,
   };
 }
 

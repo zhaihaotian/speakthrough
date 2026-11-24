@@ -197,13 +197,24 @@ export function onStartCoding(s: State, t: Turn): void {
   askApproachFirst(s, t);
 }
 
-function askApproachFirst(s: State, t: Turn): void {
+export function askApproachFirst(s: State, t: Turn): void {
   // Strict interviewers stop you once; collaborative ones let you run and note it in the report
   // (the approach item stays uncovered). An approach we could not follow counts as discussed.
   if (!s.cfg.strict || s.approachAsked || s.discussed || s.approach || s.judge.version > 0) return;
+  if (s.v3.on) {
+    // v0.3: never over an open turn (asked on a later tick instead), and never after plan talk.
+    s.v3.approachFirstDue = false;
+    if (s.v3.approachTalk) return;
+    if (s.v3.floorOpen) {
+      s.v3.approachFirstDue = true;
+      return;
+    }
+  }
   s.approachAsked = true;
   s.approachAskedAt = t.at;
   ask(s, t, 'askApproachFirst', askApproachFirstLine(), 'approach');
+  // The interviewer stopped the coding to hear the plan: what they say now is discussed, not narrated.
+  if (s.v3.on) s.phase = 'discussing';
 }
 
 function isSubstantial(s: State, lines: number, chars: number): boolean {
@@ -239,7 +250,9 @@ export function onCodeChanged(s: State, t: Turn, lines: number, chars: number): 
   }
   // A stray keystroke is not "coding" yet; real code is, and so is any edit after the go-ahead or
   // after a judged version.
-  if (s.phase === 'discussing' && (substantial || s.goAheadFor.length > 0 || s.judge.version > 0)) {
+  // v0.3: while the plan they were asked for is still coming, typing does not end the discussion.
+  const planAsked = s.v3.on && s.approachAsked && s.pending === 'approach';
+  if (s.phase === 'discussing' && !planAsked && (substantial || s.goAheadFor.length > 0 || s.judge.version > 0)) {
     s.phase = 'coding';
     s.gate = null;
     s.approachFresh = false;

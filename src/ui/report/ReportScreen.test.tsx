@@ -26,7 +26,7 @@ function mount(view: SessionView, options: { online?: boolean } = {}) {
 
 const dialog = () => screen.getByRole('dialog');
 const send = () => within(dialog()).getByRole('button', { name: 'Send and generate my report' });
-const keep = () => within(dialog()).getByRole('button', { name: 'Keep everything on this device' });
+const keep = () => within(dialog()).getByRole('button', { name: 'Keep my report on this device' });
 
 describe('ReportScreen: confirm', () => {
   const confirm = () => viewFor({ state: 'confirm', payload: PAYLOAD_A });
@@ -73,7 +73,7 @@ describe('ReportScreen: confirm', () => {
     expect(actions.retryReport).not.toHaveBeenCalled();
   });
 
-  it('wires "Keep everything on this device" to declineReport', () => {
+  it('wires "Keep my report on this device" to declineReport', () => {
     const { actions } = mount(confirm());
     fireEvent.click(keep());
     expect(actions.declineReport).toHaveBeenCalledTimes(1);
@@ -147,7 +147,7 @@ describe('ReportScreen: confirm', () => {
     expect(dialog().textContent).toContain("You're offline right now, so sending will not work until you reconnect.");
   });
 
-  it('says what the interview already sent, so "keep everything" promises nothing it cannot keep', () => {
+  it('says what the interview already sent, so "keep my report" promises nothing it cannot keep', () => {
     const privacyLog: PrivacyEntry[] = [
       { t: 3, where: 'device', what: 'Speech → text', data: 'your voice (recognised on this computer)' },
       { t: 460, where: 'device', what: 'Hidden tests', data: 'your code' },

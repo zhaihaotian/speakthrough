@@ -150,6 +150,50 @@ export function stillDoesNotRunLine(error: string | null, variant: 0 | 1): strin
     : 'Still not running. Is every name defined and every block indented?';
 }
 
+// ---- v0.3: a crash is never phrased "what does your code return" ----
+
+/** What a crashed test says about itself; the line text is from the JUDGED code. */
+export interface CrashFacts {
+  input: string;
+  expected: string;
+  type: string;
+  line: number | null;
+  lineText: string | null;
+}
+
+/** "an IndexError", "a KeyError", "a Timeout" is said as "doesn't finish" by the callers. */
+export function withArticle(word: string): string {
+  return /^[aeiou]/i.test(word) ? `an ${word}` : `a ${word}`;
+}
+
+function raises(c: CrashFacts): string {
+  if (c.type === 'Timeout') return "doesn't finish";
+  return c.line === null ? `raises ${withArticle(c.type)}` : `raises ${withArticle(c.type)} on line ${c.line}`;
+}
+
+/**
+ * The crash ladder after the judge. Rung 1 names the input, the exception and the line; rung 2
+ * adds the line's text; rung 3 stays on it. `withExpected` (collaborative, or little time left)
+ * names the expected value too. Never the fix.
+ */
+export function crashLine(c: CrashFacts, rung: 1 | 2 | 3, withExpected: boolean): string {
+  const expected = withExpected && c.expected ? ` I'd expect ${c.expected}, but your code ${raises(c)} there.` : null;
+  if (rung === 1) return `Let's try ${c.input}.${expected ?? ` Your code ${raises(c)} there.`} Can you see why?`;
+  if (rung === 2) {
+    const where = c.line !== null && c.lineText ? `line ${c.line}, \`${c.lineText}\`,` : 'your code';
+    const what = c.type === 'Timeout' ? "doesn't finish" : `raises ${withArticle(c.type)}`;
+    return `On ${c.input}, ${where} ${what}.${expected === null ? '' : ` I'd expect ${c.expected}.`} What do the values look like there?`;
+  }
+  const where = c.line === null ? 'your code' : `line ${c.line}`;
+  return `Let's stay on ${c.input}. Where does ${where} stop doing what you expect?`;
+}
+
+/** A different failure after a fix opens with the progress: "Most tests pass now, 11 of 15." */
+export function progressLine(passed: number, total: number): string {
+  if (passed * 2 > total) return `Most tests pass now, ${passed} of ${total}.`;
+  return `More tests pass now, ${passed} of ${total}.`;
+}
+
 /** Correct, but the large hidden test was far slower than the reference solution. */
 export function pushSlowLine(largeInputSpoken: string): string {
   const size = largeInputSpoken.trim();

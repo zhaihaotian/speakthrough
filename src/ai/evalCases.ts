@@ -104,6 +104,14 @@ export const UTTERANCE_CASES: UtteranceCase[] = [
   { utterance: 'um let me think for a second', expect: ['thinking'], pending: 'followUp', asked: FOLLOW_UP_STREAM, coding: true },
   { utterance: 'yes i am sure', expect: ['answer'], pending: 'confirmComplexity', asked: 'You said O(n). Are you sure about that?', coding: true },
   { utterance: 'i would use the same idea but with a counter per character', expect: ['answer'], pending: 'followUp', asked: FOLLOW_UP_TWICE, coding: true },
+  // ---- v0.3 layer-1 categories (the cue prefilter alone decides them) ----
+  { utterance: 'Is that okay?', expect: ['checkIdea'] },
+  { utterance: 'so I keep the letters of the window in a set and move left when one repeats does that make sense', expect: ['checkIdea'] },
+  { utterance: 'what do you mean by that', expect: ['clarifyLast'], pending: 'complexity', asked: "What's the time and space complexity?" },
+  { utterance: 'sorry what', expect: ['clarifyLast'] },
+  { utterance: "okay I think I'm done but let me run it first", expect: ['willRun'], coding: true },
+  { utterance: 'can you check line seven for me', expect: ['codeQuestion'], coding: true },
+  { utterance: 'why does it crash', expect: ['codeQuestion'], coding: true },
 ];
 
 export interface ApproachCase {

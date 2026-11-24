@@ -15,7 +15,7 @@ import type { SerialQueue } from './queue';
 import { UNPROMPTED, prompted } from './types';
 import type { Origin, Ports } from './types';
 
-type Classified = TaskIO['classifyUtterance']['out'];
+export type Classified = TaskIO['classifyUtterance']['out'];
 
 // When classification gives nothing usable, stay quiet and offer the chip: a wrongly assumed
 // question would make the interviewer interrupt.
@@ -44,29 +44,15 @@ function strings(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
 }
 
-export function createPipeline(args: {
-  core: SessionCore;
-  queue: SerialQueue;
-  coach: Coach;
-  effects: () => Effects;
-}): Pipeline {
-  const { core, queue, coach } = args;
-  const { memory, policy, problem, store } = core;
-  let tickQueued = false;
+export interface Classifier {
+  /** Classifies one candidate text; `ruleOnly` (v0.3 layer 1): the rules only, no model. */
+  classify(lineId: string, text: string, opts?: { ruleOnly?: boolean }): Promise<Classified>;
+  /** Which known approach the text describes. */
+  matchApproach(lineId: string, text: string, opts?: { ruleOnly?: boolean }): Promise<ApproachMatch>;
+}
 
-  async function dispatch(event: PolicyEvent, origin: Origin): Promise<void> {
-    if (!core.live()) return;
-    const before = policy.view();
-    const decision = policy.dispatch(event);
-    // What the interviewer waits for may have changed, and with it what the pill shows.
-    core.refreshMic();
-    await args.effects().carryOut({ event, decision, origin, before });
-  }
-
-  function enqueue(make: () => PolicyEvent, origin: Origin): void {
-    if (!core.live()) return;
-    void queue.push(() => dispatch(make(), origin));
-  }
+export function createClassifier(core: SessionCore): Classifier {
+  const { policy, problem, store } = core;
 
   function isCoding(view: PolicyView): boolean {
     if (view.phase === 'coding' || view.phase === 'afterDone' || view.phase === 'followUp') return true;
@@ -85,31 +71,62 @@ export function createPipeline(args: {
     };
   }
 
-  async function matchApproach(line: TranscriptLine): Promise<ApproachMatch> {
-    const result = await core.ask('classifyApproach', {
-      utterance: line.text,
-      recent: core.recent(line.id),
-      approaches: problem.hidden.approaches.map(({ id, name, summary, tier, keywords }) => ({ id, name, summary, tier, keywords })),
-    });
-    const id: unknown = result?.value?.id;
-    const quality: unknown = result?.value?.quality;
-    if (!isQuality(quality)) return { id: null, quality: 'unclear' };
-    const known = typeof id === 'string' && problem.hidden.approaches.some((a) => a.id === id);
-    return { id: known ? id : null, quality };
+  return {
+    async classify(lineId, text, opts = {}) {
+      const result = await core.ask('classifyUtterance', {
+        utterance: text,
+        recent: core.recent(lineId),
+        pending: policy.view().pending,
+        coding: isCoding(policy.view()),
+        edgeCases: problem.hidden.edgeCases.map(({ id, label, keywords }) => ({ id, label, keywords })),
+      }, opts.ruleOnly ? { run: { ruleOnly: true } } : {});
+      return clean(result?.value);
+    },
+    async matchApproach(lineId, text, opts = {}) {
+      const result = await core.ask('classifyApproach', {
+        utterance: text,
+        recent: core.recent(lineId),
+        approaches: problem.hidden.approaches.map(({ id, name, summary, tier, keywords }) => ({ id, name, summary, tier, keywords })),
+      }, opts.ruleOnly ? { run: { ruleOnly: true } } : {});
+      const id: unknown = result?.value?.id;
+      const quality: unknown = result?.value?.quality;
+      if (!isQuality(quality)) return { id: null, quality: 'unclear' };
+      const known = typeof id === 'string' && problem.hidden.approaches.some((a) => a.id === id);
+      return { id: known ? id : null, quality };
+    },
+  };
+}
+
+export function createPipeline(args: {
+  core: SessionCore;
+  queue: SerialQueue;
+  coach: Coach;
+  effects: () => Effects;
+}): Pipeline {
+  const { core, queue, coach } = args;
+  const { memory, policy, store } = core;
+  let tickQueued = false;
+
+  async function dispatch(event: PolicyEvent, origin: Origin): Promise<void> {
+    if (!core.live()) return;
+    const before = policy.view();
+    const decision = policy.dispatch(event);
+    // What the interviewer waits for may have changed, and with it what the pill shows.
+    core.refreshMic();
+    await args.effects().carryOut({ event, decision, origin, before });
   }
+
+  function enqueue(make: () => PolicyEvent, origin: Origin): void {
+    if (!core.live()) return;
+    void queue.push(() => dispatch(make(), origin));
+  }
+
+  const classifier = createClassifier(core);
 
   async function handle(line: TranscriptLine): Promise<void> {
     if (!core.live()) return;
-    const before = policy.view();
-    const result = await core.ask('classifyUtterance', {
-      utterance: line.text,
-      recent: core.recent(line.id),
-      pending: before.pending,
-      coding: isCoding(before),
-      edgeCases: problem.hidden.edgeCases.map(({ id, label, keywords }) => ({ id, label, keywords })),
-    });
+    const out = await classifier.classify(line.id, line.text);
     if (!core.live()) return;
-    const out = clean(result?.value);
 
     if (out.category === 'howToSay') {
       // A request for English help is between the candidate and the coach: the interviewer does
@@ -124,7 +141,9 @@ export function createPipeline(args: {
     // questions or requests. It works on its own time and never holds the interviewer up.
     coach.consider(line, out);
 
-    const approach = out.category === 'approach' || out.also.includes('approach') ? await matchApproach(line) : null;
+    const approach = out.category === 'approach' || out.also.includes('approach')
+      ? await classifier.matchApproach(line.id, line.text)
+      : null;
     if (!core.live()) return;
     const info: UtteranceInfo = {
       text: line.text,

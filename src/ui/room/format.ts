@@ -1,7 +1,9 @@
 // Pure text helpers for the room. Everything a test wants to pin down about wording lives here,
 // so the components stay markup only.
 
-import type { MeterSnapshot, OnDeviceState, RunCaseResult, RunnerStatus, TaskName } from '@/contracts';
+import type {
+  InterviewMode, InterviewerView, MeterSnapshot, OnDeviceState, RunCaseResult, RunnerStatus, TaskName, ZhReadiness,
+} from '@/contracts';
 import { mmss, secs } from '@/shared/format';
 
 /** "02:40 / 45:00", or only the elapsed time in practice mode. */
@@ -82,7 +84,6 @@ export const TASK_LABELS: Record<TaskName, string> = {
   polishEnglish: 'English tips',
   howToSay: 'How to say it',
   pickFollowUp: 'Choosing a follow-up',
-  // ITER2-STUB(room-ui): labels for the v0.3 tasks; add them to TASK_ORDER with the meter work.
   interviewerTurn: 'Interviewer turns',
   hearTurn: 'Hearing what you said',
   reviewCode: 'Complexity check of your code',
@@ -92,11 +93,11 @@ export const TASK_LABELS: Record<TaskName, string> = {
 };
 
 /**
- * Display order of the per-task inference table: the on-device tasks first, then the cloud-only
- * ones. `speak` is left out on purpose: the voice has its own line under the table.
+ * Display order of the per-task inference table: the v0.3 turn tasks (hearing, the interviewer's
+ * brain) first, then the other on-device tasks, then the cloud-only ones. `speak` is left out on purpose: the voice has its own line under the table.
  */
 export const TASK_ORDER: readonly TaskName[] = [
-  'classifyUtterance', 'classifyApproach', 'answerClarification', 'interviewerReply', 'pickHint',
+  'hearTurn', 'interviewerTurn', 'classifyUtterance', 'classifyApproach', 'answerClarification', 'interviewerReply', 'pickHint',
   'polishEnglish', 'howToSay', 'pickFollowUp', 'reviewCode', 'finalReport', 'generateProblem',
 ];
 
@@ -199,7 +200,7 @@ export function modelLine(onDevice: OnDeviceState, cloudMode: boolean): string {
  * cloud mode sends the candidate's words out, and speech recognition is only local when the
  * recogniser says so.
  */
-export function privacyLine(cloudMode: boolean, speechLocal: boolean): string {
+export function privacyLine(cloudMode: boolean, speechLocal: boolean, mode: InterviewMode | null = null): string {
   if (cloudMode) {
     const speech = speechLocal
       ? 'Speech recognition itself runs on this device.'
@@ -207,6 +208,7 @@ export function privacyLine(cloudMode: boolean, speechLocal: boolean): string {
     return 'Cloud mode: this computer has no on-device model, so what you say, what you type and your code '
       + `are sent to Gemini in the cloud to run the interviewer, as you agreed on the setup screen. ${speech}`;
   }
+  if (mode === 'hybrid') return hybridPrivacyLine(speechLocal);
   const words = speechLocal
     ? 'What you say and type is handled on this device, including speech recognition.'
     : "What you type is handled on this device. Speech recognition may use your browser's online speech "
@@ -214,6 +216,20 @@ export function privacyLine(cloudMode: boolean, speechLocal: boolean): string {
   return `${words} Your code goes to the cloud for a complexity check, only after it passes every hidden `
     + "test, and nothing is uploaded for the report unless you approve it. The interviewer's own lines may be "
     + 'sent to a cloud voice to be read aloud.';
+}
+
+/**
+ * Hybrid mode (chosen on Setup): the interviewer's replies are written in the cloud, so the text of
+ * the conversation and the code leave the device on every turn. The audio never does.
+ */
+function hybridPrivacyLine(speechLocal: boolean): string {
+  const speech = speechLocal
+    ? 'Your voice stays on this device: speech recognition runs here.'
+    : "Speech recognition may use your browser's online speech service.";
+  return `Hybrid mode, as you chose on the setup screen: on each turn, the text of what you say and type, your code `
+    + 'and its test results are sent to Gemini in the cloud so the interviewer can reply. When the cloud is slow or '
+    + `out of reach, the interviewer carries on without it. ${speech} Nothing is uploaded for the report `
+    + "unless you approve it. The interviewer's own lines may be sent to a cloud voice to be read aloud.";
 }
 
 export function offlineLine(cloudMode: boolean): string {
@@ -240,4 +256,77 @@ export function mostlyChinese(text: string): boolean {
   const chars = [...text.replace(/\s/g, '')];
   if (chars.length === 0) return false;
   return chars.filter((ch) => CJK.test(ch)).length * 2 >= chars.length;
+}
+
+// ---------- v0.3: the interviewer's brain and Chinese help ----------
+
+export type EngineSwitch = NonNullable<InterviewerView['lastSwitch']>;
+
+/** How long the engine banner stays up unless dismissed. */
+export const ENGINE_BANNER_MS = 8000;
+
+/** One true sentence per switch (docs/briefs/iter2/room-ui.md). */
+export function engineSwitchText(change: EngineSwitch): string {
+  if (change.reason === 'back' || change.to === 'cloud') return 'The interviewer is back on the cloud model.';
+  const ending = change.to === 'rules'
+    ? 'so the interviewer uses its built-in replies.'
+    : 'so the interviewer runs on this device.';
+  switch (change.reason) {
+    case 'misses':
+      // In private mode it is the on-device model that keeps missing: never blame the cloud for that.
+      return `${change.from === 'device' ? 'The on-device model' : 'The cloud model'} is slow right now, ${ending}`;
+    case 'quota':
+      return `The cloud model's free quota is used up for now, ${ending}`;
+    case 'offline':
+      return `You're offline, ${ending}`;
+  }
+}
+
+/** Identity of a switch, so the same entry seen in two views does not raise the banner twice. */
+export function engineSwitchKey(change: EngineSwitch | null): string | null {
+  return change === null ? null : `${change.at}|${change.from}|${change.to}|${change.reason}`;
+}
+
+export interface ZhStateText {
+  /** 'idle' when absent. Used as a class and for tests. */
+  state: ZhReadiness['state'];
+  /** Short visible text next to the hold button; null when there is nothing worth the space. */
+  text: string | null;
+  /** The longer sentence for the tooltip; null when there is nothing to add. */
+  title: string | null;
+}
+
+/** 0.437 → 44. Clamped, so a stray value never reads "120 %". */
+export function percent(fraction: number): number {
+  if (!Number.isFinite(fraction)) return 0;
+  return Math.round(Math.min(1, Math.max(0, fraction)) * 100);
+}
+
+/** What the mic bar says about Chinese help. Absent = idle (iteration-1 sessions). */
+export function zhStateText(zh: ZhReadiness | undefined): ZhStateText {
+  const ready = zh ?? { state: 'idle' as const };
+  switch (ready.state) {
+    case 'idle':
+      return { state: 'idle', text: null, title: null };
+    case 'ready':
+      return { state: 'ready', text: null, title: 'Chinese help is ready.' };
+    case 'downloading': {
+      const pct = percent(ready.fraction);
+      return {
+        state: 'downloading',
+        text: `Chinese: downloading ${pct} %`,
+        title: `Chinese help is still downloading (${pct} %). You can hold the button already: what you say in `
+          + 'Chinese is kept.',
+      };
+    }
+    case 'unavailable': {
+      const reason = ready.reason.trim().replace(/[.\s]+$/, '');
+      return {
+        state: 'unavailable',
+        text: 'Chinese: unavailable',
+        title: `Chinese help is unavailable${reason === '' ? '' : `: ${reason}`}. You can type Chinese in the English `
+          + 'coach box instead.',
+      };
+    }
+  }
 }

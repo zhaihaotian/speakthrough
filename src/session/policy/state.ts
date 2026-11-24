@@ -8,6 +8,8 @@ import type {
   PendingAsk, PolicyInit, PolicyView, Problem, ProblemNotes,
 } from '@/contracts';
 import { checkpoints, secondsLeft } from '../clock';
+import { createV3 } from './v3state';
+import type { V3State } from './v3state';
 
 /** At most this many follow-ups per interview (brief: "fewer than 2 were asked"). */
 export const FOLLOW_UP_MAX = 2;
@@ -205,6 +207,8 @@ export interface State {
 
   time: { scopeCutDone: boolean; warnDone: boolean; halfDone: boolean; verbalOnly: boolean };
   endPressed: boolean;
+  /** v0.3: the supervisor's memory (floor, playback, last judge, cooldowns). */
+  v3: V3State;
 }
 
 function finite(value: number, fallback: number): number {
@@ -309,6 +313,7 @@ export function createState(init: PolicyInit): State {
     followUps: { asked: [], offered: 0, current: null, awaitingAsk: false, talked: 0, discussed: [], nextAt: null },
     time: { scopeCutDone: false, warnDone: false, halfDone: false, verbalOnly: false },
     endPressed: false,
+    v3: createV3(),
   };
 }
 
@@ -347,6 +352,11 @@ export function setPending(s: State, pending: PendingAsk | null, at: number): vo
   s.pending = pending;
   s.pendingAt = at;
   s.pendingFor = pending === null ? null : s.handlingHeard;
+  // v0.3: a new question counts from the end of its playback, which the controller reports later.
+  s.v3.pendingSeq += 1;
+  s.v3.pendingPlayedAt = null;
+  s.v3.pendingLine = pending === null ? null : s.lastSay;
+  if (pending !== 'failingInput') s.v3.failAnswers = 0;
 }
 
 /** Marks a complexity dimension as asked for: what they state from now on is "when asked". */
@@ -396,5 +406,7 @@ export function toView(s: State): PolicyView {
     followUpsAsked: [...s.followUps.asked],
     verbalOnly: s.time.verbalOnly,
     ended: s.ended,
+    lastJudge: s.v3.lastJudge ? structuredClone(s.v3.lastJudge) : null,
+    floorOpen: s.v3.floorOpen,
   };
 }

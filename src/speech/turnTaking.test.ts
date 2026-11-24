@@ -8,19 +8,19 @@ interface Log {
   interims: string[];
   finals: FinalUtterance[];
   starts: number;
-  stalls: number;
+  promotions: number;
 }
 
 function setup(config = {}): { clock: FakeClock; turn: TurnTaking; log: Log } {
   const clock = new FakeClock();
-  const log: Log = { interims: [], finals: [], starts: 0, stalls: 0 };
+  const log: Log = { interims: [], finals: [], starts: 0, promotions: 0 };
   let n = 0;
   const turn = createTurnTaking(
     {
       interim: (t) => { log.interims.push(t); },
       final: (u) => { log.finals.push(u); },
       speechStart: () => { log.starts += 1; },
-      stalled: () => { log.stalls += 1; },
+      promoted: () => { log.promotions += 1; },
     },
     clock,
     config,
@@ -146,12 +146,12 @@ describe('turn-taking: pause timing', () => {
   it('always leaves a short settle time after a final for more words to show up', () => {
     const { clock, turn, log } = setup();
     turn.interim('it works');
-    clock.advance(950);
+    clock.advance(700);
     turn.segment('It works.', 0.9);
     clock.advance(100);
     expect(log.finals).toHaveLength(0);
     turn.interim('but');
-    clock.advance(999);
+    clock.advance(700);
     expect(log.finals).toHaveLength(0);
     turn.segment('But slowly.', 0.9);
     clock.advance(1000);
@@ -161,7 +161,7 @@ describe('turn-taking: pause timing', () => {
   it('treats a final that brings new words as speech', () => {
     const { clock, turn, log } = setup();
     turn.interim('we');
-    clock.advance(900);
+    clock.advance(700);
     turn.segment('We need two pointers here.', 0.9);
     clock.advance(999);
     expect(log.finals).toHaveLength(0);
@@ -173,33 +173,34 @@ describe('turn-taking: pause timing', () => {
     const { clock, turn, log } = setup();
     for (let i = 1; i <= 20; i++) {
       turn.interim(`word ${'x '.repeat(i)}`);
-      clock.advance(900);
+      clock.advance(700);
     }
     expect(log.finals).toHaveLength(0);
   });
 
-  it('waits for the recogniser to finalise words it is still showing, then gives up and reports the stall', () => {
+  it('promotes an interim unchanged for 800 ms to a segment (Chrome never finalises the last sentence by silence)', () => {
     const { clock, turn, log } = setup();
     turn.interim('half a thought');
-    clock.advance(1000);
-    expect(log.finals).toHaveLength(0);
     clock.advance(799);
     expect(log.finals).toHaveLength(0);
+    expect(log.promotions).toBe(0);
     clock.advance(1);
     expect(log.finals.map((f) => f.text)).toEqual(['half a thought']);
     expect(log.finals[0]?.confidence).toBe(0);
-    expect(log.stalls).toBe(1);
+    expect(log.promotions).toBe(1);
     expect(log.interims.at(-1)).toBe('');
   });
 
-  it('does not report a stall when the final arrives during the grace time', () => {
+  it('a changing interim restarts the 800 ms; finals before it are emitted with it', () => {
     const { clock, turn, log } = setup();
-    turn.interim('half a thought');
-    clock.advance(1500);
-    turn.segment('Half a thought.', 0.8);
-    clock.advance(300);
-    expect(log.finals.map((f) => f.text)).toEqual(['Half a thought.']);
-    expect(log.stalls).toBe(0);
+    turn.segment('First part.', 0.9);
+    turn.interim('and then');
+    clock.advance(600);
+    turn.interim('and then some');
+    clock.advance(799);
+    expect(log.finals).toHaveLength(0);
+    clock.advance(1);
+    expect(log.finals.map((f) => f.text)).toEqual(['First part. and then some']);
   });
 
   it('honours a custom pause', () => {
@@ -265,7 +266,7 @@ describe('turn-taking: flush, reset and session end', () => {
     expect(turn.active).toBe(false);
     clock.advance(5000);
     expect(log.finals).toHaveLength(1);
-    expect(log.stalls).toBe(0);
+    expect(log.promotions).toBe(1);
   });
 
   it('flush with nothing heard emits nothing', () => {
@@ -292,7 +293,6 @@ describe('turn-taking: flush, reset and session end', () => {
     turn.sessionEnded();
     clock.advance(1000);
     expect(log.finals.map((f) => f.text)).toEqual(['Before the cut. and after']);
-    expect(log.stalls).toBe(0);
   });
 
   it('a handler may flush from inside speechStart without breaking the state', () => {

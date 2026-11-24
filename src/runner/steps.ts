@@ -49,6 +49,11 @@ const STACK_OVERFLOW = /call stack size|too much recursion|stack overflow/i;
  * @cache) uses up the browser's much smaller stack first and takes the interpreter with it.
  * Measured in Chrome 158: 400 levels through @lru_cache work, 450 do not.
  */
+/** The reference solution's own crash, said without the advice meant for the candidate. */
+export function referenceCrash(message: string): string {
+  return STACK_OVERFLOW.test(message) ? 'stack overflow (the recursion is too deep for Python in the browser)' : message;
+}
+
 export function crashMessage(during: string, message: string): string {
   if (STACK_OVERFLOW.test(message)) {
     return 'RecursionError: the recursion is too deep for Python in the browser (stack overflow). '

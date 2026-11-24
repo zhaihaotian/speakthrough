@@ -77,6 +77,7 @@ export function createReportFlow(core: SessionCore, hooks: { stopLive(): void })
     lastSaved = json;
     const record = buildRecord({
       facts: facts(), moves: memory.moves, reportInput: store.get().report.payload, report,
+      ...(deps.interviewMode !== undefined ? { interviewMode: deps.interviewMode } : {}),
     });
     Promise.resolve()
       .then(() => deps.persist(record))

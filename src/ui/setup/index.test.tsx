@@ -83,44 +83,32 @@ describe('SetupScreen: starting', () => {
   });
 });
 
-describe('SetupScreen: cloud mode', () => {
-  const consent = /This browser has no on-device model\. To run the interviewer, what I say and type will be sent to Gemini in the cloud\./;
-
-  it('requires the checkbox before Start when there is no on-device model', async () => {
-    const { services, controls } = await renderSetup({ onDevice: 'unsupported', settings: { lastProblemId: 'two-sum' } });
-
-    expect(startButton().disabled).toBe(true);
-    expect(screen.getByText(/tick the cloud mode box/)).toBeTruthy();
-    const box = screen.getByRole<HTMLInputElement>('checkbox', { name: consent });
-    expect(box.checked).toBe(false);
-
-    fireEvent.click(box);
-    expect(controls.calls.updateSettings).toContainEqual({ cloudModeAccepted: true });
-    expect(services.settings().cloudModeAccepted).toBe(true);
-    expect(startButton().disabled).toBe(false);
-
-    fireEvent.click(screen.getByRole('checkbox', { name: consent }));
-    expect(startButton().disabled).toBe(true);
-  });
+describe('SetupScreen: cloud mode (Hybrid without an on-device model)', () => {
+  const hybrid = () => screen.getByRole<HTMLInputElement>('radio', { name: 'Hybrid' });
+  const privacy = () => screen.getByRole('region', { name: 'Privacy in this mode' }).textContent ?? '';
 
   it('tells the truth about where words go in each mode', async () => {
-    const privacy = () => screen.getByRole('region', { name: 'Privacy in this mode' }).textContent ?? '';
-
     const cloud = await renderSetup({ onDevice: 'unavailable', settings: { cloudModeAccepted: true } });
     expect(privacy()).toContain('Cloud mode');
     expect(privacy()).toContain('are sent to Gemini in the cloud');
-    expect(privacy()).not.toContain('on this laptop while you practice');
     cloud.view.unmount();
 
-    await renderSetup({ onDevice: 'available', settings: { cloudModeAccepted: true } });
-    expect(privacy()).toContain('On-device mode');
-    expect(privacy()).toContain('are processed on this laptop while you practice');
-    expect(screen.queryByRole('checkbox', { name: /sent to Gemini in the cloud/ })).toBeNull();
+    const priv = await renderSetup({ onDevice: 'available', settings: { interviewMode: 'private', cloudModeAccepted: true } });
+    expect(privacy()).toContain('Private mode');
+    expect(privacy()).toContain('runs on this laptop with Gemini Nano');
+    expect(privacy()).not.toContain('sent to Gemini in the cloud, which writes');
+    priv.view.unmount();
+
+    await renderSetup({ onDevice: 'available' });
+    expect(privacy()).toContain('Hybrid mode');
+    expect(privacy()).toContain('your code and your test results are sent to Gemini in the cloud');
   });
 
   it('withdraws an earlier cloud agreement once the on-device model is available', async () => {
     const { services } = await renderSetup({ onDevice: 'available', settings: { cloudModeAccepted: true } });
     expect(services.settings().cloudModeAccepted).toBe(false);
+    // Hybrid itself stays chosen: with the model here it needs no cloud-mode consent.
+    expect(hybrid().checked).toBe(true);
   });
 
   it('keeps the agreement on a laptop that still has no on-device model', async () => {
@@ -129,15 +117,25 @@ describe('SetupScreen: cloud mode', () => {
     expect(startButton().disabled).toBe(false);
   });
 
+  it('asks again for Hybrid when the model went away since it was chosen', async () => {
+    // Chosen while the model was here, so no cloud consent was given: that choice did not mean "send my words".
+    const { services } = await renderSetup({ onDevice: 'unavailable', settings: { cloudModeAccepted: false, lastProblemId: 'two-sum' } });
+    expect(hybrid().checked).toBe(false);
+    expect(startButton().disabled).toBe(true);
+    expect(screen.getByText('Choose how the interviewer runs.')).toBeTruthy();
+    fireEvent.click(hybrid());
+    expect(services.settings()).toMatchObject({ interviewMode: 'hybrid', cloudModeAccepted: true });
+    expect(startButton().disabled).toBe(false);
+  });
+
   it('does not start in cloud mode on an old agreement before it knows whether this laptop has the model', async () => {
     // Agreed on an earlier visit, when the model was still downloading. Now it may well be there:
-    // until the probe has answered, Start stays off rather than sending words to the cloud.
+    // until the probe has answered, Start stays off.
     const probe = deferred<'available'>();
     const { onStart, services } = await renderSetup(
       { lastKnownOnDevice: 'not_responding', onDevice: 'available', settings: { cloudModeAccepted: true, lastProblemId: 'two-sum' } },
       (c) => { c.handlers.refreshOnDevice = () => probe.promise; },
     );
-    const privacy = () => screen.getByRole('region', { name: 'Privacy in this mode' }).textContent ?? '';
 
     expect(privacy()).toContain('Checking');
     expect(privacy()).not.toContain('Cloud mode');
@@ -147,7 +145,7 @@ describe('SetupScreen: cloud mode', () => {
 
     probe.resolve('available');
     await flush();
-    expect(privacy()).toContain('On-device mode');
+    expect(privacy()).toContain('Hybrid mode');
     expect(services.settings().cloudModeAccepted).toBe(false);
     expect(startButton().disabled).toBe(false);
   });
@@ -161,12 +159,12 @@ describe('SetupScreen: cloud mode', () => {
     expect(startButton().disabled).toBe(true);
     probe.resolve('unavailable');
     await flush();
-    expect(screen.getByRole('region', { name: 'Privacy in this mode' }).textContent).toContain('Cloud mode');
+    expect(privacy()).toContain('Cloud mode');
     expect(startButton().disabled).toBe(false);
   });
 
   it('does not make a returning visitor wait again for a model check that already answered', async () => {
-    const fake = fakeServices({ onDevice: 'not_responding', settings: { cloudModeAccepted: true, lastProblemId: 'two-sum' } });
+    const fake = fakeServices({ onDevice: 'not_responding', settings: { interviewMode: 'hybrid', cloudModeAccepted: true, lastProblemId: 'two-sum' } });
     const open = () => render(
       <ServicesProvider services={fake.services}>
         <SetupScreen onStart={vi.fn()} onHistory={vi.fn()} />
@@ -182,14 +180,17 @@ describe('SetupScreen: cloud mode', () => {
     fake.controls.handlers.refreshOnDevice = () => new Promise(() => {});
     open();
     await flush();
-    expect(screen.getByRole('region', { name: 'Privacy in this mode' }).textContent).toContain('Cloud mode');
+    expect(privacy()).toContain('Cloud mode');
     expect(startButton().disabled).toBe(false);
   });
 
-  it('offers cloud mode as a way to start now while the model is only downloadable', async () => {
-    await renderSetup({ onDevice: 'downloadable', settings: { lastProblemId: 'two-sum' } });
+  it('offers Hybrid as a way to start now while the model is only downloadable', async () => {
+    const { services } = await renderSetup({ onDevice: 'downloadable', settings: { interviewMode: null, lastProblemId: 'two-sum' } });
     expect(startButton().disabled).toBe(true);
-    fireEvent.click(screen.getByRole('checkbox', { name: /until it is ready, what I say and type will be sent to Gemini in the cloud/ }));
+    expect(screen.getByRole('radio', { name: 'Hybrid' }).closest('label')?.textContent)
+      .toMatch(/until it is ready, what I say and type will be sent to Gemini in the cloud/);
+    fireEvent.click(hybrid());
+    expect(services.settings().cloudModeAccepted).toBe(true);
     expect(startButton().disabled).toBe(false);
   });
 });
@@ -257,7 +258,7 @@ describe('SetupScreen: hidden notes never reach the page', () => {
 
 describe('SetupScreen: header', () => {
   it('shows the product line, opens History, and offers Google sign-in to a guest', async () => {
-    const { onHistory, controls } = await renderSetup();
+    const { onHistory, controls } = await renderSetup({ settings: { interviewMode: 'private' } });
     expect(screen.getByText('Practice coding interviews out loud, in English, with an AI interviewer that lives on your laptop.')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'History' }));
@@ -294,9 +295,14 @@ describe('SetupScreen: header', () => {
 
   it('only says the interviewer lives on the laptop when that is true', async () => {
     const claim = /lives on your laptop/;
-    const onDevice = await renderSetup({ onDevice: 'available' });
+    const onDevice = await renderSetup({ onDevice: 'available', settings: { interviewMode: 'private' } });
     expect(screen.getByRole('banner').textContent).toMatch(claim);
     onDevice.view.unmount();
+
+    // Hybrid: the replies are written in the cloud.
+    const hybrid = await renderSetup({ onDevice: 'available', settings: { interviewMode: 'hybrid' } });
+    expect(screen.getByRole('banner').textContent).not.toMatch(claim);
+    hybrid.view.unmount();
 
     // No model in this browser: the interviewer runs in the cloud, so the line must not say otherwise.
     const cloudOnly = await renderSetup({ onDevice: 'unsupported' });
@@ -304,9 +310,14 @@ describe('SetupScreen: header', () => {
     expect(screen.getByRole('banner').textContent).toContain('Practice coding interviews out loud, in English, with an AI interviewer.');
     cloudOnly.view.unmount();
 
-    // It can run here once downloaded, and the row below says so: the line stays.
-    await renderSetup({ onDevice: 'downloadable' });
-    expect(screen.getByRole('banner').textContent).toMatch(claim);
+    // Before a mode is chosen the page recommends Hybrid, so the line makes no claim yet.
+    const unchosen = await renderSetup({ onDevice: 'available', settings: { interviewMode: null } });
+    expect(screen.getByRole('banner').textContent).not.toMatch(claim);
+    unchosen.view.unmount();
+
+    // The model can be downloaded but is not here yet: not true today either.
+    await renderSetup({ onDevice: 'downloadable', settings: { interviewMode: null } });
+    expect(screen.getByRole('banner').textContent).not.toMatch(claim);
   });
 
   it('stays quiet when the user closes the sign-in window, and explains a blocked one', async () => {

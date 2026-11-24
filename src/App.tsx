@@ -32,7 +32,7 @@ function Interview({ session, onLeave, onHistory }: { session: SessionStore; onL
 export function App() {
   const params = useMemo(() => new URLSearchParams(window.location.search), []);
   const services = useMemo(
-    () => createServices({ fakeAi: params.has('fake'), simulateNoOnDevice: params.has('cloud') }),
+    () => createServices({ fakeAi: params.has('fake'), simulateNoOnDevice: params.has('cloud'), evals: params.has('evals') }),
     [params],
   );
   // Dev only: the speech lab (src/lab) reaches the running services through this handle.
