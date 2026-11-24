@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ServicesProvider } from '@/app/context';
+import { fakeServices } from '@/ui/setup/fakeServices';
 import { createDemoStore } from './demoStore';
 import { fixture } from './fixtures';
 import { RoomScreen } from './index';
@@ -262,7 +264,10 @@ describe('RoomScreen', () => {
   it('renders the session and follows its changes', () => {
     const store = createDemoStore(fixture('thinkingAloud'));
     const onLeave = vi.fn();
-    const { container } = render(<RoomScreen session={store} onLeave={onLeave} />);
+    // Wave 4: RoomScreen reads speaker.deviceVoice() from the services, as the app provides them.
+    const { container } = render(
+      <ServicesProvider services={fakeServices().services}><RoomScreen session={store} onLeave={onLeave} /></ServicesProvider>,
+    );
     expect(screen.getByRole('timer').textContent).toBe('00:40 / 45:00');
 
     fireEvent.click(screen.getByRole('button', { name: 'Interviewer voice on' }));

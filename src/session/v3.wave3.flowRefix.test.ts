@@ -23,7 +23,8 @@ function verdict(heard: string): BrainVerdict {
 }
 
 function brainSession() {
-  const h = setupV3('R', { interviewMode: 'hybrid' });
+  // The device as a second engine is the routing.deviceBrain=true path (wave 4, decision 1).
+  const h = setupV3('R', { interviewMode: 'hybrid', routing: { deviceBrain: true } });
   h.policy.briefPatch = { callBrain: true, mustReply: true };
   return h;
 }

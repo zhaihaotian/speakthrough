@@ -6,7 +6,7 @@ import type { JudgeSummary } from '@/contracts';
 import { crashLine, progressLine, speakable } from '../lines';
 import type { CrashFacts } from '../lines';
 import { ladderStep } from './pipeline';
-import { nextCrashLine } from './talkLines';
+import { crashLineV3, nextCrashLine } from './crashLines';
 import { timeAllows } from './state';
 import type { State } from './state';
 import { ask } from './turn';
@@ -28,11 +28,17 @@ export function crashOf(r: JudgeSummary | null | undefined): CrashFacts | null {
   };
 }
 
+/** The progress to name when this is a new failure and more tests pass than before; else null. */
+export function progressOf(s: State, r: JudgeSummary, n: number): { passed: number; total: number } | null {
+  const before = s.v3.prevPassed;
+  if (n !== 1 || before === null || r.passed <= before || r.total <= 0) return null;
+  return { passed: r.passed, total: r.total };
+}
+
 /** "Most tests pass now, 11 of 15. " when this is a new failure and more tests pass than before. */
 export function progressPrefix(s: State, r: JudgeSummary, n: number): string {
-  const before = s.v3.prevPassed;
-  if (n !== 1 || before === null || r.passed <= before || r.total <= 0) return '';
-  return `${progressLine(r.passed, r.total)} `;
+  const p = progressOf(s, r, n);
+  return p ? `${progressLine(p.passed, p.total)} ` : '';
 }
 
 /** Asks about a crashed failing test. False when the failure is not a crash (the old ladder then speaks). */
@@ -45,12 +51,18 @@ export function askAboutCrash(s: State, t: Turn, r: JudgeSummary, input: string,
   // A later, different crash gets its own first wording (ACC-m6): two crash questions in one
   // session must not sound like one template.
   const asked = s.v3.uses.crashFirst ?? 0;
-  const first = asked > 0 ? nextCrashLine(facts, withExpected) : crashLine(facts, 1, withExpected);
-  const ladder = [first, crashLine(facts, 2, withExpected), crashLine(facts, 3, withExpected)];
+  // v0.3: at most two sentences a line (ACC-m5), the progress folded into the first one.
+  const rung = s.v3.on ? crashLineV3 : crashLine;
+  const progress = progressOf(s, r, n);
+  // A later crash, or one after progress, gets the second wording with the progress folded in.
+  const later = asked > 0 || progress !== null;
+  const first = later ? nextCrashLine(facts, withExpected, progress) : rung(facts, 1, withExpected);
+  const ladder = [first, rung(facts, 2, withExpected), rung(facts, 3, withExpected)];
   const index = ladderStep(s, ladder, n);
   if (index === 0) s.v3.uses.crashFirst = asked + 1;
-  const line = ladder[index] ?? crashLine(facts, 1, withExpected);
+  const line = ladder[index] ?? rung(facts, 1, withExpected);
   const move = index === 0 && !withExpected ? 'askFailingInput' : 'pointAtBug';
-  ask(s, t, move, progressPrefix(s, r, n) + line, 'failingInput', 'none');
+  const folded = index === 0 && later;
+  ask(s, t, move, (folded ? '' : progressPrefix(s, r, n)) + line, 'failingInput', 'none');
   return true;
 }

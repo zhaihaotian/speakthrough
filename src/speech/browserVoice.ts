@@ -28,6 +28,8 @@ export interface SynthLike {
   speak(spec: UtteranceSpec): void;
   cancel(): void;
   getVoices(): VoiceLike[];
+  /** Chrome's `voiceschanged` (the list loads late). Optional: without it the list is polled. */
+  onVoicesChanged?(cb: () => void): () => void;
 }
 
 // Chrome can garbage-collect an utterance that is still speaking, and then its `end` never fires.
@@ -49,6 +51,10 @@ export function browserSynth(): SynthLike | null {
       alive.clear();
     },
     getVoices: () => synth.getVoices(),
+    onVoicesChanged(cb) {
+      synth.addEventListener('voiceschanged', cb);
+      return () => { synth.removeEventListener('voiceschanged', cb); };
+    },
     speak(spec) {
       const utterance = new SpeechSynthesisUtterance(spec.text);
       utterance.lang = spec.lang;
@@ -106,6 +112,15 @@ export function pickVoice(voices: readonly VoiceLike[], online: boolean): VoiceL
   return best;
 }
 
+/**
+ * The voice for a line that must stay on this device (private mode): an English voice whose
+ * `localService` is true, en-US first. Never an online voice: Chrome's online voices send the text
+ * to a speech service. null when there is none (measured: Linux Chrome often has only online ones).
+ */
+export function pickDeviceVoice(voices: readonly VoiceLike[]): VoiceLike | null {
+  return pickVoice(voices.filter((voice) => voice.localService), false);
+}
+
 /** Generous upper bound for speaking one sentence; past it the `end` event is taken as lost. */
 function guardMs(sentence: string, rate: number): number {
   return 4000 + (sentence.length * 130) / Math.max(0.5, rate);
@@ -129,11 +144,17 @@ export function speakWithBrowser(
   online: boolean,
   timers: Timers,
   hooks: BrowserVoiceHooks,
+  deviceOnly = false,
 ): BrowserPlayback {
   const sentences = splitSentences(text);
   let voices: VoiceLike[] = [];
   try { voices = synth.getVoices(); } catch { /* speak with the default voice */ }
-  const voice = pickVoice(voices, online);
+  const voice = deviceOnly ? pickDeviceVoice(voices) : pickVoice(voices, online);
+  if (deviceOnly && !voice) {
+    // The default voice may be an online one: a device-only line is then not spoken at all.
+    hooks.ended(false);
+    return { stop: () => {} };
+  }
   let index = 0;
   let stopped = false;
   let spoke = false;

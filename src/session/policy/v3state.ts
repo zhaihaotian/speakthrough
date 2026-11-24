@@ -42,6 +42,8 @@ export interface Marks {
   complexityAsks: number;
   /** The one "go on" while the complexity question is open before the code passes was said. */
   complexityGoOn: boolean;
+  /** Complexity questions put after the code passed (lead decision 7: at most two). */
+  complexityAsksAfter: number;
 }
 
 export interface MarkChange {
@@ -95,6 +97,16 @@ export interface V3State {
   parkOwed: boolean;
   /** The line the last answerCode was about, so "this line" in the next turn means it. */
   lastCodeLine: { line: number; text: string } | null;
+  /** See Marks.complexityAsksAfter. */
+  complexityAsksAfter: number;
+  /**
+   * After the pass the complexity question was let go uncovered (decision 7): the next lead-in
+   * must not praise ('unsaid': nothing told them yet; 'said': the let-go line was said).
+   */
+  complexityLetGo: 'unsaid' | 'said' | null;
+  /** The wrap-up asked the complexity (decision 7, code never passed): why the wrap-up started, until answered. */
+  wrapComplexity: 'endPressed' | 'timeUp' | 'finished' | null;
+  wrapComplexityAsked: boolean;
 }
 
 export function createV3(): V3State {
@@ -103,6 +115,7 @@ export function createV3(): V3State {
     lastSpokenLine: null, recent: [], said: [], lastJudge: null, prevPassed: null, approachTalk: false,
     approachFirstDue: false, lastEncourageAt: null, owedReply: false, uses: {}, failAnswers: 0, reask: null, told: [],
     complexityAsks: 0, complexityParked: false, complexityGoOn: false, parkOwed: false, lastCodeLine: null,
+    complexityAsksAfter: 0, complexityLetGo: null, wrapComplexity: null, wrapComplexityAsked: false,
   };
 }
 

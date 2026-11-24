@@ -25,6 +25,8 @@ export interface OpenTurn {
   holds: { fromMs: number; toMs: number }[];
   /** routing.hearing.deadlineMs as last read (null before the first poll: the pipeline hears then). */
   deadlineMs: number | null;
+  /** hooks.opened ran: the turn has had words (a VAD open waits for them). */
+  announced: boolean;
 }
 
 export const draftOf = (o: OpenTurn): string => joinText([...o.segments, o.interim]);

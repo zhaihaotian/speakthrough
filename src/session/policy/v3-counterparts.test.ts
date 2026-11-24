@@ -78,7 +78,8 @@ describe('v0.3 counterparts of the iteration-1 tests', () => {
     send({ kind: 'doneButton', at: 100 });
     const crash = send({ kind: 'judged', at: 101, version: 1, result: SUMMARY_V1 });
     expect(crash).toMatchObject({ move: 'askFailingInput', rephrase: 'none' });
-    expect(crash.say).toBe("Let's try coins = [2], amount = 3. Your code raises an IndexError on line 10 there. Can you see why?");
+    // Wave 4 (ACC-m5): two sentences at most.
+    expect(crash.say).toBe("Let's try coins = [2], amount = 3: your code raises an IndexError on line 10 there. Can you see why?");
     const other = v3();
     other.send(said(20, 'approach', { approach: OPTIMAL, time: 'O(n)', space: 'O(k)' }));
     other.send(typed(60));

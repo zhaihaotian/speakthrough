@@ -3,6 +3,9 @@
 // the candidate has stopped talking.
 
 import type { SessionCore } from './core';
+import { spokenText } from './spokenCode';
+
+export { spokenText };
 
 /** Longest time a line may wait for the candidate to go quiet before it is said anyway. */
 const QUIET_CAP_MS = 12_000;
@@ -37,18 +40,18 @@ const ECHO_TAIL_MS = 1500;
  * the words already flagged as echo within this long after the line counts as echo too.
  */
 const ECHO_PROMOTE_MS = 1500;
+/**
+ * A wordless turn heard into words this soon after a line ended may be the loudspeaker's tail
+ * (no headphones: the microphone is open again right after the line).
+ */
+const TAIL_ECHO_MS = 2000;
 /** Lines whose echo was heard before the session stops trusting "I'm wearing headphones". */
 const ECHO_LINES_BEFORE_FALLBACK = 2;
 
 export const BARGE_IN_NOTE = 'You started talking, so the interviewer stopped. Press ↻ Replay to hear that line again.';
 export const ECHO_NOTE = "The microphone is hearing the interviewer's voice, so from now on it waits while the interviewer speaks. With headphones on it can stay open.";
-
-/**
- * Backticks mark code in the transcript; read aloud they are noise (fixwave decision 2).
- */
-export function spokenText(text: string): string {
-  return text.replace(/`/g, '');
-}
+/** Private mode on a browser whose only voices send the text to a speech service (wave 4, decision 2). */
+export const TEXT_ONLY_NOTE = "This browser has no voice that runs on this device. In private mode, the interviewer's lines are shown as text only.";
 
 function wordsOf(text: string): string[] {
   return text.toLowerCase().match(/[a-z0-9']+/g) ?? [];
@@ -119,6 +122,16 @@ export interface Voice {
   prefetch(texts: string[]): void;
   /** Milliseconds since the last line stopped playing (Infinity before the first). */
   msSinceLine(): number;
+  /**
+   * True when `text`, heard from audio that started at `atMs`, is the tail of the line that just
+   * ended (the loudspeaker), with or without headphones. Two words or more.
+   */
+  tailEcho(text: string, atMs: number): boolean;
+  /**
+   * Private mode: checks once whether the browser has a voice on this device; when it has none,
+   * one system line says the interviewer is text only. Nothing in the other modes.
+   */
+  noteDeviceVoice(): void;
 }
 
 export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voice {
@@ -143,7 +156,10 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
   let justPlayed: { text: string; words: string[]; endedAt: number } | null = null;
   /** When playback last stopped, for whatever reason. */
   let lastEndAt = Number.NEGATIVE_INFINITY;
-  /** The last interim flagged as echo, until the candidate's own words replace it. */
+  /**
+   * The last interim flagged as echo, until the candidate's own words replace it. Kept when the
+   * next line starts: the speech layer's late final of it can arrive while that line plays.
+   */
   let echoInterim: string[] | null = null;
   const echoedLines = new Set<string>();
   /** Lines already handed to the voice, prefetched or spoken: not worth asking for again. */
@@ -210,7 +226,7 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
 
   /** The speech layer's late final of words that were flagged as echo while the line played. */
   function promotesEcho(heardWords: string[]): boolean {
-    if (!echoInterim || playing || !justPlayed || timers.now() - justPlayed.endedAt > ECHO_PROMOTE_MS) return false;
+    if (!echoInterim || !justPlayed || timers.now() - justPlayed.endedAt > ECHO_PROMOTE_MS) return false;
     return wordsInSharedRuns(heardWords, echoInterim, ECHO_RUN_WORDS) / heardWords.length >= ECHO_SHARE;
   }
 
@@ -252,12 +268,13 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
     begin();
     const mine = { text, words: wordsOf(text), protect: opts.protect === true };
     playing = mine;
-    echoInterim = null;
     try {
       const capMs = SPEAK_BASE_MS + (text.length * SPEAK_MS_PER_CHAR) / Math.min(1, Math.max(0.5, rate));
       const playback = Promise.resolve().then(() => deps.speaker.speak(text, {
         ...(rate !== 1 ? { rate } : {}),
         ...(localOnlyFor(opts.localOnly) ? { localOnly: true } : {}),
+        // Wave 4, decision 2: in private mode even the browser's voice must run on the device.
+        ...(deviceOnly ? { deviceOnly: true } : {}),
       }));
       const result = await timers.withTimeout(playback, capMs);
       // Cut off by barge-in or stop(): the line was not heard to its end.
@@ -326,6 +343,27 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
     },
     msSinceLine() {
       return active > 0 ? 0 : timers.now() - lastEndAt;
+    },
+    tailEcho(text, atMs) {
+      if (!justPlayed || atMs - justPlayed.endedAt > TAIL_ECHO_MS) return false;
+      const heardWords = wordsOf(text);
+      if (heardWords.length < 2) return false;
+      const line = justPlayed.words;
+      if (heardWords.length >= ECHO_RUN_WORDS && wordsInSharedRuns(heardWords, line, ECHO_RUN_WORDS) / heardWords.length >= ECHO_SHARE) return true;
+      // Two words: only the very end of the line, which is what a loudspeaker tail carries.
+      return heardWords.join(' ') === line.slice(-heardWords.length).join(' ');
+    },
+    noteDeviceVoice() {
+      if (!deviceOnly) return;
+      let check: Promise<boolean>;
+      try {
+        check = Promise.resolve(deps.speaker.deviceVoice());
+      } catch (err) {
+        check = Promise.reject(err);
+      }
+      check.then((has) => {
+        if (!has && core.alive()) core.addLine({ who: 'system', text: TEXT_ONLY_NOTE });
+      }).catch((err: unknown) => { console.warn('[session] could not list the voices', err); });
     },
     heard(kind, text = '') {
       if (kind === 'final') {

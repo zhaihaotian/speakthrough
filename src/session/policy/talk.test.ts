@@ -74,13 +74,14 @@ describe('replies that read the facts', () => {
     const crash = { type: 'IndexError', line: 10, lineText: 'dp[i] = min(dp[i] , dp[i - value] + 1)' };
     const same = failReplyLine({ input: 'coins = [2], amount = 3', expected: '-1', value: '-1', valueMatches: true, crash, rung: 1 });
     // Fix wave, decision 5: line 10 has two subscripts of dp and no fact says which overflowed.
-    expect(same).toBe("Okay, -1 is what I'd expect there. But on coins = [2], amount = 3, line 10 raises an IndexError first. How long is `dp` there, and which index on that line reaches past its end?");
+    // Wave 4 (ACC-m5): at most two sentences; the acknowledgement and the crash are one.
+    expect(same).toBe("Okay, -1 is what I'd expect there, but on coins = [2], amount = 3, line 10 raises an IndexError first. How long is `dp` there, and which index on that line reaches past its end?");
     const differs = failReplyLine({ input: 'coins = [3, 7], amount = 0', expected: '0', value: '-1', valueMatches: false, crash: { type: 'IndexError', line: 5, lineText: 'dp[value] = 1' }, rung: 1 });
-    expect(differs).toBe("Okay, you'd return -1. For coins = [3, 7], amount = 0 I'd expect 0, and line 5 raises an IndexError first. How long is `dp` there, and what is `value`?");
+    expect(differs).toBe("Okay, you'd return -1, but for coins = [3, 7], amount = 0 I'd expect 0, and line 5 raises an IndexError first. How long is `dp` there, and what is `value`?");
     const rung2 = failReplyLine({ input: 'x', expected: '1', value: null, valueMatches: false, crash, rung: 2 });
     expect(rung2).toContain('line 10, `dp[i] = min(dp[i] , dp[i - value] + 1)`,');
     const noCrash = failReplyLine({ input: '"abba"', expected: '2', value: '3', valueMatches: false, crash: null, rung: 1 });
-    expect(noCrash).toBe("Okay, you'd return 3. For \"abba\" I'd expect 2, though. Where does your code go a different way?");
+    expect(noCrash).toBe("Okay, you'd return 3, but for \"abba\" I'd expect 2. Where does your code go a different way?");
     for (const line of [same, differs, rung2, noCrash]) expect(line).not.toMatch(/\b(yes|right|correct|exactly|sure|good|wrong)\b/i);
     expect(crashQuestion('x = y', 'ValueError')).toBe('What do the values look like on that line?');
   });

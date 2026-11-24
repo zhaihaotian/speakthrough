@@ -30,10 +30,12 @@ interface InterviewerOptionsProps {
   settings: Settings;
   /** Private mode is chosen and usable: the session never gives a line to the cloud voice. */
   privateMode: boolean;
+  /** speaker.deviceVoice(); null while unknown. */
+  deviceVoice?: boolean | null;
   onChange(patch: Partial<Settings>): void;
 }
 
-export function InterviewerOptions({ settings, privateMode, onChange }: InterviewerOptionsProps) {
+export function InterviewerOptions({ settings, privateMode, deviceVoice = null, onChange }: InterviewerOptionsProps) {
   const style = offeredStyle(settings.style);
   // Open from the start when demo mode is already on, so an active setting is never hidden.
   const [moreOpen] = useState(settings.debug);
@@ -59,7 +61,7 @@ export function InterviewerOptions({ settings, privateMode, onChange }: Intervie
         checked={style.allowRun}
         onChange={(allowRun) => setStyle({ allowRun })}
       />
-      <VoiceChoice value={settings.voice} privateMode={privateMode} onChange={(voice) => onChange({ voice })} />
+      <VoiceChoice value={settings.voice} privateMode={privateMode} deviceVoice={deviceVoice} onChange={(voice) => onChange({ voice })} />
       <CheckField
         label="I'm wearing headphones"
         hint="Lets you talk over the interviewer. Without them the microphone waits while it speaks."

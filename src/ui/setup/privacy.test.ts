@@ -40,7 +40,8 @@ describe('privacySummary', () => {
     const summary = privacySummary({ mode: 'private', speech: 'ready', voice: 'browser' });
     expect(summary.label).toBe('Private mode');
     const all = summary.lines.join(' ');
-    expect(all).toContain('runs on this laptop with Gemini Nano');
+    // Wave 4 decision 1: Gemini Nano does not word replies; layer 1's rules do.
+    expect(all).toContain("The interviewer's replies come from built-in rules: no AI model writes them");
     expect(all).toContain('Your voice never leaves this device');
     expect(all).toContain('Of what you say, type and code, two things go to the cloud');
     expect(all).toContain('once it passes every hidden test');
@@ -56,7 +57,8 @@ describe('privacySummary', () => {
     }
     // Lead decision 1: Private mode never uses the cloud voice, even when it is the stored choice.
     expect(text({ mode: 'private', speech: 'ready', voice: 'cloud' })).not.toContain('natural voice');
-    expect(text({ mode: 'private', speech: 'ready', voice: 'cloud' })).toContain("browser's own voice");
+    // Wave 4 decision 2: a voice on this device, or text only; never an online voice.
+    expect(text({ mode: 'private', speech: 'ready', voice: 'cloud', deviceVoice: true })).toContain('a voice on this device');
   });
 
   it('cloud: says "no on-device model" only when that is known, not for a model that is downloading or slow', () => {

@@ -15,10 +15,14 @@ const must = <T>(value: T | undefined | null, what: string): T => {
   return value;
 };
 
-describe('A20: the brain switches engines (hybrid)', () => {
+// Wave 4, decision 1: the device words replies only with routing.deviceBrain true. These two keep
+// the wave-3 behaviour under that flag; the default (false) is the describe block below.
+const WITH_DEVICE_BRAIN = { deviceBrain: true, brain: DEFAULT_ROUTING.brain } as const;
+
+describe('A20: the brain switches engines (hybrid, routing.deviceBrain true)', () => {
   it('A20: two cloud timeouts in a row: each missed turn gets layer 1\'s line; the device runs from the next turn and lastSwitch says why; the cloud is tried again after 60 s', async () => {
     const r = await replayEvidence({
-      track: 'S', routing: { brain: DEFAULT_ROUTING.brain }, until: 300, zhHold: false,
+      track: 'S', routing: WITH_DEVICE_BRAIN, until: 300, zhHold: false,
       brain: ({ lastSeg, engine }) => (engine === 'cloud' && (lastSeg === 2 || lastSeg === 3)
         ? new AiMissError('interviewerTurn', 'cloud', 'timeout', 'deadline') : undefined),
     });
@@ -41,7 +45,7 @@ describe('A20: the brain switches engines (hybrid)', () => {
   // 429 itself is answered by the device brain (before: layer 1's bank line).
   it('A20: a 429 switches at once: the same turn and the next run on the device and lastSwitch says quota', async () => {
     const r = await replayEvidence({
-      track: 'S', until: 75, zhHold: false,
+      track: 'S', until: 75, zhHold: false, routing: { deviceBrain: true },
       brain: ({ lastSeg, engine }) => (engine === 'cloud' && lastSeg === 2 ? new AiMissError('interviewerTurn', 'cloud', 'quota', 'HTTP 429') : undefined),
     });
     expect(must(turnStep(r, 2), 'turn 2').event.brain?.engine).toBe('device');
@@ -50,6 +54,46 @@ describe('A20: the brain switches engines (hybrid)', () => {
     expect(step3.event.brain?.engine).toBe('device');
     expect(r.h.view().interviewer?.lastSwitch).toMatchObject({ from: 'cloud', to: 'device', reason: 'quota' });
     expect(replyTo(r, 3)[0]?.source).toBe('on_device');
+  });
+});
+
+describe('A20: the brain switches engines (hybrid, default routing: the device never words replies)', () => {
+  it('A20: two cloud timeouts in a row: each missed turn gets layer 1\'s line; then the built-in replies (rules), never the device; the cloud is tried again after 60 s', async () => {
+    expect(DEFAULT_ROUTING.deviceBrain).toBe(false);
+    const r = await replayEvidence({
+      track: 'S', routing: { brain: DEFAULT_ROUTING.brain }, until: 300, zhHold: false,
+      brain: ({ lastSeg, engine }) => (engine === 'cloud' && (lastSeg === 2 || lastSeg === 3)
+        ? new AiMissError('interviewerTurn', 'cloud', 'timeout', 'deadline') : undefined),
+    });
+    for (const seg of [2, 3]) {
+      const reply = replyTo(r, seg);
+      expect(reply.length, `turn ${seg}`).toBeGreaterThan(0);
+      expect(reply[0]?.words).toBe('bank');
+    }
+    const brainCalls = r.calls.filter((c) => c.task === 'interviewerTurn');
+    expect(brainCalls.filter((c) => c.opts?.engines?.includes('device'))).toEqual([]);
+    const switchAt = must(turnStep(r, 3), 'turn 3').clockSec;
+    // Between the switch and the retry, turns get layer 1's line at once: no brain call at all.
+    const retryAt = switchAt + DEFAULT_ROUTING.brain.cloudRetryAfterMs / 1000;
+    expect(brainCalls.filter((c) => c.atSec > switchAt + 0.5 && c.atSec < retryAt)).toEqual([]);
+    const back = must(brainCalls.find((c) => c.atSec > switchAt + 0.5), 'the cloud again');
+    expect(back.opts?.engines).toEqual(['cloud']);
+    expect(must(turnStep(r, 25), 'turn 25').event.brain?.engine).toBe('cloud');
+    for (const l of r.h.view().lines.filter((x) => x.who === 'interviewer')) expect(l.source, l.text).not.toBe('on_device');
+  });
+
+  it('A20: a 429 moves to the built-in replies at once: the same turn gets layer 1\'s line, lastSwitch says quota, no device call', async () => {
+    const r = await replayEvidence({
+      track: 'S', until: 75, zhHold: false,
+      brain: ({ lastSeg, engine }) => (engine === 'cloud' && lastSeg === 2 ? new AiMissError('interviewerTurn', 'cloud', 'quota', 'HTTP 429') : undefined),
+    });
+    expect(replyTo(r, 2)[0]).toMatchObject({ words: 'bank' });
+    expect(r.h.view().interviewer).toMatchObject({ engine: 'rules', lastSwitch: { from: 'cloud', to: 'rules', reason: 'quota' } });
+    const step3 = must(turnStep(r, 3), 'turn 3');
+    expect(step3.event.brain).toBeNull();
+    expect(replyTo(r, 3).length).toBeGreaterThan(0);
+    expect(replyTo(r, 3)[0]?.words).toBe('bank');
+    expect(r.calls.filter((c) => c.task === 'interviewerTurn' && c.opts?.engines?.includes('device'))).toEqual([]);
   });
 });
 

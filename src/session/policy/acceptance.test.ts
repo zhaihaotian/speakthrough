@@ -83,8 +83,13 @@ describe.each(TRACKS)('track %s', (track) => {
     send({ kind: 'turn', ...early, brain: null });
     expect(policy.view().pending).toBe('approach');
     send({ kind: 'spoken', at: 190, move: 'askApproachFirst', line: ask.say ?? '', outcome: 'played' });
+    // Wave 4 (ACC-M1): turn 22 stops mid-sentence ("… which means you need"), so it answers nothing
+    // yet. The same words finished as a sentence, after the playback, do answer the question.
     const late = { at: 203.5, heardAt: 201, turn: evidenceTurn(22, track, 203.5), facts };
-    expect(policy.brief(late)).toMatchObject({ answersPending: true, mustReply: true });
+    expect(policy.brief(late)).toMatchObject({ answersPending: false });
+    const whole = evidenceTurn(22, track, 203.5);
+    const finished = { ...late, turn: { ...whole, text: `${whole.text} the fewest coins for amount i.` } };
+    expect(policy.brief(finished)).toMatchObject({ answersPending: true, mustReply: true });
   });
 
   it('A5: the DP explanation ticks approach (dp-table); a spoken reaction plus the complexity; never "walk me through" again', () => {

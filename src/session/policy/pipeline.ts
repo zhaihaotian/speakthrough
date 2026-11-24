@@ -29,7 +29,9 @@ import type { State } from './state';
 import { ask, effect, isFresh, say, spoke } from './turn';
 import type { Turn } from './turn';
 import { followUpOrWrap } from './wrap';
-import { askAboutCrash, progressPrefix } from './crash';
+import { askAboutCrash, progressOf } from './crash';
+import { failLineV3 } from './crashLines';
+import { LET_GO_LEAD_IN } from './talkLines';
 
 /** Why `advance` is running: it only changes how the next line opens. */
 export type Trigger = 'judged' | 'reviewed' | 'answer' | 'timeout' | 'stall';
@@ -259,8 +261,12 @@ function askAboutFailure(s: State, t: Turn, r: JudgeSummary): void {
   const gentle = s.cfg.strict && timeAllows(s, t.at);
   const ladder = gentle ? [askFailingInputLine(input), ...direct] : direct;
   const line = ladder[ladderStep(s, ladder, n)] ?? pointAtBugLine(input, expected);
-  const lead = s.v3.on ? progressPrefix(s, r, n) : '';
-  ask(s, t, line === askFailingInputLine(input) ? 'askFailingInput' : 'pointAtBug', lead + line, 'failingInput', 'none');
+  const move = line === askFailingInputLine(input) ? 'askFailingInput' : 'pointAtBug';
+  if (s.v3.on) {
+    ask(s, t, move, failLineV3(line, input, expected, progressOf(s, r, n)), 'failingInput', 'none');
+    return;
+  }
+  ask(s, t, move, line, 'failingInput', 'none');
 }
 
 function canPush(s: State, at: number): boolean {
@@ -322,6 +328,12 @@ function requestReview(s: State, t: Turn): void {
 }
 
 function leadIn(s: State, trigger: Trigger): string {
+  // The complexity question was just let go uncovered (decision 7): no praise for an answer nobody gave.
+  const letGo = s.v3.complexityLetGo;
+  if (letGo !== null) {
+    s.v3.complexityLetGo = null;
+    return letGo === 'unsaid' ? LET_GO_LEAD_IN : followUpOpener('neutral');
+  }
   if (trigger === 'answer') return followUpOpener(claimsConfirmed(s) ? 'confirmed' : 'neutral');
   if (trigger === 'stall') return followUpOpener('neutral');
   // The review's one sentence of praise, when it has one that can be said.

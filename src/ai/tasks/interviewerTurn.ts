@@ -9,7 +9,7 @@ import { extractComplexity } from '../complexity';
 import { BadOutputError, enumValue, extractObject, list, looseText, textList } from '../json';
 import { words } from '../text';
 import { brainFewShot } from './brainFewShot';
-import { contentProblem, normaliseValue } from './brainGuard';
+import { contentProblem, dropTrailingQuestion, normaliseValue, swallowsJson } from './brainGuard';
 import { BRAIN_SYSTEM, DEVICE_SYSTEM, NO_INTENT, brainSchema, cloudPrompt, deviceSchema, deviceTurnPrompt, notesText } from './brainPrompt';
 import { classifyUtterance } from './classifyUtterance';
 import { GOOD_QUESTION } from './answerClarification';
@@ -121,7 +121,10 @@ export function parseBrain(rawText: string, input: In): BrainVerdict {
   const edgeIds = textList(raw.edgeIds).filter((id, i, all) => input.notes.edgeCases.some((e) => e.id === id) && all.indexOf(id) === i);
   const answerValue = normaliseValue(looseText(raw.answerValue));
   // "Good question." is removed everywhere (decisions.md); what follows it is the reply.
-  const sayText = capitalised(looseText(raw.say).replace(GOOD_QUESTION, '').trim());
+  const written = capitalised(looseText(raw.say).replace(GOOD_QUESTION, '').trim());
+  // JSON pieces are checked on the words as written, before anything is cut from them.
+  const spilled = swallowsJson(written);
+  const sayText = input.brief.fallback.move === 'answer' && !spilled ? dropTrailingQuestion(written) : written;
   const replying = act === 'reply' && sayText.length > 0;
   const verdict: BrainVerdict = {
     heard,
@@ -140,7 +143,7 @@ export function parseBrain(rawText: string, input: In): BrainVerdict {
     guardNote: null,
   };
   if (verdict.say !== null) {
-    const problem = contentProblem(verdict.say, input, answerValue);
+    const problem = spilled ? 'swallowed JSON (bad output)' : contentProblem(verdict.say, input, answerValue);
     if (problem) return { ...verdict, say: null, guardNote: problem };
   }
   return verdict;

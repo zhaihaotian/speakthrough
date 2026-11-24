@@ -26,15 +26,14 @@ import { isMostlyChinese } from './coach';
 const TICK_MS = 1000;
 /** The policy hears about edits at most this often. */
 const CODE_EVENT_GAP_MS = 2000;
-/** If the microphone has not answered by then (an open permission prompt), start without it. */
-const MIC_START_CAP_MS = 5000;
 /**
- * While the browser's microphone prompt is open, the opening line waits for the answer this long.
- * Otherwise the interviewer reads the problem while the candidate is still reading a dialog, and
- * the microphone then opens in the middle of the line.
+ * Start waits this long at most for the microphone (wave 4, decision 5). An unanswered permission
+ * question held the overlay for more than 35 s on the device: after this the interview starts in
+ * typed mode, and the microphone joins when the permission arrives.
  */
-const MIC_PROMPT_CAP_MS = 45_000;
+export const MIC_WAIT_MS = 6000;
 const MIC_PROMPT_POLL_MS = 250;
+export const TYPED_MODE_NOTE = 'The microphone is not ready yet, so you can type your answers. If the browser asks, allow the microphone and it turns on.';
 // The clock is held back from the policy while the candidate talks, but never for longer than
 // this many seconds (background noise must not stop time). It has to stay above the recogniser's
 // long-speech flush (about 45 s), so that even an unbroken monologue reaches the policy first.
@@ -193,16 +192,20 @@ export function createController(deps: SessionDeps, options: ControllerOptions):
         inBackground('load Python', () => deps.runner.preload());
         inBackground('warm up the on-device model', () => deps.ai.warmUp());
         if (v3) v3.start();
+        voice.noteDeviceVoice();
         core.refreshMic();
-        const started = await timers.withTimeout(listening, MIC_START_CAP_MS);
+        // Everything above uses the click; nothing that needs it may move below this wait.
+        const waitUntil = timers.now() + MIC_WAIT_MS;
+        const started = await timers.withTimeout(listening, MIC_WAIT_MS);
         if (!core.alive() || store.get().status !== 'preparing') return;
         // Denied or unsupported is not an error here: the pill says so and typing still works.
         if (!started.ok && started.reason === 'error') console.warn('[session] the microphone did not start', started.error);
-        const promptDeadline = timers.now() + MIC_PROMPT_CAP_MS;
-        while (deps.speech.state === 'starting' && timers.now() < promptDeadline) {
+        // start() can settle before the permission question is answered: the state says so.
+        while (deps.speech.state === 'starting' && timers.now() < waitUntil) {
           await timers.sleep(MIC_PROMPT_POLL_MS);
           if (!core.alive() || store.get().status !== 'preparing') return;
         }
+        if (deps.speech.state === 'starting') core.addLine({ who: 'system', text: TYPED_MODE_NOTE });
 
         memory.startMs = timers.now();
         memory.startedAt = (options.wallClock ?? Date.now)();

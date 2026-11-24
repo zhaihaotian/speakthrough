@@ -132,3 +132,23 @@ describe('fix wave 3: pure rules', () => {
     expect(long).toEqual([{ fromMs: -300, toMs: 29_700 }, { fromMs: 29_700, toMs: 45_300 }]);
   });
 });
+
+describe('wave 4: pure rules', () => {
+  it('review m3: a 2-word piece does not replace a 10-word draft; drafts from 5 words are checked', () => {
+    const draft = 'so I will use a table of amount plus one';
+    expect(heardFitsDraft({ text: 'so I' }, draft)).toBe(false);
+    expect(heardFitsDraft({ text: 'so I use a table of amount' }, draft)).toBe(true);
+    expect(heardFitsDraft({ text: 'okay' }, 'we fill it bottom up')).toBe(false);
+    expect(heardFitsDraft({ text: 'yes' }, 'yes I think so')).toBe(true);
+    // Mandarin still works: Han text has no spaces.
+    expect(heardFitsDraft({ text: 'I think we can use dynamic programming' }, '我觉得可以用动态规划来做这个题目')).toBe(true);
+  });
+
+  it('review m5: spoken complexity claims count as complexity words', () => {
+    for (const text of ['it is o of n', 'oh of n', 'o n times k', 'n log n', 'it is just o of amount']) {
+      expect(hasComplexityWords(text), text).toBe(true);
+      expect(answersPendingSoFar('complexity', text), text).toBe(true);
+    }
+    expect(hasComplexityWords('so we go on to the next coin')).toBe(false);
+  });
+});

@@ -9,7 +9,8 @@ import { RECORDED_REPLIES } from '../evidence/recordedBrain';
 import { BadOutputError } from '../json';
 import { json } from '../testing';
 import { brainFewShot, FEW_SHOT_COUNT } from './brainFewShot';
-import { BRAIN_KEYS, BRAIN_SYSTEM, MAX_CODE_LINES, numberCode, turnPrompt } from './brainPrompt';
+import { BRAIN_INTENTS } from '@/contracts';
+import { BRAIN_SYSTEM, DEVICE_KEYS, DEVICE_SYSTEM, MAX_CODE_LINES, NO_INTENT, numberCode, turnPrompt } from './brainPrompt';
 import { heardChange, interviewerTurn } from './interviewerTurn';
 
 type In = TaskIO['interviewerTurn']['in'];
@@ -78,23 +79,28 @@ describe('the prompt', () => {
     }
   });
 
-  it('the device practice turns: 4-6, from another problem, every key, valid labels', () => {
+  it('the device practice turns: 8 (the lead\'s device tuning), from another problem, the lean keys, valid labels', () => {
     const shots = brainFewShot();
-    expect(FEW_SHOT_COUNT).toBeGreaterThanOrEqual(4);
-    expect(FEW_SHOT_COUNT).toBeLessThanOrEqual(6);
+    // Eight practice turns since the 2026-11-24 device tuning (was 4-6 with the 14-key verdict).
+    expect(FEW_SHOT_COUNT).toBe(8);
     expect(shots).toHaveLength(FEW_SHOT_COUNT * 2);
     const text = JSON.stringify(shots);
     expect(text).not.toMatch(/coin|amount/i);
     expect(text).toMatch(/longest substring/i);
-    const kinds = new Set<string>();
+    const intents = new Set<string>();
     for (const shot of shots.filter((s) => s.role === 'assistant')) {
       const out = JSON.parse(String(shot.content)) as Record<string, unknown>;
-      expect(Object.keys(out)).toEqual([...BRAIN_KEYS]);
-      kinds.add(String(out.kind));
+      expect(Object.keys(out)).toEqual([...DEVICE_KEYS]);
+      expect(typeof out.answers).toBe('boolean');
+      expect([...BRAIN_INTENTS, NO_INTENT]).toContain(out.intent);
+      // A silent turn says nothing and has no intent; a reply has one.
+      expect(out.say === '').toBe(out.intent === NO_INTENT);
+      intents.add(String(out.intent));
     }
-    // Thinking aloud, a constraint question, "is that okay", a line question, "run it first", a wrong value for a crash.
-    expect([...kinds].sort()).toEqual(['answer', 'checkIdea', 'codeQuestion', 'question', 'thinking', 'willRun']);
+    // Silence while thinking aloud, a constraint answer, a rephrase, a line question, "run it first", a crash probe.
+    expect([...intents].sort()).toEqual(['ack', 'answer', 'answerCode', 'askComplexity', 'none', 'probe', 'rephraseLast']);
     expect(BRAIN_SYSTEM).not.toMatch(/coin/i);
+    expect(DEVICE_SYSTEM).not.toMatch(/coin/i);
   });
 });
 
@@ -113,10 +119,12 @@ describe('parse', () => {
     expect(v.time).toMatch(/^O\(/);
   });
 
-  it('unparseable output or no act is a bad output', () => {
+  it('unparseable output, or neither an act nor a say, is a bad output', () => {
     const m = moment('run-first');
     expect(() => parse('sure, go ahead', m.input)).toThrow(BadOutputError);
-    expect(() => parse(json({ say: 'hi' }), m.input)).toThrow(BadOutputError);
+    // The lean device output has no act: a `say` alone is a reply (brain.wave4.test.ts). Without either, nothing can be read.
+    expect(() => parse(json({ heard: 'hi', kind: 'answer' }), m.input)).toThrow(BadOutputError);
+    expect(() => parse(json({ act: 'maybe', say: 'hi' }), m.input)).toThrow(BadOutputError);
   });
 
   it('silent means no words and no intent; answersPending needs an open question', () => {

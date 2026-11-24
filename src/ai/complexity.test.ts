@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { extractComplexity } from './complexity';
+import { classifyUtterance } from './tasks/classifyUtterance';
 
 describe('extractComplexity', () => {
   it.each([
@@ -53,5 +54,81 @@ describe('extractComplexity', () => {
     expect(extractComplexity('o of n we visit each element once').time).toBe('O(n)');
     expect(extractComplexity('o of n log').time).toBe('O(n)');
     expect(extractComplexity('o of the').time).toBeNull();
+  });
+
+  // N4 (wave 4): what Chrome's recogniser writes for spoken complexity, and words as factors.
+  it.each([
+    ['It is o n times k time and o n space', 'O(k*n)', 'O(n)'],
+    ['o of n', 'O(n)', null],
+    ['big o n squared', 'O(n^2)', null],
+    ['The time is O of amount times number of coins and the space is O of amount', 'O(amount * coins)', 'O(amount)'],
+    ['The time is O(amount times coins) and the space is O(amount)', 'O(amount * coins)', 'O(amount)'],
+    ['O(amount * coins) time', 'O(amount * coins)', null],
+    ['so it is o of amount squared', 'O(amount^2)', null],
+    ['o of n times coins time', 'O(n * coins)', null],
+  ])('N4: %s', (utterance, time, space) => {
+    expect(extractComplexity(utterance)).toEqual({ time, space });
+  });
+
+  it('N4: never builds a product of single letters out of a word', () => {
+    for (const u of ['O(amount times coins)', 'O of amount times number of coins', 'it is O(length of the string) time']) {
+      const { time, space } = extractComplexity(u);
+      for (const value of [time, space]) if (value) expect(value).not.toMatch(/[a-z]\*[a-z]\*[a-z]/);
+    }
+  });
+
+  it.each([
+    'oh of course',
+    'o of the',
+    'big o is hard for me',
+    'I put an o in the string',
+    'the answer is o',
+  ])('N4: finds nothing in %j', (utterance) => {
+    expect(extractComplexity(utterance)).toEqual({ time: null, space: null });
+  });
+
+  // Wave 4 review M1: hesitation words after "O of" are skipped, never read as the complexity.
+  it.each([
+    ['the time is O of like n squared and the space is O of n', 'O(n^2)', 'O(n)'],
+    ['it is O of like n squared', 'O(n^2)', null],
+    ['O of um n time and O of one space', 'O(n)', 'O(1)'],
+    ['I think O of well n', 'O(n)', null],
+    ['O of probably n times k', 'O(k*n)', null],
+    ['O of kind of n squared', 'O(n^2)', null],
+    ['O of uh amount times coins', 'O(amount * coins)', null],
+    ['the space is O of really n', null, 'O(n)'],
+  ])('M1: %s', (utterance, time, space) => {
+    expect(extractComplexity(utterance, 'complexity')).toEqual({ time, space });
+  });
+
+  it.each([
+    'O of basically linear',
+    'O of whatever',
+    'it is O of something we saw',
+    'O K, so let me code',
+    'o k so',
+    'O k let me think',
+  ])('M1/m1: finds nothing in %j', (utterance) => {
+    expect(extractComplexity(utterance, 'complexity')).toEqual({ time: null, space: null });
+  });
+
+  it('m1: a bare "o k" counts when a complexity word follows', () => {
+    expect(extractComplexity('o k time')).toEqual({ time: 'O(k)', space: null });
+    expect(extractComplexity('it is o n times k time and o k space')).toEqual({ time: 'O(k*n)', space: 'O(k)' });
+  });
+
+  it('M1: a lone word factor counts only next to time, space or complexity', () => {
+    expect(extractComplexity('the space is O of amount')).toEqual({ time: null, space: 'O(amount)' });
+    expect(extractComplexity('O of amount time')).toEqual({ time: 'O(amount)', space: null });
+    expect(extractComplexity('O of the amount')).toEqual({ time: 'O(amount)', space: null });
+  });
+
+  it('N4: a spoken claim that answers the complexity question is labelled as complexity by layer 1', () => {
+    for (const utterance of ['It is o n times k time and o n space', 'The time is O of amount times number of coins and the space is O of amount']) {
+      const r = classifyUtterance.rule?.({ utterance, recent: [], pending: 'complexity', coding: true, edgeCases: [] });
+      expect(r?.category === 'complexity' || r?.also.includes('complexity'), utterance).toBe(true);
+      expect(r?.time, utterance).not.toBeNull();
+      expect(r?.space, utterance).not.toBeNull();
+    }
   });
 });

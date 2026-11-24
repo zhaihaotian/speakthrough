@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PolicyInit } from '@/contracts';
-import { createController } from './controller';
+import { MIC_WAIT_MS, TYPED_MODE_NOTE, createController } from './controller';
 import { defer } from './testkit/fakes';
 import { setup } from './testkit/harness';
 import { ScriptedPolicy } from './testkit/scriptedPolicy';
@@ -95,53 +95,74 @@ describe('session controller: start', () => {
     expect(h.speech.log).toEqual(['start']);
   });
 
-  it('holds the opening while the microphone prompt is open: the problem is not read over a browser dialog', async () => {
+  // Wave 4, decision 5 retired "holds the opening for up to 45 s while the prompt is open": the
+  // overlay stayed on "Waiting for the microphone" for more than 35 s on the device.
+  it('decision 5: an answer to the microphone question within the wait starts the interview with the microphone on', async () => {
     const h = setup();
     h.speech.startGate = defer<void>();
     h.policy.on('start', { move: 'opening', say: 'Hi.' });
     const starting = h.actions.start();
     await h.settle();
     expect(h.view()).toMatchObject({ status: 'preparing', mic: 'off' });
-
-    // Twenty seconds on, the prompt is still unanswered: nothing has been said yet.
-    await h.clock.advance(20_000);
+    await h.clock.advance(MIC_WAIT_MS - 1000);
     expect(h.view().status).toBe('preparing');
     expect(h.interviewerLines()).toEqual([]);
 
-    // The candidate allows the microphone: now the interview starts, with the microphone on.
     h.speech.startGate.resolve();
     await h.clock.advance(300);
     await starting;
     await h.settle();
-    expect(h.view()).toMatchObject({ status: 'live', elapsedSec: 0 });
+    expect(h.view()).toMatchObject({ status: 'live', elapsedSec: 0, mic: 'listening' });
     expect(h.interviewerLines()).toEqual(['Hi.']);
+    expect(h.systemLines()).not.toContain(TYPED_MODE_NOTE);
   });
 
-  it('does not wait forever for a permission prompt: starts without the microphone, which joins later', async () => {
+  it('decision 5: an unanswered microphone question: the interview starts in typed mode after the wait, and the microphone joins later', async () => {
     const h = setup();
     h.speech.startGate = defer<void>();
     h.policy.on('start', { move: 'opening', say: 'Hi.' });
+    h.policy.on('utterance', { move: 'ack', say: 'Okay.' });
     const starting = h.actions.start();
     await h.settle();
 
-    await h.clock.advance(5000 + 45_000 + 300);
+    await h.clock.advance(MIC_WAIT_MS + 300);
     await starting;
     await h.settle();
     expect(h.view()).toMatchObject({ status: 'live', mic: 'off', elapsedSec: 0 });
     expect(h.interviewerLines()).toEqual(['Hi.']);
+    expect(h.systemLines()).toContain(TYPED_MODE_NOTE);
+    // Typing works meanwhile.
+    h.actions.say('can the amount be zero');
+    await h.settle();
+    expect(h.policy.count('utterance')).toBe(1);
 
+    // The permission arrives a minute later: the microphone turns on, with its privacy row.
+    await h.clock.advance(60_000);
     h.speech.startGate.resolve();
     await h.settle();
     expect(h.view().mic).toBe('listening');
+    expect(h.view().privacyLog.some((e) => e.what === 'Speech → text')).toBe(true);
+    await h.hear('so I would use a table');
+    expect(h.policy.count('utterance')).toBe(2);
   });
 
-  it('a recogniser that hangs without a prompt costs five seconds, not forty-five', async () => {
+  it('decision 5: everything that needs the Start click runs in the click, before the wait', () => {
+    const h = setup({ interviewMode: 'hybrid' });
+    h.speech.startGate = defer<void>();
+    void h.actions.start();
+    // No await: still inside the click.
+    expect(h.speech.log).toEqual(['start']);
+    expect(h.zh.log).toContain('warmUp');
+    expect(h.speaker.prefetched.length).toBeGreaterThan(0);
+  });
+
+  it('a recogniser that hangs without a prompt costs the same short wait, not forty-five seconds', async () => {
     const h = setup();
     h.speech.startGate = defer<void>();
     h.speech.start = async () => { await h.speech.startGate?.promise; };
     h.policy.on('start', { move: 'opening', say: 'Hi.' });
     const starting = h.actions.start();
-    await h.clock.advance(5000);
+    await h.clock.advance(MIC_WAIT_MS);
     await starting;
     await h.settle();
     expect(h.view().status).toBe('live');

@@ -25,7 +25,8 @@ describe('decision 1 (setup-ui part): the interviewer voice copy', () => {
     expect(voiceRadio(/Instant browser voice/).checked).toBe(true);
     const group = voiceGroup().textContent ?? '';
     expect(group).toContain('Not used in Private mode');
-    expect(group).toContain('no interviewer line is sent to the cloud voice');
+    // Wave 4 decision 2: in Private mode no line goes to any online voice, the cloud one included.
+    expect(group).toContain('no interviewer line is sent to an online voice');
     // The stored choice is kept for when the user goes back to Hybrid.
     expect(services.settings().voice).toBe('cloud');
     expect(controls.calls.updateSettings.some((patch) => 'voice' in patch)).toBe(false);
@@ -34,9 +35,9 @@ describe('decision 1 (setup-ui part): the interviewer voice copy', () => {
   it('private: the summary and the Private card never say the natural voice is used', async () => {
     await renderSetup({ settings: { interviewMode: 'private', voice: 'cloud' } });
     expect(summary()).not.toContain('natural voice is made in the cloud');
-    expect(summary()).toContain("The interviewer speaks with the browser's own voice");
+    expect(summary()).toContain('The interviewer speaks with a voice on this device');
     const privateCard = modeRadio('Private').closest('label')?.textContent ?? '';
-    expect(privateCard).toContain("It speaks with the browser's own voice.");
+    expect(privateCard).toContain('It speaks with a voice on this device.');
   });
 
   it('private: the Cloud row does not list the natural voice as a cloud use', async () => {
@@ -70,9 +71,9 @@ describe('decision 1 (setup-ui part): the interviewer voice copy', () => {
 
   it('privacySummary: one rule per mode, whatever voice is stored', () => {
     for (const voice of ['cloud', 'browser'] as const) {
-      const priv = privacySummary({ mode: 'private', speech: 'ready', voice }).lines.join(' ');
+      const priv = privacySummary({ mode: 'private', speech: 'ready', voice, deviceVoice: true }).lines.join(' ');
       expect(priv).not.toContain('natural voice');
-      expect(priv).toContain("The interviewer speaks with the browser's own voice: no interviewer line is sent to the cloud voice.");
+      expect(priv).toContain('The interviewer speaks with a voice on this device: no interviewer line is sent to an online voice.');
     }
     for (const mode of ['hybrid', 'cloud'] as const) {
       expect(privacySummary({ mode, speech: 'ready', voice: 'cloud' }).lines.join(' ')).toContain(HYBRID_VOICE);

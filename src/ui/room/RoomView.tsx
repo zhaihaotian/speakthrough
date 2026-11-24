@@ -21,13 +21,15 @@ export interface RoomViewProps {
   onLeave(): void;
   /** Where to read the microphone permission from: the browser by default, a fake or null in tests. */
   permissions?: PermissionsLike | null;
+  /** speaker.deviceVoice(): an English voice on this device; null (the default) = not known. */
+  deviceVoice?: boolean | null;
 }
 
 /**
  * The whole room as a function of one `SessionView`. No interview logic lives here: every button
  * and key calls a `SessionActions` method and the next view says what happened.
  */
-export function RoomView({ view, actions, onLeave, permissions = browserPermissions() }: RoomViewProps) {
+export function RoomView({ view, actions, onLeave, permissions = browserPermissions(), deviceVoice = null }: RoomViewProps) {
   const live = view.status === 'live';
   const gated = view.status === 'idle' || view.status === 'preparing';
   const { debug } = view;
@@ -104,8 +106,8 @@ export function RoomView({ view, actions, onLeave, permissions = browserPermissi
   return (
     <div className="app room" data-status={view.status}>
       <AppBar view={view} onLeave={onLeave} />
-      {view.offline && <div className="offline show" role="status">{offlineLine(view.cloudMode)}</div>}
-      <EngineBanner lastSwitch={view.interviewer?.lastSwitch ?? null} />
+      {view.offline && <div className="offline show" role="status">{offlineLine(view.cloudMode, view.interviewer?.engine)}</div>}
+      <EngineBanner lastSwitch={view.interviewer?.lastSwitch ?? null} engine={view.interviewer?.engine} />
 
       <div className="roombody">
         <main className="cols" inert={gated}>
@@ -148,7 +150,7 @@ export function RoomView({ view, actions, onLeave, permissions = browserPermissi
           onEnd={end}
         />
         {/* Below the app bar on purpose: Leave, the timer and the meter stay reachable. */}
-        {gated && <StartOverlay view={view} permission={permission} onStart={() => actions.start()} />}
+        {gated && <StartOverlay view={view} permission={permission} deviceVoice={deviceVoice} onStart={() => actions.start()} />}
       </div>
     </div>
   );

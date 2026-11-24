@@ -177,6 +177,7 @@ describe('accepted brain words', () => {
 
 describe('fallback of the R track is the bank line the brief promised', () => {
   it('turn 33', () => {
-    expect(fallbackOf(33)).toMatch(/^Okay, -1 is what I'd expect there\./);
+    // Wave 4 (ACC-m5): the acknowledgement and the crash are one sentence, the question the second.
+    expect(fallbackOf(33)).toMatch(/^Okay, -1 is what I'd expect there, but on coins = \[2\], amount = 3, line 10 raises an IndexError first\. /);
   });
 });

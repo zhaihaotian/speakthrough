@@ -115,7 +115,8 @@ per brain call (`cloud` or `device`, 'Interviewer turn', see `telemetry.ts`).
 ## Ordering (write it as one state machine; the integration fails if this is guessed)
 1. **One turn pipeline at a time, FIFO**: close → hearing → layer-1 info + facts → `brief` →
    brain → `turn` dispatch. A turn that closes while another is in the pipeline queues behind it.
-2. **Floor**: `floor {open:true}` when a turn opens (repeats are harmless). `floor {open:false}`
+2. **Floor**: `floor {open:true}` at a turn's first word (repeats are harmless; a VAD open with no
+   words is not announced, so a cough never takes the floor: wave 4, TT-M6). `floor {open:false}`
    only when no turn is open AND the pipeline is empty: after the last turn's `turn` dispatch (or
    its filler discard), never at the close itself, so no tick can produce an unprompted line while
    hearing or the brain runs.
@@ -128,11 +129,18 @@ per brain call (`cloud` or `device`, 'Interviewer turn', see `telemetry.ts`).
    `'dropped'` BEFORE that turn's `brief()`: the policy then treats its question as never asked and
    an owed reply makes the new turn `mustReply`). A line already playing is never dropped
    (`'interrupted'` if the candidate talks over it and the echo filter does not apply).
-5. **Typed while speaking**: text sent while a spoken turn is open joins that turn (draft so far +
-   the typed text) and closes it at once (`closedBy: 'typed'`, `typed: true`, no hearing).
+5. **Typed while speaking** (wave 4, decision 4: typed text is its own turn): text sent while a
+   spoken turn is open never joins it. The spoken turn closes first, as a turn of its own (its
+   hearing as usual; a wordless or filler-only one is discarded), then the typed turn closes at
+   once (`closedBy: 'typed'`, `typed: true`, `noAudio: true`, its own line, no hearing).
+   `Turns.typed` hands both to the flow synchronously, spoken first.
 6. **Chinese hold**: while the hold key is down the close timers of an open turn pause, and speech
    emits no `voice` events (it does not update `lastVoiceAt`); the timers resume at key up.
-7. **Dispose**: one `AbortController` per session aborts every `ai.run` (hearing, brain,
+7. **Unprompted lines and the closing line** (wave 4, N-m1 / N-m2): an unprompted line also waits
+   while a turn's decision is carried out, so the reply to a turn plays before an unprompted line
+   decided during that turn. Nothing starts after the closing line: when it ends, the lines still
+   waiting are dropped, as at shutdown.
+8. **Dispose**: one `AbortController` per session aborts every `ai.run` (hearing, brain,
    classify) and every pending `check`; results that arrive after `dispose()` are ignored.
 
 ## Tests (name them after the items: `A27 (session part): …`)

@@ -116,12 +116,14 @@ describe('minor-1: a dropped parking line is said at the next turn', () => {
 });
 
 describe('minor-3: the stale crash reply asks about the last run, not "there"', () => {
+  // Wave 4 (N5) retires the past-tense quiz: a crash of code edited since is not quizzed at all;
+  // the reply says the run was before the edit and asks to run it again.
   it('past tense with stale facts', () => {
     const line = failReplyLine({
       input: 'coins = [2], amount = 3', expected: '-1', value: null, valueMatches: false, rung: 1, stale: true,
       crash: { type: 'IndexError', line: 10, lineText: 'dp[i] = dp[i - value] + 1' },
     });
-    expect(line).toMatch(/How long was `dp` in that run/);
+    expect(line).toMatch(/The last run was before your edit/);
     expect(line).not.toMatch(/How long is/);
   });
 });

@@ -245,13 +245,13 @@ describe('Get ready: speech, Chinese help, Python, cloud', () => {
     expect(needed).toContain('the interviewer runs on cloud Gemini');
     expect(needed).not.toMatch(/Gemini is reachable|Gemini is ready|will answer/);
 
-    // Hybrid with the model: the cloud writes the replies, and this device takes over without it.
+    // Hybrid with the model: the cloud writes the replies, and the built-in replies take over without it.
     cleanup();
     const { controls } = await renderSetup({ onDevice: 'available', settings: { interviewMode: 'hybrid' } });
     expect(row('Cloud').textContent).toContain("In Hybrid mode cloud Gemini writes the interviewer's replies");
     act(() => controls.setOnline(false));
     await flush();
-    expect(row('Cloud').textContent).toContain('In Hybrid mode the interviewer continues on this device');
+    expect(row('Cloud').textContent).toContain('In Hybrid mode the interviewer goes on with its built-in replies');
   });
 
   it('shows the offline message, makes no cloud call, and re-checks when the network returns', async () => {

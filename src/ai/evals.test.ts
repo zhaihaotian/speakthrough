@@ -107,6 +107,18 @@ describe('runEvals', () => {
     expect(evalOptionsFromUrl('?evals&set=heldout&task=classifyUtterance,answerClarification,nonsense')).toEqual({ sets: ['heldOut'], tasks: ['classifyUtterance', 'answerClarification'] });
     expect(evalOptionsFromUrl('?evals&task=interviewerTurn')).toEqual({ tasks: ['interviewerTurn'] });
     expect(evalOptionsFromUrl('?evals&set=everything&task=speak')).toEqual({});
+    expect(evalOptionsFromUrl('?evals&task=interviewerTurn&engine=device')).toEqual({ tasks: ['interviewerTurn'], engines: ['device'] });
+    expect(evalOptionsFromUrl('?evals&engine=cloud')).toEqual({ engines: ['cloud'] });
+    expect(evalOptionsFromUrl('?evals&engine=both')).toEqual({});
+  });
+
+  it('the engine filter runs the brain on that engine only and leaves the other tasks alone', async () => {
+    const device = await runEvals(ruleClient(), undefined, { engines: ['device'] });
+    expect(device.tasks.filter((t) => t.task === 'interviewerTurn').map((t) => t.engine)).toEqual(['device']);
+    expect(device.heldOut.tasks.filter((t) => t.task === 'interviewerTurn').map((t) => t.engine)).toEqual(['device']);
+    expect(device.tasks.map((t) => t.task)).toContain('classifyUtterance');
+    const cloud = await runEvals(ruleClient(), undefined, { sets: ['tuning'], tasks: ['interviewerTurn'], engines: ['cloud'] });
+    expect(cloud.tasks.map((t) => [t.task, t.engine])).toEqual([['interviewerTurn', 'cloud']]);
   });
 
   it('the deterministic rules alone hold a floor (what the app does with no model at all)', async () => {

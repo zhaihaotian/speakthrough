@@ -4,26 +4,27 @@
 // interviewer's own question, questions count from the end of their playback, and the interviewer
 // talks about the code from the facts (crash, syntax, the line as it is now).
 
+import { DEFAULT_ROUTING } from '@/contracts';
 import type { CandidateTurn, CodeFacts, PendingAsk, UtteranceCategory, UtteranceInfo } from '@/contracts';
 import { askComplexityLine, noCodeYetLine, timeAnswerLine } from '../lines';
 import { onApproach, onStartCoding } from './approach';
-import { recordVerify } from './checks';
-import { approachCue, dontKnow, frustrated, isFillerOnly, trailingIntent } from './cues';
+import { commitApproach, recordClaims, recordVerify } from './checks';
+import { approachCue, claimClosesTurn, dangling, dontKnow, frustrated, isFillerOnly, trailingIntent } from './cues';
 import { onDone } from './done';
-import { parkComplexity } from './parking';
+import { afterPass, dontKnowAfterPass, parkComplexity } from './parking';
 import { giveHint } from './hints';
 import { advance } from './pipeline';
 import { MIN_REPLY_SEC, approachKey, isComplexityAsk, left, markActivity, setPending } from './state';
 import type { State } from './state';
-import { answerCode, bannedNow, checkIdea, encourageAllowed, failingReply, rephraseLast, reword } from './talk';
-import { ENCOURAGE, GO_ON, REASK, RUN_IT, THANKS_TRACE } from './talkLines';
+import { DEICTIC_LINE, answerCode, bannedNow, checkIdea, encourageAllowed, failingReply, rephraseLast, reword } from './talk';
+import { ENCOURAGE, GO_ON, GO_ON_SHORT, REASK, RUN_IT, TESTS_RUNNING, THANKS_TRACE, testsRanLine } from './talkLines';
 import { act, say, spoke } from './turn';
 import type { Turn } from './turn';
 import {
   META, answerQuestion, cleanInfo, complexityWanted, effectiveCategory, goingAlong, has, isSolid, onComplexityTalk,
   onStuck, recordSideInfo, replyToFollowUp, tagFor,
 } from './utterance';
-import { askLastQuestions, finish } from './wrap';
+import { afterWrapComplexity, askLastQuestions, finish } from './wrap';
 import { ASK_COMPLEXITY_REACT } from './talkLines';
 import { variant } from './v3state';
 
@@ -41,6 +42,15 @@ const NOT_ANSWERS: readonly UtteranceCategory[] = [...META, 'codeQuestion', 'che
  */
 export const LOST_PLAYBACK_SEC = 30;
 
+/**
+ * The silence the turn assembler waits out after a dangling sentence. A cut-off turn closed sooner
+ * (the assembler took it for finished) may be a pause to think: "Go on." would talk into it (review m1).
+ */
+const DANGLING_WAIT_SEC = DEFAULT_ROUTING.floor.danglingMs / 1000;
+
+/** "Is this line right?", "something wrong with my line": the turn asks about the line, it does not state. */
+const ASKS = /\?\s*$|^\s*(?:(?:so|and|okay|ok|um|uh)[\s,]+)*(?:what|why|how|where|which|is|are|does|do|did|can|could|should|would|any)\b|\b(?:something|anything) wrong\b|\bwrong with\b/i;
+
 /** How the policy reads a turn before acting on it (pure). */
 export interface TurnReading {
   filler: boolean;
@@ -50,6 +60,8 @@ export interface TurnReading {
   answerable: PendingAsk | null;
   answersPending: boolean;
   addressed: boolean;
+  /** Not addressed and cut off mid-sentence (ACC-M1): no reaction to it, no next question. */
+  unfinished: boolean;
 }
 
 /**
@@ -77,14 +89,28 @@ export function readTurn(s: State, turn: CandidateTurn, raw: UtteranceInfo, hear
   if (turn.closedBy === 'ask' && !ADDRESSED.includes(effective)) effective = 'question';
   const answerable = filler ? null : answerableAt(s, heard);
   const typedQuestion = turn.typed && /\?\s*$/.test(turn.text);
+  const addressed = !filler && (ADDRESSED.includes(effective) || turn.closedBy === 'ask' || typedQuestion);
+  const unfinished = !filler && !addressed && dangling(turn.text) && !finishedAnyway(s, turn.text, info, answerable);
   return {
     filler,
     info,
     effective,
     answerable,
-    answersPending: answerable !== null && !NOT_ANSWERS.includes(effective),
-    addressed: !filler && (ADDRESSED.includes(effective) || turn.closedBy === 'ask' || typedQuestion),
+    // Half a sentence answers nothing yet: the rest of it is still to come.
+    answersPending: answerable !== null && !NOT_ANSWERS.includes(effective) && !unfinished,
+    addressed,
+    unfinished,
   };
+}
+
+/**
+ * A turn that reads as cut off but is an answer all the same (review M1): in the wrap-up a short
+ * "no" is the answer, "I don't know …" is one, and so is a stated complexity whose clause is complete.
+ */
+function finishedAnyway(s: State, text: string, info: UtteranceInfo, answerable: PendingAsk | null): boolean {
+  if (s.phase === 'wrapUp' && answerable !== null) return true;
+  if (dontKnow(text)) return true;
+  return (info.time !== null || info.space !== null) && claimClosesTurn(text);
 }
 
 /** Layer 1's move for the turn. `value` is the value they said their code returns, if any. */
@@ -116,6 +142,22 @@ export function onTurnRules(
   }
   if (effective === 'howToSay') return;
   s.lastSpokeAt = t.heard;
+  if (read.unfinished) {
+    // Cut off mid-sentence (ACC-M1): nothing about what was half said, and no next question.
+    // What was said still counts, silently: the plan named so far and a complexity already stated
+    // (review m2), so the next turn does not have to say it again.
+    if (s.phase === 'discussing' && isSolid(info.approach) && info.approach) {
+      s.discussed = true;
+      commitApproach(s, t, info.approach, { cover: true });
+    }
+    if (stated) recordClaims(s, t, { time: info.time, space: info.space });
+    // Only after the long silence of a dangling sentence does a short "go on" invite the rest, when
+    // a question of ours is waiting for it. Closed sooner, it may be a pause to think: stay quiet.
+    if (pending !== null && t.at - t.heard >= DANGLING_WAIT_SEC) {
+      say(s, t, 'ack', variant(s.v3, 'goOnShort', GO_ON_SHORT, s.v3.recent), 'none');
+    }
+    return;
+  }
   if (pending === 'checkIn' && effective === 'smallTalk') setPending(s, null, t.at);
   recordSideInfo(s, t, info, effective, pending);
 
@@ -136,12 +178,16 @@ export function onTurnRules(
       rephraseLast(s, t);
       return;
     case 'willRun':
-      say(s, t, 'ack', variant(s.v3, 'runIt', RUN_IT, s.v3.recent, bannedNow(s, RUN_IT)), 'none');
+      say(s, t, 'ack', runItReply(s, facts), 'none');
       return;
     default:
   }
   if (s.phase === 'wrapUp') {
-    if (pending === 'selfAssess') {
+    if (s.v3.wrapComplexity !== null && isComplexityAsk(pending)) {
+      // The wrap-up's one complexity question (decision 7): any answer, "I don't know" too, is taken.
+      recordClaims(s, t, { time: info.time, space: info.space });
+      afterWrapComplexity(s, t);
+    } else if (pending === 'selfAssess') {
       t.out.tag = 'self-assessment';
       askLastQuestions(s, t);
     } else if (effective === 'unsure') {
@@ -168,6 +214,13 @@ export function onTurnRules(
     replyToFollowUp(s, t, info, effective, pending);
     return;
   }
+  // "Something wrong with this line?" right after a line was discussed is about that line, even
+  // while the crash question is open (N5), and even said over the end of that reply: not the crash again.
+  // Only a question about it: "Okay, I'll change my line" is not one (review m3).
+  if (s.lastMove === 'answerCode' && s.v3.lastCodeLine && DEICTIC_LINE.test(turn.text) && ASKS.test(turn.text)) {
+    answerCode(s, t, facts, turn.text);
+    return;
+  }
   // Whatever else it is (stuck, a new idea), an answer about the failing input gets the crash facts.
   if (pending === 'failingInput' && effective !== 'done') {
     onTalkTurn(s, t, info, effective, pending, value, facts.changedSinceJudge);
@@ -190,12 +243,24 @@ export function onTurnRules(
       onStartCoding(s, t);
       break;
     case 'stuck':
-      onStuck(s, t, pending);
+      if (afterPass(s.phase) && isComplexityAsk(pending)) dontKnowAfterPass(s, t, pending);
+      else onStuck(s, t, pending);
       break;
     default:
       onTalkTurn(s, t, info, effective, pending, value, facts.changedSinceJudge);
   }
   if (!spoke(t) && stated && complexityWanted(s)) onComplexityTalk(s, t, s.pending);
+}
+
+/**
+ * "Let me run it": go ahead, unless the tests are running right now or already ran on this very
+ * code (N10): then say so, with the result, instead of sending them to run it.
+ */
+function runItReply(s: State, facts: CodeFacts): string {
+  if (s.judge.waitingSince !== null) return TESTS_RUNNING;
+  const last = s.v3.lastJudge?.summary;
+  if (last && !facts.changedSinceJudge && last.error === null) return testsRanLine(last.passed, last.total);
+  return variant(s.v3, 'runIt', RUN_IT, s.v3.recent, bannedNow(s, RUN_IT));
 }
 
 function onApproachTurn(s: State, t: Turn, info: UtteranceInfo, pending: PendingAsk | null, stated: boolean): void {
@@ -235,6 +300,11 @@ function onTalkTurn(
   // A bare answer does not settle a complexity question (ACC-M1): only a stated complexity does,
   // or "I don't know", which lets the question go until the code passes (decision 4).
   if (asked && effective === 'answer' && dontKnow(info.text)) {
+    // After the pass there is nothing to park it for (decision 7).
+    if (afterPass(s.phase)) {
+      dontKnowAfterPass(s, t, pending);
+      return;
+    }
     setPending(s, null, t.at);
     if (s.gate) onComplexityTalk(s, t, null);
     if (!spoke(t)) parkComplexity(s, t);

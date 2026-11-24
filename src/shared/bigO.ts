@@ -13,7 +13,13 @@ const WORDS: [RegExp, string][] = [
   [/\bfactorial\b/, 'O(n!)'],
 ];
 
-function canonTerm(term: string): string {
+/**
+ * A run of 3+ letters is a word ("amount", "coins"), not a product of one-letter variables: read
+ * as letters it became O(a*m*n*o*t*u) (wave 4, N4). Two letters stay a product ("nm", "nk").
+ */
+const WORD_FACTOR = /^[a-z]{3,}$/;
+
+function canonTerm(term: string): string | null {
   // term has no '+'. Split a product into factors, e.g. "nlogn" → ["n", "log n"].
   let t = term.replace(/\s+/g, '');
   t = t.replace(/log\(?([a-z])\)?/g, '*log $1*').replace(/sqrt\(?([a-z])\)?/g, '*sqrt($1)*');
@@ -22,6 +28,7 @@ function canonTerm(term: string): string {
   const factors: string[] = [];
   for (const f of raw) {
     if (/^log [a-z]$/.test(f) || /^sqrt\([a-z]\)$/.test(f)) { factors.push(f); continue; }
+    if (WORD_FACTOR.test(f)) return null;
     // Split runs of single-letter variables with optional powers: "nm" → n, m; "n^2" stays.
     const parts = f.match(/[a-z](\^\d+|!)?|\d+(\^[a-z])?/g);
     if (!parts || parts.join('') !== f) { factors.push(f); continue; }
@@ -68,7 +75,10 @@ export function normalizeBigO(raw: string | null | undefined): string | null {
   if (depth !== 0) inner = (inner.split(/[,.;]|\b(?:time|space|and|for|because|where|in|so)\b/)[0] ?? '');
   inner = inner.replace(/\s*\^\s*/g, '^').trim();
   if (!inner || inner.length > 24 || !/^[a-z0-9+*^!() ]+$/.test(inner)) return null;
-  const terms = inner.split('+').map((t) => canonTerm(t)).filter(Boolean).sort();
+  const canon = inner.split('+').map((t) => canonTerm(t));
+  // A word factor: no canonical form; callers keep the candidate's own words.
+  if (canon.some((t) => t === null)) return null;
+  const terms = (canon as string[]).filter(Boolean).sort();
   if (terms.length === 0) return null;
   return `O(${terms.join('+')})`;
 }

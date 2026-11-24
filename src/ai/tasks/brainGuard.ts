@@ -116,6 +116,64 @@ function sentencesOf(say: string): string[] {
   return rest.split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean);
 }
 
+// Seen on real models: the reply ran on into the JSON around it (`… parses.","intent":"answerCode"}`).
+// Quoted code in backticks may hold any of these, so it is set aside first.
+// Plain quoting ("fast", "slow" / Call it "memo": a table / coins = {1, 2, 5}) is speech, so only
+// the reply's own keys, a tight `","`, a quoted value after a colon, or a brace that is unbalanced
+// or touches a quote count as spill (wave 4 review m2).
+const SCHEMA_KEY = String.raw`(?:intent|act|say|heard|answers|approach|time|space|edgeIds|answerValue|move)`;
+const JSON_SPILL = new RegExp([
+  '","',
+  String.raw`"\s*:\s*["{[]`,
+  String.raw`\b${SCHEMA_KEY}"\s*:\s*(?:["{[\d-]|true\b|false\b|null\b)`,
+  String.raw`"\s*,\s*"${SCHEMA_KEY}\b`,
+  String.raw`\{\s*"|"\s*\}`,
+].join('|'));
+
+function unbalancedBraces(text: string): boolean {
+  let depth = 0;
+  for (const ch of text) {
+    if (ch === '{') depth += 1;
+    else if (ch === '}' && --depth < 0) return true;
+  }
+  return depth !== 0;
+}
+
+/** True when `say` holds pieces of the JSON it was written in: bad output, not words to speak. */
+export function swallowsJson(say: string): boolean {
+  const rest = say.replace(BACKTICKS, ' ');
+  return JSON_SPILL.test(rest) || unbalancedBraces(rest);
+}
+
+/** Sentences of `say`, split outside backticks and outside numbers ("2.5"); the text is kept as written. */
+function splitSentences(say: string): string[] {
+  const out: string[] = [];
+  let start = 0;
+  let inCode = false;
+  for (let i = 0; i < say.length; i += 1) {
+    const ch = say[i];
+    if (ch === '`') inCode = !inCode;
+    else if (!inCode && (ch === '.' || ch === '!' || ch === '?') && /\s/.test(say[i + 1] ?? '') && !(ch === '.' && /\d/.test(say[i - 1] ?? '') && /\d/.test(say[i + 1] ?? ''))) {
+      out.push(say.slice(start, i + 1).trim());
+      start = i + 1;
+    }
+  }
+  const rest = say.slice(start).trim();
+  if (rest) out.push(rest);
+  return out;
+}
+
+/**
+ * A plain answer ends where the fact ends: "The amount is at most 20,000. How would you approach
+ * solving this?" keeps only the first sentence (the cloud model tacked a question on; the policy
+ * decides what comes next). A `say` that is only a question is left as it is.
+ */
+export function dropTrailingQuestion(say: string): string {
+  const sentences = splitSentences(say);
+  if (sentences.length < 2 || !(sentences[sentences.length - 1] ?? '').endsWith('?')) return say;
+  return sentences.slice(0, -1).join(' ');
+}
+
 /** The words a turn's answer to "what does your code return" means, normalised ("minus one" → "-1"). */
 export function normaliseValue(value: string): string | null {
   const v = value.trim().replace(/^["'`]+|["'`.!]+$/g, '').trim();
@@ -145,6 +203,7 @@ function readsNotes(say: string, input: In): boolean {
  * already normalised. The checks are ordered from the worst to the mildest.
  */
 export function contentProblem(say: string, input: In, answerValue: string | null): string | null {
+  if (swallowsJson(say)) return 'swallowed JSON (bad output)';
   const allowed = allowedOf(input);
   if (WRONG.test(say)) return 'says wrong';
   if (ROLE_CONFUSION.test(say)) return 'speaks as the candidate (I will add…)';

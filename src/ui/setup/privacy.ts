@@ -55,6 +55,8 @@ interface PrivacyInput {
   voice: Settings['voice'];
   /** Known for a fact that this browser or device has no on-device model. */
   noModelHere?: boolean;
+  /** speaker.deviceVoice(): an English voice that runs on this device; null = not known yet. */
+  deviceVoice?: boolean | null;
 }
 
 /** Where the candidate's voice becomes text. null = nothing to say (no speech, or still checking). */
@@ -78,14 +80,30 @@ export function voiceLine(speech: SpeechStatus): string | null {
 const REVIEW = 'your code with the problem once it passes every hidden test, for a complexity check';
 const REPORT_AFTER_APPROVAL = 'the final report, only after you approve exactly what is sent';
 
-const PRIVATE_VOICE = "The interviewer speaks with the browser's own voice: no interviewer line is sent to the cloud voice.";
 const CLOUD_VOICE = "The natural voice is made in the cloud from the interviewer's lines, which can quote your code.";
+
+/**
+ * Lead decision 2 (wave 4): Private mode speaks only with a voice that runs on the device, or not at
+ * all. Many browsers (Linux Chrome) have only online voices, so the sentence follows what the
+ * speaker found, and claims nothing while it is still looking.
+ */
+export function privateVoiceLine(deviceVoice: boolean | null): string {
+  if (deviceVoice === true) return 'The interviewer speaks with a voice on this device: no interviewer line is sent to an online voice.';
+  if (deviceVoice === false) {
+    return 'This browser has no voice on this device, so the interviewer is text only in Private mode: its lines are shown, not read aloud.';
+  }
+  return 'The interviewer speaks only with a voice on this device; if this browser has none, its lines are shown as text.';
+}
+
+/** Hybrid and cloud mode may use an online browser voice; say so when it is the only kind here. */
+export const ONLINE_BROWSER_VOICE = 'This browser has no voice on this device, so the instant browser voice is an online voice: '
+  + 'the text of each line is sent to a speech service.';
 
 const LABEL: Record<PrivacyMode, string> = {
   private: 'Private mode', hybrid: 'Hybrid mode', cloud: 'Cloud mode', checking: 'Checking', unchosen: 'Not chosen', blocked: 'Not ready',
 };
 
-export function privacySummary({ mode, speech, voice, noModelHere = false }: PrivacyInput): PrivacySummary {
+export function privacySummary({ mode, speech, voice, noModelHere = false, deviceVoice = null }: PrivacyInput): PrivacySummary {
   const label = LABEL[mode];
   if (mode === 'checking') {
     return { mode, label, lines: ['Checking whether this laptop can run the interviewer itself…'] };
@@ -105,9 +123,11 @@ export function privacySummary({ mode, speech, voice, noModelHere = false }: Pri
 
   const lines: string[] = [];
   if (mode === 'private') {
-    lines.push('The interviewer runs on this laptop with Gemini Nano: what you say and type, and your code, are processed here.');
+    // Wave 4, lead decision 1: Gemini Nano does not word replies; layer 1's rules do.
+    lines.push("The interviewer's replies come from built-in rules: no AI model writes them, and nothing you say or type is sent for them.");
   } else if (mode === 'hybrid') {
-    lines.push("For each thing you say, its text, your code and your test results are sent to Gemini in the cloud, which writes the interviewer's replies.");
+    lines.push("For each thing you say, its text, your code and your test results are sent to Gemini in the cloud, which writes the interviewer's replies. "
+      + 'When the cloud is slow, the built-in replies take over.');
   } else {
     // Cloud mode also covers a model that is downloadable, downloading or slow to start: only say
     // "has no model" when that is known for a fact.
@@ -123,8 +143,9 @@ export function privacySummary({ mode, speech, voice, noModelHere = false }: Pri
   else lines.push(`One thing still waits for you: ${REPORT_AFTER_APPROVAL}.`);
   // Lead decision 1: Private mode never gives a line to the cloud voice, whatever is stored; Hybrid
   // and cloud mode give it every line, lines that quote the candidate's code included.
-  if (mode === 'private') lines.push(PRIVATE_VOICE);
+  if (mode === 'private') lines.push(privateVoiceLine(deviceVoice));
   else if (voice === 'cloud') lines.push(CLOUD_VOICE);
+  else if (deviceVoice === false) lines.push(ONLINE_BROWSER_VOICE);
   return { mode, label, lines };
 }
 

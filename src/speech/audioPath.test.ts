@@ -123,7 +123,7 @@ describe('A25 (speech part): one microphone, opened in the Start click', () => {
     for (const rec of FakeRecognition.instances) expect('unspokenPunctuation' in rec).toBe(false);
   });
 
-  it('A25: phrases go in with boost 5, capped at 100, applied at the next restart', async () => {
+  it('A25: phrases go in with boost 2 (wave 4 decision 3), capped at 100, applied at the next restart', async () => {
     const speech = make();
     const first = await startLive(speech);
     speech.setPhrases(Array.from({ length: 150 }, (_, i) => `term ${i}`));
@@ -133,7 +133,7 @@ describe('A25 (speech part): one microphone, opened in the Start click', () => {
     expect(FakeRecognition.last).not.toBe(first);
     const next = FakeRecognition.last;
     expect(next.phrases).toHaveLength(100);
-    expect(next.phrases[0]).toMatchObject({ phrase: 'term 0', boost: 5 });
+    expect(next.phrases[0]).toMatchObject({ phrase: 'term 0', boost: 2 });
   });
 
   it('A25: start(track) throwing falls back to start() with trackFed false; captions still work', async () => {

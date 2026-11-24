@@ -95,7 +95,7 @@ describe('SetupScreen: cloud mode (Hybrid without an on-device model)', () => {
 
     const priv = await renderSetup({ onDevice: 'available', settings: { interviewMode: 'private', cloudModeAccepted: true } });
     expect(privacy()).toContain('Private mode');
-    expect(privacy()).toContain('runs on this laptop with Gemini Nano');
+    expect(privacy()).toContain("The interviewer's replies come from built-in rules");
     expect(privacy()).not.toContain('sent to Gemini in the cloud, which writes');
     priv.view.unmount();
 

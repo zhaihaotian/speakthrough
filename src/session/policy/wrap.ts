@@ -7,7 +7,8 @@ import {
 } from '../lines';
 import type { SelfAssessReason } from '../lines';
 import { recordFollowUp } from './checks';
-import { AFTER_ACK_SEC, FOLLOW_UP_MAX, WRAP_SOON_SEC, heardAfter, left, setPending, timeAllows } from './state';
+import { AFTER_ACK_SEC, FOLLOW_UP_MAX, WRAP_SOON_SEC, heardAfter, left, owe, setPending, timeAllows } from './state';
+import { SELF_ASSESS_AFTER_COMPLEXITY, followUpLeadInV3, wrapComplexityLine } from './talkLines';
 import type { State } from './state';
 import { ask, effect, say } from './turn';
 import type { Turn } from './turn';
@@ -26,7 +27,7 @@ export function offerFollowUp(s: State, t: Turn, leadIn: string): boolean {
   const candidates = followUpCandidates(s);
   if (candidates.length === 0) return false;
   const verbalOnly = s.time.verbalOnly || !timeAllows(s, t.at);
-  say(s, t, 'followUp', followUpLeadIn(leadIn, verbalOnly), 'none');
+  say(s, t, 'followUp', s.v3.on ? followUpLeadInV3(leadIn, verbalOnly) : followUpLeadIn(leadIn, verbalOnly), 'none');
   effect(t, 'pickFollowUp');
   t.out.followUp = { candidates, verbalOnly };
   s.phase = 'followUp';
@@ -42,15 +43,42 @@ export function offerFollowUp(s: State, t: Turn, leadIn: string): boolean {
   return true;
 }
 
+/**
+ * Decision 7 (v0.3): the code never passed, so the complexity question never came back after a
+ * pass. When a plan or code is on record and the complexity is still not covered, the wrap-up asks
+ * it once before the self-assessment.
+ */
+function owesWrapComplexity(s: State): boolean {
+  if (!s.v3.on || s.v3.wrapComplexityAsked || s.checklist.hiddenTests !== undefined) return false;
+  if (s.claims.time !== null && s.claims.space !== null) return false;
+  return s.approach !== null || s.checklist.approach !== undefined || s.codedSubstantially;
+}
+
 export function startSelfAssess(s: State, t: Turn, reason: SelfAssessReason): void {
+  s.v3.complexityLetGo = null;
   s.phase = 'wrapUp';
   s.gate = null;
   s.judge.result = null;
   s.review.wantedSince = null;
   s.followUps.nextAt = null;
   s.followUps.awaitingAsk = false;
+  if (owesWrapComplexity(s)) {
+    s.v3.wrapComplexityAsked = true;
+    s.v3.wrapComplexity = reason;
+    const part = s.claims.time !== null ? 'space' : s.claims.space !== null ? 'time' : 'both';
+    for (const dim of ['time', 'space'] as const) if (s.claims[dim] === null) owe(s, dim, t.at);
+    const pending = part === 'both' ? 'complexity' : part === 'time' ? 'timeComplexity' : 'spaceComplexity';
+    ask(s, t, 'askComplexity', wrapComplexityLine(reason, part), pending, 'none');
+    return;
+  }
   // The time's-up wording is a time line: its exact words matter.
   ask(s, t, 'selfAssess', selfAssessLine(reason), 'selfAssess', reason === 'timeUp' ? 'none' : 'reply');
+}
+
+/** The answer to the wrap-up's complexity question (or the wait for it ran out): the self-assessment. */
+export function afterWrapComplexity(s: State, t: Turn): void {
+  s.v3.wrapComplexity = null;
+  ask(s, t, 'selfAssess', SELF_ASSESS_AFTER_COMPLEXITY, 'selfAssess', 'none');
 }
 
 /** What comes after the tests pass and nothing is left to ask: by time left (SPEC 4.4 step 5). */

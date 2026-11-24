@@ -94,6 +94,11 @@ export interface FakeOptions {
   runnerError?: string | null;
   cloud?: boolean;
   user?: BackendUser | null;
+  /**
+   * v0.3 wave 4: what speaker.deviceVoice() answers (does this browser have an English voice that
+   * runs on the device). Default true; null = it never answers (still checking).
+   */
+  deviceVoice?: boolean | null;
 }
 
 /** Async behaviours a test can replace (assign a new function) to hold, fail or observe a step. */
@@ -173,6 +178,7 @@ export function fakeServices(options: FakeOptions = {}): { services: Services; c
   let runnerStatus: RunnerStatus = options.runnerStatus ?? 'ready';
   let runnerError: string | null = runnerStatus === 'error' ? options.runnerError ?? null : null;
   let cloudOk = options.cloud ?? true;
+  const deviceVoice = options.deviceVoice === undefined ? true : options.deviceVoice;
   let user: BackendUser | null = options.user === undefined ? { uid: 'guest-1', anonymous: true, name: null } : options.user;
 
   const archive = new Map<string, Problem>((options.ownProblems ?? []).map((p) => [p.id, p]));
@@ -297,7 +303,8 @@ export function fakeServices(options: FakeOptions = {}): { services: Services; c
     speaker: {
       state: 'idle',
       speak: async () => ({ voice: 'none', interrupted: false }),
-      stop() {}, setMuted() {}, setVoice() {}, prefetch() {}, deviceVoice: () => Promise.resolve(true),
+      stop() {}, setMuted() {}, setVoice() {}, prefetch() {},
+      deviceVoice: () => (deviceVoice === null ? new Promise<boolean>(() => {}) : Promise.resolve(deviceVoice)),
       on: () => () => {},
     },
     zh: {

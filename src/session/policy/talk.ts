@@ -13,6 +13,7 @@ import {
   ASK_COMPLEXITY_REACT, ASK_STEPS, GO_AHEAD_REACT, GO_ON, KEEP_GOING, PARK_LINES, REASK, SYNTAX_TAIL, WHICH_PART, WHICH_PART_AGAIN,
   crashElsewhere, failReplyLine, lastCrashLine, lineIsLine, missingLine, rephraseFor, syntaxLine,
 } from './talkLines';
+import type { FailReply } from './talkLines';
 import { act, ask, say, spoke } from './turn';
 import type { Turn } from './turn';
 import { variant } from './v3state';
@@ -46,15 +47,20 @@ function lastCrash(s: State): { type: string; message: string; line: number | nu
   return crash ? { type: crash.type, message: crash.message, line: crash.line } : null;
 }
 
-/** "this line", "that line": the turn points at a line without a number. */
-const DEICTIC_LINE = /\b(this|that|the same) line\b/i;
+/** "this line", "your line" (a translated 你的 line): the turn points at a line without a number. */
+export const DEICTIC_LINE = /\b(this|that|the same|my|your) line\b(?!\s*\d)/i;
+
+/** The interviewer's last three lines (decided and not dropped) and the last one played. */
+function lastLines(s: State): string[] {
+  return [...s.v3.recent.slice(-3), s.lastSay, s.v3.lastSpokenLine].filter((l): l is string => l !== null);
+}
 
 /**
- * Never the same question sentence back to back (ACC-m2): a reply whose question repeats the
- * interviewer's last line asks which part they mean instead.
+ * Never the same question sentence back to back (ACC-m2), nor one of the last three lines (ACC-m1,
+ * N5): a reply whose question repeats one asks which part they mean instead.
  */
 function notAgain(s: State, line: string): string {
-  const last = [s.lastSay, s.v3.lastSpokenLine].filter((l): l is string => l !== null);
+  const last = lastLines(s);
   const asked = questionSentence(line);
   if (asked === null || !last.some((l) => sameQuestion(line, l))) return line;
   const fallback = last.some((l) => sameQuestion(WHICH_PART, l)) ? WHICH_PART_AGAIN : WHICH_PART;
@@ -183,7 +189,7 @@ export function failingReply(s: State, t: Turn, given: string | null, stale = fa
   const value = given;
   s.v3.failAnswers += 1;
   const crash = fail.crash ?? null;
-  const line = failReplyLine({
+  const reply: FailReply = {
     input: s.judge.failInput ?? fail.input,
     expected: fail.expected,
     value,
@@ -191,9 +197,13 @@ export function failingReply(s: State, t: Turn, given: string | null, stale = fa
     crash: crash ? { type: crash.type, line: crash.line, lineText: crash.lineText } : null,
     rung: Math.min(2, s.v3.failAnswers),
     stale,
-  });
+  };
+  const line = failReplyLine(reply);
   const answers = s.v3.failAnswers;
-  ask(s, t, 'probe', line, 'failingInput', 'none');
+  // The old run was already put to them in these words: the other wording (N5), else "which part".
+  const again = stale && lastLines(s).some((l) => sameQuestion(l, line));
+  const fresh = again ? failReplyLine({ ...reply, again: true }) : line;
+  ask(s, t, 'probe', notAgain(s, fresh), 'failingInput', 'none');
   s.v3.failAnswers = answers;
 }
 

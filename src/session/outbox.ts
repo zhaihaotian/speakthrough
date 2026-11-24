@@ -11,8 +11,12 @@
 // - the closing line waits only for a turn with words that is open now: any turn after it is ended
 //   by it, so neither the pipeline nor dropWaiting holds it back. An unprompted closing line (the
 //   clock ran out) also waits for the quiet, but never past unpromptedGiveUpMs and is never dropped;
+// - an unprompted line also waits while a closed turn is being decided (its reply may be on the way);
 // - a line already playing is never dropped;
-// - lines play in order, except that a reply passes an unprompted line still waiting for quiet.
+// - lines play in order, except that a reply always goes before an unprompted line: the
+//   candidate's turn is answered first (wave 4, N-m1);
+// - nothing starts after the closing line: when it ends, the lines still waiting end as at
+//   shutdown (wave 4, N-m2).
 
 import type { AiSource, InterviewerMove, PolicyEvent } from '@/contracts';
 import type { SessionCore } from './core';
@@ -74,6 +78,11 @@ export interface OutboxDeps {
   openTurn(): OpenTurn;
   /** A closed turn has not been dispatched yet. */
   inPipeline(): boolean;
+  /**
+   * A closed turn's decision is being carried out (its reply may still be on the way, for example
+   * after an AI call). Holds unprompted lines only. Absent = never.
+   */
+  deciding?(): boolean;
   /** Milliseconds since the candidate last made a sound or a word changed. */
   quietMs(): number;
   /** Hands a 'spoken' event to the policy, in order with everything else. */
@@ -137,7 +146,7 @@ export function createOutbox(core: SessionCore, voice: Voice, deps: OutboxDeps):
       return !item.line.unprompted || deps.quietMs() >= floor.unpromptedQuietMs || now - item.queuedAt >= floor.unpromptedGiveUpMs;
     }
     if (item.line.unprompted) {
-      return turn === 'none' && !deps.inPipeline() && deps.quietMs() >= floor.unpromptedQuietMs;
+      return turn === 'none' && !deps.inPipeline() && deps.deciding?.() !== true && deps.quietMs() >= floor.unpromptedQuietMs;
     }
     if (deps.inPipeline() || turn === 'words') return false;
     return turn === 'none' || heldWordlessMs(item, now) >= WORDLESS_HOLD_MS;
@@ -192,6 +201,12 @@ export function createOutbox(core: SessionCore, voice: Voice, deps: OutboxDeps):
     });
     playing = null;
     tell(item, result.interrupted ? 'interrupted' : 'played');
+    // The interview ends with this line: a line still waiting (an unprompted one, or a reply to a
+    // turn that closed while it played) would start before finish() runs a few microtasks later.
+    if (line.closing) {
+      shutdown();
+      return;
+    }
     for (const wake of afterPlay.splice(0)) wake();
     pump();
   }
@@ -209,14 +224,24 @@ export function createOutbox(core: SessionCore, voice: Voice, deps: OutboxDeps):
     }
     dropStaleUnprompted();
     trackWordless(now);
-    // A reply may pass an unprompted line that still waits for quiet: the candidate's question is
-    // answered first, and the unprompted line keeps its own gate.
-    const next = playing || !core.live() ? undefined : waiting.find((item) => mayPlay(item, now));
+    // A reply goes before an unprompted line, also one older than it that may play now: the
+    // candidate's turn is answered first, and the unprompted line keeps its own gate.
+    const next = playing || !core.live()
+      ? undefined
+      : waiting.find((item) => !item.line.unprompted && mayPlay(item, now)) ?? waiting.find((item) => mayPlay(item, now));
     if (next) {
       waiting.splice(waiting.indexOf(next), 1);
       play(next).catch((err: unknown) => { console.warn('[session] could not play a line', err); });
     }
     poll();
+  }
+
+  function shutdown(): void {
+    closed = true;
+    for (const wake of afterPlay.splice(0)) wake();
+    stopPoll?.();
+    stopPoll = null;
+    for (const item of waiting.splice(0)) item.done('dropped');
   }
 
   return {
@@ -267,12 +292,6 @@ export function createOutbox(core: SessionCore, voice: Voice, deps: OutboxDeps):
     get idle() {
       return waiting.length === 0 && playing === null;
     },
-    shutdown() {
-      closed = true;
-      for (const wake of afterPlay.splice(0)) wake();
-      stopPoll?.();
-      stopPoll = null;
-      for (const item of waiting.splice(0)) item.done('dropped');
-    },
+    shutdown,
   };
 }

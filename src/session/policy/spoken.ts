@@ -97,6 +97,7 @@ export function marks(s: State): Marks {
     hintLevel: s.hintLevel, hintsUsed: s.checklist.hintsUsed, hintsExhaustedSaid: s.hintsExhaustedSaid,
     checkedIn: s.stuck.checkedIn, hinted: s.stuck.hinted, warnDone: s.time.warnDone, scopeCutDone: s.time.scopeCutDone,
     halfDone: s.time.halfDone, complexityAsks: s.v3.complexityAsks, complexityGoOn: s.v3.complexityGoOn,
+    complexityAsksAfter: s.v3.complexityAsksAfter,
   };
 }
 
@@ -114,6 +115,7 @@ function setMark(s: State, key: keyof Marks, value: number | boolean): void {
     case 'halfDone': s.time.halfDone = b; break;
     case 'complexityAsks': s.v3.complexityAsks = n; break;
     case 'complexityGoOn': s.v3.complexityGoOn = b; break;
+    case 'complexityAsksAfter': s.v3.complexityAsksAfter = n; break;
     default:
   }
 }
@@ -155,6 +157,9 @@ export function remember(s: State, event: PolicyEvent, d: Decision, b: Before, o
   const setNow = s.v3.pendingSeq !== b.pendingSeq;
   const pendingSeq = s.pending !== null && (setNow || asksAgain) ? s.v3.pendingSeq : null;
   const pipeline = d.move === 'askFailingInput' || d.move === 'pointAtBug';
+  // A dropped wrap-up question would leave the wrap-up waiting on nothing: it is asked again.
+  const wrap = s.phase === 'wrapUp' && s.pending !== null && setNow
+    && (d.move === 'selfAssess' || d.move === 'wrapUp' || d.move === 'askComplexity');
   const entry: SaidEntry = {
     line: d.move === 'repeat' ? null : d.say,
     move: d.move,
@@ -166,7 +171,8 @@ export function remember(s: State, event: PolicyEvent, d: Decision, b: Before, o
     approachFirst: d.move === 'askApproachFirst',
     phaseBefore: b.phase,
     reask: pipeline && s.pending === 'failingInput' && (event.kind === 'judged' || event.kind === 'tick')
-      ? { move: d.move, pending: 'failingInput' } : null,
+      ? { move: d.move, pending: 'failingInput' }
+      : wrap && s.pending !== null ? { move: d.move, pending: s.pending } : null,
     started: started(b.marks, marks(s)),
   };
   s.v3.said = [...s.v3.said, entry].slice(-KEEP_SAID);

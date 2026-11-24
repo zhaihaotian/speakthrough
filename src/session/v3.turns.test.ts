@@ -127,7 +127,9 @@ describe('v0.3 turns: closing, filler and the floor', () => {
     expect(turns[2]?.at).toBeLessThan(30 + 45 + 3);
   });
 
-  it('Ordering 5: text typed while a spoken turn is open joins it and closes it, without hearing', async () => {
+  // Wave 4, decision 4 retired "typed text joins the open spoken turn": on the device a typed
+  // question joined a garbage draft and was answered as that garbage.
+  it('Ordering 5 (decision 4): text typed while a spoken turn is open is a turn of its own, after the spoken one', async () => {
     const h = setupV3('S');
     await h.start();
     await goTo(h, 5);
@@ -139,10 +141,10 @@ describe('v0.3 turns: closing, filler and the floor', () => {
     h.speech.voiceOff();
     await goTo(h, 12);
     const turns = turnsOf(h.policy.events);
-    expect(turns).toHaveLength(1);
-    expect(turns[0]?.turn).toMatchObject({ text: 'so dp of i is the fewest coins for amount i', typed: true, closedBy: 'typed' });
-    expect(candidateLines(h)).toHaveLength(1);
-    expect(h.ai.callsOf('hearTurn').filter((c) => c.opts?.speculative !== true)).toHaveLength(0);
+    expect(turns).toHaveLength(2);
+    expect(turns[0]?.turn).toMatchObject({ draft: 'so dp of i is', typed: false });
+    expect(turns[1]?.turn).toMatchObject({ text: 'the fewest coins for amount i', typed: true, closedBy: 'typed' });
+    expect(candidateLines(h).map((l) => l.typed === true)).toEqual([false, true]);
   });
 
   it('late final de-duplication: a final repeating the closed turn\'s tail opens no turn', async () => {

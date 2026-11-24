@@ -238,6 +238,9 @@ export function onCodeChanged(s: State, t: Turn, lines: number, chars: number): 
   markActivity(s, t.at);
   s.everEdited = true;
   s.lastEditAt = t.at;
+  // A dropped crash line that quotes the code would read out a line that may no longer be there
+  // (N5, review m4): the next failing-input reply speaks about the run as it is instead.
+  if (s.v3.reask?.pending === 'failingInput' && s.v3.reask.line.includes('`')) s.v3.reask = null;
   s.codeSize = { lines, chars };
   // Anything verified before a real edit is stale. Fixing a typo does not undo a walkthrough.
   if (isRealEdit(s.sizeAtVerify, lines, chars)) s.verifiedSinceEdit = false;

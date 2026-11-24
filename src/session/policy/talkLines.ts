@@ -10,6 +10,15 @@ export const RUN_IT = [
   'Sure, go ahead and run it.', 'Okay, go ahead and run it first.', 'Okay, run it and see what you get.',
 ] as const;
 
+/** "Let me run it" while the hidden tests run (N8: "go ahead and run it" would be stale). */
+export const TESTS_RUNNING = 'Okay, no need to run it. The tests are running now.';
+
+/** "Let me run it" when the tests already ran on the code as it is now. */
+export function testsRanLine(passed: number, total: number): string {
+  const result = passed === total ? `all ${total} pass` : `${passed} of ${total} pass`;
+  return `Okay. The tests already ran on this code, and ${result}.`;
+}
+
 export const ASK_COMPLEXITY_REACT = [
   'That makes sense. What would the time and space complexity be?',
   'Okay, that works. What time and space complexity do you get?',
@@ -28,6 +37,37 @@ export const PARK_COMPLEXITY = "Okay, let's see it in code. We'll come back to c
 
 export const PARK_LINES = [PARK_COMPLEXITY, "The plan is clear. Let's see it in code, and talk about complexity later."] as const;
 
+/** The follow-up's lead-in when there is no time to code it: two sentences, the question follows. */
+export function followUpLeadInV3(leadIn: string, verbalOnly: boolean): string {
+  const lead = /[.?!]$/.test(leadIn.trim()) ? leadIn.trim() : `${leadIn.trim()}.`;
+  return verbalOnly ? `${lead} We're short on time, so just talk it through, no need to code it.` : lead;
+}
+
+/** "I don't know" after the pass (decision 7): what the question means, asked once more. Two sentences. */
+export const AFTER_PASS_EXPLAIN: Partial<Record<PendingAsk, string>> = {
+  complexity: 'No problem. I mean: how do the running time and the extra memory grow as the input gets bigger?',
+  timeComplexity: 'No problem. I mean: how does the running time grow as the input gets bigger?',
+  spaceComplexity: 'No problem. I mean: how much extra memory does it use as the input grows?',
+};
+
+/** After the pass, past the second ask: the question is let go, with no promise that it comes back. */
+export const LET_GO_COMPLEXITY = "That's okay. Let's leave complexity there.";
+
+/** The same, as the lead-in of the next question (one sentence: the next question follows it). */
+export const LET_GO_LEAD_IN = "That's okay, let's leave complexity there.";
+
+/**
+ * The wrap-up's one complexity question when the code never passed (decision 7). Two sentences:
+ * why we stop, then the question; the self-assessment follows the answer.
+ */
+export function wrapComplexityLine(reason: 'endPressed' | 'timeUp' | 'finished', part: 'time' | 'space' | 'both'): string {
+  const what = part === 'both' ? 'the time and space complexity' : `the ${part} complexity`;
+  const stop = reason === 'timeUp' ? "We're out of time, so let's stop here." : reason === 'endPressed' ? "Okay, let's stop here." : '';
+  return `${stop} One last thing: what would ${what} of your solution be?`.trim();
+}
+
+export const SELF_ASSESS_AFTER_COMPLEXITY = 'Thanks. How do you think it went?';
+
 /** Added to a rephrased complexity question that may not be asked again before the code. */
 export const PARK_AFTER_REPHRASE = 'We can come back to that after the code.';
 
@@ -39,6 +79,9 @@ export const ENCOURAGE = ["No worries, you're close. Take a breath.", "That's ok
 
 export const GO_ON = ['Okay, go on.', 'Mm-hm. Keep going.', 'Okay. Take your time.'] as const;
 
+/** To a turn cut off mid-sentence: only an invitation to finish it, no reaction (ACC-M1). */
+export const GO_ON_SHORT = ['Go on.', 'Mm-hm, go on.'] as const;
+
 export const THANKS_TRACE = ['Okay, thanks for taking me through it.', 'Okay, that helps.'] as const;
 
 /** Asked again after a reply that did not answer it. */
@@ -46,7 +89,7 @@ export const REASK: Partial<Record<PendingAsk, readonly string[]>> = {
   complexity: ['Okay. And what about the time and space complexity?', 'Okay. And the complexity, roughly: how does the work grow with the input?'],
   timeComplexity: ['Okay. And the time complexity?', 'Okay. How does the running time grow with the input?'],
   spaceComplexity: ['Okay. And the space complexity?', 'Okay. How much extra memory does it use?'],
-  approach: ['Okay. How would you solve it? Tell me the steps.', 'Okay. What steps would your solution take?'],
+  approach: ['Okay. How would you solve it, step by step?', 'Okay. What steps would your solution take?'],
   walkthrough: ['Okay. Pick a small input and tell me what your code does with it.'],
   otherCases: ['Okay. Which other inputs would you try?'],
   optimize: ['Okay, take your time.'],
@@ -87,9 +130,18 @@ export function rephraseFor(pending: PendingAsk, failInput: string | null): stri
 
 // ---- About the code (answerCode) ----
 
+/**
+ * The first sentence of Python's message, without its closing mark: "invalid syntax. Perhaps you
+ * forgot a comma?" would make the line three sentences (review m5).
+ */
+export function syntaxHead(message: string): string {
+  const first = message.trim().split(/(?<=[.?!])\s+/)[0] ?? '';
+  return first.replace(/[.?!:;,\s]+$/, '');
+}
+
 export function syntaxLine(line: number | null, message: string, tail: string): string {
   const where = line === null ? 'Python stops' : `Python stops at line ${line}`;
-  return `${where}: ${message.trim()}. ${tail}`;
+  return `${where}: ${syntaxHead(message)}. ${tail}`;
 }
 
 export const SYNTAX_TAIL = ['Want to fix that first?', 'Can you fix that first?'] as const;
@@ -198,48 +250,35 @@ export interface FailReply {
   rung: number;
   /** The code changed since the judged run: the crash belongs to the last run, before the edit. */
   stale?: boolean;
+  /** The other wording of the "run it again" question (the first one was just said). */
+  again?: boolean;
 }
+
+/** After an edit the old crash is not quizzed (N5): the question is whether the new code still does it. */
+export const RERUN = ['so do you want to run it again?', 'so what do you get if you run it now?'] as const;
 
 /**
  * Acknowledge the value, say what actually happens (the crash: input + line + exception), ask a
- * question. No agreement words: the code crashed, or their value differs from the expected one.
+ * question. Two sentences at most (ACC-m5). No agreement words: the code crashed, or their value
+ * differs from the expected one. A crash of code that has been edited since is not read out again
+ * with its code: it was the last run, before the edit, and the question is to run it again.
  */
 export function failReplyLine(r: FailReply): string {
   const ack = r.value === null
-    ? 'Okay.'
-    : r.valueMatches ? `Okay, ${r.value} is what I'd expect there.` : `Okay, you'd return ${r.value}.`;
+    ? 'Okay'
+    : r.valueMatches ? `Okay, ${r.value} is what I'd expect there` : `Okay, you'd return ${r.value}`;
+  if (r.crash && r.stale) return `${ack}. The last run was before your edit, ${RERUN[r.again ? 1 : 0]}`;
   if (r.crash) {
     const type = r.crash.type;
     const where = r.crash.line === null ? 'your code' : `line ${r.crash.line}`;
     const code = r.rung >= 2 && r.crash.lineText ? `, \`${r.crash.lineText}\`,` : '';
-    let intro: string;
-    if (r.stale) {
-      // The editor holds newer code: the crash is a fact about the last run only (lead decision 6).
-      const what = type === 'Timeout' ? "didn't finish" : `raised ${withArticle(type)}`;
-      intro = r.valueMatches || r.value === null
-        ? `But ${BEFORE_EDIT}, ${where}${code} ${what} on ${r.input}.`
-        : `For ${r.input} I'd expect ${r.expected}, and ${BEFORE_EDIT}, ${where}${code} ${what}.`;
-    } else {
-      const what = type === 'Timeout' ? "doesn't finish" : `raises ${withArticle(type)} first`;
-      intro = r.valueMatches || r.value === null
-        ? `But on ${r.input}, ${where}${code} ${what}.`
-        : `For ${r.input} I'd expect ${r.expected}, and ${where}${code} ${what}.`;
-    }
-    return `${ack} ${intro} ${crashQuestion(r.crash.lineText, type, r.stale === true)}`;
+    const what = type === 'Timeout' ? "doesn't finish" : `raises ${withArticle(type)} first`;
+    const intro = r.valueMatches || r.value === null
+      ? `but on ${r.input}, ${where}${code} ${what}`
+      : `but for ${r.input} I'd expect ${r.expected}, and ${where}${code} ${what}`;
+    const lead = r.value === null ? `${intro.charAt(4).toUpperCase()}${intro.slice(5)}` : `${ack}, ${intro}`;
+    return `${lead}. ${crashQuestion(r.crash.lineText, type)}`;
   }
-  if (r.valueMatches) return `${ack} Can you follow ${r.input} through your code and see where it goes a different way?`;
-  return `${ack} For ${r.input} I'd expect ${r.expected}, though. Where does your code go a different way?`;
-}
-
-/**
- * The first question about a later, different crash (after a fix): its own wording, so the two
- * crash questions of a session do not sound like one template (ACC-m6). The caller puts the
- * progress first.
- */
-export function nextCrashLine(c: { input: string; expected: string; type: string; line: number | null }, withExpected: boolean): string {
-  const where = c.line === null ? 'your code' : `line ${c.line}`;
-  const what = c.type === 'Timeout' ? "doesn't finish" : `raises ${withArticle(c.type)}`;
-  const expected = withExpected && c.expected ? ` I'd expect ${c.expected} there.` : '';
-  const ask = c.line === null ? 'What does your code do with this input?' : 'What does that line do with this input?';
-  return `Now ${c.input} fails: ${where} ${what}.${expected} ${ask}`;
+  if (r.valueMatches) return `${ack}. Can you follow ${r.input} through your code and see where it goes a different way?`;
+  return `${ack}, but for ${r.input} I'd expect ${r.expected}. Where does your code go a different way?`;
 }

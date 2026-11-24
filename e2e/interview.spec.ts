@@ -145,3 +145,31 @@ test('Setup never shows a problem\'s hidden notes', async ({ page }) => {
   const body = await page.locator('body').innerText();
   expect(body).not.toMatch(/last_seen|referenceSolution|keyStep|O\(n\^2\)/);
 });
+
+// Wave 4, decision 5: Start never waits on Chrome's microphone question. Here the question is never
+// answered (getUserMedia never settles): the interview must start in typed mode within about 8 s.
+test('Start works when the microphone question is never answered: typed mode within about 8 s', async ({ page }) => {
+  await page.addInitScript(() => {
+    const never = () => new Promise<MediaStream>(() => {});
+    if (navigator.mediaDevices) {
+      Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: never, configurable: true });
+    } else {
+      Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: never }, configurable: true });
+    }
+  });
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+  await page.goto('/?fake=1');
+  await page.getByLabel(/search problems/i).fill('longest');
+  await page.getByText('Longest Substring Without Repeating Characters').first().click();
+  await page.getByRole('button', { name: 'Start interview' }).last().click();
+  await page.getByRole('button', { name: 'Start interview' }).click();
+  const started = Date.now();
+  await expect(interviewerLine(page, /Here's the problem/)).toBeVisible({ timeout: 8_000 });
+  expect(Date.now() - started).toBeLessThan(8_500);
+  await expect(page.getByText(/so you can type your answers/i).first()).toBeVisible({ timeout: 8_000 });
+  // Typing works while the microphone question is still open.
+  await say(page, 'Can the string be empty?');
+  await expect(interviewerLine(page, /empty/i)).toBeVisible();
+  expect(errors, `page errors: ${errors.join(' | ')}`).toEqual([]);
+});

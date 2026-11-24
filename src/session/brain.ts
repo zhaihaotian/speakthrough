@@ -1,6 +1,9 @@
-// v0.3, layer 3: one interviewerTurn call per closed turn, and which engine runs it. Hybrid: the
-// cloud first; 2 misses in a row, a 429 or going offline move LATER turns to the device (or to the
-// rules), and the cloud is tried again after routing.brain.cloudRetryAfterMs. The device: 2
+// v0.3, layer 3: one interviewerTurn call per closed turn, and which engine runs it. Gemini Nano
+// words replies only when routing.deviceBrain is true (wave 4, decision 1: it measured too slow and
+// too often wrong). With it false, private mode never calls the brain (layer 1 answers at once,
+// with no banner, no privacy row and no meter entry) and hybrid falls from the cloud to the rules.
+// Hybrid: the cloud first; 2 misses in a row, a 429 or going offline move LATER turns to the device
+// (or to the rules), and the cloud is tried again after routing.brain.cloudRetryAfterMs. The device: 2
 // timeouts in a row (a wedged model) move later turns to the rules, and the device is tried again
 // after the same time. An engine that does not exist here (miss 'unavailable' / 'refused') is
 // skipped for the rest of the interview without a banner. A cloud miss that came fast (offline,
@@ -28,7 +31,10 @@ export interface Brain {
   call(args: { brief: TurnBrief; turn: CandidateTurn; code: string; recent: Turn[] }): Promise<BrainTurn | null>;
   /** Static notes for the interview (never the reference or slow solution). */
   readonly notes: BrainNotes;
-  /** May the device engine be used at all (prepareInterview at Start)? */
+  /**
+   * May the on-device model run at all (prepareInterview at Start)? It also hears turns, so this
+   * stays true in private mode when the device brain is off; the AI layer then makes no brain base.
+   */
   readonly deviceMayRun: boolean;
 }
 
@@ -51,7 +57,9 @@ export function brainNotes(problem: Problem, style: InterviewerStyle): BrainNote
 export function createBrain(core: SessionCore, view: (patch: Partial<InterviewerView>) => void): Brain {
   const { deps, timers } = core;
   const mode = deps.interviewMode ?? null;
-  const deviceUsable = deps.onDevice === 'available' && deps.cloudMode !== true;
+  const modelHere = deps.onDevice === 'available' && deps.cloudMode !== true;
+  // Read once at Start: the routing of an interview does not change under it mid-way.
+  const deviceUsable = modelHere && deps.routing().deviceBrain === true;
   const gone = new Set<BrainEngine>();
   let current: Engine = mode === 'hybrid' ? 'cloud' : deviceUsable ? 'device' : 'rules';
   let cloudMisses = 0;
@@ -239,6 +247,6 @@ export function createBrain(core: SessionCore, view: (patch: Partial<Interviewer
     },
     call,
     notes,
-    deviceMayRun: deviceUsable && (mode === 'private' || mode === 'hybrid'),
+    deviceMayRun: modelHere && (mode === 'private' || mode === 'hybrid'),
   };
 }

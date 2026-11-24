@@ -105,13 +105,13 @@ function describeCloud({ cloud, interviewerNeedsCloud, hybrid = false, privateMo
   if (hybrid && !interviewerNeedsCloud) {
     switch (cloud.status) {
       case 'offline':
-        return { tone: 'warn', text: "You're offline. In Hybrid mode the interviewer continues on this device; the full report is generated when you're back online." };
+        return { tone: 'warn', text: "You're offline. In Hybrid mode the interviewer goes on with its built-in replies; the full report is generated when you're back online." };
       case 'checking':
         return { tone: 'busy', text: 'Checking the connection to Firebase…' };
       case 'ok':
         return { tone: 'ok', text: "Firebase is reachable. In Hybrid mode cloud Gemini writes the interviewer's replies; this check does not test the model itself." };
       default:
-        return { tone: 'warn', text: 'Firebase is not reachable right now. In Hybrid mode the interviewer continues on this device until the cloud is back.' };
+        return { tone: 'warn', text: 'Firebase is not reachable right now. In Hybrid mode the interviewer goes on with its built-in replies until the cloud is back.' };
     }
   }
   switch (cloud.status) {

@@ -134,4 +134,13 @@ describe('evidence replay fixture', () => {
     }
     expect(SCRIPTED_BRAIN[38]?.say).not.toMatch(/^Check\b/);
   });
+
+  // Wave 4, decision 6: the voice reads a backtick span in its spoken form; code outside one is
+  // read symbol by symbol ("dp bracket i"). The scripted brain quotes code as the prompt asks.
+  it('decision 6: every scripted reply quotes code in backticks', () => {
+    for (const [seg, v] of [...Object.entries(SCRIPTED_BRAIN), ...Object.entries(SCRIPTED_BRAIN_NO_COLON)]) {
+      const outside = (v.say ?? '').replace(/`[^`]*`/g, '');
+      expect(outside, seg).not.toMatch(/\w\[|==|\]\s*[=+]/);
+    }
+  });
 });

@@ -183,7 +183,9 @@ describe('copy that depends on the mode', () => {
   it('private mode: no cloud voice; hybrid mode: the cloud voice, which can quote the code', () => {
     const priv = privacyLine(false, true, 'private');
     expect(priv).not.toMatch(/sent to a cloud voice/);
-    expect(priv).toContain("browser's own voice, not the cloud voice");
+    // Wave 4 decision 2: a voice on this device or text only, never "the browser's own voice"
+    // (on Linux Chrome that is an online voice).
+    expect(priv).toContain('only with a voice on this device');
     expect(privacyLine(false, false, 'private')).not.toMatch(/sent to a cloud voice/);
     expect(privacyLine(false, true, 'hybrid')).toMatch(/cloud voice to be read aloud, and they can quote your code/);
   });

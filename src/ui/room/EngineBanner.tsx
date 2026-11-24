@@ -5,6 +5,8 @@ import { ENGINE_BANNER_MS, engineSwitchKey, engineSwitchText } from './format';
 export interface EngineBannerProps {
   /** `view.interviewer.lastSwitch`; null (or an iteration-1 session) shows nothing. */
   lastSwitch: InterviewerView['lastSwitch'];
+  /** `view.interviewer.engine`: the sentence must stay true for where the replies come from now. */
+  engine?: InterviewerView['engine'];
 }
 
 /**
@@ -12,7 +14,7 @@ export interface EngineBannerProps {
  * ENGINE_BANNER_MS or until dismissed. A switch the room has already shown does not come back.
  * The status region is always in the DOM, so a new sentence in it is announced.
  */
-export function EngineBanner({ lastSwitch }: EngineBannerProps) {
+export function EngineBanner({ lastSwitch, engine }: EngineBannerProps) {
   const key = engineSwitchKey(lastSwitch);
   const [seen, setSeen] = useState(key);
   const [visible, setVisible] = useState(key !== null);
@@ -33,7 +35,7 @@ export function EngineBanner({ lastSwitch }: EngineBannerProps) {
     <div className={`enginebanner${shown ? ' show' : ''}`} role="status" aria-live="polite">
       {shown && (
         <>
-          <span className="enginebanner-text">{engineSwitchText(lastSwitch)}</span>
+          <span className="enginebanner-text">{engineSwitchText(lastSwitch, engine)}</span>
           <button type="button" className="enginebanner-close" aria-label="Dismiss" onClick={() => setVisible(false)}>
             ×
           </button>

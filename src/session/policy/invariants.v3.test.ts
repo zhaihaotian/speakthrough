@@ -80,7 +80,12 @@ const FACTS: CodeFacts[] = [
   { lines: [], missingLines: [], syntax: null, codeLines: 0, changedSinceJudge: true },
   { lines: [{ line: 3, text: '    dp[0] = 0 ' }], missingLines: [], syntax: { ok: true, line: null, message: null }, codeLines: 11, changedSinceJudge: false },
   { lines: [], missingLines: [40], syntax: { ok: false, line: 11, message: "expected ':'" }, codeLines: 13, changedSinceJudge: true },
+  // Python 3.10+ adds a sentence of its own (review m5).
+  { lines: [], missingLines: [], syntax: { ok: false, line: 3, message: 'invalid syntax. Perhaps you forgot a comma?' }, codeLines: 9, changedSinceJudge: true },
 ];
+
+/** Every hidden test passes (wave 4: the complexity question after the pass is capped too). */
+const PASSED: JudgeSummary = { passed: 15, total: 15, allPassed: true, tooSlow: false, error: null, shortestFail: null };
 
 interface Step {
   event: PolicyEvent;
@@ -112,7 +117,7 @@ function simulate(seed: number, init: PolicyInit, length: number): Step[] {
     if (decision.move !== 'silent' && (decision.say !== null || decision.move === 'answer' || decision.move === 'repeat')) waiting.push(decision);
     if (decision.effects.includes('judge')) {
       version += 1;
-      if (chance(rng, 0.9)) judges.push({ kind: 'judged', at: at + 1, version, result: pick(rng, [SUMMARY_V1, SUMMARY_V2, null, { ...SUMMARY_V1, shortestFail: SUMMARY_V1.shortestFail ? { ...SUMMARY_V1.shortestFail, crash: null, got: '3' } : null } as JudgeSummary]) });
+      if (chance(rng, 0.9)) judges.push({ kind: 'judged', at: at + 1, version, result: pick(rng, [SUMMARY_V1, SUMMARY_V2, null, { ...SUMMARY_V1, shortestFail: SUMMARY_V1.shortestFail ? { ...SUMMARY_V1.shortestFail, crash: null, got: '3' } : null } as JudgeSummary, PASSED]) });
     }
     return decision;
   };
@@ -165,6 +170,7 @@ function check(steps: Step[], label: string): void {
   let complexityAsked = false;
   // Complexity questions said before the code passed, minus the ones whose line was dropped.
   const asks: string[] = [];
+  const asksAfter: string[] = [];
   steps.forEach(({ event, decision: d, brief, floorBefore, after }, i) => {
     if (finished) return;
     if (d.effects.includes('finish')) finished = true;
@@ -186,6 +192,15 @@ function check(steps: Step[], label: string): void {
       if (k >= 0) asks.splice(k, 1);
     }
     must(asks.length <= 2, `complexity asked ${asks.length} times before the code passed`);
+    // Lead decision 7 (wave 4): after the pass at most two asks too, and never the parking line.
+    if (asksComplexity && after.phase === 'afterDone' && d.say !== null) asksAfter.push(d.say);
+    if (event.kind === 'spoken' && event.outcome === 'dropped') {
+      const k = asksAfter.lastIndexOf(event.line);
+      if (k >= 0) asksAfter.splice(k, 1);
+    }
+    if (event.kind === 'judged' && event.result?.allPassed) asksAfter.length = 0;
+    must(asksAfter.length <= 2, `complexity asked ${asksAfter.length} times after the code passed`);
+    if (after.phase === 'afterDone' || after.phase === 'followUp') must(!/see it in code|come back to (complexity|that)/i.test(d.say ?? ''), 'parking line after the pass');
     must(d.rephrase === 'none', 'v0.3 decisions are never reworded');
     must(d.words === 'bank' || d.words === 'brain', 'words not set');
     must(d.intent === null || d.words === 'brain', 'an intent on a bank line');
@@ -193,6 +208,8 @@ function check(steps: Step[], label: string): void {
     const wordless = d.move === 'silent' || d.move === 'repeat' || (d.move === 'answer' && d.effects.includes('answerQuestion'));
     must((d.say === null) === wordless, 'say does not fit the move');
     must(!d.askChip || d.move === 'silent', 'the chip only with silence');
+    // Wave 4 (ACC-m5 / N10): every bank line has at most two sentences (the opening reads the problem).
+    if (d.words === 'bank' && d.say !== null && d.move !== 'opening' && d.replayRate === null) must(sentenceCount(d.say) <= 2, 'bank line of more than two sentences');
     if (d.words === 'brain' && d.say !== null) {
       must(sentenceCount(d.say) <= 2 && wordCount(d.say) <= 35, 'brain words too long');
       must(!/\bI(?:'ll| will) (?:add|fix|write)\b/i.test(d.say), 'role confusion');

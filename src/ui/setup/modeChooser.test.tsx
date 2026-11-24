@@ -56,7 +56,8 @@ describe('A23 (setup-ui part): the interviewer mode chooser', () => {
     expect(hybrid).toContain("A larger Gemini model in the cloud writes the interviewer's replies.");
     expect(hybrid).toContain('the text of it, your code and your test results are sent to Google');
     expect(hybrid).toContain('Your voice is never sent: it is heard on this device.');
-    expect(hybrid).toContain('If the cloud is slow or offline, the interviewer continues on this device.');
+    // Wave 4 decision 1: the built-in replies take over, not Gemini Nano.
+    expect(hybrid).toContain('If the cloud is slow or offline, the built-in replies take over.');
     expect(hybrid).not.toMatch(/never uploaded|nothing leaves this device/i);
     // The page as a whole makes neither claim while Hybrid is chosen.
     fireEvent.click(radio('Hybrid'));
@@ -66,7 +67,9 @@ describe('A23 (setup-ui part): the interviewer mode chooser', () => {
   it('A23: Private copy is honest about the two uploads', async () => {
     await renderSetup({ settings: { interviewMode: null } });
     const priv = card('Private');
-    expect(priv).toContain("The interviewer runs on this device with Gemini Nano. It speaks with the browser's own voice. What you say and type stays here.");
+    // Wave 4 decisions 1 and 2: rules word the replies; the fake browser has a device voice.
+    expect(priv).toContain("The interviewer's replies come from built-in rules that read your code and the test results.");
+    expect(priv).toContain('It speaks with a voice on this device. What you say and type stays here.');
     expect(priv).toContain('Your code is sent once for a complexity check after it passes every hidden test');
     expect(priv).toContain('the final report is sent only if you confirm');
   });
@@ -99,7 +102,7 @@ describe('A23 (setup-ui part): the interviewer mode chooser', () => {
     expect(within(chooser()).getAllByRole('radio')).toHaveLength(1);
     // The cloud-mode consent text is on the card, and the fallback names the built-in replies.
     expect(card('Hybrid')).toContain('This browser has no on-device model. To run the interviewer, what I say and type will be sent to Gemini in the cloud.');
-    expect(card('Hybrid')).toContain('If the cloud is slow or offline, the interviewer continues with simpler built-in replies.');
+    expect(card('Hybrid')).toContain('If the cloud is slow or offline, the built-in replies take over.');
     expect(card('Hybrid')).not.toMatch(/never uploaded|nothing leaves this device/i);
     expect(startButton().disabled).toBe(true);
 

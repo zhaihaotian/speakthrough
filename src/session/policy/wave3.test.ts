@@ -23,21 +23,24 @@ function patched(seg: number, patch: Partial<BrainVerdict>): BrainTurn {
   return { ...base, verdict: { ...base.verdict, ...patch } };
 }
 
-/** Track R up to just after the complexity question of 203.5 was played (206.5). */
+/**
+ * Track R up to just after the complexity question was played. Wave 4 (ACC-M1): the cut-off turn
+ * of 203.5 gets only "Go on.", so the question comes at 249.5 (played by 253).
+ */
 function afterComplexityAsk(): Replay {
-  const r = replayEvidence({ track: 'R', until: 210 });
+  const r = replayEvidence({ track: 'R', until: 255 });
   expect(r.policy.view().pending).toBe('complexity');
   return r;
 }
 
 /** A turn of track R's real split: the explanation goes on after the question ("…maintain this"). */
 function explanationGoesOn(p: Policy, text = 'So each slot keeps the smallest count for that amount and we maintain this'): Decision {
-  p.dispatch({ kind: 'floor', at: 211, open: true });
-  const request = { at: 218.2, heardAt: 217, turn: turnOf(text, 'answer', {}, { startedAt: 211 }), facts: NO_FACTS };
+  p.dispatch({ kind: 'floor', at: 256, open: true });
+  const request = { at: 263.2, heardAt: 262, turn: turnOf(text, 'answer', {}, { startedAt: 256 }), facts: NO_FACTS };
   const brief = p.brief(request);
   expect(brief.fallback.move).not.toBe('goAhead');
   const d = p.dispatch({ kind: 'turn', ...request, brain: null });
-  p.dispatch({ kind: 'floor', at: 218.2, open: false });
+  p.dispatch({ kind: 'floor', at: 263.2, open: false });
   return d;
 }
 
@@ -65,10 +68,10 @@ describe('ACC-M1 and decision 4: the complexity question', () => {
   it('ACC-M1: the brain may not agree with a go-ahead either while no time claim was made', () => {
     const r = afterComplexityAsk();
     const p = r.policy;
-    p.dispatch({ kind: 'floor', at: 211, open: true });
-    const turn = turnOf('So each slot keeps the smallest count and we maintain this', 'answer', {}, { startedAt: 211 });
+    p.dispatch({ kind: 'floor', at: 256, open: true });
+    const turn = turnOf('So each slot keeps the smallest count and we maintain this', 'answer', {}, { startedAt: 256 });
     const brain = patched(25, { kind: 'answer', also: [], intent: 'goAhead', say: 'Sounds good. Go ahead and code it.', answersPending: true, time: null, space: null });
-    const d = p.dispatch({ kind: 'turn', at: 218.2, heardAt: 217, turn, facts: NO_FACTS, brain });
+    const d = p.dispatch({ kind: 'turn', at: 263.2, heardAt: 262, turn, facts: NO_FACTS, brain });
     expect(d.words).toBe('bank');
     expect(d.say ?? '').not.toMatch(/go ahead|sounds good/i);
     expect(p.view().pending).toBe('complexity');
@@ -246,7 +249,7 @@ describe('ACC-m2: "this line" and back-to-back questions', () => {
 describe('ACC-m4 and ACC-m5: grammar and short answerCode lines', () => {
   it('ACC-m4: the complexity reaction lines are grammatical', () => {
     for (const line of ASK_COMPLEXITY_REACT) expect(line).not.toMatch(/what are the time and space complexity\b/i);
-    expect(replayEvidence({ track: 'R' }).turnStep(22).decision.say).not.toMatch(/What are the time and space complexity\?/);
+    expect(replayEvidence({ track: 'R' }).turnStep(22).decision.say ?? '').not.toMatch(/What are the time and space complexity\?/);
   });
 
   it('ACC-m5: a bank answerCode line has at most 2 sentences (both tracks of the code at 464)', () => {
@@ -280,7 +283,8 @@ describe('ACC-m6: the second askFailingInput has its own wording', () => {
     for (const track of ['S', 'R'] as const) {
       const r = replayEvidence({ track });
       const [first, second] = r.steps.filter((s) => s.event.kind === 'judged').map((s) => s.decision.say ?? '');
-      expect(second, track).toMatch(/^Most tests pass now, 11 of 15\./);
+      // Wave 4 (ACC-m5): the progress is folded into the first of two sentences.
+      expect(second, track).toMatch(/^Most tests pass now, 11 of 15, but /);
       expect(sameQuestion(first ?? '', second ?? ''), track).toBe(false);
       expect(normalise(questionSentence(second ?? '') ?? '')).not.toBe(normalise(questionSentence(first ?? '') ?? ''));
     }
@@ -289,6 +293,6 @@ describe('ACC-m6: the second askFailingInput has its own wording', () => {
   it('the first crash question of a session keeps the rung-1 wording', () => {
     const r = replayEvidence({ track: 'R', until: 380 });
     const d = r.steps.find((s) => s.event.kind === 'judged')?.decision;
-    expect(d?.say).toMatch(/^Let's try coins = \[2\], amount = 3\..*Can you see why\?$/);
+    expect(d?.say).toMatch(/^Let's try coins = \[2\], amount = 3: .*Can you see why\?$/);
   });
 });

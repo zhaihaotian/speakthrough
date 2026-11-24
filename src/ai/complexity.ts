@@ -1,6 +1,8 @@
 // Finds the time and space complexity a candidate stated, in written ("O(n log n)") or spoken
-// ("O of n squared", "linear time") form, and returns them in the canonical form of
-// @/shared/bigO. Deterministic on purpose: the on-device model is not trusted with notation.
+// ("O of n squared", "o n times k", "linear time") form, and returns them in the canonical form of
+// @/shared/bigO. A claim in words ("O of amount times number of coins") is kept in the candidate's
+// own terms ("O(amount * coins)"): the shared normaliser reads single letters only.
+// Deterministic on purpose: the on-device model is not trusted with notation.
 
 import type { PendingAsk } from '@/contracts';
 import { normalizeBigO } from '@/shared/bigO';
@@ -9,16 +11,14 @@ const MENTION = new RegExp(
   [
     String.raw`\b(?:big[\s-]*)?(?:o|oh)\s*\(`,                       // O(
     String.raw`\b(?:big[\s-]*)?(?:o|oh)\s+of\s+`,                    // O of
+    // o n (the recogniser drops "of"); "o k" also spells "OK", so it needs a complexity word after it.
+    String.raw`\b(?:big[\s-]*)?o\s+(?=(?:[nm]|log)\b|k\s+(?:time|space|memory|times|plus|squared|log)\b)`,
     String.raw`\border\s+(?:of\s+)?(?=(?:n|m|k|log|one|1)\b)`,       // order n
     String.raw`\b(?:constant|logarithmic|linearithmic|linear|quadratic|cubic|exponential|factorial)\b`,
     String.raw`\b(?:n\s+squared|n\s+cubed|n\s+log\s+n|log\s+n)\b`,   // bare "n squared"
   ].join('|'),
   'gi',
 );
-
-// Words that can follow a spoken "O of": everything else ends the expression.
-const SPOKEN_TOKEN = /^(?:[nmkvehwld](?:\^\d+)?|\d+|one|two|log|squared|cubed|times|plus|\*|\+)$/;
-const SPOKEN_NUMBER: Record<string, string> = { one: '1', two: '2' };
 
 const TIME_AFTER = /^[\s,)]*(?:in\s+)?(?:time|runtime|run\s*time)\b/i;
 const SPACE_AFTER = /^[\s,)]*(?:in\s+)?(?:(?:extra|additional|auxiliary)\s+)?(?:space|memory)\b/i;
@@ -53,36 +53,132 @@ function roleOf(before: string, after: string): Role {
   return t > s ? 'time' : 'space';
 }
 
+
+// Single-letter variables and the words of a spoken expression ("O of n log n", "o n times k").
+const LETTER = /^[nmkvehwld](?:\^\d+)?$/;
+const SPOKEN_NUMBER: Record<string, string> = { one: '1', two: '2' };
+// A word that names a quantity ("amount", "coins") is a factor of its own, never a run of letters
+// (N4: "O(amount times coins)" became O(a*c*i*m*n^2*o^2*s*t*u)). These words are never one.
+const NOT_A_FACTOR = new Set([
+  'time', 'times', 'space', 'memory', 'complexity', 'runtime', 'run', 'and', 'or', 'but', 'is', 'it', 'its', 'we', 'you', 'that',
+  'this', 'so', 'because', 'since', 'where', 'which', 'with', 'for', 'in', 'on', 'at', 'to', 'of', 'as', 'if', 'then', 'than',
+  'course', 'think', 'guess', 'believe', 'mean', 'would', 'will', 'be', 'was', 'are', 'total', 'overall', 'extra', 'plus',
+  'squared', 'cubed', 'log', 'sqrt', 'one', 'two', 'all', 'them', 'my', 'our', 'your', 'some', 'any', 'each', 'every', 'what',
+]);
+// Skipped in front of a word factor: "number of coins" → coins.
+const FILLER = /^(?:the|a|an|number|size|length|count)$/;
+// Hesitation and hedge words, common in non-native speech: "O of um n", "O of like n squared".
+// Skipped before any factor; read as a factor they became the claim (wave 4 review M1).
+const HESITATION = new Set([
+  'um', 'umm', 'uh', 'uhm', 'er', 'erm', 'hmm', 'ah', 'like', 'well', 'maybe', 'probably', 'basically', 'just', 'kind', 'sort',
+  'kinda', 'sorta', 'roughly', 'about', 'around', 'approximately', 'actually', 'really', 'only', 'still', 'also', 'something',
+  'i', 'think', 'guess', 'believe', 'mean',
+]);
+// A lone word claim ("O of amount") needs a sign that it is a complexity: a time/space word in the clause.
+const CLAIM_WORD = /\b(?:time|runtime|space|memory|complexity)\b/i;
+
+type Piece =
+  | { kind: 'letter' | 'num' | 'log'; text: string }
+  | { kind: 'word'; text: string }
+  | { kind: 'op'; text: '*' | '+' }
+  | { kind: 'pow'; text: '^2' | '^3' };
+
+const TOKEN = /\s*([a-z0-9^*+]+)/gi;
+
+function factorOf(token: string): Piece | null {
+  if (LETTER.test(token)) return { kind: 'letter', text: token };
+  if (/^\d+$/.test(token) || token in SPOKEN_NUMBER) return { kind: 'num', text: SPOKEN_NUMBER[token] ?? token };
+  if (token === 'log') return { kind: 'log', text: 'log' };
+  return null;
+}
+
+/**
+ * Reads a spoken or written expression from `from`: stops at the first word that cannot be part of
+ * it. `words` lets quantity words be factors (not after "oh of", where "oh of course" is speech).
+ * Returns [canonical, endIndex].
+ */
+function readExpression(text: string, from: number, words: boolean): [string | null, number] {
+  const rest = text.slice(from);
+  const tokens: { token: string; index: number; end: number }[] = [];
+  for (const m of rest.matchAll(TOKEN)) tokens.push({ token: (m[1] ?? '').toLowerCase(), index: m.index, end: m.index + m[0].length });
+  const pieces: Piece[] = [];
+  let consumed = 0;
+  // Where the next token must start (skipped words move it; only pieces move `consumed`).
+  let scanned = 0;
+  // A word factor reached through "the" / "number of" is a quantity, not a stray word.
+  let named = false;
+  const last = (): Piece | undefined => pieces[pieces.length - 1];
+  const wantsFactor = (): boolean => { const p = last(); return p === undefined || p.kind === 'op'; };
+  for (let i = 0; i < tokens.length; i += 1) {
+    const { token, index, end } = tokens[i]!;
+    if (index !== scanned) break;
+    scanned = end;
+    const prev = last();
+    const next = tokens[i + 1]?.token ?? '';
+    let piece: Piece | null = null;
+    if (token === 'times' || token === '*') piece = prev && prev.kind !== 'op' ? { kind: 'op', text: '*' } : null;
+    else if (token === 'plus' || token === '+') piece = prev && prev.kind !== 'op' ? { kind: 'op', text: '+' } : null;
+    else if (token === 'squared' || token === 'cubed') piece = prev && prev.kind !== 'op' ? { kind: 'pow', text: token === 'squared' ? '^2' : '^3' } : null;
+    else if (prev?.kind === 'word') piece = null; // after a word only an operator or a power continues
+    else if (factorOf(token)) piece = factorOf(token);
+    else if (wantsFactor() && (HESITATION.has(token) || token === 'of')) continue;
+    else if (words && wantsFactor() && FILLER.test(token)) { named = true; continue; }
+    else if (words && wantsFactor() && /^[a-z]{2,}$/.test(token) && !NOT_A_FACTOR.has(token)) {
+      // A word right before a letter or a number is speech, not a factor: "O of okay n".
+      if (factorOf(next)) continue;
+      piece = { kind: 'word', text: token };
+    }
+    if (!piece) break;
+    pieces.push(piece);
+    consumed = end;
+  }
+  // "log" needs its argument and an operator needs a right-hand side.
+  while (pieces.length && (last()?.kind === 'op' || last()?.kind === 'log')) pieces.pop();
+  if (pieces.length === 0) return [null, from];
+  const endIndex = from + consumed;
+  if (!pieces.some((p) => p.kind === 'word')) {
+    return [normalizeBigO(`o(${pieces.map((p) => p.text).join(' ')})`), endIndex];
+  }
+  if (pieces.length === 1 && !named && !nearClaimWord(text, from, endIndex)) return [null, from];
+  // A word expression is kept in the candidate's own terms: the shared normaliser reads letters only.
+  let out = '';
+  for (const p of pieces) {
+    if (p.kind === 'op') out += ` ${p.text} `;
+    else if (p.kind === 'pow') out += p.text;
+    else out += out && !out.endsWith(' ') ? ` ${p.text}` : p.text;
+  }
+  return [`O(${out.trim()})`, endIndex];
+}
+
+/** "the space is O of amount", "O of amount time": a time/space word in the same clause. */
+function nearClaimWord(text: string, start: number, end: number): boolean {
+  const before = text.slice(Math.max(0, start - 60), start).split(/[.?!;,]|\band\b|\bbut\b/i).pop() ?? '';
+  return CLAIM_WORD.test(before) || TIME_AFTER.test(text.slice(end)) || SPACE_AFTER.test(text.slice(end)) || STORAGE_AFTER.test(text.slice(end));
+}
+
 /** Reads a parenthesised expression starting right after "O(". Returns [canonical, endIndex]. */
 function readParen(text: string, from: number): [string | null, number] {
   let depth = 1;
-  for (let i = from; i < Math.min(text.length, from + 32); i += 1) {
+  for (let i = from; i < Math.min(text.length, from + 40); i += 1) {
     const ch = text[i];
     if (ch === '(') depth += 1;
     else if (ch === ')') {
       depth -= 1;
-      if (depth === 0) return [normalizeBigO(`o(${text.slice(from, i)})`), i + 1];
+      if (depth !== 0) continue;
+      const inner = text.slice(from, i);
+      if (!hasQuantityWord(inner)) return [normalizeBigO(`o(${inner})`), i + 1];
+      const [value, end] = readExpression(text, from, true);
+      // Read to the closing paren: that is the claim. Otherwise keep their own expression.
+      if (value && text.slice(end, i).trim() === '') return [value, i + 1];
+      const own = inner.replace(/\btimes\b/gi, '*').replace(/\bplus\b/gi, '+').replace(/\s+/g, ' ').trim();
+      return [own ? `O(${own})` : null, i + 1];
     }
   }
-  return readSpoken(text, from);
+  return readExpression(text, from, true);
 }
 
-/** Reads the words after "O of": stops at the first word that cannot be part of the expression. */
-function readSpoken(text: string, from: number): [string | null, number] {
-  const rest = text.slice(from);
-  const parts: string[] = [];
-  let consumed = 0;
-  for (const m of rest.matchAll(/\s*([a-z0-9^*+]+)/gi)) {
-    if (m.index !== consumed) break;
-    const token = (m[1] ?? '').toLowerCase();
-    if (!SPOKEN_TOKEN.test(token)) break;
-    parts.push(SPOKEN_NUMBER[token] ?? token);
-    consumed = m.index + m[0].length;
-  }
-  // "log" needs its argument and an operator needs a right-hand side.
-  while (parts.length && /^(?:log|times|plus|\*|\+)$/.test(parts[parts.length - 1] ?? '')) parts.pop();
-  if (parts.length === 0) return [null, from];
-  return [normalizeBigO(`o(${parts.join(' ')})`), from + consumed];
+function hasQuantityWord(inner: string): boolean {
+  return (inner.toLowerCase().match(/[a-z]{2,}/g) ?? []).some((w) => !/^(?:log|sqrt|times|plus|squared|cubed)$/.test(w));
 }
 
 function findMentions(text: string): Mention[] {
@@ -95,7 +191,8 @@ function findMentions(text: string): Mention[] {
     let value: string | null;
     let end: number;
     if (head.endsWith('(')) [value, end] = readParen(text, start + m[0].length);
-    else if (/\bof\s+$/.test(head) || head.startsWith('order')) [value, end] = readSpoken(text, start + m[0].length);
+    else if (/\bof\s+$/.test(head)) [value, end] = readExpression(text, start + m[0].length, !/\boh\s+of\s+$/.test(head));
+    else if (head.startsWith('order') || /^(?:big[\s-]*)?o\s+$/.test(head)) [value, end] = readExpression(text, start + m[0].length, false);
     else if (/^(?:n\s|log)/.test(head)) { value = normalizeBigO(`o(${head})`); end = start + m[0].length; }
     else {
       // A word like "linear" counts only next to time/space/complexity, or after "it's".

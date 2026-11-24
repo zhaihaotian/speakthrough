@@ -121,7 +121,8 @@ export function endingOf(text: string, ctx: EndingContext): Ending {
 export const COMPLEXITY_ASKS: ReadonlySet<PendingAsk> = new Set<PendingAsk>([
   'complexity', 'timeComplexity', 'spaceComplexity', 'confirmComplexity',
 ]);
-const COMPLEXITY_WORDS = /\bo\s*\(|\bbig\s*o\b|\b(?:linear|quadratic|cubic|constant|logarithmic|exponential|polynomial|log|squared|cubed|complexity|time|space|memory)\b|\bn\s*(?:\*|times|by)\s*\w+/i;
+// The on-device recogniser writes "O(n)" as "o of n", "oh of n" or "o n" (review m5).
+const COMPLEXITY_WORDS = /\bo\s*\(|\b(?:o|oh)\s+of\b|\bo\s+n\b|\bn\s+log\b|\bbig\s*o\b|\b(?:linear|quadratic|cubic|constant|logarithmic|exponential|polynomial|log|squared|cubed|complexity|time|space|memory)\b|\bn\s*(?:\*|times|by)\s*\w+/i;
 
 /** The text says something about time or space complexity. */
 export function hasComplexityWords(text: string): boolean {
@@ -189,9 +190,12 @@ export function textSize(text: string): number {
 }
 
 /** A draft this long or longer can be checked against what hearing returns. */
-const FIT_MIN_DRAFT = 8;
-/** Hearing that returns less than this share of the draft's size heard only a piece of the turn. */
-const FIT_MIN_SHARE = 0.2;
+const FIT_MIN_DRAFT = 5;
+/**
+ * Hearing that returns less than this share of the draft's size heard only a piece of the turn
+ * (review m3: at 0.2, "so I" replaced a 10-word draft).
+ */
+const FIT_MIN_SHARE = 0.4;
 
 /**
  * May hearing's text replace the draft? Not when it is far shorter: then the clip missed most of

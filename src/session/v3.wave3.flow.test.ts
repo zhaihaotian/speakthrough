@@ -184,7 +184,8 @@ describe('TT-m1: Ask in the hearing window', () => {
 
 describe('TT-m4 / PRIV-m1 / PRIV-m2: the brain engines', () => {
   function brainSession(mode: 'hybrid' | 'private' = 'hybrid') {
-    const h = setupV3('R', { interviewMode: mode });
+    // The device as a second engine is the routing.deviceBrain=true path (wave 4, decision 1).
+    const h = setupV3('R', { interviewMode: mode, routing: { deviceBrain: true } });
     h.policy.briefPatch = { callBrain: true, mustReply: true };
     return h;
   }

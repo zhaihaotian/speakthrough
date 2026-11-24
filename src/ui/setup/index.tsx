@@ -11,6 +11,7 @@ import { useOwnProblems } from './problems/useOwnProblems';
 import { useReadiness } from './readiness';
 import { ReadyChecklist } from './readiness/ReadyChecklist';
 import { SetupHeader } from './SetupHeader';
+import { useDeviceVoice } from './useDeviceVoice';
 import { StartBar } from './StartBar';
 import './setup.css';
 
@@ -24,6 +25,7 @@ export function SetupScreen({ onStart, onHistory }: SetupScreenProps) {
   const online = useOnline();
   const readiness = useReadiness(services, online);
   const own = useOwnProblems(services.archive);
+  const deviceVoice = useDeviceVoice(services.speaker);
 
   const catalog = useMemo(() => buildCatalog(services.problems, own.problems), [services.problems, own.problems]);
   // The picker renders from these public rows; full problems (with hidden notes) stay in byId.
@@ -51,7 +53,7 @@ export function SetupScreen({ onStart, onHistory }: SetupScreenProps) {
     && (readiness.model.state === 'unsupported' || readiness.model.state === 'unavailable');
   const mode = privacyMode(readiness.model, settings);
   const chosenMode = shownMode(readiness.model, settings);
-  const privacy = privacySummary({ mode, speech: readiness.speech.status, voice: settings.voice, noModelHere });
+  const privacy = privacySummary({ mode, speech: readiness.speech.status, voice: settings.voice, noModelHere, deviceVoice });
   const blocker = startBlocker({
     hasProblem: selected !== null,
     problemLoading: selectedId !== null && own.status === 'loading',
@@ -111,8 +113,8 @@ export function SetupScreen({ onStart, onHistory }: SetupScreenProps) {
         </section>
         <section className="card setup-card" aria-labelledby="setup-style-title">
           <h2 id="setup-style-title"><span className="setup-step" aria-hidden="true">3</span>Interviewer</h2>
-          <ModeChooser model={readiness.model} speech={readiness.speech.status} settings={settings} onChange={update} />
-          <InterviewerOptions settings={settings} privateMode={mode === 'private'} onChange={update} />
+          <ModeChooser model={readiness.model} speech={readiness.speech.status} settings={settings} deviceVoice={deviceVoice} onChange={update} />
+          <InterviewerOptions settings={settings} privateMode={mode === 'private'} deviceVoice={deviceVoice} onChange={update} />
         </section>
       </main>
       <StartBar

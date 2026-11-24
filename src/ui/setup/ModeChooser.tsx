@@ -29,17 +29,25 @@ function privateVoice(speech: SpeechStatus): string {
   return "What you type stays here; what you say stays here once the English speech pack is installed (until then the browser's online speech service turns it into text).";
 }
 
-export function hybridCopy(model: Pick<OnDeviceModel, 'state' | 'checking'>, speech: SpeechStatus): string {
-  // While checking, "on this device" is true either way: the built-in replies run here too.
-  const fallback = model.checking || model.state === 'available'
-    ? 'If the cloud is slow or offline, the interviewer continues on this device.'
-    : 'If the cloud is slow or offline, the interviewer continues with simpler built-in replies.';
+export function hybridCopy(speech: SpeechStatus): string {
+  // Wave 4, lead decision 1: when the cloud misses, layer 1's line answers (Gemini Nano does not
+  // word replies), with or without an on-device model, so the model state no longer changes this.
   return "A larger Gemini model in the cloud writes the interviewer's replies. For each thing you say, the text of it, "
-    + `your code and your test results are sent to Google. ${hybridVoice(speech)} ${fallback}`;
+    + `your code and your test results are sent to Google. ${hybridVoice(speech)} If the cloud is slow or offline, the built-in replies take over.`;
 }
 
-export function privateCopy(speech: SpeechStatus): string {
-  return `The interviewer runs on this device with Gemini Nano. It speaks with the browser's own voice. ${privateVoice(speech)} Your code is sent once for a `
+/** The Private card's sentence about the voice (lead decision 2: a voice on this device, or text only). */
+function privateSpeaks(deviceVoice: boolean | null): string {
+  if (deviceVoice === true) return 'It speaks with a voice on this device.';
+  if (deviceVoice === false) return 'This browser has no voice on this device, so the interviewer is text only in this mode.';
+  return 'It speaks only with a voice on this device, or shows its lines as text if there is none.';
+}
+
+export function privateCopy(speech: SpeechStatus, deviceVoice: boolean | null = null): string {
+  // "where it can": hearing needs Nano to take audio, which not every machine with Nano does.
+  return "The interviewer's replies come from built-in rules that read your code and the test results. No AI model writes them, "
+    + 'and nothing you say or type leaves this device for them. Gemini Nano on this device hears each turn where it can, '
+    + `helps with Chinese and coaches your English. ${privateSpeaks(deviceVoice)} ${privateVoice(speech)} Your code is sent once for a `
     + 'complexity check after it passes every hidden test, and the final report is sent only if you confirm.';
 }
 
@@ -57,11 +65,13 @@ interface ModeChooserProps {
   model: OnDeviceModel;
   speech: SpeechStatus;
   settings: Pick<Settings, 'cloudModeAccepted' | 'interviewMode'>;
+  /** speaker.deviceVoice(); null while unknown. */
+  deviceVoice?: boolean | null;
   onChange(patch: Partial<Settings>): void;
 }
 
 /** Two cards: where the interviewer's brain runs. Nothing is chosen until the user picks. */
-export function ModeChooser({ model, speech, settings, onChange }: ModeChooserProps) {
+export function ModeChooser({ model, speech, settings, deviceVoice = null, onChange }: ModeChooserProps) {
   const name = useId();
   const chosen = shownMode(model, settings);
   // Known for a fact that there is no model here: only Hybrid is offered.
@@ -113,11 +123,11 @@ export function ModeChooser({ model, speech, settings, onChange }: ModeChooserPr
     <fieldset className="mode-chooser">
       <legend>How the interviewer runs</legend>
       <div className="mode-cards">
-        {card('hybrid', 'Hybrid', hybridCopy(model, speech), {
+        {card('hybrid', 'Hybrid', hybridCopy(speech), {
           badge: 'Recommended',
           ...(cloudMode ? { consent: cloudConsentLabel(model.state) } : {}),
         })}
-        {!noModel && card('private', 'Private', privateCopy(speech), { disabledReason: reason })}
+        {!noModel && card('private', 'Private', privateCopy(speech, deviceVoice), { disabledReason: reason })}
       </div>
     </fieldset>
   );

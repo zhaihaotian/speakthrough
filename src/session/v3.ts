@@ -105,6 +105,7 @@ export function createV3(core: SessionCore, parts: {
       return turnsRef.hasWords ? 'words' : 'wordless';
     },
     inPipeline: () => (flowRef?.inPipeline ?? 0) > 0,
+    deciding: () => flowRef?.deciding ?? false,
     quietMs: () => turnsRef?.quietMs() ?? Number.POSITIVE_INFINITY,
     tell: (event) => {
       void parts.queue.push(() => parts.dispatch({ ...event, at: core.clampAt(event.at) }, UNPROMPTED));

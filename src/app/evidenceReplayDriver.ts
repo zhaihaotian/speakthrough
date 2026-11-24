@@ -43,6 +43,8 @@ export interface ReplayOptions {
   interviewMode?: 'hybrid' | 'private';
   /** Routing overrides (merged over the track's). */
   routing?: Partial<RoutingPolicy>;
+  /** The browser has a voice that runs on the device (wave 4, decision 2). Default true. */
+  deviceVoice?: boolean;
   /**
    * Track S: replaces the brain's answer for a turn. Return a verdict (it still goes through the
    * session and the policy), an error to throw (a miss), or undefined to keep the fixture's.
@@ -86,6 +88,9 @@ export interface Playback {
   /** The text the speaker got (not the transcript's). */
   text: string;
   localOnly: boolean;
+  deviceOnly: boolean;
+  /** false: the speaker played nothing (voice 'none': text only, or muted). */
+  audible: boolean;
   from: number;
   /** null: still playing when the replay stopped. */
   to: number | null;
@@ -232,14 +237,20 @@ export async function replayEvidence(opts: ReplayOptions): Promise<Replay> {
   // The voice plays each line for WORD_SEC per word on the fake clock. Each playback is recorded
   // from its real start to its real end (finished, cut off, or replaced), not the decision time.
   h.speaker.auto = false;
+  h.speaker.hasDeviceVoice = opts.deviceVoice ?? true;
   const speakNow = h.speaker.speak.bind(h.speaker);
   const playback: Playback[] = [];
   let playing = 0;
   h.speaker.speak = (text, speakOpts) => {
     const promise = speakNow(text, speakOpts);
-    const rec: Playback = { text, localOnly: speakOpts?.localOnly === true, from: clockSec(), to: null };
+    const rec: Playback = {
+      text, localOnly: speakOpts?.localOnly === true, deviceOnly: speakOpts?.deviceOnly === true, audible: true, from: clockSec(), to: null,
+    };
     playback.push(rec);
-    void promise.then(() => { rec.to = clockSec(); });
+    void promise.then((info) => {
+      rec.to = clockSec();
+      if (info.voice === 'none') rec.audible = false;
+    });
     playing += 1;
     const mine = playing;
     const ms = Math.max(1000, Math.round(text.split(/\s+/).length * WORD_SEC * 1000));

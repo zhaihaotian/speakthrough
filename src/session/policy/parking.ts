@@ -2,23 +2,34 @@
 // ask, one re-ask or rephrase). After that it is parked: the candidate may code, the go-ahead does
 // not agree with a complexity nobody stated, and the question comes back once after the code passes
 // (the judge pipeline asks for whatever part is still missing).
+// After the pass (lead decision 7) parking means nothing: the code is there. The question is asked
+// at most twice there too; "I don't know" gets a short explanation of what is asked, and after the
+// second ask the question is let go uncovered and the interview moves on.
 
 import type { Decision, InterviewPhase, PendingAsk } from '@/contracts';
 import { questionSentence } from './cues';
 import { approachKey, isComplexityAsk, setPending } from './state';
 import type { State } from './state';
-import { PARK_AFTER_REPHRASE, PARK_LINES } from './talkLines';
-import { say } from './turn';
+import { advance } from './pipeline';
+import { AFTER_PASS_EXPLAIN, LET_GO_COMPLEXITY, PARK_AFTER_REPHRASE, PARK_LINES } from './talkLines';
+import { ask, say, spoke } from './turn';
 import type { Turn } from './turn';
 import { variant } from './v3state';
 
 export const COMPLEXITY_ASK_MAX = 2;
+/** Asks of the complexity question after the code passed (decision 7). */
+export const COMPLEXITY_ASK_AFTER_MAX = 2;
 
 /** Words of a question about the complexity, in any of the ways the bank and the brain put it. */
 export const COMPLEXITY_WORDS = /complexit|big o|running time|work grow|extra memory|how much memory|how fast/i;
 
-function beforePass(phase: InterviewPhase): boolean {
+export function beforePass(phase: InterviewPhase): boolean {
   return phase === 'discussing' || phase === 'coding';
+}
+
+/** The judge pipeline after every hidden test passed (a failure sends the phase back to coding). */
+export function afterPass(phase: InterviewPhase): boolean {
+  return phase === 'afterDone';
 }
 
 /** The question sentence of these words is about the complexity. */
@@ -33,14 +44,17 @@ export function asksComplexity(s: State, d: Decision): boolean {
   return d.say !== null && asksAboutComplexity(d.say);
 }
 
-/** No more complexity questions until the code passes. */
+/** No more complexity questions: until the code passes, or at all after the two asks after the pass. */
 export function complexityBlocked(s: State, phase: InterviewPhase = s.phase): boolean {
+  if (afterPass(phase)) return s.v3.complexityAsksAfter >= COMPLEXITY_ASK_AFTER_MAX;
   return beforePass(phase) && (s.v3.complexityParked || s.v3.complexityAsks >= COMPLEXITY_ASK_MAX);
 }
 
-/** Counts the decision when it put the complexity question before the code passed. */
+/** Counts the decision when it put the complexity question, before or after the code passed. */
 export function countComplexityAsk(s: State, d: Decision, phaseBefore: InterviewPhase): void {
-  if (beforePass(phaseBefore) && asksComplexity(s, d)) s.v3.complexityAsks += 1;
+  if (!asksComplexity(s, d)) return;
+  if (beforePass(phaseBefore)) s.v3.complexityAsks += 1;
+  else if (afterPass(phaseBefore)) s.v3.complexityAsksAfter += 1;
 }
 
 /** What the complexity question meant, said as a statement: an answer to "what do you mean?" that asks nothing. */
@@ -75,8 +89,33 @@ export function parkComplexity(s: State, t: Turn): void {
   say(s, t, 'ack', variant(s.v3, 'parkComplexity', PARK_LINES, s.v3.recent), rephrase);
 }
 
-/** Layer 1's last word: a complexity question past the limit becomes the parking line. */
+/**
+ * After the pass, past the limit: the question is left uncovered (the report says so) and the
+ * pipeline goes on, its next lead-in neutral. Nothing promises that it comes back.
+ */
+export function letGoComplexity(s: State, t: Turn): void {
+  Object.assign(t.out, { move: 'silent', say: null, replayRate: null, askChip: false });
+  setPending(s, null, t.at);
+  s.v3.complexityLetGo = 'unsaid';
+  advance(s, t, 'stall');
+  if (spoke(t)) return;
+  // The review is not back yet: say that the question is let go; the pipeline goes on after it.
+  s.v3.complexityLetGo = 'said';
+  say(s, t, 'ack', LET_GO_COMPLEXITY, 'none');
+}
+
+/** "I don't know" to the complexity question after the pass: what it means, once; then let it go. */
+export function dontKnowAfterPass(s: State, t: Turn, pending: PendingAsk | null): void {
+  if (s.v3.complexityAsksAfter >= COMPLEXITY_ASK_AFTER_MAX || !isComplexityAsk(pending) || pending === null) {
+    letGoComplexity(s, t);
+    return;
+  }
+  ask(s, t, 'rephraseLast', AFTER_PASS_EXPLAIN[pending] ?? AFTER_PASS_EXPLAIN.complexity ?? '', pending, 'none');
+}
+
+/** Layer 1's last word: a complexity question past the limit becomes the parking line (or, after the pass, is let go). */
 export function capComplexity(s: State, t: Turn, phaseBefore: InterviewPhase): void {
-  if (!beforePass(phaseBefore) || !asksComplexity(s, t.out)) return;
-  if (complexityBlocked(s, phaseBefore)) parkComplexity(s, t);
+  if (!asksComplexity(s, t.out) || !complexityBlocked(s, phaseBefore)) return;
+  if (beforePass(phaseBefore)) parkComplexity(s, t);
+  else if (afterPass(phaseBefore) && afterPass(s.phase)) letGoComplexity(s, t);
 }

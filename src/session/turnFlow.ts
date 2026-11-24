@@ -65,11 +65,14 @@ export interface TurnFlow {
   ask(): boolean;
   /** Closed turns not dispatched yet (the floor is still the candidate's). */
   readonly inPipeline: number;
+  /** A turn's decision is being carried out: its reply may still be on the way to the outbox. */
+  readonly deciding: boolean;
 }
 
 export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow {
   const { timers, store, policy } = core;
   let inPipeline = 0;
+  let deciding = 0;
   let chain: Promise<void> = Promise.resolve();
   const held: { make: () => PolicyEvent; origin: Origin }[] = [];
   /** Closed turns not briefed yet, oldest first. */
@@ -281,7 +284,11 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
       const heardAt = core.secAt(turn.lastVoiceMs);
       const brief = safeBrief({ at: core.eventAt(), heardAt: Math.min(heardAt, core.eventAt()), turn: candidate, facts });
       let brain: BrainTurn | null = null;
-      if (brief?.callBrain && deps.brain.next !== 'rules') {
+      // A later turn already closed (typed text after a spoken turn, wave 4 decision 4, or a second
+      // spoken turn): this turn's reply cannot play before that turn's brief drops it, so the
+      // brain's time and call would only delay the later turn.
+      const laterWaits = unbriefed.length > 0;
+      if (brief?.callBrain && deps.brain.next !== 'rules' && !laterWaits) {
         brain = await deps.brain.call({ brief, turn: candidate, code, recent: recent(turn.lineId) });
         if (!core.live()) return;
       }
@@ -292,8 +299,14 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
       const at = core.eventAt();
       inPipeline -= 1;
       counted = false;
-      await deps.dispatch({ kind: 'turn', at, heardAt: Math.min(heardAt, at), turn: candidate, facts, brain }, prompted(turn.lineId, text));
+      deciding += 1;
+      try {
+        await deps.dispatch({ kind: 'turn', at, heardAt: Math.min(heardAt, at), turn: candidate, facts, brain }, prompted(turn.lineId, text));
+      } finally {
+        deciding -= 1;
+      }
       await release(true);
+      deps.outbox.pump();
     } finally {
       if (counted) {
         inPipeline = Math.max(0, inPipeline - 1);
@@ -336,6 +349,9 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
     },
     get inPipeline() {
       return inPipeline;
+    },
+    get deciding() {
+      return deciding > 0;
     },
   };
 }

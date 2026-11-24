@@ -200,7 +200,9 @@ export function modelLine(onDevice: OnDeviceState, cloudMode: boolean): string {
  * cloud mode sends the candidate's words out, and speech recognition is only local when the
  * recogniser says so.
  */
-export function privacyLine(cloudMode: boolean, speechLocal: boolean, mode: InterviewMode | null = null): string {
+export function privacyLine(
+  cloudMode: boolean, speechLocal: boolean, mode: InterviewMode | null = null, deviceVoice: boolean | null = null,
+): string {
   if (cloudMode) {
     const speech = speechLocal
       ? 'Speech recognition itself runs on this device.'
@@ -215,10 +217,22 @@ export function privacyLine(cloudMode: boolean, speechLocal: boolean, mode: Inte
       + 'service; the text it produces stays on this device.';
   // Private mode gives no line to the cloud voice (CLAUDE.md rule 8); the iteration-1 path still may.
   const voice = mode === 'private'
-    ? "The interviewer speaks with your browser's own voice, not the cloud voice."
+    ? privateVoiceSentence(deviceVoice)
     : "The interviewer's own lines may be sent to a cloud voice to be read aloud.";
   return `${words} Your code goes to the cloud for a complexity check, only after it passes every hidden `
     + `test, and nothing is uploaded for the report unless you approve it. ${voice}`;
+}
+
+/**
+ * Lead decision 2 (wave 4): private mode speaks only with a voice that runs on the device, or not at
+ * all. `deviceVoice` is speaker.deviceVoice(); null = not known yet, so no claim either way.
+ */
+function privateVoiceSentence(deviceVoice: boolean | null): string {
+  if (deviceVoice === true) return 'The interviewer speaks with a voice on this device, never an online voice.';
+  if (deviceVoice === false) {
+    return 'This browser has no voice on this device, so the interviewer is text only: its lines are shown, not read aloud.';
+  }
+  return 'The interviewer speaks only with a voice on this device; if this browser has none, its lines are shown as text.';
 }
 
 /**
@@ -236,11 +250,17 @@ function hybridPrivacyLine(speechLocal: boolean): string {
     + 'and they can quote your code.';
 }
 
-export function offlineLine(cloudMode: boolean): string {
-  return cloudMode
-    ? "You're offline. Without an on-device model the interviewer falls back to simple built-in rules until "
-      + "you're back online; your report will be generated then."
-    : "You're offline. The interview continues on this device; your report will be generated when you're back online.";
+/** `engine` is `view.interviewer.engine`: on 'rules' no model words the replies, so none is named. */
+export function offlineLine(cloudMode: boolean, engine?: InterviewerView['engine']): string {
+  if (cloudMode) {
+    return "You're offline. Without an on-device model the interviewer falls back to simple built-in rules until "
+      + "you're back online; your report will be generated then.";
+  }
+  if (engine === 'rules') {
+    return "You're offline. The interviewer goes on with its built-in replies; your report will be generated when "
+      + "you're back online.";
+  }
+  return "You're offline. The interview continues on this device; your report will be generated when you're back online.";
 }
 
 /** A thrown value as a clause that fits "Could not start: … ." (no trailing full stop of its own). */
@@ -269,10 +289,14 @@ export type EngineSwitch = NonNullable<InterviewerView['lastSwitch']>;
 /** How long the engine banner stays up unless dismissed. */
 export const ENGINE_BANNER_MS = 8000;
 
-/** One true sentence per switch (docs/briefs/iter2/room-ui.md). */
-export function engineSwitchText(change: EngineSwitch): string {
+/**
+ * One true sentence per switch (docs/briefs/iter2/room-ui.md). `engine` is where the next reply is
+ * worded now: a switch to the device can be followed by layer 1 without a new entry (wave 4: the
+ * device does not word replies by default), and then "runs on this device" would be false.
+ */
+export function engineSwitchText(change: EngineSwitch, engine?: InterviewerView['engine']): string {
   if (change.reason === 'back' || change.to === 'cloud') return 'The interviewer is back on the cloud model.';
-  const ending = change.to === 'rules'
+  const ending = change.to === 'rules' || engine === 'rules'
     ? 'so the interviewer uses its built-in replies.'
     : 'so the interviewer runs on this device.';
   switch (change.reason) {

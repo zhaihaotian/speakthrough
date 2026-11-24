@@ -7,7 +7,8 @@ import { BRAIN_INTENTS, UTTERANCE_CATEGORIES } from '@/contracts';
 import type {
   BrainIntent, BrainTurn, BrainVerdict, CandidateTurn, CodeFacts, InterviewerMove, PendingAsk, TurnBrief, UtteranceInfo,
 } from '@/contracts';
-import { agrees, normalise, roleConfusion, sameQuestion, sentenceCount, wordCount } from './cues';
+import { agrees, dangling, normalise, roleConfusion, sameQuestion, sentenceCount, wordCount } from './cues';
+import { GO_ON_SHORT, syntaxHead } from './talkLines';
 import { computeBrief, runLayer1 } from './brief';
 import { asksAboutComplexity, complexityBlocked } from './parking';
 import { sameValue } from './numbers';
@@ -57,23 +58,40 @@ function anchors(line: string): string[] {
 }
 
 /**
- * "Sounds good, go ahead" before coding while the complexity was asked for and no time was stated
- * (lead decision 4): agreement with something nobody said.
+ * "Sounds good, go ahead" while the complexity was asked for and no time was stated (lead decision
+ * 4): agreement with something nobody said. Also while coding (a fix after a failed run).
  */
 function praisesUnstatedComplexity(s: State, v: BrainVerdict, words: string): boolean {
-  if (s.phase !== 'discussing' || s.claims.time !== null) return false;
-  const asked = s.complexityAskedBeforeCoding || s.v3.complexityAsks > 0 || isComplexityAsk(s.pending) || s.gate !== null;
+  if ((s.phase !== 'discussing' && s.phase !== 'coding') || s.claims.time !== null) return false;
+  const asked = s.complexityAskedBeforeCoding || s.v3.complexityAsks > 0 || s.v3.complexityAsksAfter > 0
+    || isComplexityAsk(s.pending) || s.gate !== null;
   if (!asked) return false;
   // "Go ahead and walk me through it" invites more talk; only a go-ahead to code is agreement.
-  const goAhead = v.intent === 'goAhead' || /\bgo ahead\b(?! and (?:walk|explain|tell|describe|trace|think|finish|continue))/i.test(words);
+  const goAhead = v.intent === 'goAhead' || /\bgo ahead\b(?! and (?:walk|explain|tell|describe|trace|think|finish|continue|run|test|try|check))/i.test(words);
   return goAhead && /\b(good|great|sounds|makes sense|works|right|yes|sure|fine|perfect)\b/i.test(words);
+}
+
+const RUN_IT_WORDS = /\bgo ahead(?:,)? (?:and )?(?:run|test)\b|\brun (?:it|the tests|your code)\b/i;
+
+/** The tests are running now, or their last run was on the code as it is (N10). */
+export function testsAlreadyRan(s: State, facts: CodeFacts): boolean {
+  if (s.judge.waitingSince !== null) return true;
+  const last = s.v3.lastJudge?.summary;
+  return !!last && !facts.changedSinceJudge && last.error === null;
 }
 
 /** Why the brain's words cannot be used, or null when they can. Exported for the guard tests. */
 export function guardReason(
-  s: State, brief: TurnBrief, v: BrainVerdict, words: string, ctx: { facts: CodeFacts; text: string; encourageBefore: number | null; recent: string[] },
+  s: State, brief: TurnBrief, v: BrainVerdict, words: string,
+  ctx: { facts: CodeFacts; text: string; encourageBefore: number | null; recent: string[]; unfinished?: boolean },
 ): string | null {
   if (!brief.maySpeak && !brief.addressed) return 'may not speak';
+  // Cut off mid-sentence (ACC-M1): no reaction to half a thought and no next question. Layer 1's
+  // reading decides, so a finished answer that only looks cut off is not refused (review M1).
+  const unfinished = ctx.unfinished ?? (!brief.addressed && dangling(ctx.text));
+  if (unfinished && !(GO_ON_SHORT as readonly string[]).includes(words)) return 'turn cut off mid-sentence';
+  // The tests are running, or already ran on this very code: sending them to run it is wrong (N10, review m6).
+  if (RUN_IT_WORDS.test(words) && testsAlreadyRan(s, ctx.facts)) return 'tests already ran';
   if (/\bwrong\b/i.test(words)) return 'says wrong';
   if (roleConfusion(words)) return 'role confusion';
   const syntax = ctx.facts.syntax;
@@ -81,7 +99,8 @@ export function guardReason(
   if (syntax?.ok === false && aboutCode) {
     const lower = words.toLowerCase();
     const needLine = syntax.line === null || lower.includes(`line ${syntax.line}`);
-    if (!needLine || !lower.includes((syntax.message ?? '').toLowerCase())) return 'syntax error not named';
+    // The message's first sentence, as the bank line says it.
+    if (!needLine || !lower.includes(syntaxHead(syntax.message ?? '').toLowerCase())) return 'syntax error not named';
   }
   if (brief.failing && agrees(words)) {
     const value = valueOf(ctx.text, v.answerValue);
@@ -89,8 +108,14 @@ export function guardReason(
   }
   if (v.intent === 'hint' && brief.hint === null) return 'hint not allowed';
   if (v.intent === 'askComplexity' && s.claims.time !== null && s.claims.space !== null) return 'complexity covered';
-  if (complexityBlocked(s) && (v.intent === 'askComplexity' || asksAboutComplexity(words))) return 'complexity asked twice';
+  // Rephrasing the open complexity question asks it again too.
+  const rephrases = v.intent === 'rephraseLast' && isComplexityAsk(s.pending);
+  if (complexityBlocked(s) && (v.intent === 'askComplexity' || rephrases || asksAboutComplexity(words))) return 'complexity asked twice';
   if (praisesUnstatedComplexity(s, v, words)) return 'go-ahead without a time claim';
+  // "Go ahead" is about coding: in the follow-up or the wrap-up there is nothing to go ahead with.
+  if (v.intent === 'goAhead' && s.phase !== 'discussing' && s.phase !== 'coding') return 'go-ahead out of place';
+  // A go-ahead that asks the complexity is mislabelled: as a go-ahead it would close the question it asks.
+  if (v.intent === 'goAhead' && asksAboutComplexity(words)) return 'go-ahead that asks the complexity';
   if (v.intent === 'askWalkthrough' && s.verifiedSinceEdit) return 'walkthrough covered';
   if (v.intent === 'askEdgeCases' && s.checklist.edgeCases !== undefined) return 'edge cases covered';
   const norm = normalise(words);
@@ -238,7 +263,7 @@ export function onTurnEvent(s: State, t: Turn, ev: TurnEvent): TurnResult | null
     return { brief, mustReply, rejected: null };
   }
   const rejected = guardReason(s, brief, verdict, words, {
-    facts: ev.facts, text: ev.turn.text, encourageBefore: snap.lastEncourageAt, recent,
+    facts: ev.facts, text: ev.turn.text, encourageBefore: snap.lastEncourageAt, recent, unfinished: read.unfinished,
   });
   if (rejected) return { brief, mustReply, rejected };
 

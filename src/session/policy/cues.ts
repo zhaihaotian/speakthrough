@@ -91,18 +91,31 @@ export function questionSentence(line: string): string | null {
   return null;
 }
 
+/** Phrases that only place a question in time ("in that run", "before your edit"): the same question either way. */
+const WHEN_PHRASES = /\b(in that run|in the last run|before your edit|right now|there)\b/gi;
+/** Tense and helper words that change no meaning for a listener ("is" / "was", "could have caused"). */
+const SAME_WORD: Readonly<Record<string, string>> = { was: 'is', were: 'are', did: 'do', does: 'do', had: 'has' };
+const HELPERS: ReadonlySet<string> = new Set(['have', 'has', 'been']);
+
+/** "caused" and "cause", "reached" and "reaches": one stem. Short words stay as they are. */
+function stem(word: string): string {
+  const w = SAME_WORD[word] ?? word;
+  return w.length > 4 ? w.replace(/(ed|es|e|s)$/, '') : w;
+}
+
 function questionWords(line: string): string[] {
   const asked = questionSentence(line);
   if (asked === null) return [];
-  const out = words(asked);
+  const out = words(asked.replace(WHEN_PHRASES, ' '));
   while (out.length > 0 && LEAD_INS.has(out[0] ?? '')) out.shift();
-  return out;
+  return out.filter((w) => !HELPERS.has(w)).map(stem);
 }
 
 /**
  * The two lines ask the same thing: their question sentences have (nearly) the same words, whatever
- * comes before them ("Okay. So what would…" and "That makes sense. What would…"). Lines that ask
- * nothing are never the same question.
+ * comes before them ("Okay. So what would…" and "That makes sense. What would…"), in any tense and
+ * wherever they place it ("is `dp` there" and "was `dp` in that run", N5). Lines that ask nothing
+ * are never the same question.
  */
 export function sameQuestion(a: string, b: string): boolean {
   const x = new Set(questionWords(a));
@@ -146,4 +159,76 @@ export function wrapsUp(text: string): boolean {
 /** "I will add a check", "I'll fix": the interviewer speaking as if it wrote the code. */
 export function roleConfusion(text: string): boolean {
   return /\bI(?:'ll| will| am going to|'m going to) (?:add|fix|change|write|implement|code)\b/i.test(text);
+}
+
+/** Words a sentence cannot end on: it stopped before its end ("… which means you", "… and"). */
+const OPEN_ENDS: ReadonlySet<string> = new Set([
+  'a', 'an', 'the', 'my', 'your', 'our', 'their', 'its', 'some', 'each', 'every', 'any',
+  'of', 'to', 'in', 'on', 'at', 'for', 'with', 'from', 'by', 'into', 'about', 'as', 'than', 'through',
+  'and', 'or', 'but', 'so', 'because', 'if', 'that', 'which', 'while', 'then', 'like', 'when', 'where',
+  'is', 'are', 'was', 'were', 'be', 'am', 'can', 'could', 'would', 'will', 'should', 'must',
+  // Subjects only: "it", "you" and "them" end sentences as objects ("jumps past it").
+  'i', 'we',
+]);
+
+/** Verbs that need an object: "you need", "we get", "it means" stop in the middle of a thought. */
+const NEEDS_OBJECT: ReadonlySet<string> = new Set([
+  'need', 'needs', 'want', 'wants', 'mean', 'means', 'get', 'gets', 'make', 'makes', 'use', 'uses', 'take', 'takes',
+  'put', 'puts', 'keep', 'keeps', 'store', 'stores', 'call', 'calls', 'add', 'adds', 'find', 'finds', 'compute',
+  'computes', 'check', 'checks', 'compare', 'compares', 'set', 'sets', 'have', 'has',
+]);
+const SUBJECTS: ReadonlySet<string> = new Set(['i', 'we', 'you', 'they', 'it', 'he', 'she', 'which', 'that', 'this']);
+
+/** "think so", "I hope so": a "so" that closes the sentence instead of opening the next one. */
+const SO_CLOSERS: ReadonlySet<string> = new Set([
+  'think', 'guess', 'hope', 'believe', 'suppose', 'say', 'said', 'do', 'did', 'not', 'afraid', 'is', 'was',
+]);
+/** Words that open a clause whose verb may end the sentence: "that's what I have", "all we need". */
+const RELATIVE: ReadonlySet<string> = new Set(['what', 'all', 'everything', 'whatever', 'how']);
+const PRONOUNS: ReadonlySet<string> = new Set(['i', 'we', 'you', 'they', 'it', 'he', 'she', 'that', 'this']);
+const COPULA_MODAL: ReadonlySet<string> = new Set([
+  'is', 'are', 'was', 'were', 'am', 'can', 'could', 'would', 'will', 'should', 'must',
+]);
+/** Before "<pronoun> is / can", these make a short answer: "yes I can", "I think it is". */
+const SHORT_ANSWER: ReadonlySet<string> = new Set([
+  'yes', 'yeah', 'yep', 'no', 'nope', 'think', 'guess', 'believe', 'hope', 'sure', 'maybe', 'probably', 'know',
+]);
+
+/**
+ * The turn stops in the middle of a sentence (ACC-M1): no closing mark, and it ends on a word a
+ * sentence cannot end on, or on "<subject> <verb that needs an object>" ("which means you need").
+ * A question mark or a full stop is a finished thought, whatever the last word. Speech recognition
+ * writes no closing marks, so the common spoken endings stay finished (review M1): "I think so",
+ * "that's all I have", "what it means", "yes I can", "it is what it is".
+ */
+export function dangling(text: string): boolean {
+  const t = text.trim().replace(/[‘’]/g, "'");
+  if (t === '' || /[.?!]["')\]]?$/.test(t)) return false;
+  const w = words(t).filter((x) => !FILLER_WORDS.includes(x));
+  const last = w[w.length - 1];
+  if (last === undefined) return false;
+  const prev = w[w.length - 2] ?? '';
+  const before = w[w.length - 3];
+  // "<pronoun> <verb>" after "what" / "all" is a finished relative clause, or a short answer.
+  const shortClause = PRONOUNS.has(prev) && (before === undefined || RELATIVE.has(before) || SHORT_ANSWER.has(before));
+  if (last === 'so') return !SO_CLOSERS.has(prev);
+  if (COPULA_MODAL.has(last)) return !shortClause;
+  if (OPEN_ENDS.has(last)) return true;
+  if (!NEEDS_OBJECT.has(last) || !SUBJECTS.has(prev)) return false;
+  return !(before !== undefined && RELATIVE.has(before));
+}
+
+/** A complexity value ("O of n", "linear"), as the recogniser writes it. */
+const COMPLEXITY_VALUE = /\bo\s*\(|\b(?:o|oh)\s+of\b|\bo\s+n\b|\bn\s+log\b|\b(?:linear|quadratic|cubic|constant|logarithmic|exponential|squared)\b/i;
+
+/**
+ * The turn ends on a finished complexity claim: "… and O of n space, that is what I have" did.
+ * "the time is O of n and the space is" did not: a clause after the claim stops mid-way.
+ */
+export function claimClosesTurn(text: string): boolean {
+  const clauses = text.split(/[,;]|\b(?:and|but|so|then)\b/i).map((c) => c.trim()).filter((c) => c !== '');
+  let k = clauses.length - 1;
+  while (k >= 0 && !COMPLEXITY_VALUE.test(clauses[k] ?? '')) k -= 1;
+  // The claim's clause, and whatever was added after it ("that is what I have"), all finished.
+  return k >= 0 && clauses.slice(k).every((c) => !dangling(c));
 }

@@ -147,7 +147,8 @@ describe('TT-M6: a wordless turn (decision 3, the turn side)', () => {
     h.speech.voiceOff();
     await goTo(h, 10.2 + WORDLESS_CLOSE_MS / 1000 + POLL_SEC);
     expect(h.view().turnOpen).toBe(false);
-    expect(floorsOf(h.policy.events).map((e) => e.open)).toEqual([true, false]);
+    // Wave 4 (TT-M6 rest): a noise never counts as the candidate taking the floor.
+    expect(floorsOf(h.policy.events).some((e) => e.open)).toBe(false);
     await goTo(h, 20);
     expect(h.policy.count('turn')).toBe(0);
     expect(candidateLines(h)).toHaveLength(0);

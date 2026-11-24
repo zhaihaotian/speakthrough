@@ -1,8 +1,13 @@
 // Contextual biasing: technical phrases ('sliding window', 'hash map') that the on-device
 // recogniser should prefer over similar-sounding everyday words.
 
-/** Boost is 0–10. Measured: 5.0 is accepted on-device with start(track) (device-measurements.md, 11:30). */
-export const PHRASE_BOOST = 5;
+/**
+ * Boost is 0–10. Mild on purpose (device-measurements.md, addendum 14:00): at 5 the on-device
+ * recogniser wrote a Mandarin sentence as "greedy" and background speech as "greedy bottom up
+ * bottom up … infinity"; at 2 and with no boost it wrote nothing for them, and clean English came
+ * out the same at 0, 2 and 5. 5 had only been measured as accepted, never as better.
+ */
+export const PHRASE_BOOST = 2;
 export const MAX_PHRASES = 100;
 
 /**

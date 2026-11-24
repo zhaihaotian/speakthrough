@@ -173,4 +173,16 @@ export class FakeSynth implements SynthLike {
   }
 
   get texts(): string[] { return this.spoken.map((s) => s.text); }
+
+  private readonly voicesListeners = new Set<() => void>();
+
+  onVoicesChanged(cb: () => void): () => void {
+    this.voicesListeners.add(cb);
+    return () => { this.voicesListeners.delete(cb); };
+  }
+
+  /** Chrome's `voiceschanged`: the voice list has (finally) loaded. */
+  fireVoicesChanged(): void {
+    for (const cb of [...this.voicesListeners]) cb();
+  }
 }

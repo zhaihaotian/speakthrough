@@ -42,3 +42,23 @@ describe('comparing', () => {
     expect(compareBigO('nonsense', 'O(n)')).toBeNull();
   });
 });
+
+// Wave 4, N4 (ai request 1): a spoken claim in words is never turned into a product of letters.
+describe('word factors', () => {
+  it.each([
+    'O(amount * coins)', 'O of amount times number of coins', 'O(amount times coins)', 'O(coins)', 'O(amount)', 'O(um)x',
+  ])('%s has no canonical form (never letter soup)', (raw) => {
+    const out = normalizeBigO(raw);
+    if (out !== null) expect(out).not.toMatch(/[a-z]\*[a-z]\*[a-z]/);
+    if (/amount|coins/.test(raw)) expect(out).toBeNull();
+  });
+
+  it('one- and two-letter products and log/sqrt are unchanged', () => {
+    expect(normalizeBigO('O(nm)')).toBe('O(m*n)');
+    expect(normalizeBigO('O(nk)')).toBe('O(k*n)');
+    expect(normalizeBigO('O(n log n)')).toBe('O(n log n)');
+    expect(normalizeBigO('O(sqrt(n))')).toBe('O(sqrt(n))');
+    expect(normalizeBigO('O(n*k log k)')).toBe('O(k*n log k)');
+    expect(compareBigO('O(amount * coins)', 'O(n*k)')).toBeNull();
+  });
+});

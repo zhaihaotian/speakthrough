@@ -30,7 +30,8 @@ describe('A28: speculative hearing', () => {
       if (opts?.signal) signals.push(opts.signal);
       await gate.promise;
       if (opts?.signal?.aborted) throw new AiAbortedError('hearTurn');
-      return answered({ text: `heard ${gates.length}`, lang: 'en', original: null }, { source: 'on_device' });
+      // As long as the draft: the fit rule (wave 4, turns review m3) refuses a 2-word piece for a 9-word draft.
+      return answered({ text: `so the DP array has amount plus one entries, heard ${gates.length}`, lang: 'en', original: null }, { source: 'on_device' });
     });
     await h.start();
     await goTo(h, 5);
@@ -56,8 +57,8 @@ describe('A28: speculative hearing', () => {
     gates[1]?.resolve();
     await goTo(h, 12);
     const [turn] = turnsOf(h.policy.events);
-    expect(turn?.turn.text).toBe('heard 2');
-    expect(candidateLines(h)[0]).toMatchObject({ text: 'heard 2', heardAs: 'so the dp array has amount plus one entries', stage: 'heard' });
+    expect(turn?.turn.text).toBe('so the DP array has amount plus one entries, heard 2');
+    expect(candidateLines(h)[0]).toMatchObject({ text: 'so the DP array has amount plus one entries, heard 2', heardAs: 'so the dp array has amount plus one entries', stage: 'heard' });
   });
 
   it('A28: an answer that came back but no longer matches the audio is not used', async () => {
@@ -65,7 +66,7 @@ describe('A28: speculative hearing', () => {
     let n = 0;
     h.ai.on('hearTurn', () => {
       n += 1;
-      return answered({ text: `version ${n}`, lang: 'en', original: null }, { source: 'on_device' });
+      return answered({ text: `so we keep an array of size amount plus one, version ${n}`, lang: 'en', original: null }, { source: 'on_device' });
     });
     await h.start();
     await goTo(h, 5);
@@ -81,7 +82,7 @@ describe('A28: speculative hearing', () => {
     await goTo(h, 8);
     h.speech.voiceOff();
     await goTo(h, 15);
-    expect(turnsOf(h.policy.events)[0]?.turn.text).toBe('version 2');
+    expect(turnsOf(h.policy.events)[0]?.turn.text).toBe('so we keep an array of size amount plus one, version 2');
   });
 
   it('A28: a 2.5 s miss keeps the draft', async () => {
@@ -110,7 +111,8 @@ describe('A28: speculative hearing', () => {
 
 describe('A20: the brain\'s engines', () => {
   function brainSession(mode: 'hybrid' | 'private' = 'hybrid') {
-    const h = setupV3('R', { interviewMode: mode });
+    // The device as a second engine is the routing.deviceBrain=true path (wave 4, decision 1).
+    const h = setupV3('R', { interviewMode: mode, routing: { deviceBrain: true } });
     h.policy.briefPatch = { callBrain: true, mustReply: true };
     return h;
   }

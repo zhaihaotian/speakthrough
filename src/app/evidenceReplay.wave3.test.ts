@@ -9,6 +9,7 @@
 
 import { beforeAll, describe, expect, it } from 'vitest';
 import { EVIDENCE_SEGMENTS, EVIDENCE_TURNS, layer1Info } from '@/session/fixtures/evidenceCoinChange';
+import { spokenText } from '@/session/voice';
 import { goTo, speak } from '@/session/testkit/v3';
 import { interviewerLines, lastSegOfDraft, lines, replayEvidence, turnStep, turnSteps } from './evidenceReplayDriver';
 import type { Replay, Track } from './evidenceReplayDriver';
@@ -102,7 +103,8 @@ describe.each(TRACKS)('track %s (fix wave)', (track) => {
     const quoting = interviewerLines(r).filter((l) => l.text.includes('`'));
     expect(quoting.length).toBeGreaterThan(0);
     for (const l of quoting) {
-      const played = must(r.playback.find((p) => p.text === l.text.replace(/`/g, '')), `playback of ${l.text}`);
+      // Wave 4, decision 6: the speaker gets the spoken form of the code, not the code.
+      const played = must(r.playback.find((p) => p.text === spokenText(l.text)), `playback of ${l.text}`);
       expect(played.localOnly, l.text).toBe(false);
     }
     expect(r.playback.every((p) => !p.localOnly)).toBe(true);
@@ -139,11 +141,12 @@ describe.each(TRACKS)('track %s (fix wave)', (track) => {
 });
 
 /**
- * Track R turns whose context differs from the fixture's (ACC-m9), each with the reason. LAYER1
+ * Track R turns whose context differs from the fixture's (ACC-m9), each with the reason. (Seg 25
+ * left this list in wave 4: R no longer asks for complexity on the cut-off turn 22, so the
+ * explanation answers the approach question, as in the fixture.) LAYER1
  * assumes the question the evidence session had pending; on R the rule track asked something else.
  */
 const R_CONTEXT: Readonly<Record<number, { category: string; why: string }>> = {
-  25: { category: 'answer', why: 'R asks for complexity at 203 (after turn 22), so the explanation is read as its answer; it still traces' },
   36: { category: 'answer', why: 'the Translator keeps "line And something wrong": no question cue, read under the pending failing input' },
 };
 

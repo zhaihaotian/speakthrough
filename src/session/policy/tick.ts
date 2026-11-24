@@ -12,7 +12,7 @@ import type { State } from './state';
 import { ask, isFresh, say, spoke } from './turn';
 import { askApproachFirst } from './approach';
 import type { Turn } from './turn';
-import { afterFollowUp, answerFollowUp, askLastQuestions, finish, leaveFollowUp, startSelfAssess } from './wrap';
+import { afterFollowUp, afterWrapComplexity, answerFollowUp, askLastQuestions, finish, leaveFollowUp, startSelfAssess } from './wrap';
 
 /** Keeps `verbalOnly` true from the warning checkpoint on, whether or not a tick landed on it. */
 export function syncClock(s: State, at: number): void {
@@ -24,6 +24,8 @@ function wrapUpTick(s: State, t: Turn): void {
   // Still talking (the rest of a self-assessment, say) is not silence.
   const waited = t.at - Math.max(s.pendingAt, s.lastActivityAt);
   if (s.pending === 'questions' && waited >= QUESTIONS_WAIT_SEC) finish(s, t, true);
+  // The wrap-up's complexity question with no answer: on to the self-assessment (decision 7).
+  else if (s.v3.wrapComplexity !== null && waited >= QUESTIONS_WAIT_SEC) afterWrapComplexity(s, t);
   // Nobody answered "how do you think it went?": do not leave the session hanging on it.
   else if (s.pending === 'selfAssess' && waited >= SELF_ASSESS_WAIT_SEC) askLastQuestions(s, t);
 }
@@ -80,7 +82,7 @@ function floorTick(s: State, t: Turn): boolean {
   if (!s.v3.on) return false;
   if (s.v3.floorOpen) return true;
   const reask = s.v3.reask;
-  if (reask && s.pending === null && (s.phase === 'coding' || s.phase === 'afterDone')) {
+  if (reask && s.pending === null && (s.phase === 'coding' || s.phase === 'afterDone' || s.phase === 'wrapUp')) {
     s.v3.reask = null;
     if (isFresh(s, reask.line)) {
       ask(s, t, reask.move, reask.line, reask.pending, 'none');

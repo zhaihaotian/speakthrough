@@ -10,8 +10,11 @@ import type { SessionCore } from './core';
 import type { Hearing, HearingAttempt } from './hearing';
 import { createTurnAudio, draftOf } from './turnAudio';
 import type { OpenTurn as Open } from './turnAudio';
-import { answersPendingSoFar, beyondRepeat, closeAfterMs, endingOf, isFillerOnly, joinText, wordsDiffer } from './turnText';
+import { answersPendingSoFar, beyondRepeat, closeAfterMs, endingOf, isFillerOnly, wordsDiffer } from './turnText';
+import type { ClosedTurn, TurnHooks, Turns } from './turnTypes';
 import type { Voice } from './voice';
+
+export type { ClosedTurn, TurnHooks, Turns };
 
 /** A segment that repeats a closed turn's tail within this long after the close opens no turn. */
 export const LATE_FINAL_MS = 10_000;
@@ -31,53 +34,18 @@ const RECOGNISER_LAG_MS = 500;
 export const WORDLESS_CLOSE_MS = 1000;
 /** Right after a line ends the VAD can still hear the loudspeaker: no turn opens by voice alone. */
 export const AFTER_PLAYBACK_MS = 300;
-/** Voice heard within this long counts as still going on (the VAD reports frames, not a state). */
-const STILL_VOICED_MS = 50;
+/**
+ * Voice heard within this long counts as still going on (the VAD reports frames, not a state, and
+ * speech has short gaps between syllables).
+ */
+const STILL_VOICED_MS = 100;
 /** A wordless turn with at least this much voice may be a word the recogniser missed: it is heard first. */
 export const HEAR_WORDLESS_MIN_VOICE_MS = 300;
-
-export interface ClosedTurn {
-  lineId: string;
-  /** Segments + the interim at the close (typed text joined in for a typed close). */
-  draft: string;
-  typed: boolean;
-  closedBy: 'silence' | 'ask' | 'typed' | 'cap';
-  /** Injected-clock ms: the first voiced moment (typed: when sent). */
-  startMs: number;
-  /** Injected-clock ms: the last voiced moment (typed: when sent). */
-  lastVoiceMs: number;
-  closedMs: number;
-  /** The speculative hearing attempt still matching this audio, if any. */
-  attempt: HearingAttempt | null;
-  /** When the last speculative attempt of this turn started (for what is left of the deadline). */
-  lastSpecStartMs: number | null;
-  /** No audio to hear (typed from scratch). */
-  noAudio: boolean;
-}
-
-export interface TurnHooks {
-  opened(lineId: string): void;
-  closed(turn: ClosedTurn): void;
-}
-
-export interface Turns {
-  listen(): void;
-  readonly isOpen: boolean;
-  /** True once the open turn has at least one word (a turn the VAD opened on a noise has none). */
-  readonly hasWords: boolean;
-  /** Milliseconds since the candidate last made a sound or a word changed. */
-  quietMs(): number;
-  /** Text from the message box: joins the open turn and closes it, or is a turn of its own. */
-  typed(text: string): void;
-  /** Ask / Ctrl+Enter: closes the open turn at once. False when no turn is open. */
-  ask(): boolean;
-  /** Chinese hold key down / up: the close timers of an open turn pause. */
-  holdBegin(): void;
-  holdEnd(): void;
-  /** The interview is ending: a last final from stop() is kept as a plain line when `keep`. */
-  closing(keep: boolean): void;
-  dispose(): void;
-}
+/**
+ * How long past WORDLESS_CLOSE_MS a wordless turn waits for its hearing before it is discarded
+ * anyway: an open turn holds the interviewer's lines, and a noise must not hold them for long.
+ */
+export const WORDLESS_HEAR_WAIT_MS = 1200;
 
 export function createTurns(core: SessionCore, voice: Voice, hearing: Hearing, hooks: TurnHooks): Turns {
   const { deps, timers, store } = core;
@@ -109,26 +77,39 @@ export function createTurns(core: SessionCore, voice: Voice, hearing: Hearing, h
     store.patch({ turnOpen: value });
   }
 
-  function openTurn(byWords: boolean): Open {
+  /** `voiceAt`: when the voice that opens it began (a late open after a line). */
+  function openTurn(byWords: boolean, voiceAt?: number): Open {
     const now = timers.now();
     const line = core.addLine({ who: 'you', text: '', open: true, stage: 'draft', heardAs: null, heardBy: null, lang: 'en' });
-    open = {
+    const o: Open = {
       lineId: line.id, segments: [], interim: '', openedMs: now,
-      startMs: Math.max(byWords ? now - RECOGNISER_LAG_MS : now, lastHoldEndMs),
+      startMs: Math.max(byWords ? now - RECOGNISER_LAG_MS : voiceAt ?? now, lastHoldEndMs),
       lastTextMs: now, anchorMs: now, attempt: null, attemptDraft: '', attemptHeard: undefined, lastSpecStartMs: null,
-      holds: [], deadlineMs: null,
+      holds: [], deadlineMs: null, announced: false,
     };
+    open = o;
     setOpenView(true);
     stopPoll = timers.every(POLL_MS, poll);
-    hooks.opened(line.id);
-    return open;
+    if (byWords) announce(o);
+    return o;
+  }
+
+  /**
+   * The candidate has the floor once the turn has words. A turn the VAD opened (a cough, a click)
+   * is not announced until then: it must not count as the candidate talking (it would end a
+   * stuck episode, TT-M6).
+   */
+  function announce(o: Open): void {
+    if (o.announced) return;
+    o.announced = true;
+    hooks.opened(o.lineId);
   }
 
   function showDraft(o: Open): void {
     core.patchLine(o.lineId, { text: draftOf(o) });
   }
 
-  function close(by: ClosedTurn['closedBy'], extra: { typedText?: string } = {}): void {
+  function close(by: ClosedTurn['closedBy']): void {
     const o = open;
     if (!o) return;
     open = null;
@@ -136,20 +117,16 @@ export function createTurns(core: SessionCore, voice: Voice, hearing: Hearing, h
     stopPoll = null;
     setOpenView(false);
     const now = timers.now();
-    const typed = extra.typedText !== undefined;
-    const draft = joinText([...o.segments, o.interim, ...(typed ? [extra.typedText ?? ''] : [])]);
-    const spoken = draftOf(o);
+    const draft = draftOf(o);
     const voiced = lastVoice();
-    const lastVoiceMs = typed ? now : Math.max(voiced > o.startMs ? voiced : o.lastTextMs, o.startMs);
-    lastClosed = { draft: spoken, closedMs: now };
-    // The close's own hearing starts here, with the speculative attempt's clip rule; the pipeline
-    // uses it. Typed text has no audio of its own to hear.
-    let attempt: HearingAttempt | null = null;
-    if (typed) audio.dropStale(o, voiced, true);
-    else attempt = audio.atClose(o, voiced, now);
-    core.patchLine(o.lineId, { text: draft, open: false, ...(typed ? { typed: true, stage: 'heard' as const } : {}) });
+    const lastVoiceMs = Math.max(voiced > o.startMs ? voiced : o.lastTextMs, o.startMs);
+    lastClosed = { draft, closedMs: now };
+    // The close's own hearing starts here, with the speculative attempt's clip rule; the pipeline uses it.
+    const attempt: HearingAttempt | null = audio.atClose(o, voiced, now);
+    if (draft !== '') announce(o);
+    core.patchLine(o.lineId, { text: draft, open: false });
     hooks.closed({
-      lineId: o.lineId, draft, typed, closedBy: by, startMs: o.startMs, lastVoiceMs, closedMs: now,
+      lineId: o.lineId, draft, typed: false, closedBy: by, startMs: o.startMs, lastVoiceMs, closedMs: now,
       attempt, lastSpecStartMs: o.lastSpecStartMs, noAudio: false,
     });
   }
@@ -196,15 +173,21 @@ export function createTurns(core: SessionCore, voice: Voice, hearing: Hearing, h
     if (hearable && !o.attempt && silence >= Math.min(routing.hearing.speculativeAfterMs, WORDLESS_CLOSE_MS)) audio.speculate(o, voiced);
     if (silence < WORDLESS_CLOSE_MS) return;
     if (o.attempt) {
-      if (o.attemptHeard === undefined) return;
+      // Bounded: a hearing that has not answered by then is let go with the turn.
+      if (o.attemptHeard === undefined && silence < WORDLESS_CLOSE_MS + WORDLESS_HEAR_WAIT_MS) return;
       const heard = o.attemptHeard;
-      if (heard && !isFillerOnly(heard.text)) {
+      if (heard && !isFillerOnly(heard.text) && !heardTheLine(heard.text, o)) {
         o.segments.push(heard.text);
         o.attemptDraft = heard.text;
         showDraft(o);
       }
     }
     close('silence');
+  }
+
+  /** Audio with no words that hearing turns into the interviewer's own line is the loudspeaker. */
+  function heardTheLine(text: string, o: Open): boolean {
+    return voice.echoes(text) || voice.tailEcho(text, o.startMs);
   }
 
   function safePending(text: string): boolean {
@@ -223,6 +206,10 @@ export function createTurns(core: SessionCore, voice: Voice, hearing: Hearing, h
     // last turn lands; interims are cumulative, so they are compared whole until the first final.
     const first = !open || open.segments.length === 0;
     if (!first || !lastClosed || timers.now() - lastClosed.closedMs > LATE_FINAL_MS) return text.trim();
+    // A late final arrives before any reply: words after an interviewer line are an answer to it
+    // ("…move the pointer right" / "So it only moves right?" / "right"), never a repeat (N-m5).
+    const sinceClose = timers.now() - lastClosed.closedMs;
+    if (voice.speaking || voice.msSinceLine() <= sinceClose) return text.trim();
     return beyondRepeat(lastClosed.draft, text);
   }
 
@@ -240,6 +227,7 @@ export function createTurns(core: SessionCore, voice: Voice, hearing: Hearing, h
     const words = fresh(text);
     if (words === '') return;
     const o = open ?? openTurn(true);
+    announce(o);
     o.interim = words;
     o.lastTextMs = timers.now();
     lastTextAnyMs = o.lastTextMs;
@@ -274,6 +262,7 @@ export function createTurns(core: SessionCore, voice: Voice, hearing: Hearing, h
     }
     const opens = open === null;
     const o = open ?? openTurn(true);
+    announce(o);
     const before = draftOf(o);
     o.segments.push(words);
     o.interim = '';
@@ -297,10 +286,13 @@ export function createTurns(core: SessionCore, voice: Voice, hearing: Hearing, h
       openTurn(false);
       return;
     }
+    // The turn starts where the voice did: a short "yes" right after a line is all before the
+    // late open, and its length decides whether it is heard (TT-m6).
+    const onset = timers.now();
     cancelLateOpen?.();
     cancelLateOpen = timers.after(wait, () => {
       cancelLateOpen = null;
-      if (!open && !voice.speaking && !held && closingKeep === null && core.live() && lastVoice() >= timers.now() - STILL_VOICED_MS) openTurn(false);
+      if (!open && !voice.speaking && !held && closingKeep === null && core.live() && lastVoice() > timers.now() - STILL_VOICED_MS) openTurn(false, onset);
     });
   }
 
@@ -325,10 +317,10 @@ export function createTurns(core: SessionCore, voice: Voice, hearing: Hearing, h
     typed(text) {
       const words = text.trim();
       if (words === '' || !core.live()) return;
-      if (open) {
-        close('typed', { typedText: words });
-        return;
-      }
+      // Wave 4, decision 4: typed text never joins a spoken draft (on the device a typed question
+      // joined a garbage draft and was answered as that garbage). The open spoken turn closes as
+      // a turn of its own (a wordless one is discarded), then the typed turn follows at once.
+      if (open) close('silence');
       const now = timers.now();
       const line = core.addLine({ who: 'you', text: words, typed: true, open: false, stage: 'heard', heardAs: null, heardBy: null, lang: 'en' });
       hooks.opened(line.id);

@@ -99,6 +99,8 @@ interface Reached {
 export function createDirectRunner(d: DirectDeps): DirectRunner {
   const { deps, port, device, queue, timers } = d;
   let notes: BrainNotes | null = null;
+  // Whether the brain base was asked for since the notes last changed (review m3: the flag may turn on mid-interview).
+  let brainBaseAsked = false;
   const probes: Record<'text' | 'audio', { value: string; at: number } | null> = { text: null, audio: null };
 
   /** The cloud may take this task now: never for audio; the brain only with the user's choice. */
@@ -106,6 +108,14 @@ export function createDirectRunner(d: DirectDeps): DirectRunner {
     if (AUDIO_TASKS.includes(task)) return false;
     if (HYBRID_TASKS.includes(task)) return Boolean(deps.cloudBrainAllowed?.()) || deps.cloudAllowedForPrivate();
     return false;
+  }
+
+  /**
+   * Decision 1 (wave 4): Gemini Nano does not word replies unless the routing turns it on or the
+   * evals page measures it. Measured on the device it was too slow and copied the prepared line.
+   */
+  function deviceBrainOn(): boolean {
+    return deps.routing().deviceBrain === true || deps.deviceBrainAllowed?.() === true;
   }
 
   async function deviceReady(kind: 'text' | 'audio', signal: AbortSignal): Promise<boolean> {
@@ -131,6 +141,20 @@ export function createDirectRunner(d: DirectDeps): DirectRunner {
     return engines[0] === 'cloud'
       ? positive(routing.brain?.cloudDeadlineMs, DEFAULT_ROUTING.brain.cloudDeadlineMs)
       : positive(routing.brain?.deviceDeadlineMs, DEFAULT_ROUTING.brain.deviceDeadlineMs);
+  }
+
+  /**
+   * routing.deviceBrain can turn on after prepareInterview skipped the brain base. The next other
+   * call (hearing runs before every turn) starts it in the background, so the first device turn
+   * does not pay the whole prompt inside its deadline. Not from interviewerTurn: it creates its own.
+   */
+  function warmBrainBase(): void {
+    const current = notes;
+    if (brainBaseAsked || !current || !deviceBrainOn()) return;
+    brainBaseAsked = true;
+    void deviceReady('text', new AbortController().signal)
+      .then((ready) => (ready && notes === current ? device.prepare(brainInitial(current), null) : undefined))
+      .catch(() => { /* best effort: the first device turn creates it */ });
   }
 
   async function brainOnDevice(input: TaskIO['interviewerTurn']['in'], signal: AbortSignal, reached: Reached): Promise<string> {
@@ -191,6 +215,7 @@ export function createDirectRunner(d: DirectDeps): DirectRunner {
     const speculative = Boolean(opts.speculative);
     const outer = opts.signal;
     if (task === 'interviewerTurn') notes = (input as TaskIO['interviewerTurn']['in']).notes;
+    else warmBrainBase();
 
     const controller = new AbortController();
     let timedOut = false;
@@ -211,6 +236,16 @@ export function createDirectRunner(d: DirectDeps): DirectRunner {
     try {
       for (const engine of engines) {
         if (controller.signal.aborted) break;
+        if (task === 'interviewerTurn' && engine === 'device' && !deviceBrainOn()) {
+          // No session, no queue slot, no record: nothing ran. An earlier engine's miss keeps its
+          // reason, because the session counts cloud misses in a row by it.
+          if (lastReason === null) {
+            lastEngine = engine;
+            lastReason = 'unavailable';
+            lastMessage = 'the device does not word replies (routing.deviceBrain is off)';
+          }
+          continue;
+        }
         lastEngine = engine;
         if (engine === 'cloud' && !cloudPermitted(task)) {
           lastReason = 'refused';
@@ -277,12 +312,13 @@ export function createDirectRunner(d: DirectDeps): DirectRunner {
     run,
     async prepareInterview(next: BrainNotes): Promise<void> {
       notes = next;
+      brainBaseAsked = deviceBrainOn();
       try {
         // Only models that are already here: creating a session for a 'downloadable' one would start a download.
         const probe = new AbortController().signal;
         const [text, audio] = await Promise.all([deviceReady('text', probe), deviceReady('audio', probe)]);
         await device.prepare(
-          text ? brainInitial(next) : null,
+          text && deviceBrainOn() ? brainInitial(next) : null,
           audio ? hearingSystem(problemLine(next.title, next.statement), notesVocabulary(next)) : null,
         );
       } catch {

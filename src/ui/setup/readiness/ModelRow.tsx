@@ -33,7 +33,7 @@ function describe(model: OnDeviceModel): { tone: StatusTone; text: string } {
   if (model.checking) return { tone: 'busy', text: 'Checking for the on-device model…' };
   switch (model.state) {
     case 'available':
-      return { tone: 'ok', text: 'The on-device model is ready on this laptop. In Private mode the interviewer runs on it.' };
+      return { tone: 'ok', text: 'The on-device model is ready on this laptop, so you can choose Private mode.' };
     case 'downloadable':
       return { tone: 'todo', text: 'This laptop can run the interviewer itself. The model is a one-time download.' };
     case 'downloading':

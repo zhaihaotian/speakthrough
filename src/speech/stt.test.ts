@@ -123,6 +123,13 @@ describe('speech input: phrases', () => {
     expect(rec.phrases.map((p) => p.phrase)).toEqual(['sliding window', 'hash map']);
   });
 
+  it('wave 4 decision 3: phrases are boosted mildly (2), not 5', async () => {
+    const speech = createSpeechInputWith(clock);
+    speech.setPhrases(['greedy', 'bottom up']);
+    const rec = await startListening(speech);
+    expect(rec.phrases.map((p) => (p as unknown as FakePhrase).boost)).toEqual([2, 2]);
+  });
+
   it('sets no phrases when recognition is not on this device', async () => {
     FakeRecognition.availability = 'unavailable';
     const speech = createSpeechInputWith(clock);
