@@ -35,6 +35,10 @@ export function App() {
     () => createServices({ fakeAi: params.has('fake'), simulateNoOnDevice: params.has('cloud') }),
     [params],
   );
+  // Dev only: the speech lab (src/lab) reaches the running services through this handle.
+  useEffect(() => {
+    if (import.meta.env.DEV) (window as unknown as { __speakthrough?: unknown }).__speakthrough = services;
+  }, [services]);
   const [screen, setScreen] = useState<Screen>(window.location.hash === '#/history' ? 'history' : 'setup');
   const [session, setSession] = useState<SessionStore | null>(null);
 
