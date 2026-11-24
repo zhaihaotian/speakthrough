@@ -6,7 +6,7 @@ import type { BrainVerdict, CodeFacts, Decision, Policy } from '@/contracts';
 import { createPolicy } from '../policy';
 import { questionSentence } from './cues';
 import { guardReason } from './supervise';
-import { GO_ON, PARK_COMPLEXITY, PARK_LINES, crashQuestion, failReplyLine } from './talkLines';
+import { COMPLEXITY_SHORT, GO_ON, PARK_COMPLEXITY, PARK_LINES, crashQuestion, failReplyLine } from './talkLines';
 import { OPTIMAL, initWith, turnOf } from './testkit';
 import { createState } from './state';
 
@@ -53,10 +53,13 @@ describe('MAJOR-1: "that is my idea" after the complexity question does not get 
     expect(questionSentence(d.say ?? '') ?? '').toMatch(COMPLEXITY_Q);
   });
 
-  it('a dropped go-on is not counted: the next explaining turn may get it', () => {
+  // Wave 7, decision 3: the explaining turn gets the short re-ask instead of the go-on it got here.
+  it('a dropped short re-ask is not counted: the next explaining turn gets it again', () => {
     const { p } = asked();
-    expect(isGoOn(answer(p, 40, 'So the window starts at zero and moves right', 'dropped'))).toBe(true);
-    expect(isGoOn(answer(p, 50, 'and when a letter repeats the start jumps past it'))).toBe(true);
+    const isShort = (d: Decision): boolean => (COMPLEXITY_SHORT as readonly string[]).includes(d.say ?? '');
+    expect(isShort(answer(p, 40, 'So the window starts at zero and moves right', 'dropped'))).toBe(true);
+    const again = answer(p, 50, 'and when a letter repeats the start jumps past it');
+    expect(isShort(again), again.say ?? 'null').toBe(true);
   });
 });
 

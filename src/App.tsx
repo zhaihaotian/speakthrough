@@ -37,7 +37,14 @@ export function App() {
   );
   // Dev only: the speech lab (src/lab) reaches the running services through this handle.
   useEffect(() => {
-    if (import.meta.env.DEV) (window as unknown as { __speakthrough?: unknown }).__speakthrough = services;
+    if (!import.meta.env.DEV) return;
+    const w = window as unknown as { __speakthrough?: unknown; __speakthroughTrace?: unknown };
+    w.__speakthrough = services;
+    // Dev only: what each model call was asked and said (src/app/devTrace.ts). Stays in this tab.
+    // Loaded on demand so that production bundles do not carry it.
+    void import('@/app/devTrace').then(({ installDevTrace }) => {
+      w.__speakthroughTrace = installDevTrace(services.ai);
+    });
   }, [services]);
   const [screen, setScreen] = useState<Screen>(window.location.hash === '#/history' ? 'history' : 'setup');
   const [session, setSession] = useState<SessionStore | null>(null);

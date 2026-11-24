@@ -65,7 +65,15 @@ export function onSpoken(s: State, at: number, move: string, line: string, outco
 
 function undoDropped(s: State, e: SaidEntry): void {
   if (e.line !== null && isParkLine(e.line)) s.v3.parkOwed = true;
-  if (e.pendingSeq !== null && e.pendingSeq === s.v3.pendingSeq && s.pending !== null) {
+  // A dropped re-ask leaves the question as it was: the candidate heard it once already.
+  if (e.pendingSeq !== null && e.pendingSeq === s.v3.pendingSeq && s.pending !== null && e.heardBefore) {
+    // A re-ask worded as a new question of the same kind: the earlier wording was heard, so the
+    // question stays open as it was then (wave-7 integration: otherwise a talked-into re-ask of the
+    // approach question left the explanation that followed with nothing to answer).
+    s.pendingAt = e.heardBefore.at;
+    s.v3.pendingPlayedAt = e.heardBefore.playedAt;
+    s.v3.pendingLine = e.heardBefore.line;
+  } else if (e.pendingSeq !== null && e.pendingSeq === s.v3.pendingSeq && s.pending !== null && e.askedAgain !== true) {
     const pending = s.pending;
     setPending(s, null, s.now);
     if (e.reask && e.line !== null) s.v3.reask = { move: e.reask.move, line: e.line, pending };
@@ -79,7 +87,9 @@ function undoDropped(s: State, e: SaidEntry): void {
   // A mark is put back only while it still holds what this line set (nothing newer changed it).
   for (const c of e.started ?? []) if (marks(s)[c.key] === c.after) setMark(s, c.key, c.before);
   if (e.owedReply) s.v3.owedReply = true;
-  if (e.line !== null) {
+  // Such a re-ask may have been heard in part (talked into), and it stays in the transcript: the
+  // next re-ask must not be the same words again (wave 6, decision 6).
+  if (e.line !== null && !e.heardBefore) {
     const at = s.v3.recent.lastIndexOf(e.line);
     if (at >= 0) s.v3.recent.splice(at, 1);
     if (s.lastSay === e.line) {
@@ -140,6 +150,10 @@ export interface Before {
   lastSay: string | null;
   lastMove: InterviewerMove | null;
   pendingSeq: number;
+  pending: State['pending'];
+  pendingAt: number;
+  pendingPlayedAt: number | null;
+  pendingLine: string | null;
   lastEncourageAt: number | null;
   phase: InterviewPhase;
   approachAsked: boolean;
@@ -148,7 +162,8 @@ export interface Before {
 
 export function before(s: State): Before {
   return {
-    lastSay: s.lastSay, lastMove: s.lastMove, pendingSeq: s.v3.pendingSeq, lastEncourageAt: s.v3.lastEncourageAt, phase: s.phase,
+    lastSay: s.lastSay, lastMove: s.lastMove, pendingSeq: s.v3.pendingSeq, pending: s.pending, pendingAt: s.pendingAt,
+    pendingPlayedAt: s.v3.pendingPlayedAt, pendingLine: s.v3.pendingLine, lastEncourageAt: s.v3.lastEncourageAt, phase: s.phase,
     approachAsked: s.approachAsked, marks: marks(s),
   };
 }
@@ -169,6 +184,10 @@ export function remember(s: State, event: PolicyEvent, d: Decision, b: Before, o
     line: d.move === 'repeat' ? null : d.say,
     move: d.move,
     pendingSeq,
+    askedAgain: pendingSeq !== null && !setNow && s.v3.pendingPlayedAt !== null,
+    heardBefore: pendingSeq !== null && setNow && b.pending !== null && b.pending === s.pending && b.pendingPlayedAt !== null
+      ? { at: b.pendingAt, playedAt: b.pendingPlayedAt, line: b.pendingLine }
+      : undefined,
     owedReply,
     lastSayBefore: b.lastSay,
     lastMoveBefore: b.lastMove,

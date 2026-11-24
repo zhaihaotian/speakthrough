@@ -317,7 +317,8 @@ describe('m5 / session-review m2, m3: spoken-code leftovers', () => {
     ['Line 9 is `print(f"sum is {a + b}")`.', 'Line 9 is print of sum is a plus b.'],
     ['Try s = "abc", t = "" there.', 'Try s abc, t an empty string there.'],
     ['Line 2 is `t = ""`.', 'Line 2 sets t to an empty string.'],
-    ['If n = 10^5, is O(n^2) fast enough?', 'If n 10 to the power of 5, is O of n squared fast enough?'],
+    // Wave 7 (m3) retired the reading without a verb: see v3.wave7.spoken.test.ts.
+    ['If n = 10^5, is O(n^2) fast enough?', 'If n is 10 to the power of 5, is O of n squared fast enough?'],
     ['It runs in O(amount * len(coins)) time.', 'It runs in O of amount times the length of coins time.'],
   ])('%s', (line, spoken) => {
     expect(spokenText(line)).toBe(spoken);

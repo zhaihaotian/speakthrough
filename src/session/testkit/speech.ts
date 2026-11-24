@@ -63,6 +63,11 @@ export class FakeSpeech implements SpeechInput {
   pause(reason: 'tts' | 'zh' | 'user'): void {
     this.log.push(`pause:${reason}`);
     this.reasons.set(reason, (this.reasons.get(reason) ?? 0) + 1);
+    // Entering the gate ends an open voice first, as the real VAD does.
+    if (reason === 'tts' && this.gateOnTts && this.talking && this.reasons.get('tts') === 1) {
+      this.voiceAt = this.clock();
+      this.emitter.emit('voice', false);
+    }
     if (reason === 'zh' && this.flushOnZhPause && this.shown !== '') {
       const text = this.shown;
       this.segment(text);
@@ -72,9 +77,26 @@ export class FakeSpeech implements SpeechInput {
 
   resume(reason: 'tts' | 'zh' | 'user'): void {
     this.log.push(`resume:${reason}`);
+    const wasGated = this.gated;
     const n = (this.reasons.get(reason) ?? 0) - 1;
     if (n <= 0) this.reasons.delete(reason);
     else this.reasons.set(reason, n);
+    // The gate reopens with the candidate still talking: the VAD reports that voice now.
+    if (wasGated && !this.gated && this.talking) {
+      this.voiceAt = this.clock();
+      this.emitter.emit('voice', true);
+    }
+  }
+
+  /**
+   * The real speech layer gates its VAD while the interviewer's voice plays without headphones
+   * (stt.ts pause('tts') → setGate(true)): no 'voice' events and no lastVoiceAt update until the
+   * gate reopens (wave-7 session review M1). Off only for a test that wants the old fake.
+   */
+  gateOnTts = true;
+
+  private get gated(): boolean {
+    return this.gateOnTts && this.reasons.has('tts');
   }
 
   /** Reasons currently holding the microphone paused. */
@@ -101,7 +123,7 @@ export class FakeSpeech implements SpeechInput {
     new Blob([`${Math.round(from)}-${Math.round(to)}`], { type: 'audio/wav' });
 
   lastVoiceAt(): number {
-    return this.talking ? this.clock() : this.voiceAt;
+    return this.talking && !this.gated ? this.clock() : this.voiceAt;
   }
 
   async clip(from: number, to: number): Promise<Blob | null> {
@@ -112,14 +134,16 @@ export class FakeSpeech implements SpeechInput {
   /** The VAD hears voice from now on. */
   voiceOn(): void {
     this.talking = true;
+    if (this.gated) return;
     this.voiceAt = this.clock();
     this.emitter.emit('voice', true);
   }
 
   /** The VAD hears silence from now on; the last voiced frame was now. */
   voiceOff(): void {
-    this.voiceAt = this.clock();
     this.talking = false;
+    if (this.gated) return;
+    this.voiceAt = this.clock();
     this.emitter.emit('voice', false);
   }
 

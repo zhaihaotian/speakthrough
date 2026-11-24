@@ -346,7 +346,7 @@ export function createEffects(core: SessionCore, deps: EffectsDeps): Effects {
         pendingOut.push(out({ ...plainLine('repeat', last.text), rate, replay: true }));
       }
     } else if (say !== '' && !effects.includes('pickFollowUp')) {
-      const line = decisionLine(step, say);
+      const line = decisionLine(step, say, core.deps.routing().floor.danglingMs);
       pendingOut.push(out(effects.includes('finish') ? { ...line, closing: true } : line));
     }
     for (const effect of effects) {

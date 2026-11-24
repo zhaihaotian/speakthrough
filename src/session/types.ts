@@ -11,11 +11,17 @@ export interface Origin {
   text: string | null;
   /** How long the candidate must have been quiet before a resulting line is spoken. */
   quietMs: number;
+  /**
+   * The turn continues the one before it across a pause (a cut-off sentence, or a reply that was
+   * dropped because the candidate went on): its reply to an explanation waits longer (wave 7,
+   * decision 3). Absent = false.
+   */
+  joined?: boolean;
 }
 
 /** The candidate just finished saying (or typing) this: reply as soon as they are not mid-sentence. */
-export function prompted(lineId: string, text: string): Origin {
-  return { lineId, text, quietMs: 0 };
+export function prompted(lineId: string, text: string, joined = false): Origin {
+  return joined ? { lineId, text, quietMs: 0, joined: true } : { lineId, text, quietMs: 0 };
 }
 
 /** Clock, editor, runner, cloud review: nobody is waiting for a reply, so do not talk over them. */

@@ -232,7 +232,7 @@ export function askApproachFirst(s: State, t: Turn): void {
   if (s.v3.on) s.phase = 'discussing';
 }
 
-function isSubstantial(s: State, lines: number, chars: number): boolean {
+export function isSubstantial(s: State, lines: number, chars: number): boolean {
   return chars >= s.cfg.starterChars + 40 || lines >= s.cfg.starterLines + 2;
 }
 

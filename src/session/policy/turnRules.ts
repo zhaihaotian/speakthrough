@@ -7,9 +7,9 @@
 import { DEFAULT_ROUTING } from '@/contracts';
 import type { CandidateTurn, CodeFacts, PendingAsk, UtteranceCategory, UtteranceInfo } from '@/contracts';
 import { askComplexityLine, noCodeYetLine, timeAnswerLine } from '../lines';
-import { onApproach, onStartCoding } from './approach';
+import { isSubstantial, onApproach, onStartCoding } from './approach';
 import { commitApproach, recordClaims, recordVerify } from './checks';
-import { approachCue, bareOffer, defers, describesSteps, willFix, dontKnow, frustrated, shortYes } from './cues';
+import { approachCue, bareOffer, bareYes, defers, describesSteps, willFix, dontKnow, frustrated, holdsFloor, shortYes, statesFix } from './cues';
 import { onDone } from './done';
 import { afterPass, deferQuestion, deferrable, dontKnowAfterPass, parkComplexity } from './parking';
 import { giveHint } from './hints';
@@ -19,7 +19,7 @@ import type { State } from './state';
 import { NOT_ANSWERS } from './turnReading';
 import type { TurnReading } from './turnReading';
 import { DEICTIC_LINE, answerCode, askComplexityReact, bannedNow, checkIdea, encourageAllowed, failingReply, rephraseLast, reword } from './talk';
-import { ENCOURAGE, GO_AHEAD_FIX, GO_ON, GO_ON_SHORT, OFFER_REPLY, REASK, RUN_IT, TESTS_RUNNING, THANKS_TRACE, offersRerun, testsRanLine } from './talkLines';
+import { CHECK_IN_START, CHECK_IN_STEP, CHECK_IN_WHAT, ENCOURAGE, FIX_GO_AHEAD, GO_AHEAD_FIX, GO_ON, GO_ON_SHORT, OFFER_REPLY, REASK, RUN_IT, TESTS_RUNNING, THANKS_TRACE, offersRerun, testsRanLine } from './talkLines';
 import { act, ask, say, spoke } from './turn';
 import type { Turn } from './turn';
 import {
@@ -120,6 +120,8 @@ export function onTurnRules(
     say(s, t, 'ack', runItReply(s, facts), 'none');
     return;
   }
+  // "Hmm, let me think": they asked for time. No line, and the open question stays open (decision 1, wave 7).
+  if (!read.addressed && holdsFloor(turn.text)) return;
   if (s.phase === 'wrapUp') {
     if (s.v3.wrapComplexity !== null && isComplexityAsk(pending)) {
       // The wrap-up's one complexity question (decision 7): any answer, "I don't know" too, is taken.
@@ -171,6 +173,13 @@ export function onTurnRules(
     // "Okay, I'll fix it": they go to the code. The crash again would talk past them (decision 6).
     if (willFix(turn.text)) {
       say(s, t, 'ack', variant(s.v3, 'goAheadFix', GO_AHEAD_FIX, s.v3.recent), 'none');
+      return;
+    }
+    // "I will change the size to amount plus one": the change is stated (wave 7, item 4). Asking
+    // what they would change would ask what they just said: a go-ahead, and nothing left pending.
+    if (statesFix(turn.text)) {
+      setPending(s, null, t.at);
+      say(s, t, 'ack', FIX_GO_AHEAD, 'none');
       return;
     }
     onTalkTurn(s, t, info, effective, pending, value, facts.changedSinceJudge);
@@ -228,6 +237,11 @@ function onApproachTurn(s: State, t: Turn, info: UtteranceInfo, pending: Pending
   }
 }
 
+/** The editor holds more than the starter code. */
+function hasOwnCode(s: State): boolean {
+  return s.codeSize !== null && isSubstantial(s, s.codeSize.lines, s.codeSize.chars);
+}
+
 /** Answers to the interviewer's own questions always get words (reply-always). */
 function onTalkTurn(
   s: State, t: Turn, info: UtteranceInfo, effective: UtteranceCategory, pending: PendingAsk | null, value: string | null,
@@ -262,6 +276,17 @@ function onTalkTurn(
   }
   switch (pending) {
     case 'checkIn':
+      // "Yes" to "Want to talk me through where you're stuck?" before any code (m4): no verdict on
+      // work we have not seen; ask what they are thinking about. The check-in stays open.
+      if (bareYes(info.text) && !hasOwnCode(s)) {
+        // A second bare yes would get the same line again, which is not said twice: silence (review m1).
+        if (s.lastSay === CHECK_IN_WHAT) ask(s, t, 'react', CHECK_IN_STEP, 'checkIn', 'none');
+        else if (s.lastSay === CHECK_IN_STEP) {
+          setPending(s, null, t.at);
+          say(s, t, 'react', CHECK_IN_START, 'none');
+        } else ask(s, t, 'react', CHECK_IN_WHAT, 'checkIn', 'none');
+        return;
+      }
       giveHint(s, t);
       return;
     case 'failingInput':

@@ -3,6 +3,11 @@
 /** How one line's playback ended. `interrupted`: cut off (barge-in, stop()) before its end. */
 export interface SpeakOutcome {
   interrupted: boolean;
+  /**
+   * A line that yields was talked into within the onset window (wave 7, decision 3): stopped or
+   * not, the candidate did not take it in, so it counts as not said. Absent = false.
+   */
+  talkedInto?: boolean;
 }
 
 export interface SpeakOptions {
@@ -11,6 +16,8 @@ export interface SpeakOptions {
   protect?: boolean;
   /** Only recognised words can cut this line off, never a bare voice onset (the reply to typed text). */
   wordsOnly?: boolean;
+  /** A reply to an explanation or a "Go on.": voice that starts just after it began means it was not heard. */
+  yields?: boolean;
 }
 
 export interface VoiceOptions {

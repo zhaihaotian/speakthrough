@@ -12,6 +12,13 @@ export interface SaidEntry {
   move: InterviewerMove;
   /** `pendingSeq` of the question this line asked (or asked again); null when it asked nothing. */
   pendingSeq: number | null;
+  /**
+   * It asked again a question already played before it (a re-ask): if dropped, that question was
+   * still heard once and stays open (wave 7, decision 3). Absent on entries of older states.
+   */
+  askedAgain?: boolean;
+  /** It set the same question anew while the earlier wording had been played: if dropped, that one stands. */
+  heardBefore?: { at: number; playedAt: number; line: string | null };
   /** It was the reply to a turn that required one: if dropped, the reply is still owed. */
   owedReply: boolean;
   /** The interviewer's last line before this one, to put back if it is dropped. */

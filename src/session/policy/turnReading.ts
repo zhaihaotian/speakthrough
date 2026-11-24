@@ -2,7 +2,7 @@
 // speaks to, what pending question it can answer, and whether it stopped mid-sentence.
 
 import type { CandidateTurn, PendingAsk, UtteranceCategory, UtteranceInfo } from '@/contracts';
-import { claimClosesTurn, dangling, dontKnow, isFillerOnly, trailingIntent } from './cues';
+import { claimClosesTurn, dangling, dontKnow, holdsFloor, isFillerOnly, trailingIntent } from './cues';
 import { MIN_REPLY_SEC } from './state';
 import type { State } from './state';
 import { META, cleanInfo, effectiveCategory } from './utterance';
@@ -59,17 +59,20 @@ export function readTurn(s: State, turn: CandidateTurn, raw: UtteranceInfo, hear
   const answerable = filler ? null : answerableAt(s, heard);
   const typedQuestion = turn.typed && /\?\s*$/.test(turn.text);
   const addressed = !filler && (ADDRESSED.includes(effective) || turn.closedBy === 'ask' || typedQuestion);
-  const unfinished = !filler && !addressed && dangling(turn.text) && !finishedAnyway(s, turn.text, info, answerable);
+  // A typed message is finished by its Send (wave 7): whatever its last word, it is answered at once.
+  const unfinished = !filler && !addressed && !turn.typed && dangling(turn.text) && !finishedAnyway(s, turn.text, info, answerable);
+  // "Hmm, let me think" asks for time: it is not the answer yet (wave 7, decision 1).
+  const holding = !addressed && holdsFloor(turn.text);
   return {
     filler,
     info,
     effective,
     answerable,
     // Half a sentence answers nothing yet: the rest of it is still to come.
-    answersPending: answerable !== null && !NOT_ANSWERS.includes(effective) && !unfinished,
+    answersPending: answerable !== null && !NOT_ANSWERS.includes(effective) && !unfinished && !holding,
     addressed,
     unfinished,
-    answersBrain: !filler && !unfinished && answersBrainQuestion(s, heard),
+    answersBrain: !filler && !unfinished && !holding && answersBrainQuestion(s, heard),
   };
 }
 

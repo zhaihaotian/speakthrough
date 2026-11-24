@@ -257,11 +257,51 @@ function valueWords(value: string): string {
   return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1] ?? ''}`;
 }
 
-/** Test inputs written outside backticks: "coins = [3, 7], amount = 0" → "coins 3 and 7, amount 0". */
+const PLAIN_ASSIGNMENT = /\b([A-Za-z_]\w*) = (\[[^\]\n]*\]|-?\d+(?:\.\d+)?(?:\^\d+|[eE]\+?\d+)?|'[^'\n]*'|"[^"\n]*")/g;
+/** Between two assignments of one input list: "coins = [3, 7], amount = 0". */
+const LIST_GAP = /^\s*(?:,\s*(?:and\s+)?|and\s+)$/;
+/** Before a single assignment, these make it a test input: "try amount = 0", "with n = 5". */
+const INPUT_WORD = /\b(?:try|trying|with|for|on|input|inputs|say|like|case)\s*:?\s*$/i;
+/** Before an assignment, a verb that takes "<name> to <value>": "Set amount = 0" → "Set amount to 0". */
+const SET_WORD = /\b(?:set|sets|setting|initiali[sz]e|initiali[sz]es|reset|resets)\s+$/i;
+/** "Let amount = 7" → "Let amount be 7". */
+const LET_WORD = /\blet\s+$/i;
+/** A condition: "If n = 10^5 and k = 3" is two statements, not one input list. */
+const CONDITION = /\b(?:if|when|whenever|once|since|because|unless|suppose|assume|assuming)\s+$/i;
+
+/**
+ * Test inputs written outside backticks: "coins = [3, 7], amount = 0" → "coins 3 and 7, amount 0".
+ * One assignment in a sentence that is not an input is a statement: "If n = 10^5, …" → "If n is
+ * 10 to the power of 5, …" (wave-6 check m3: without "is" the sentence had no verb).
+ */
 function plainWords(text: string): string {
+  const found = [...text.matchAll(PLAIN_ASSIGNMENT)].map((m) => ({ at: m.index, end: m.index + m[0].length }));
+  const before = (at: number): string => text.slice(Math.max(0, at - 16), at);
+  /** Joined by a bare "and" under "if / when …": two conditions, each a statement. */
+  const conditions = (i: number): boolean => {
+    let k = i;
+    while (k > 0 && /^\s*and\s+$/.test(text.slice(found[k - 1]?.end ?? 0, found[k]?.at ?? 0))) k -= 1;
+    return CONDITION.test(before(found[k]?.at ?? 0));
+  };
+  const listed = (at: number): boolean => {
+    const i = found.findIndex((f) => f.at === at);
+    const prev = found[i - 1];
+    const next = found[i + 1];
+    const cur = found[i];
+    if (!cur) return true;
+    const gap = (a: { end: number }, b: { at: number }): boolean =>
+      LIST_GAP.test(text.slice(a.end, b.at)) && !(/^\s*and\s+$/.test(text.slice(a.end, b.at)) && conditions(i));
+    if (prev && gap(prev, cur)) return true;
+    if (next && gap(cur, next)) return true;
+    return INPUT_WORD.test(before(cur.at).slice(-12));
+  };
+  const verb = (at: number): string => {
+    if (SET_WORD.test(before(at))) return 'to ';
+    if (LET_WORD.test(before(at))) return 'be ';
+    return listed(at) ? '' : 'is ';
+  };
   return text
-    .replace(/\b([A-Za-z_]\w*) = (\[[^\]\n]*\]|-?\d+(?:\.\d+)?(?:\^\d+|[eE]\+?\d+)?|'[^'\n]*'|"[^"\n]*")/g,
-      (_m, name: string, value: string) => `${nameWords(name)} ${valueWords(value)}`)
+    .replace(PLAIN_ASSIGNMENT, (_m, name: string, value: string, at: number) => `${nameWords(name)} ${verb(at)}${valueWords(value)}`)
     // A big-O outside backticks (a cloud reply): "O(n^2)" → "O of n squared" (session-review m3).
     .replace(/\bO\((?:[^()\n]|\([^()\n]*\))*\)/g, (bigO) => spokenCode(bigO));
 }

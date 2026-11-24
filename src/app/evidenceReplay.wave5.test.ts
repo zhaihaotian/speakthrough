@@ -11,6 +11,7 @@
 
 import { beforeAll, describe, expect, it } from 'vitest';
 import { EVIDENCE_CODE_EVENTS } from '@/session/fixtures/evidenceCoinChange';
+import { GO_ON_REST_MS } from '@/session/outbox';
 import { goTo, speak } from '@/session/testkit/v3';
 import { interviewerLines, lines, replayEvidence, replyToLine, turnSteps } from './evidenceReplayDriver';
 import type { Playback, Replay, Track } from './evidenceReplayDriver';
@@ -81,9 +82,16 @@ describe.each(TRACKS)('track %s (wave 5)', (track) => {
         const line = must(lines(r).find((l) => l.who === 'you' && l.t >= 191), 'the answer');
         const closed = must(r.closedAt.get(line.id), 'close of the answer');
         const said = linesIn(r, closed, closed + NET_SEC);
-        expect(said.length, `${interviewMode}: ${`closed ${closed}: ` + r.playback.filter((p) => p.from > 190).map((p) => `${p.from} ${p.text}`).join(' | ')}`).toBeGreaterThan(0);
+        const story = `${interviewMode}: closed ${closed}: ${r.playback.filter((p) => p.from > 190).map((p) => `${p.from}-${p.to} ${p.text}`).join(' | ')}`;
+        expect(said.length, story).toBeGreaterThan(0);
         // A short "Go on." is not the reply the net owes: the turn gets a reaction within the window.
-        expect(said.some((p) => !/^(okay, )?go on\.?$/i.test(p.text.trim())), `${interviewMode}: ${said.map((p) => p.text).join(' | ')}`).toBe(true);
+        // Wave 7 (decision 3 and the session's review M2): after a played "Go on." the candidate gets
+        // GO_ON_REST_MS of quiet to start again, so then the reaction comes within that rest (plus
+        // the next tick) after the "Go on." ends, never later.
+        const isGoOn = (p: Playback): boolean => /^(okay, )?go on\.?$/i.test(p.text.trim());
+        const goOn = said.find(isGoOn);
+        const reactBy = goOn ? must(goOn.to, 'end of the "Go on."') + GO_ON_REST_MS / 1000 + 0.5 : closed + NET_SEC;
+        expect(linesIn(r, closed, reactBy).some((p) => !isGoOn(p)), story).toBe(true);
       }
     });
   }

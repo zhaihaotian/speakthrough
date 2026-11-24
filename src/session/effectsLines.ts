@@ -1,6 +1,9 @@
 // v0.3: the outbox lines an interviewer decision makes (pure; split out of effects.ts).
 
+import { DEFAULT_ROUTING } from '@/contracts';
 import type { Decision, PendingAsk, UtteranceCategory } from '@/contracts';
+import { cutOff } from '@/shared/cutOff';
+import { GO_ON, GO_ON_SHORT } from './policy/talkLines';
 import type { OutLine } from './outbox';
 import { endingOf, wordsOf } from './turnText';
 import type { Step } from './types';
@@ -10,6 +13,19 @@ import type { Step } from './types';
  * 4): a 3 s breath in the middle of an explanation is not its end.
  */
 export const EXPLAIN_QUIET_MS = 3500;
+/**
+ * The same once the explanation has gone on after a pause (wave 7, decision 3): this speaker takes
+ * long breaths, and a 4 s one was talked over at 3.5 s.
+ */
+export const EXPLAIN_JOINED_QUIET_MS = 5000;
+/**
+ * Quiet before the "Go on." for a cut-off turn: the assembler already waited the dangling time to
+ * close the turn; the prompt comes 1.5 s after that, so a candidate who goes on after a 5 s breath
+ * is not talked over (the replay's R 205), and it still comes well before the policy's safety net
+ * answers the half sentence (5 s after the close).
+ */
+export const GO_ON_MARGIN_MS = 1500;
+export const GO_ON_QUIET_MS = DEFAULT_ROUTING.floor.danglingMs + GO_ON_MARGIN_MS;
 /** Questions answered with an explanation. */
 const EXPLAIN_ASKS: ReadonlySet<PendingAsk> = new Set<PendingAsk>(['approach', 'walkthrough', 'optimize', 'followUp', 'selfAssess']);
 /** Turns said to the interviewer: a direct question or request, replied to at once. */
@@ -34,6 +50,24 @@ export function explains({ event, before }: Step): boolean {
   return wordsOf(turn.text).length >= SHORT_ANSWER_WORDS;
 }
 
+/** The policy's "go on" lines: only these wait out a cut-off turn (a real reply does not). */
+const GO_ON_LINES: ReadonlySet<string> = new Set<string>([...GO_ON, ...GO_ON_SHORT]);
+
+/** The step's line is a "Go on." for a spoken turn that stopped mid-sentence. */
+export function goOnForCutOff({ event, decision }: Step): boolean {
+  if (event.kind !== 'turn' || event.turn.typed || decision.say === null) return false;
+  return GO_ON_LINES.has(decision.say.trim()) && cutOff(event.turn.text);
+}
+
+/** How long the line waits for quiet, and whether it yields to the candidate going on. */
+function timing(step: Step, danglingMs: number): Pick<OutLine, 'quietMs' | 'yields' | 'goOn'> {
+  if (step.decision.unprompted === true) return {};
+  // The live dangling wait (Remote Config may change it), not the default.
+  if (goOnForCutOff(step)) return { quietMs: danglingMs + GO_ON_MARGIN_MS, yields: true, goOn: true };
+  if (!explains(step)) return {};
+  return { quietMs: step.origin.joined === true ? EXPLAIN_JOINED_QUIET_MS : EXPLAIN_QUIET_MS, yields: true };
+}
+
 /** A bank line with nothing special about it (the opening cannot be cut off). */
 export function plainLine(move: Decision['move'], text: string): OutLine {
   return {
@@ -47,7 +81,7 @@ export function plainLine(move: Decision['move'], text: string): OutLine {
  * for the device voice here: in private mode voice.ts keeps every line on the device, in hybrid and
  * cloud mode one voice reads the whole interview, quotes of the candidate's code included.
  */
-export function decisionLine(step: Step, text: string): OutLine {
+export function decisionLine(step: Step, text: string, danglingMs = DEFAULT_ROUTING.floor.danglingMs): OutLine {
   const { decision, event } = step;
   const words = decision.words ?? 'bank';
   const brain = event.kind === 'turn' && words === 'brain' ? event.brain : null;
@@ -59,7 +93,7 @@ export function decisionLine(step: Step, text: string): OutLine {
     latencyMs: brain ? brain.latencyMs : null,
     hintLevel: decision.move === 'hint' ? decision.hintLevel : null,
     unprompted: decision.unprompted === true,
-    ...(decision.unprompted !== true && explains(step) ? { quietMs: EXPLAIN_QUIET_MS } : {}),
+    ...timing(step, danglingMs),
     // They typed: a voice in the room is not them taking the floor (wave 5, decision 5: typed text is answered).
     ...(event.kind === 'turn' && event.turn.typed ? { wordsOnly: true } : {}),
   };

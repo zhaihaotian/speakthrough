@@ -4,6 +4,7 @@
 
 import { FILLER_WORDS } from '@/contracts';
 import { cutOff } from '@/shared/cutOff';
+import { statedValue } from './numbers';
 
 /** Lower-case words of the text (letters, digits and apostrophes), at most the first 2000 characters. */
 export function words(text: string): string[] {
@@ -195,6 +196,47 @@ export function defers(text: string): boolean {
   return wordCount(plain) <= 14 && DEFER.some((re) => re.test(plain));
 }
 
+// One piece of a turn that only asks for time. A turn is a hold when it is made of these and fillers
+// alone ("mm let me think", "hmm hold on let me check", "just a second I am thinking"); one word of
+// content ("…about the coins", "…later", "I would use a table") makes it a turn to answer.
+const MOMENT = '(?:second|sec|moment|minute|bit|while|little(?: bit)?)';
+const HOLD_PIECES = [
+  `let me (?:just )?(?:think|see|check)(?: about (?:this problem|the problem|the question|it|that|this))?(?: (?:for )?a ${MOMENT})?`,
+  'i need to think(?: about (?:it|that|this))?',
+  `(?:give me|i need|i just need) (?:a|one) ${MOMENT}(?: to think)?`,
+  `(?:just )?(?:one|a) ${MOMENT}`,
+  "i(?:'m| am) (?:still |just )?thinking", 'bear with me', 'hold on', `wait(?: a ${MOMENT})?`,
+];
+const HOLD_PIECE = new RegExp(`^(?:${HOLD_PIECES.join('|')})(?=$|[\\s,.!])[\\s,.!]*`, 'i');
+const HOLD_FILLER = /^(?:hmm+|mm+|um+|uh+|okay|ok|so|well|yeah|right|alright|oh|just|please)(?=$|[\s,.!])[\s,.!]*/i;
+
+/**
+ * "Hmm, let me think", "give me a second", "bear with me": the whole turn asks for time to think. It
+ * answers nothing and is owed no line (wave 7, decision 1): a reply would talk into the thinking.
+ */
+export function holdsFloor(text: string): boolean {
+  let rest = text.trim().replace(/[‘’]/g, "'");
+  let held = false;
+  for (;;) {
+    const piece = HOLD_PIECE.exec(rest);
+    if (piece) { held = true; rest = rest.slice(piece[0].length); continue; }
+    const filler = HOLD_FILLER.exec(rest);
+    if (filler) { rest = rest.slice(filler[0].length); continue; }
+    return held && rest === '';
+  }
+}
+
+const YES_WORD = /^(?:yes|yeah|yep|yup|sure|ok|okay|right|mm-?hm|uh-?huh)\b[\s,.!]*/i;
+const EMPTY_TAIL = /^(?:(?:that'?s right|that is right|i think so|i guess|of course|sure|please|(?:i'?m|i am) (?:fairly |pretty |quite )?sure(?: about (?:it|that))?)[\s,.!]*)*$/i;
+
+/** "Yes", "yeah, I think so", "yes that's right": agreement and nothing they are thinking about (m4). */
+export function bareYes(text: string): boolean {
+  let plain = text.trim().replace(/[‘’]/g, "'");
+  if (!YES_WORD.test(plain)) return false;
+  while (YES_WORD.test(plain)) plain = plain.replace(YES_WORD, '');
+  return EMPTY_TAIL.test(plain);
+}
+
 /** "yes", "sure, let's do it": a short yes that answers a yes/no offer and says nothing else. */
 export function shortYes(text: string): boolean {
   const plain = text.trim().replace(/[‘’]/g, "'");
@@ -232,6 +274,24 @@ export function claimClosesTurn(text: string): boolean {
 export function willFix(text: string): boolean {
   const plain = text.replace(/[‘’]/g, "'");
   return wordCount(plain) <= 10 && /\b(?:i'll|i will|let me|i'm going to|i can) (?:do|fix|change|try|update|correct) (?:it|that|this|the code|my code)\b/i.test(plain);
+}
+
+const FIX_VERB = /\b(?:i will|i'll|i would|i'd|i need to|i have to|i should|i'm going to|i am going to|let me|it should|we need to|we should|we will|we'll)(?: just)? (?:change|fix|make|set|add|use|increase|move|replace|update|extend|resize|start|initiali[sz]e)\b/i;
+// What a fix changes. "Let me set the amount to three" names an input to trace, not code to change.
+const FIX_TARGET = /\b(?:size|length|len|table|array|list|range|loop|index|bound|condition|initial value|base (?:case|value)|line (?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve))\b/i;
+const NEW_VALUE = /\b(?:amount|len(?:gth)?|size|n) plus one\b|\b(?:start|begin) (?:from|at) (?:one|1)\b|\bone (?:longer|bigger|more)\b/i;
+// An answer or a trace, not a change: "…so it should return two", "…and walk through it", "the example".
+const ANSWERS = /\b(?:returns?|trace|tracing|walk(?:ing)? through|go(?:ing)? through|step(?:ping)? through|example|dry run)\b/i;
+
+/**
+ * "I will change the size to amount plus one", "I would make the table one longer": the turn says
+ * what they will change in the code (wave 7, item 4). A diagnosis ("the array is one too short"), a
+ * trace ("let me start from the beginning and trace it") or a value ("it should return two") is not one.
+ */
+export function statesFix(text: string): boolean {
+  const plain = text.replace(/[‘’]/g, "'");
+  if (wordCount(plain) > 20 || ANSWERS.test(plain) || statedValue(plain.replace(/\bline \w+/gi, '')) !== null) return false;
+  return NEW_VALUE.test(plain) || (FIX_VERB.test(plain) && FIX_TARGET.test(plain));
 }
 
 /** "Can I explain how I would solve it?", "let me walk you through my idea": they offer to explain (wave 6, decision 5). */

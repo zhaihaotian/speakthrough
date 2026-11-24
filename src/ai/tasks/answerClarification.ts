@@ -13,6 +13,7 @@ import type { HiddenNotes, QuestionKind } from './approachGuard';
 import { asksForTime } from './cues';
 import { narrowFact } from './factClauses';
 import { impossibleFact, returnAsk, statementReturn } from './returnRule';
+import { reuseAnswer } from './reuseAsk';
 import { SAYS_SIGN, signFactFilter, signOnly } from './signSubject';
 import type { TaskSpec } from './types';
 
@@ -172,8 +173,19 @@ function fromNotes(input: In, kind: QuestionKind, uncovered?: string): Out {
   return { answer: uncovered ?? (kind === 'technique' && !asksAboutInput(input.question) ? DEFLECTION : UP_TO_YOU) };
 }
 
+/**
+ * "Can I use the same coin more than once": answered from the notes or the statement before the
+ * approach gate, which reads "can I use …" as a plan (wave 7, M3).
+ */
+function reuse(input: In): Out | null {
+  const answer = reuseAnswer(input.question, input.statement, input.facts.map((entry) => entry.fact));
+  return answer ? { answer } : null;
+}
+
 function rule(input: In): Out {
   if (asksForTime(input.question)) return { answer: timeAnswer(input.secLeft) };
+  const reused = reuse(input);
+  if (reused) return reused;
   return fromNotes(input, questionKind(input.question, hiddenOf(input)));
 }
 
@@ -185,6 +197,9 @@ const ECHO = /\bassume (?:that )?(?:you'?d|you would|i'?d|i would|we'?d|we would
 /** Checks a model's answer; anything doubtful is replaced by the answer from the notes. */
 function guarded(raw: string, input: In): Out {
   const hidden = hiddenOf(input);
+  // The prefilter answers these; a model's words for a fact the notes state do not replace it.
+  const reused = reuse(input);
+  if (reused) return reused;
   const kind = questionKind(input.question, hidden);
   // The prefilter already keeps these away from a model. This is the second lock on that door.
   if (kind === 'approach') return { answer: DEFLECTION };
@@ -230,6 +245,8 @@ export const answerClarification: TaskSpec<'answerClarification'> = {
   prefilter(input) {
     // The clock is exact; a model would only paraphrase it.
     if (asksForTime(input.question)) return { answer: timeAnswer(input.secLeft) };
+    const reused = reuse(input);
+    if (reused) return reused;
     // No model gets the chance to confirm an idea.
     return questionKind(input.question, hiddenOf(input)) === 'approach' ? { answer: DEFLECTION } : null;
   },

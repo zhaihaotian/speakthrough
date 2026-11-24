@@ -93,6 +93,33 @@ export const GO_ON_SHORT = ['Go on.', 'Mm-hm, go on.'] as const;
 
 export const THANKS_TRACE = ['Okay, thanks for taking me through it.', 'Okay, that helps.'] as const;
 
+/**
+ * The complexity question again, short, for a turn that goes on with the explanation while it is
+ * open (wave 7, decision 3): the question may have been talked into, so it is asked, not "go on".
+ */
+export const COMPLEXITY_SHORT = [
+  'Okay. And the time and space complexity?', 'Okay. And the time complexity?', 'Okay. And the space complexity?',
+] as const;
+
+export function complexityShort(pending: PendingAsk): string {
+  if (pending === 'timeComplexity') return COMPLEXITY_SHORT[1];
+  if (pending === 'spaceComplexity') return COMPLEXITY_SHORT[2];
+  return COMPLEXITY_SHORT[0];
+}
+
+/**
+ * To a stated fix while the failing input is discussed (wave 7, item 4): they go and change it.
+ * No agreement word ("Sounds right"): nobody has checked the fix yet, and the failing-input rule
+ * bans agreement while that question is open.
+ */
+export const FIX_GO_AHEAD = 'Okay, go ahead and change it.';
+
+/** To "yes" after the check-in, with no code written yet (m4): no verdict, a question about their thinking. */
+export const CHECK_IN_WHAT = 'Okay. What are you thinking about right now?';
+/** Another bare "yes" to that, still no code (review m1): something concrete, then a go-ahead with nothing pending. */
+export const CHECK_IN_STEP = 'Okay. Tell me the first step you would write.';
+export const CHECK_IN_START = 'Okay. Start with that first step, and talk me through it as you write it.';
+
 /** Asked again after a reply that did not answer it. */
 export const REASK: Partial<Record<PendingAsk, readonly string[]>> = {
   complexity: ['Okay. And what about the time and space complexity?', 'Okay. And the complexity, roughly: how does the work grow with the input?'],

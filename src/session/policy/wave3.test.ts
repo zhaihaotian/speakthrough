@@ -10,7 +10,7 @@ import { createPolicy } from '../policy';
 import { normalise, questionSentence, sameQuestion, sentenceCount } from './cues';
 import { evidenceFacts, replayEvidence } from './evidenceDriver';
 import type { Replay } from './evidenceDriver';
-import { ASK_COMPLEXITY_REACT, PARK_COMPLEXITY, PARK_LINES, REASK, crashQuestion, failReplyLine } from './talkLines';
+import { ASK_COMPLEXITY_REACT, COMPLEXITY_SHORT, PARK_COMPLEXITY, PARK_LINES, REASK, crashQuestion, failReplyLine } from './talkLines';
 import { createV3, variant } from './v3state';
 import { OPTIMAL, initWith, judged, turnOf, typed } from './testkit';
 
@@ -60,7 +60,8 @@ describe('ACC-M1 and decision 4: the complexity question', () => {
     const d = explanationGoesOn(r.policy);
     expect(d.move).not.toBe('goAhead');
     expect(d.say ?? '').not.toMatch(/go ahead|sounds good|makes sense/i);
-    expect(d.say ?? '').not.toContain('?');
+    // Wave 7, decision 3 retires the "go on" here: the question again, in its short form.
+    expect(COMPLEXITY_SHORT as readonly string[]).toContain(d.say);
     expect(r.policy.view().pending).toBe('complexity');
     expect(r.policy.view().complexity).toEqual({ time: null, space: null });
   });

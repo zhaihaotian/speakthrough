@@ -17,7 +17,9 @@
 //   interview ends only once their turn has closed and been handed on (bounded), so their words
 //   reach the transcript whole;
 // - an unprompted line also waits while a closed turn is being decided (its reply may be on the way);
-// - a line already playing is never dropped;
+// - a line already playing is never dropped by the gate; a yielding line (a reply to an
+//   explanation, a "Go on.") that the candidate talks into within the onset window ends as
+//   'dropped' (wave 7, decision 3), and a waiting "Go on." is dropped by any newer line;
 // - lines play in order, except that a reply always goes before an unprompted line: the
 //   candidate's turn is answered first (wave 4, N-m1);
 // - nothing starts after the closing line: when it ends, the lines still waiting end as at
@@ -54,6 +56,13 @@ export interface OutLine {
    * resumes first opens a turn, and that turn drops it (dropWaiting).
    */
   quietMs?: number;
+  /**
+   * Wave 7, decision 3: a reply to an explanation or a "Go on." that the candidate talks into (or
+   * stops) within the onset window ends as 'dropped', not 'interrupted': it was not said.
+   */
+  yields?: boolean;
+  /** A "Go on." for a cut-off turn: any other line queued after it makes it stale (dropped). */
+  goOn?: boolean;
 }
 
 export interface Outbox {
@@ -77,6 +86,13 @@ export interface Outbox {
    * `maxMs`. At once when nothing plays.
    */
   afterPlaying(maxMs: number): Promise<void>;
+  /**
+   * The last line that ended was talked into and dropped (yields), and no turn has read this yet:
+   * the next part continues what the candidate was saying. Clears the mark.
+   */
+  takeYielded(): boolean;
+  /** When the last "Go on." for a cut-off turn ended (its rest counts from there), or null. */
+  goOnEndedMs(): number | null;
   /** Nothing waiting and nothing playing. */
   readonly idle: boolean;
   /** Interview over: waiting lines end as 'dropped' without telling the policy. */
@@ -97,6 +113,11 @@ const HOLD_QUIET_MS = 300;
  * the reply for ever; after this the usual gate alone decides.
  */
 export const QUIET_WAIT_CAP_MS = 10_000;
+/**
+ * Quiet after a "Go on." before any other line (wave-7 session review M2): the candidate was just
+ * invited to go on and may think a few seconds first. The quiet before the "Go on." does not count.
+ */
+export const GO_ON_REST_MS = 4500;
 /** Longest wait, after the candidate cut off the closing line, for their turn before the end. */
 export const CLOSING_TURN_WAIT_MS = 20_000;
 
@@ -143,6 +164,11 @@ export function createOutbox(core: SessionCore, voice: Voice, deps: OutboxDeps):
   let openedAt: number | null = null;
   /** The gate has seen that turn open or in the pipeline (a typed turn is never seen open). */
   let sawOpened = false;
+  /** A yielding line was talked into since the last takeYielded(). */
+  let yielded = false;
+  /** When a "Go on." last ended; `goOnRest` holds other lines until the next real turn is briefed. */
+  let goOnEndedAt: number | null = null;
+  let goOnRest = false;
 
   function tell(item: Waiting, outcome: Outcome): void {
     item.done(outcome);
@@ -177,6 +203,7 @@ export function createOutbox(core: SessionCore, voice: Voice, deps: OutboxDeps):
       if (turn === 'words' || (turn === 'wordless' && !wordlessHeldEnough(item))) return false;
       return !item.line.unprompted || deps.quietMs() >= floor.unpromptedQuietMs || now - item.queuedAt >= floor.unpromptedGiveUpMs;
     }
+    if (goOnRest && goOnEndedAt !== null && now - goOnEndedAt < GO_ON_REST_MS && now - item.queuedAt < QUIET_WAIT_CAP_MS) return false;
     if (item.line.unprompted) {
       return turn === 'none' && !deps.inPipeline() && deps.deciding?.() !== true && deps.quietMs() >= floor.unpromptedQuietMs;
     }
@@ -237,6 +264,7 @@ export function createOutbox(core: SessionCore, voice: Voice, deps: OutboxDeps):
     const result = await voice.speak(line.text, {
       localOnly: line.localOnly, protect: line.protect, ...(line.wordsOnly === true ? { wordsOnly: true } : {}),
       ...(line.rate !== undefined ? { rate: line.rate } : {}),
+      ...(line.yields === true ? { yields: true } : {}),
     });
     if (line.closing) {
       // The interview ends with this line: a line still waiting (an unprompted one, or a reply to
@@ -259,7 +287,12 @@ export function createOutbox(core: SessionCore, voice: Voice, deps: OutboxDeps):
       return;
     }
     playing = null;
-    tell(item, result.interrupted ? 'interrupted' : 'played');
+    if (result.talkedInto === true) yielded = true;
+    else if (line.goOn === true) {
+      goOnEndedAt = timers.now();
+      goOnRest = true;
+    }
+    tell(item, result.talkedInto === true ? 'dropped' : result.interrupted ? 'interrupted' : 'played');
     for (const wake of afterPlay.splice(0)) wake();
     pump();
   }
@@ -310,6 +343,8 @@ export function createOutbox(core: SessionCore, voice: Voice, deps: OutboxDeps):
   return {
     push(line) {
       if (closed || !core.live()) return Promise.resolve('dropped');
+      // Something newer to say (the cut-off turn's own reply, a result): the "Go on." is stale.
+      if (!line.protect) for (const item of waiting.filter((w) => w.line.goOn === true)) drop(item);
       return new Promise<Outcome>((done) => {
         waiting.push({ line, queuedAt: timers.now(), done, wordlessMs: 0, wordlessQuietMs: 0, wordlessAt: null });
         pump();
@@ -326,6 +361,7 @@ export function createOutbox(core: SessionCore, voice: Voice, deps: OutboxDeps):
       // Unprompted lines are not replies: they wait for the quiet after this turn (or are dropped
       // by the next turn opening, or by the give-up time).
       const events: Extract<PolicyEvent, { kind: 'spoken' }>[] = [];
+      goOnRest = false;
       for (const item of [...waiting]) {
         if (item.line.protect || item.line.unprompted || item.line.closing) continue;
         waiting.splice(waiting.indexOf(item), 1);
@@ -353,6 +389,12 @@ export function createOutbox(core: SessionCore, voice: Voice, deps: OutboxDeps):
         });
       });
     },
+    takeYielded() {
+      const was = yielded;
+      yielded = false;
+      return was;
+    },
+    goOnEndedMs: () => goOnEndedAt,
     get idle() {
       return waiting.length === 0 && playing === null;
     },

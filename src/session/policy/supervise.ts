@@ -8,7 +8,7 @@ import type {
   BrainIntent, BrainTurn, BrainVerdict, BriefRequest, CandidateTurn, CodeFacts, InterviewerMove, PendingAsk, TurnBrief,
   UtteranceCategory, UtteranceInfo,
 } from '@/contracts';
-import { agrees, dangling, normalise, questionSentence, roleConfusion, sameQuestion, sentenceCount, wordCount } from './cues';
+import { agrees, dangling, normalise, questionSentence, roleConfusion, sameQuestion, sentenceCount, statesFix, wordCount } from './cues';
 import { GO_ON_SHORT, syntaxHead } from './talkLines';
 import { computeBrief, runLayer1 } from './brief';
 import { noteTurn } from './cutOff';
@@ -73,6 +73,13 @@ function praisesUnstatedComplexity(s: State, v: BrainVerdict, words: string): bo
   return goAhead && /\b(good|great|sounds|makes sense|works|right|yes|sure|fine|perfect)\b/i.test(words);
 }
 
+/** "How would you change it?", "Where would you change it?", "So what would you do to fix it?" (review m2). */
+function asksForChange(words: string): boolean {
+  const asked = questionSentence(words);
+  return asked !== null && /\b(?:change|fix)\b/i.test(asked) && /\b(?:what|how|where|which)\b/i.test(asked)
+    && /\b(?:you|your)\b/i.test(asked);
+}
+
 const RUN_IT_WORDS = /\bgo ahead(?:,)? (?:and )?(?:run|test)\b|\brun (?:it|the tests|your code)\b/i;
 
 /** The tests are running now, or their last run was on the code as it is (N10). */
@@ -109,6 +116,8 @@ export function guardReason(
   if (RUN_IT_WORDS.test(words) && testsAlreadyRan(s, ctx.facts)) return 'tests already ran';
   if (quizzesStaleCrash(s, ctx.facts, words)) return 'quizzes a crash the edit removed';
   if (/\bwrong\b/i.test(words)) return 'says wrong';
+  // They just said what they will change (wave 7, item 4): asking it again ignores the answer.
+  if (brief.pending?.ask === 'failingInput' && statesFix(ctx.text) && asksForChange(words)) return 'asks for the fix they stated';
   if (roleConfusion(words)) return 'role confusion';
   const syntax = ctx.facts.syntax;
   const aboutCode = v.kind === 'codeQuestion' || v.intent === 'answerCode';
@@ -243,19 +252,36 @@ const TO_INTERVIEWER: readonly UtteranceCategory[] = [
 ];
 
 /**
- * Wave 6, decision 2: by layer 1's own reading (the rule classification, not the brain's), the turn
- * is said to the interviewer and layer 1 answers it with a line. A model's silence must not take
- * that reply away: "…let me run it first" read as `startCoding` by the cloud got no reply on the device.
+ * By layer 1's own reading (the rule classification, not the brain's), a reply is owed and layer 1
+ * has a line for it. A model's silence must not take that reply away: "…let me run it first" read
+ * as `startCoding` got no reply on the device (wave 6, decision 2), and an answer to "Can you see
+ * why?" with `answersPending: false` got 90 s of silence (wave 7, decision 1, B1). A cut-off turn, a
+ * filler and thinking aloud are not owed a reply by layer 1's reading, so their silence stands.
  */
 function layer1Owes(s: State, request: BriefRequest): boolean {
   const { brief, read } = computeBrief(s, request);
-  return !!read && !read.filler && TO_INTERVIEWER.includes(read.effective) && brief.fallback.move !== 'silent';
+  if (!read || read.filler || brief.fallback.move === 'silent') return false;
+  return brief.mustReply || TO_INTERVIEWER.includes(read.effective);
 }
 
+/**
+ * Wave 7, decision 1b: whatever the verdict is (silent, words a guard rejects, a mislabelled kind),
+ * a turn layer 1's own reading must reply to ends with a line: the verdict's accepted words, or
+ * else layer 1's line from its own reading. Whether the words are accepted is tried on a copy.
+ */
 export function onTurnEvent(s: State, t: Turn, ev: TurnEvent): TurnResult | null {
   const request = { at: t.at, heardAt: t.heard, turn: ev.turn, facts: ev.facts };
-  let verdict = cleanVerdict(ev.brain);
-  if (verdict && (verdict.act !== 'reply' || verdict.say === null) && layer1Owes(s, request)) verdict = null;
+  const verdict = cleanVerdict(ev.brain);
+  if (!verdict || !layer1Owes(s, request)) return decide(s, t, ev, verdict);
+  if (verdict.act !== 'reply' || verdict.say === null) return decide(s, t, ev, null);
+  const trial = structuredClone(t);
+  const tried = decide(structuredClone(s), trial, ev, verdict);
+  const spoken = tried !== null && tried.rejected === null && trial.out.words === 'brain' && trial.out.say !== null;
+  return decide(s, t, ev, spoken ? verdict : null);
+}
+
+function decide(s: State, t: Turn, ev: TurnEvent, verdict: BrainVerdict | null): TurnResult | null {
+  const request = { at: t.at, heardAt: t.heard, turn: ev.turn, facts: ev.facts };
   const info = verdict ? infoFrom(verdict, ev.turn) : ev.turn.info;
   const { brief, read } = computeBrief(s, request, info, verdict, brainAnswers);
   if (!read || read.filler) return null;

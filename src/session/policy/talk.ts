@@ -11,7 +11,8 @@ import type { Dim, State } from './state';
 import { statedValue as parseValue, sameValue } from './numbers';
 import {
   ASK_COMPLEXITY_REACT, ASK_STEPS, BY_HAND, DIAGNOSED, GO_AHEAD_FIX, GO_AHEAD_REACT, GO_ON, KEEP_GOING, PARK_LINES, REASK, SYNTAX_TAIL, WHICH_PART,
-  THAT_INPUT, WHICH_PART_AGAIN, crashElsewhere, failReplyForms, lastCrashLine, lineIsLine, missingLine, rephraseFor, staleCrashLine, syntaxLine,
+  THAT_INPUT, WHICH_PART_AGAIN, complexityShort, crashElsewhere, failReplyForms, lastCrashLine, lineIsLine, missingLine, rephraseFor,
+  staleCrashLine, syntaxLine,
 } from './talkLines';
 import type { FailReply } from './talkLines';
 import { act, ask, say, spoke } from './turn';
@@ -322,11 +323,12 @@ export function ensureReply(
     return;
   }
   const explaining = effective !== null && STILL_EXPLAINING.includes(effective) && !wrapsUp(text);
-  if (answered && isComplexityAsk(pending) && explaining && !s.v3.complexityGoOn) {
-    // Still explaining, no complexity in it yet (ACC-M1): let them go on once; the question stays
-    // open. A second non-answer gets the re-ask (decision 4's second ask), then the parking line.
+  if (answered && isComplexityAsk(pending) && pending !== null && explaining && !s.v3.complexityGoOn) {
+    // Still explaining, no complexity in it yet (ACC-M1): the question stays open. The explanation
+    // may have talked into it, so it is asked again, short, never "Okay, go on." (wave 7, decision 3).
+    // That is the second ask; a further non-answer gets the parking line (capComplexity).
     s.v3.complexityGoOn = true;
-    say(s, t, 'ack', variant(s.v3, 'goOn', GO_ON, s.v3.recent), 'none');
+    say(s, t, 'react', complexityShort(pending), 'none');
     return;
   }
   const options = pending && answered ? REASK[pending] : undefined;

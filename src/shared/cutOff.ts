@@ -119,6 +119,32 @@ const SHORT_ANSWER: ReadonlySet<string> = new Set([
   'yes', 'yeah', 'yep', 'no', 'nope', 'think', 'guess', 'believe', 'hope', 'sure', 'maybe', 'probably', 'know',
 ]);
 
+/** Also allowed before a whole-turn "it should be": "Right, it should be", "Yeah so it should be". */
+const LEAD_IN: ReadonlySet<string> = new Set(['i', 'we', 'okay', 'ok', 'right', 'well', 'so', 'oh', 'alright']);
+
+/**
+ * Set phrases that close a sentence although their last word looks open (wave 7, decision 2): a
+ * non-native speaker ends an explanation with "and so on" or "nothing to worry about" all the time.
+ */
+const FINISHED_TAILS: readonly (readonly string[])[] = [
+  ['and', 'so', 'on'], ['and', 'so', 'forth'], ['etc'], ['et', 'cetera'], ['or', 'something'],
+  ['or', 'so'], ['and', 'stuff'], ['and', 'things', 'like', 'that'],
+];
+/** "nothing to worry about", "a lot to think about", "something to work with". */
+const LITTLE_TO = /(?:^| )(?:nothing|something|anything|a lot|not much) to (?:worry|think|talk) about$|(?:^| )(?:nothing|something|anything|a lot|not much) to work with$/;
+/** Phrases that look finished but leave the sentence open: "first we make a table and then". */
+const OPEN_TAILS: readonly (readonly string[])[] = [['and', 'then'], ['basically']];
+
+const endsWith = (w: readonly string[], tail: readonly string[]): boolean =>
+  w.length >= tail.length && tail.every((x, i) => w[w.length - tail.length + i] === x);
+
+/** 'done' / 'cut' for a set phrase at the end, null when none matches. */
+function setPhrase(w: readonly string[]): 'done' | 'cut' | null {
+  if (FINISHED_TAILS.some((t) => endsWith(w, t)) || LITTLE_TO.test(w.slice(-6).join(' '))) return 'done';
+  if (OPEN_TAILS.some((t) => endsWith(w, t))) return 'cut';
+  return null;
+}
+
 /**
  * The text stops in the middle of a sentence: no closing mark, and it ends on a word a sentence
  * cannot end on, or on "<subject> <verb that needs an object>" ("which means you need"), or on
@@ -136,12 +162,17 @@ export function cutOff(text: string): boolean {
   const prev = w[w.length - 2] ?? '';
   const before = w[w.length - 3];
   if (last === 'me' && prev === 'let') return true;
+  const phrase = setPhrase(w);
+  if (phrase !== null) return phrase === 'cut';
   // "<pronoun> <verb>" after "what" / "all" / "as" is a finished clause, or a short answer.
   const shortClause = PRONOUNS.has(prev) && (before === undefined || RELATIVE.has(before) || SHORT_ANSWER.has(before));
   if (last === 'so') return !SO_CLOSERS.has(prev);
   if (COPULA_MODAL.has(last)) return !shortClause;
-  // "it should be", "I think it could be": a short answer, not "the time should be …".
-  if (last === 'be' && COPULA_MODAL.has(prev) && (PRONOUNS.has(before ?? '') || SHORT_ANSWER.has(before ?? ''))) return false;
+  // "it should be", "I think it could be": a short answer when it is the whole turn; at the end
+  // of an explanation ("…, it should be") the value is still to come (wave 7, decision 2).
+  if (last === 'be' && COPULA_MODAL.has(prev) && (PRONOUNS.has(before ?? '') || SHORT_ANSWER.has(before ?? ''))) {
+    return !w.slice(0, -3).every((x) => SHORT_ANSWER.has(x) || LEAD_IN.has(x));
+  }
   if (OPEN_ENDS.has(last)) return true;
   if (PREPOSITIONS.has(last)) return !strandedPreposition(w);
   if (!NEEDS_OBJECT.has(last) || !SUBJECTS.has(prev)) return false;

@@ -6,10 +6,12 @@ import type { SessionCore } from './core';
 import { spokenText } from './spokenCode';
 import { ECHO_RUN_WORDS, isTailOf, repeatsLine, wordsInSharedRuns, wordsOf } from './voiceEcho';
 import type { SpeakOptions, SpeakOutcome, Voice, VoiceOptions } from './voiceTypes';
+import { GATE_ONSET_MS, VOICE_BARGE_MIN_MS, VOICE_BARGE_WINDOW_MS, gateOnset, watchOnset, withinWindow } from './voiceOnset';
+import type { OnsetLine } from './voiceOnset';
 
 export type { SpeakOutcome, Voice, VoiceOptions };
 
-export { spokenText, wordsInSharedRuns };
+export { spokenText, wordsInSharedRuns, VOICE_BARGE_MIN_MS, VOICE_BARGE_WINDOW_MS };
 
 /** Longest time a line may wait for the candidate to go quiet before it is said anyway. */
 const QUIET_CAP_MS = 12_000;
@@ -26,15 +28,6 @@ const SPEAK_MS_PER_CHAR = 120;
  * those loses the rest of the line (first seen on 2026-11-23: an opening that stopped mid-problem).
  */
 export const BARGE_IN_MIN_WORDS = 3;
-/**
- * With headphones, voice that starts this soon after a line began and lasts VOICE_BARGE_MIN_MS
- * stops the line, words or not (wave 6, decision 4): the candidate was still talking when the
- * interviewer began, and the recogniser needs seconds for three words.
- */
-export const VOICE_BARGE_WINDOW_MS = 1500;
-export const VOICE_BARGE_MIN_MS = 300;
-/** A voiced frame this recent counts as voice still going on. */
-const STILL_VOICED_MS = 100;
 /**
  * The recogniser can deliver words it heard during a line for this long after the line ended.
  * Short on purpose: a candidate who repeats the problem back does not start within a second.
@@ -73,12 +66,14 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
   // A replay can start while a line is still playing, so playback is counted, not flagged.
   let active = 0;
   let heldForTts = false;
+  /** When the VAD last reported a voice onset. */
+  let onsetAt = Number.NEGATIVE_INFINITY;
   let lastVoiceAt = Number.NEGATIVE_INFINITY;
   let interimOpen = false;
   /** "I'm wearing headphones", until the microphone proves otherwise (see noteEcho). */
   let headphones = deps.headphones === true;
   /** The line being spoken now. */
-  let playing: { text: string; words: string[]; protect: boolean; wordsOnly: boolean } | null = null;
+  let playing: ({ text: string; words: string[] } & OnsetLine) | null = null;
   /** The line that ended last, for words the recogniser delivers late. */
   let justPlayed: { text: string; words: string[]; endedAt: number; intoOpenMic: boolean } | null = null;
   /** When the last line started, spoken or shown as text only. */
@@ -233,8 +228,12 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
     if (quiet) return { interrupted: false };
     if (!core.alive()) return { interrupted: true };
     begin();
-    const mine = { text, words: wordsOf(text), protect: opts.protect === true, wordsOnly: opts.wordsOnly === true };
+    const mine = {
+      text, words: wordsOf(text), protect: opts.protect === true, wordsOnly: opts.wordsOnly === true, yields: opts.yields === true,
+      talkedInto: false,
+    };
     let audible = true;
+    let gatedEnd = false;
     playing = mine;
     try {
       const capMs = SPEAK_BASE_MS + (text.length * SPEAK_MS_PER_CHAR) / Math.min(1, Math.max(0.5, rate));
@@ -268,9 +267,15 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
       } else if (justPlayed?.text === mine.text) {
         justPlayed = null;
       }
+      gatedEnd = heldForTts && active === 1;
       end(audible);
     }
-    return { interrupted };
+    if (gatedEnd && audible && mine.yields && !mine.talkedInto && !interrupted && core.live()) {
+      const endedAt = timers.now();
+      await timers.sleep(GATE_ONSET_MS);
+      if (gateOnset(onsetAt, endedAt, speechVoicedAt(), timers.now())) mine.talkedInto = true;
+    }
+    return mine.talkedInto ? { interrupted, talkedInto: true } : { interrupted };
   }
 
   function speechVoicedAt(): number {
@@ -287,20 +292,15 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
     core.addLine({ who: 'system', text: BARGE_IN_NOTE });
   }
 
-  /**
-   * Decision 4: a voice onset within VOICE_BARGE_WINDOW_MS of a line's start that goes on for
-   * VOICE_BARGE_MIN_MS stops it (headphones). Only an onset after the line began counts: voice that
-   * was already going on is the room (a TV, a person), and it would cut every reply (review Major 2).
-   */
-  function watchOnset(): void {
-    const mine = playing;
-    const onset = timers.now();
-    if (!headphones || !mine || mine.protect || mine.wordsOnly || onset - lastLineStartMs > VOICE_BARGE_WINDOW_MS) return;
-    timers.after(VOICE_BARGE_MIN_MS, () => {
-      if (playing !== mine || !headphones || !core.live()) return;
-      if (speechVoicedAt() >= onset + VOICE_BARGE_MIN_MS - STILL_VOICED_MS) bargeIn();
-    });
-  }
+  const onsetDeps = {
+    timers,
+    playing: () => playing,
+    lineStartMs: () => lastLineStartMs,
+    headphones: () => headphones,
+    live: () => core.live(),
+    voicedAt: speechVoicedAt,
+    bargeIn,
+  };
 
   function isQuiet(minQuietMs: number): boolean {
     const since = timers.now() - lastVoiceAt;
@@ -378,9 +378,15 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
         echoInterim = null;
         // Barge-in: with headphones the microphone stays open, and a candidate who really starts
         // talking has the floor. A word or two is not that, and the opening is never cut.
-        if (headphones && playing && !playing.protect && wordsOf(text).length >= BARGE_IN_MIN_WORDS) bargeIn();
+        if (headphones && playing && !playing.protect && wordsOf(text).length >= BARGE_IN_MIN_WORDS) {
+          if (playing.yields && withinWindow(onsetDeps)) playing.talkedInto = true;
+          bargeIn();
+        }
       }
-      if (kind === 'start') watchOnset();
+      if (kind === 'start') {
+        onsetAt = timers.now();
+        watchOnset(onsetDeps);
+      }
       lastVoiceAt = timers.now();
     },
     echoes,
