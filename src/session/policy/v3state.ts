@@ -124,6 +124,11 @@ export interface V3State {
   complexityDeferred: boolean;
   /** The last turn, when it was read as cut off and nothing has followed it yet. */
   cutOff: CutOffTurn | null;
+  /**
+   * An accepted brain line that ended in a question while nothing else was pending (wave 6,
+   * decision 3): the next non-filler turn soon after it is owed a reply.
+   */
+  brainAsked: { line: string; at: number; playedAt: number | null } | null;
 }
 
 export function createV3(): V3State {
@@ -133,7 +138,7 @@ export function createV3(): V3State {
     approachFirstDue: false, lastEncourageAt: null, owedReply: false, uses: {}, failAnswers: 0, reask: null, told: [],
     complexityAsks: 0, complexityParked: false, complexityGoOn: false, parkOwed: false, lastCodeLine: null,
     complexityAsksAfter: 0, complexityLetGo: null, wrapComplexity: null, wrapComplexityAsked: false, complexityDeferred: false,
-    cutOff: null,
+    cutOff: null, brainAsked: null,
   };
 }
 

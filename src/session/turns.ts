@@ -196,7 +196,7 @@ export function createTurns(core: SessionCore, voice: Voice, hearing: Hearing, h
     const words = fresh(text);
     if (words === '') return;
     const o = open ?? openTurn(true);
-    wordless.firstWord(o);
+    wordless.firstWord(o, words);
     announce(o);
     o.interim = words;
     o.lastTextMs = timers.now();
@@ -232,7 +232,7 @@ export function createTurns(core: SessionCore, voice: Voice, hearing: Hearing, h
     }
     const opens = open === null;
     const o = open ?? openTurn(true);
-    wordless.firstWord(o);
+    wordless.firstWord(o, words);
     announce(o);
     const before = draftOf(o);
     o.segments.push(words);

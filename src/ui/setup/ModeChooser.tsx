@@ -2,7 +2,7 @@ import { useId } from 'react';
 import type { InterviewMode, OnDeviceState, Settings } from '@/contracts';
 import { cloudConsentLabel } from './readiness/ModelRow';
 import type { OnDeviceModel, SpeechStatus } from './readiness';
-import { PRIVATE_FOLLOW_UP, shownMode } from './privacy';
+import { FOLLOW_UP_START, shownMode } from './privacy';
 
 const NO_MODEL: ReadonlySet<OnDeviceState> = new Set<OnDeviceState>(['unsupported', 'unavailable']);
 
@@ -24,9 +24,15 @@ function hybridVoice(speech: SpeechStatus): string {
   }
 }
 
-function privateVoice(speech: SpeechStatus): string {
-  if (speech === 'ready' || speech === 'unsupported' || speech === 'checking') return 'What you say and type stays here.';
-  return "What you type stays here; what you say stays here once the English speech pack is installed (until then the browser's online speech service turns it into text).";
+/**
+ * What stays on the laptop. It names the two exceptions first, so it cannot read as a contradiction
+ * of "your code is sent once to the cloud" (wave 5 ui-review m2).
+ */
+function privateStays(speech: SpeechStatus): string {
+  const except = 'Apart from that check and the final report,';
+  if (speech === 'ready' || speech === 'unsupported' || speech === 'checking') return `${except} what you say and type stays here.`;
+  return `${except} what you type stays here. What you say stays here once the English speech pack is installed; `
+    + "until then the browser's online speech service turns it into text.";
 }
 
 export function hybridCopy(speech: SpeechStatus): string {
@@ -38,19 +44,23 @@ export function hybridCopy(speech: SpeechStatus): string {
 
 /** The Private card's sentence about the voice (lead decision 2: a voice on this device, or text only). */
 function privateSpeaks(deviceVoice: boolean | null): string {
-  if (deviceVoice === true) return 'It speaks with a voice on this device.';
+  // "The interviewer", not "It": the sentence before is about Gemini Nano.
+  if (deviceVoice === true) return 'The interviewer speaks with a voice on this device.';
   if (deviceVoice === false) return 'This browser has no voice on this device, so the interviewer is text only in this mode.';
-  return 'It speaks only with a voice on this device, or shows its lines as text if there is none.';
+  return 'The interviewer speaks only with a voice on this device, or shows its lines as text if there is none.';
 }
 
-/** Lead decision 7 (wave 5): "no AI model" holds only until the code passes (see PRIVATE_FOLLOW_UP). */
+/**
+ * Lead decision 7 (wave 5): "no AI model" holds only until the code passes. Wave 5 ui-review m2:
+ * one sentence per Gemini Nano role list, and what stays here comes right after what is sent.
+ */
 export function privateCopy(speech: SpeechStatus, deviceVoice: boolean | null = null): string {
   // "when this laptop supports it": hearing needs Nano to take audio, which not every machine with Nano does.
   return "Until your code passes every hidden test, the interviewer's replies come from built-in rules that read your code "
     + 'and the test results, and no AI model writes them. After that, your code is sent once to the cloud for a complexity '
-    + `check. ${PRIVATE_FOLLOW_UP} Gemini Nano on this device listens to each turn when this laptop supports it, helps with `
-    + `Chinese and coaches your English. ${privateSpeaks(deviceVoice)} ${privateVoice(speech)} The final report is sent `
-    + 'only if you confirm.';
+    + `check. ${FOLLOW_UP_START} ${privateStays(speech)} The final report is sent only if you confirm. `
+    + 'Gemini Nano on this device listens to each turn when this laptop supports it, helps with Chinese and coaches your '
+    + `English. It can also help pick the follow-up question from the problem's own list. ${privateSpeaks(deviceVoice)}`;
 }
 
 /** Why Private cannot be chosen right now; null when it can. */

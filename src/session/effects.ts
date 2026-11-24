@@ -20,6 +20,8 @@ export const REPHRASE_BUDGET_MS = 1200;
 const FALLBACK_ANSWER = "That's up to you. Tell me what you'd assume.";
 /** v0.3: the last-resort clarification line (the same words as the AI layer's rule). */
 const FALLBACK_ANSWER_V3 = "I'd take the simplest reading. What would you assume?";
+/** A line that answers nothing: "Sure." before it would sound like a yes (wave 6, decision 5). */
+const deflects = (text: string): boolean => text === FALLBACK_ANSWER_V3 || text === DEFLECTION || /\bwhat would you assume\?$/i.test(text);
 const VERBAL_ONLY = 'No need to code it, just talk me through it.';
 
 /** Used only if the policy sends no tag for an utterance. */
@@ -235,7 +237,7 @@ export function createEffects(core: SessionCore, deps: EffectsDeps): Effects {
     if (outbox) {
       // v0.3 never says the same line twice (acceptance 17). One voice reads the whole interview:
       // voice.ts alone decides what the cloud voice may read (decision 1).
-      const said = sayAgain(worded.text, store.get().lines.filter((l) => l.who === 'interviewer').map((l) => l.text));
+      const said = sayAgain(worded.text, store.get().lines.filter((l) => l.who === 'interviewer').map((l) => l.text), deflects(worded.text));
       void out({ ...plainLine('answer', said), source: worded.source, latencyMs: worded.latencyMs });
       return;
     }

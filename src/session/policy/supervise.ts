@@ -5,7 +5,8 @@
 
 import { BRAIN_INTENTS, UTTERANCE_CATEGORIES } from '@/contracts';
 import type {
-  BrainIntent, BrainTurn, BrainVerdict, CandidateTurn, CodeFacts, InterviewerMove, PendingAsk, TurnBrief, UtteranceInfo,
+  BrainIntent, BrainTurn, BrainVerdict, BriefRequest, CandidateTurn, CodeFacts, InterviewerMove, PendingAsk, TurnBrief,
+  UtteranceCategory, UtteranceInfo,
 } from '@/contracts';
 import { agrees, dangling, normalise, questionSentence, roleConfusion, sameQuestion, sentenceCount, wordCount } from './cues';
 import { GO_ON_SHORT, syntaxHead } from './talkLines';
@@ -236,10 +237,26 @@ export interface TurnResult {
   rejected: string | null;
 }
 
+/** Layer-1 categories of a turn said to the interviewer (wave 6, decision 2). */
+const TO_INTERVIEWER: readonly UtteranceCategory[] = [
+  'question', 'codeQuestion', 'checkIdea', 'clarifyLast', 'willRun', 'repeat', 'slower', 'timeAsk', 'howToSay', 'done',
+];
+
+/**
+ * Wave 6, decision 2: by layer 1's own reading (the rule classification, not the brain's), the turn
+ * is said to the interviewer and layer 1 answers it with a line. A model's silence must not take
+ * that reply away: "…let me run it first" read as `startCoding` by the cloud got no reply on the device.
+ */
+function layer1Owes(s: State, request: BriefRequest): boolean {
+  const { brief, read } = computeBrief(s, request);
+  return !!read && !read.filler && TO_INTERVIEWER.includes(read.effective) && brief.fallback.move !== 'silent';
+}
+
 export function onTurnEvent(s: State, t: Turn, ev: TurnEvent): TurnResult | null {
-  const verdict = cleanVerdict(ev.brain);
-  const info = verdict ? infoFrom(verdict, ev.turn) : ev.turn.info;
   const request = { at: t.at, heardAt: t.heard, turn: ev.turn, facts: ev.facts };
+  let verdict = cleanVerdict(ev.brain);
+  if (verdict && (verdict.act !== 'reply' || verdict.say === null) && layer1Owes(s, request)) verdict = null;
+  const info = verdict ? infoFrom(verdict, ev.turn) : ev.turn.info;
   const { brief, read } = computeBrief(s, request, info, verdict, brainAnswers);
   if (!read || read.filler) return null;
   // One rule: the brief recomputed for this event, with the brain's classification, says whether a reply is owed.
@@ -259,6 +276,8 @@ export function onTurnEvent(s: State, t: Turn, ev: TurnEvent): TurnResult | null
     s.handlingHeard = null;
   }
   noteTurn(s, read, ev.turn, info, ev.facts, value, t.at, t.heard);
+  // The brain's question had its answer (a half sentence still may finish it).
+  if (!read.unfinished) s.v3.brainAsked = null;
   if (!verdict) return { brief, mustReply, rejected: null };
   const fallback = { ...t.out, effects: [...t.out.effects] };
   const fixedEffect = fallback.effects.includes('judge');
@@ -315,6 +334,8 @@ export function onTurnEvent(s: State, t: Turn, ev: TurnEvent): TurnResult | null
   s.lastLineAt = t.at;
   if (s.v3.pendingSeq !== preSeq && s.pending !== null) s.v3.pendingLine = words;
   if (intent === 'answer') s.v3.told = [...s.v3.told, words].slice(-8);
+  // Decision 3 (wave 6): a question of the brain's own, with nothing else pending, is owed an answer's reply.
+  if (/\?\s*$/.test(words) && s.pending === null) s.v3.brainAsked = { line: words, at: t.at, playedAt: null };
   t.out.words = 'brain';
   t.out.intent = intent;
   return { brief, mustReply, rejected: null };

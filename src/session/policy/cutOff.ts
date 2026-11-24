@@ -6,8 +6,8 @@
 import type { CandidateTurn, CodeFacts, UtteranceInfo } from '@/contracts';
 import { runLayer1 } from './brief';
 import type { State } from './state';
-import { asFinished, readTurn } from './turnRules';
-import type { TurnReading } from './turnRules';
+import { asFinished, readTurn } from './turnReading';
+import type { TurnReading } from './turnReading';
 import type { Turn } from './turn';
 
 /** How long a half sentence waits for its rest before it is answered as it is. */
@@ -38,7 +38,7 @@ export function cutOffTick(s: State, t: Turn): boolean | null {
   if (cut.pendingSeq !== s.v3.pendingSeq && s.pending !== null) return null;
   const read = asFinished(readTurn(s, cut.turn, cut.info, cut.heard));
   if (read.filler) return null;
-  const owed = read.addressed || read.answersPending || s.v3.owedReply;
+  const owed = read.addressed || read.answersPending || read.answersBrain || s.v3.owedReply;
   t.heard = cut.heard;
   s.handlingHeard = cut.heard;
   try {

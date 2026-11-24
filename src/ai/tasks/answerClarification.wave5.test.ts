@@ -58,10 +58,11 @@ const bank = (id: string, question: string): string => {
 
 describe('wave 5 review: the count answer never cuts a number or the part that was asked', () => {
   it('MAJOR-1: "1,000" is one number, not a place to cut', () => {
-    const whole = 'S has at most 100,000 characters and t at most 1,000.';
+    // Wave 6 review m5: the spoken answer keeps the parameter name `s` in lower case.
+    const whole = 's has at most 100,000 characters and t at most 1,000.';
     expect(bank('minimum-window-substring', 'how many characters can t have')).toBe(whole);
     expect(bank('minimum-window-substring', 'how many characters can s and t have')).toBe(whole);
-    expect(narrowFact('how many characters can t have', 's has at most 100,000 characters and t at most 1,000.')).toBe(whole);
+    expect(narrowFact('how many characters can t have', whole)).toBe('S has at most 100,000 characters and t at most 1,000.');
   });
 
   it('m1: a "how many" about each item keeps the part about each item', () => {

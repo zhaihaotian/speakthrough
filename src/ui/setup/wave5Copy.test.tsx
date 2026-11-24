@@ -24,7 +24,10 @@ const card = (name: 'Hybrid' | 'Private') =>
     .getByRole<HTMLInputElement>('radio', { name }).closest('label')?.textContent ?? '';
 const page = () => document.body.textContent ?? '';
 
-const FOLLOW_UP = 'One sentence from that check can start the follow-up question, and Gemini Nano on this device helps pick that question from the problem\'s own list.';
+// Wave 6 (wave-5 ui-review m1): "can help pick"; m2: the card says it in two sentences, the summary in one.
+const FOLLOW_UP = 'One sentence from that check can start the follow-up question, and Gemini Nano on this device can help pick that question from the problem\'s own list.';
+const CARD_FOLLOW_UP = 'One sentence from that check can start the follow-up question.';
+const CARD_PICK = "It can also help pick the follow-up question from the problem's own list.";
 // A claim that no AI model is involved in any reply, which the cloud check's sentence makes false.
 // (The wave-4 forms: "… test results. No AI model writes them, …" and "built-in rules: no AI model writes them".)
 const ALWAYS_NO_MODEL = /\. No AI model writes them|built-in rules: no AI model writes them/;
@@ -36,7 +39,8 @@ describe('wave 5 NM2 (ui): Private-mode copy about who words the replies (decisi
     const priv = card('Private');
     expect(priv).toContain("Until your code passes every hidden test, the interviewer's replies come from built-in rules that read your code and the test results, and no AI model writes them.");
     expect(priv).toContain('After that, your code is sent once to the cloud for a complexity check.');
-    expect(priv).toContain(FOLLOW_UP);
+    expect(priv).toContain(CARD_FOLLOW_UP);
+    expect(priv).toContain(CARD_PICK);
     expect(priv).not.toMatch(ALWAYS_NO_MODEL);
   });
 
@@ -51,7 +55,7 @@ describe('wave 5 NM2 (ui): Private-mode copy about who words the replies (decisi
 
   it('hybrid and cloud mode do not get the private follow-up sentence', () => {
     for (const mode of ['hybrid', 'cloud'] as const) {
-      expect(privacySummary({ mode, speech: 'ready', voice: 'browser' }).lines.join(' ')).not.toContain('Gemini Nano on this device helps pick');
+      expect(privacySummary({ mode, speech: 'ready', voice: 'browser' }).lines.join(' ')).not.toMatch(/can (also )?help pick/);
     }
   });
 });

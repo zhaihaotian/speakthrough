@@ -4,6 +4,7 @@
 
 import { FILLER_WORDS } from '@/contracts';
 import type { PendingAsk, RoutingPolicy, TurnLang } from '@/contracts';
+import { cutOff } from '@/shared/cutOff';
 import { parseLineRefs } from './codeFacts';
 
 /** How a turn's text ends, which decides how much silence closes it (routing.floor). */
@@ -52,20 +53,6 @@ const QUESTION_CUES: ReadonlySet<string> = new Set([
 // A clause boundary inside unpunctuated speech.
 const CLAUSE_WORDS: ReadonlySet<string> = new Set(['and', 'but', 'so']);
 
-const DANGLING: ReadonlySet<string> = new Set([
-  ...FILLER_WORDS,
-  // articles and determiners
-  'a', 'an', 'the', 'my', 'your', 'our', 'their', 'its', 'no', 'some', 'each', 'every', 'any',
-  // prepositions
-  'of', 'to', 'in', 'on', 'at', 'for', 'with', 'from', 'by', 'into', 'about', 'as', 'than', 'over', 'through',
-  // conjunctions ("that" and "then" at the end close a finished answer: wave 5, decision 1)
-  'and', 'or', 'but', 'so', 'because', 'cuz', "'cause", 'if', 'which', 'while', 'like',
-  // copula and modals
-  'is', 'are', 'was', 'were', 'be', 'been', 'being', 'am', "it's", "that's", 'can', 'could', 'would', 'will',
-  'should', 'must',
-  // subjects with nothing after them
-  'i', 'we',
-]);
 const DONE_AT_END = /\b(?:i'?m|i am|i'?ve|i have|we'?re|we are)?\s*(?:done|finished)[\s.!]*$|\bthat'?s (?:it|all)[\s.!]*$/i;
 const CHECKS_IN_AT_END = /\b(?:is|does|would)\s+(?:that|this|it)\s+(?:be\s+)?(?:okay|ok|right|fine|correct|alright|good|make sense|work)\W*$/i;
 
@@ -111,8 +98,9 @@ export function endingOf(text: string, ctx: EndingContext): Ending {
   if (parseLineRefs(t).length > 0) return 'addressed';
   const clauses = [lastClause(t), ...(ctx.lastUnit ? [lastClause(ctx.lastUnit)] : [])];
   if (clauses.some((c) => QUESTION_CUES.has(c[0] ?? ''))) return 'addressed';
-  const last = words[words.length - 1] ?? '';
-  if (DANGLING.has(last) || /\blet me$/i.test(t)) return 'dangling';
+  // A trailing filler ("… and um") is a pause to think; otherwise the one shared rule decides
+  // (wave 6, decision 1), so the policy never answers a turn the assembler still holds, or the reverse.
+  if (FILLERS.has(words[words.length - 1] ?? '') || cutOff(t)) return 'dangling';
   if (ctx.pending && contentWords(t) >= 4) return 'addressed';
   return 'complete';
 }

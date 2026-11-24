@@ -113,7 +113,10 @@ function whenComplexityKnown(s: State, t: Turn, then: 'goAhead' | 'push'): void 
     s.gate = then;
     return;
   }
-  if (s.claims.time === null && !s.complexityAskedBeforeCoding && s.phase === 'discussing') {
+  // v0.3: a question whose line was dropped (the candidate went on talking, wave 6 decision 4) was
+  // never heard, so it is asked now; the count of asks before the pass is taken back with the line.
+  const unheard = s.v3.on && s.v3.complexityAsks === 0;
+  if (s.claims.time === null && (!s.complexityAskedBeforeCoding || unheard) && s.phase === 'discussing') {
     s.complexityAskedBeforeCoding = true;
     s.gate = then;
     owe(s, 'time', t.at);

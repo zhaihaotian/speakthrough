@@ -3,6 +3,7 @@
 // a brain reply (agreement words, sentences, words). No model, no src/ai import.
 
 import { FILLER_WORDS } from '@/contracts';
+import { cutOff } from '@/shared/cutOff';
 
 /** Lower-case words of the text (letters, digits and apostrophes), at most the first 2000 characters. */
 export function words(text: string): string[] {
@@ -36,6 +37,30 @@ const PLAN = [
   /\bmemoi[sz]/i, /\bbrute[\s-]?force\b/i, /\bsliding window\b/i, /\btwo pointers?\b/i, /\bhash ?(map|set|table)\b/i,
   /\bbinary search\b/i, /\b(bfs|dfs)\b/i, /\b(breadth|depth)[\s-]first\b/i, /\bbottom[\s-]up\b/i, /\btop[\s-]down\b/i,
 ];
+
+// The things a plan told as steps names: "fill a table from zero up and take the minimum".
+const STEP_WORDS = [
+  /\btable\b/i, /\bminimum\b|\bmin\b/i, /\bmaximum\b|\bmax\b/i,
+  /\bfrom (?:zero|0|one|1|the (?:start|beginning|bottom))(?: (?:up|on))?\b/i, /\b(?:bottom|top)[\s-](?:up|down)\b/i,
+  /\b(?:array|list|dictionary|map)\b/i, /\bminus\b/i, /\bthen\b.*\bthen\b/i,
+];
+
+// The doing part of a step: without one, "the list is from zero up" only names things (review m5).
+const STEP_VERBS = [
+  /\bfill(?:ing)?\b/i, /\bloop(?:s|ing)?\b/i, /\biterat/i, /\bfor (?:each|every)\b/i, /\btak(?:e|ing)\b/i,
+  /\bstor(?:e|ing)\b|\bkeep(?:ing)? track\b/i, /\bsubtract/i, /\bcomput(?:e|ing)\b/i, /\bupdat(?:e|ing)\b/i,
+  /\bbuild(?:ing)?\b/i, /\bgo(?:ing)? (?:through|over)\b/i,
+];
+
+/**
+ * The turn tells a plan as steps (wave-5 check m3): six words, a step verb and one more step word.
+ * It is an attempt at the approach, so the approach question is not asked again.
+ */
+export function describesSteps(text: string): boolean {
+  if (wordCount(text) < 6 || !STEP_VERBS.some((re) => re.test(text))) return false;
+  const hits = [...STEP_WORDS, ...STEP_VERBS].filter((re) => re.test(text)).length;
+  return hits >= 2;
+}
 
 /** The text talks about how to solve the problem (any plan word, or an approach name from the notes). */
 export function approachCue(text: string, names: readonly string[] = []): boolean {
@@ -183,95 +208,10 @@ export function roleConfusion(text: string): boolean {
 }
 
 /**
- * Words a sentence cannot end on: it stopped before its end ("… and", "… the"). Only clear cut-offs
- * (lead decision 1, wave 5): "that" and "then" end spoken answers often ("I agree with that", "I'll
- * go with DP then"), and "some", "any", "each" stand alone ("one coin each").
+ * The turn stops in the middle of a sentence (ACC-M1). One rule for the session and the policy
+ * (wave 6, decision 1): it lives in `@/shared/cutOff`.
  */
-const OPEN_ENDS: ReadonlySet<string> = new Set([
-  'a', 'an', 'the', 'my', 'your', 'our', 'their', 'every',
-  'to',
-  'and', 'or', 'but', 'so', 'because', 'if', 'which', 'while', 'when', 'where',
-  'is', 'are', 'was', 'were', 'be', 'am', 'can', 'could', 'would', 'will', 'should', 'must',
-  // Subjects only: "it", "you" and "them" end sentences as objects ("jumps past it").
-  'i', 'we',
-]);
-
-/** Prepositions: a cut-off after a noun ("the size of"), finished when stranded ("what we are looking for"). */
-const PREPOSITIONS: ReadonlySet<string> = new Set([
-  'of', 'in', 'on', 'at', 'for', 'with', 'from', 'by', 'into', 'about', 'as', 'than', 'through', 'like', 'over',
-]);
-
-/** Words that open a relative clause: "the one I was thinking of", "what we are looking for". */
-const RELATIVE_OPENERS: ReadonlySet<string> = new Set(['what', 'that', "that's", 'one', 'ones', 'which', 'who', 'whatever']);
-
-/** Before these, "that" opens what is said, not a relative clause: "my idea is that we loop through". */
-const SAYS_THAT: ReadonlySet<string> = new Set([
-  'is', 'was', 'think', 'thought', 'guess', 'believe', 'hope', 'know', 'say', 'said', 'mean', 'means', 'idea', 'sure',
-]);
-
-/**
- * The preposition is stranded at the end of a finished clause: a relative opener comes before it
- * with a subject in between ("that's what I was thinking of", "the one I'm going with"). A verb
- * alone does not strand it (wave-5 review M1): "I would go with", "we start by", "I was thinking
- * about" stop before their object; the safety net answers them if nothing follows.
- */
-function strandedPreposition(w: readonly string[]): boolean {
-  // "one of", "that of" stay cut off: only a clause opened by them, with its own subject, strands one.
-  const start = Math.max(0, w.length - 8);
-  const clause = w.slice(start, -1);
-  const opener = clause.findIndex((x, i) => RELATIVE_OPENERS.has(x) && !(x === 'that' && SAYS_THAT.has(w[start + i - 1] ?? '')));
-  return opener >= 0 && clause.slice(opener + 1).some((x) => SUBJECTS.has(x) || /^(?:i|we|you|they)'/.test(x));
-}
-
-/** Verbs that need an object: "you need", "we get", "it means" stop in the middle of a thought. */
-const NEEDS_OBJECT: ReadonlySet<string> = new Set([
-  'need', 'needs', 'want', 'wants', 'mean', 'means', 'get', 'gets', 'make', 'makes', 'use', 'uses', 'take', 'takes',
-  'put', 'puts', 'keep', 'keeps', 'store', 'stores', 'call', 'calls', 'add', 'adds', 'find', 'finds', 'compute',
-  'computes', 'check', 'checks', 'compare', 'compares', 'set', 'sets', 'have', 'has',
-]);
-const SUBJECTS: ReadonlySet<string> = new Set(['i', 'we', 'you', 'they', 'it', 'he', 'she', 'which', 'that', 'this']);
-
-/** "think so", "I hope so": a "so" that closes the sentence instead of opening the next one. */
-const SO_CLOSERS: ReadonlySet<string> = new Set([
-  'think', 'guess', 'hope', 'believe', 'suppose', 'say', 'said', 'do', 'did', 'not', 'afraid', 'is', 'was',
-]);
-/** Words that open a clause whose verb may end the sentence: "that's what I have", "all we need". */
-const RELATIVE: ReadonlySet<string> = new Set(['what', 'all', 'everything', 'whatever', 'how']);
-const PRONOUNS: ReadonlySet<string> = new Set(['i', 'we', 'you', 'they', 'it', 'he', 'she', 'that', 'this']);
-const COPULA_MODAL: ReadonlySet<string> = new Set([
-  'is', 'are', 'was', 'were', 'am', 'can', 'could', 'would', 'will', 'should', 'must',
-]);
-/** Before "<pronoun> is / can", these make a short answer: "yes I can", "I think it is". */
-const SHORT_ANSWER: ReadonlySet<string> = new Set([
-  'yes', 'yeah', 'yep', 'no', 'nope', 'think', 'guess', 'believe', 'hope', 'sure', 'maybe', 'probably', 'know',
-]);
-
-/**
- * The turn stops in the middle of a sentence (ACC-M1): no closing mark, and it ends on a word a
- * sentence cannot end on, or on "<subject> <verb that needs an object>" ("which means you need").
- * A question mark or a full stop is a finished thought, whatever the last word. Speech recognition
- * writes no closing marks, so the common spoken endings stay finished (review M1): "I think so",
- * "that's all I have", "what it means", "yes I can", "it is what it is".
- */
-export function dangling(text: string): boolean {
-  const t = text.trim().replace(/[‘’]/g, "'");
-  if (t === '' || /[.?!]["')\]]?$/.test(t)) return false;
-  const w = words(t).filter((x) => !FILLER_WORDS.includes(x));
-  const last = w[w.length - 1];
-  if (last === undefined) return false;
-  const prev = w[w.length - 2] ?? '';
-  const before = w[w.length - 3];
-  // "<pronoun> <verb>" after "what" / "all" is a finished relative clause, or a short answer.
-  const shortClause = PRONOUNS.has(prev) && (before === undefined || RELATIVE.has(before) || SHORT_ANSWER.has(before));
-  if (last === 'so') return !SO_CLOSERS.has(prev);
-  if (COPULA_MODAL.has(last)) return !shortClause;
-  // "it should be", "I think it could be": a short answer, not "the time should be …".
-  if (last === 'be' && COPULA_MODAL.has(prev) && (PRONOUNS.has(before ?? '') || SHORT_ANSWER.has(before ?? ''))) return false;
-  if (OPEN_ENDS.has(last)) return true;
-  if (PREPOSITIONS.has(last)) return !strandedPreposition(w);
-  if (!NEEDS_OBJECT.has(last) || !SUBJECTS.has(prev)) return false;
-  return !(before !== undefined && RELATIVE.has(before));
-}
+export const dangling = cutOff;
 
 /** A complexity value ("O of n", "linear"), as the recogniser writes it. */
 const COMPLEXITY_VALUE = /\bo\s*\(|\b(?:o|oh)\s+of\b|\bo\s+n\b|\bn\s+log\b|\b(?:linear|quadratic|cubic|constant|logarithmic|exponential|squared)\b/i;
@@ -286,4 +226,37 @@ export function claimClosesTurn(text: string): boolean {
   while (k >= 0 && !COMPLEXITY_VALUE.test(clauses[k] ?? '')) k -= 1;
   // The claim's clause, and whatever was added after it ("that is what I have"), all finished.
   return k >= 0 && clauses.slice(k).every((c) => !dangling(c));
+}
+
+/** "Okay, I'll do it then", "let me fix that": a short turn that says they go and change the code. */
+export function willFix(text: string): boolean {
+  const plain = text.replace(/[‘’]/g, "'");
+  return wordCount(plain) <= 10 && /\b(?:i'll|i will|let me|i'm going to|i can) (?:do|fix|change|try|update|correct) (?:it|that|this|the code|my code)\b/i.test(plain);
+}
+
+/** "Can I explain how I would solve it?", "let me walk you through my idea": they offer to explain (wave 6, decision 5). */
+const OFFER = /\b(?:can|could|may|shall) i (?:first )?(?:explain|walk you through|talk you through|tell you (?:my|how|what)|describe|go through)\b|\blet me (?:first )?(?:explain|walk you through|talk you through|tell you (?:my|how|what))\b|\bi(?:'d| would) like to (?:explain|walk you through|tell you (?:my|how|what))\b/i;
+
+/** The words after an offer that still belong to it: "how I would solve it", "my approach first". */
+const OFFER_OBJECT_MAX_WORDS = 9;
+/** After a clause break, this many words are the explanation itself, not the rest of the offer. */
+const OFFER_TAIL_MAX_WORDS = 3;
+
+export function offersToExplain(text: string): boolean {
+  return OFFER.test(text.replace(/[‘’]/g, "'"));
+}
+
+/**
+ * The offer is all the turn says (review Major 1): "can I explain my approach?" waits for "Sure, go
+ * ahead.", but "let me tell you my idea, it is bottom up DP" already gave the idea, and "can I tell
+ * you what I think the complexity is, O of n" already gave the claim: those are answered as such.
+ */
+export function bareOffer(text: string): boolean {
+  const plain = text.replace(/[‘’]/g, "'");
+  const m = OFFER.exec(plain);
+  if (m === null) return false;
+  const after = plain.slice(m.index + m[0].length);
+  if (COMPLEXITY_VALUE.test(after) || wordCount(after) > OFFER_OBJECT_MAX_WORDS) return false;
+  const brk = /[,;.?!:]|\s(?:so|and then|it is|it's)\s/i.exec(after);
+  return brk === null || wordCount(after.slice(brk.index + brk[0].length)) <= OFFER_TAIL_MAX_WORDS;
 }

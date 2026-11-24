@@ -12,12 +12,12 @@ const QUESTION_WORD = /\b(?:what|how|which|when|where|who|whether)\b/;
 // Every clause with a number is a limit, so a word that asks for a limit names all of them at
 // once ("the maximum of the amount": "amount" picks the clause, "maximum" does not).
 const LIMIT_WORDS = new Set(contentStems(
-  'max maximum min minimum most least limit limits bound bounded upper lower large larger big bigger small smaller long longer many much size range constraint high highest low lowest',
+  'max maximum min minimum most least limit limits bound bounded upper lower large larger largest big bigger biggest greatest small smaller smallest long longer many much size range constraint high highest low lowest',
 ));
 // The bank's facts say these in one word; candidates ask with the other ("can a value be
 // negative" is answered by "is a positive integer").
 const SAME_MEANING: Record<string, string> = Object.fromEntries(
-  [['negative', 'positive'], ['unique', 'distinct'], ['different', 'distinct'], ['duplicate', 'duplicates'], ['repeated', 'distinct']]
+  [['negative', 'positive'], ['zero', 'positive'], ['unique', 'distinct'], ['different', 'distinct'], ['duplicate', 'duplicates'], ['repeated', 'distinct']]
     .map(([from, to]) => [contentStems(from!)[0]!, contentStems(to!)[0]!]),
 );
 // Words that frame a question without naming a part of the fact.

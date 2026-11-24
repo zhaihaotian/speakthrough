@@ -5,7 +5,7 @@
 import type { SessionCore } from './core';
 import { spokenText } from './spokenCode';
 import { ECHO_RUN_WORDS, isTailOf, repeatsLine, wordsInSharedRuns, wordsOf } from './voiceEcho';
-import type { SpeakOutcome, Voice, VoiceOptions } from './voiceTypes';
+import type { SpeakOptions, SpeakOutcome, Voice, VoiceOptions } from './voiceTypes';
 
 export type { SpeakOutcome, Voice, VoiceOptions };
 
@@ -26,6 +26,15 @@ const SPEAK_MS_PER_CHAR = 120;
  * those loses the rest of the line (first seen on 2026-11-23: an opening that stopped mid-problem).
  */
 export const BARGE_IN_MIN_WORDS = 3;
+/**
+ * With headphones, voice that starts this soon after a line began and lasts VOICE_BARGE_MIN_MS
+ * stops the line, words or not (wave 6, decision 4): the candidate was still talking when the
+ * interviewer began, and the recogniser needs seconds for three words.
+ */
+export const VOICE_BARGE_WINDOW_MS = 1500;
+export const VOICE_BARGE_MIN_MS = 300;
+/** A voiced frame this recent counts as voice still going on. */
+const STILL_VOICED_MS = 100;
 /**
  * The recogniser can deliver words it heard during a line for this long after the line ended.
  * Short on purpose: a candidate who repeats the problem back does not start within a second.
@@ -69,7 +78,7 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
   /** "I'm wearing headphones", until the microphone proves otherwise (see noteEcho). */
   let headphones = deps.headphones === true;
   /** The line being spoken now. */
-  let playing: { text: string; words: string[]; protect: boolean } | null = null;
+  let playing: { text: string; words: string[]; protect: boolean; wordsOnly: boolean } | null = null;
   /** The line that ended last, for words the recogniser delivers late. */
   let justPlayed: { text: string; words: string[]; endedAt: number; intoOpenMic: boolean } | null = null;
   /** When the last line started, spoken or shown as text only. */
@@ -212,7 +221,7 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
     return v3 ? false : requestedLocal === true;
   }
 
-  async function speak(raw: string, opts: { rate?: number; localOnly?: boolean; protect?: boolean } = {}): Promise<SpeakOutcome> {
+  async function speak(raw: string, opts: SpeakOptions = {}): Promise<SpeakOutcome> {
     if (!core.alive()) return { interrupted: true };
     let interrupted = false;
     const rate = opts.rate ?? 1;
@@ -224,7 +233,7 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
     if (quiet) return { interrupted: false };
     if (!core.alive()) return { interrupted: true };
     begin();
-    const mine = { text, words: wordsOf(text), protect: opts.protect === true };
+    const mine = { text, words: wordsOf(text), protect: opts.protect === true, wordsOnly: opts.wordsOnly === true };
     let audible = true;
     playing = mine;
     try {
@@ -262,6 +271,35 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
       end(audible);
     }
     return { interrupted };
+  }
+
+  function speechVoicedAt(): number {
+    try {
+      return deps.speech.lastVoiceAt();
+    } catch {
+      return Number.NEGATIVE_INFINITY;
+    }
+  }
+
+  function bargeIn(): void {
+    playing = null;
+    stop();
+    core.addLine({ who: 'system', text: BARGE_IN_NOTE });
+  }
+
+  /**
+   * Decision 4: a voice onset within VOICE_BARGE_WINDOW_MS of a line's start that goes on for
+   * VOICE_BARGE_MIN_MS stops it (headphones). Only an onset after the line began counts: voice that
+   * was already going on is the room (a TV, a person), and it would cut every reply (review Major 2).
+   */
+  function watchOnset(): void {
+    const mine = playing;
+    const onset = timers.now();
+    if (!headphones || !mine || mine.protect || mine.wordsOnly || onset - lastLineStartMs > VOICE_BARGE_WINDOW_MS) return;
+    timers.after(VOICE_BARGE_MIN_MS, () => {
+      if (playing !== mine || !headphones || !core.live()) return;
+      if (speechVoicedAt() >= onset + VOICE_BARGE_MIN_MS - STILL_VOICED_MS) bargeIn();
+    });
   }
 
   function isQuiet(minQuietMs: number): boolean {
@@ -340,12 +378,9 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
         echoInterim = null;
         // Barge-in: with headphones the microphone stays open, and a candidate who really starts
         // talking has the floor. A word or two is not that, and the opening is never cut.
-        if (headphones && playing && !playing.protect && wordsOf(text).length >= BARGE_IN_MIN_WORDS) {
-          playing = null;
-          stop();
-          core.addLine({ who: 'system', text: BARGE_IN_NOTE });
-        }
+        if (headphones && playing && !playing.protect && wordsOf(text).length >= BARGE_IN_MIN_WORDS) bargeIn();
       }
+      if (kind === 'start') watchOnset();
       lastVoiceAt = timers.now();
     },
     echoes,

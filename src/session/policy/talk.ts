@@ -4,14 +4,14 @@
 
 import type { CodeFacts, UtteranceCategory } from '@/contracts';
 import { speakable } from '../lines';
-import { agrees, questionSentence, sameQuestion, wrapsUp } from './cues';
+import { agrees, normalise, questionSentence, sameQuestion, wordCount, wrapsUp } from './cues';
 import { isSolid } from './utterance';
 import { isComplexityAsk, owe, setPending } from './state';
 import type { Dim, State } from './state';
 import { statedValue as parseValue, sameValue } from './numbers';
 import {
-  ASK_COMPLEXITY_REACT, ASK_STEPS, GO_AHEAD_REACT, GO_ON, KEEP_GOING, PARK_LINES, REASK, SYNTAX_TAIL, WHICH_PART, WHICH_PART_AGAIN,
-  crashElsewhere, failReplyLine, lastCrashLine, lineIsLine, missingLine, rephraseFor, staleCrashLine, syntaxLine,
+  ASK_COMPLEXITY_REACT, ASK_STEPS, BY_HAND, DIAGNOSED, GO_AHEAD_FIX, GO_AHEAD_REACT, GO_ON, KEEP_GOING, PARK_LINES, REASK, SYNTAX_TAIL, WHICH_PART,
+  THAT_INPUT, WHICH_PART_AGAIN, crashElsewhere, failReplyForms, lastCrashLine, lineIsLine, missingLine, rephraseFor, staleCrashLine, syntaxLine,
 } from './talkLines';
 import type { FailReply } from './talkLines';
 import { act, ask, say, spoke } from './turn';
@@ -63,7 +63,9 @@ function notAgain(s: State, line: string): string {
   const last = lastLines(s);
   const asked = questionSentence(line);
   if (asked === null || !last.some((l) => sameQuestion(line, l))) return line;
-  const fallback = last.some((l) => sameQuestion(WHICH_PART, l)) ? WHICH_PART_AGAIN : WHICH_PART;
+  // Wave 6, decision 6: never the same line twice. With both "which part" lines said lately, a
+  // concrete step with no question in it.
+  const fallback = [WHICH_PART, WHICH_PART_AGAIN].find((q) => !last.some((l) => sameQuestion(q, l))) ?? BY_HAND;
   return `${line.slice(0, line.lastIndexOf(asked))}${fallback}`.trim();
 }
 
@@ -189,7 +191,7 @@ export function rephraseLast(s: State, t: Turn): void {
  * Their answer about the failing input: acknowledge the value, say what actually happens (the
  * crash on its line), and ask a question. The question stays open for the next answer.
  */
-export function failingReply(s: State, t: Turn, given: string | null, stale = false): void {
+export function failingReply(s: State, t: Turn, given: string | null, stale = false, text = ''): void {
   const fail = s.v3.lastJudge?.summary.shortestFail;
   if (!fail) {
     setPending(s, null, t.at);
@@ -208,19 +210,91 @@ export function failingReply(s: State, t: Turn, given: string | null, stale = fa
     rung: Math.min(2, s.v3.failAnswers),
     stale,
   };
-  const line = failReplyLine(reply);
   const answers = s.v3.failAnswers;
+  if (crash?.type === 'IndexError' && !stale && value === null && NAMES_RANGE.test(text)) {
+    // They named the crash ("the array is one too short"): no quiz about it, the next step.
+    ask(s, t, 'probe', variant(s.v3, 'diagnosed', DIAGNOSED, lastLines(s)), 'failingInput', 'none');
+    s.v3.failAnswers = answers;
+    return;
+  }
+  const next = crash?.type === 'IndexError' && !stale && value === null ? afterDiagnosis(s) : null;
+  if (next !== null) {
+    // The range problem was named in the last turns (review m6): the next step, not its index again.
+    ask(s, t, 'probe', next, 'failingInput', 'none');
+    s.v3.failAnswers = answers;
+    return;
+  }
+  const line = shortFailReply(s, reply);
   // The old run was already put to them in these words: the other wording (N5), else "which part".
   const again = stale && lastLines(s).some((l) => sameQuestion(l, line));
-  const fresh = again ? failReplyLine({ ...reply, again: true }) : line;
+  const fresh = again ? shortFailReply(s, { ...reply, again: true }) : line;
   ask(s, t, 'probe', notAgain(s, fresh), 'failingInput', 'none');
   s.v3.failAnswers = answers;
+}
+
+/**
+ * After a diagnosis line said lately, the next rung: the other way to ask for the change, then the
+ * input by hand, then a go-ahead. Null when no diagnosis was said lately, or every rung was.
+ */
+function afterDiagnosis(s: State): string | null {
+  const last = lastLines(s).map(normalise);
+  if (!DIAGNOSED.some((l) => last.includes(normalise(l)))) return null;
+  return [...DIAGNOSED, BY_HAND, ...GO_AHEAD_FIX].find((l) => !last.includes(normalise(l))) ?? null;
+}
+
+/** "The array is one too short", "out of range": the candidate names an index past the end. */
+const NAMES_RANGE = /\b(?:too (?:short|small)|out of (?:range|bounds)|past the end|off by one|index ?error|not (?:long|big) enough|one (?:more|less|short|too)|(?:one|an?) extra)\b/i;
+
+/** The line names this crash: its exception type and its line. */
+function sameCrash(line: string, crash: FailReply['crash']): boolean {
+  if (crash === null) return false;
+  const where = crash.line === null ? true : new RegExp(`\\bline ${crash.line}\\b`, 'i').test(line);
+  return where && (crash.type === 'Timeout' ? /\bdoesn't finish\b/.test(line) : line.includes(crash.type));
+}
+
+/** About 25 words at most: a spoken reply longer than that is hard to follow (wave-5 check m9). */
+export const FAIL_REPLY_MAX_WORDS = 25;
+
+/**
+ * The failing-input reply in the fullest form that is short enough, does not quote a line already
+ * quoted in the last two interviewer lines (m9), and is not the line said last (decision 6).
+ */
+function shortFailReply(s: State, reply: FailReply): string {
+  const recent = [...s.v3.recent.slice(-2), s.v3.lastSpokenLine].filter((l): l is string => l !== null);
+  const lineText = reply.crash?.lineText?.trim() ?? '';
+  const quoted = lineText !== '' && recent.some((l) => l.includes(lineText));
+  const last = [s.lastSay, s.v3.lastSpokenLine].filter((l): l is string => l !== null).map(normalise);
+  const inputSaid = recent.some((l) => l.includes(reply.input));
+  const crashSaid = reply.crash !== null && recent.some((l) => sameCrash(l, reply.crash));
+  const all = failReplyForms({ ...reply, rung: quoted ? 1 : reply.rung })
+    .filter((f) => !last.includes(normalise(f)) && (inputSaid || !f.includes(` ${THAT_INPUT} `)));
+  // Not the same crash sentence again and again (M3): once said lately, the forms without it first.
+  const forms = crashSaid ? [...all.filter((f) => !sameCrash(f, reply.crash)), ...all.filter((f) => sameCrash(f, reply.crash))] : all;
+  const fits = forms.find((f) => wordCount(f) <= FAIL_REPLY_MAX_WORDS);
+  return fits ?? forms[forms.length - 1] ?? failReplyForms(reply)[0] ?? '';
 }
 
 /** The value the candidate says their code returns: the brain's reading, else the number parser. */
 export function valueOf(text: string, fromBrain: string | null | undefined): string | null {
   if (typeof fromBrain === 'string' && fromBrain.trim() !== '') return fromBrain.trim();
   return parseValue(text);
+}
+
+/**
+ * The answer to a question the brain asked (decision 3, wave 6), when no brain words are used: a
+ * short acknowledgement and the question of the next goal, or a short go-on when none is due.
+ */
+function ackAndNext(s: State, t: Turn): void {
+  const working = s.phase === 'discussing' || s.phase === 'coding';
+  if (s.phase === 'discussing' && !s.checklist.approach && s.approach === null) {
+    ask(s, t, 'react', variant(s.v3, 'reaskApproach', REASK.approach ?? [], s.v3.recent), 'approach', 'none');
+    return;
+  }
+  if (working && isSolid(s.approach) && (s.claims.time === null || s.claims.space === null)) {
+    askComplexityReact(s, t);
+    return;
+  }
+  say(s, t, 'ack', variant(s.v3, 'goOn', GO_ON, s.v3.recent), 'none');
 }
 
 /** Talk about the solution that does not state a complexity yet: the explanation goes on. */
@@ -231,12 +305,16 @@ const STILL_EXPLAINING: readonly UtteranceCategory[] = ['answer', 'thinking', 'a
  * open question again when the turn answered it without settling it; otherwise a short go-on.
  */
 export function ensureReply(
-  s: State, t: Turn, answered: boolean, effective: UtteranceCategory | null = null, text = '',
+  s: State, t: Turn, answered: boolean, effective: UtteranceCategory | null = null, text = '', afterBrainQuestion = false,
 ): void {
   if (spoke(t) || t.out.effects.some((e) => e === 'judge' || e === 'answerQuestion' || e === 'finish' || e === 'pickFollowUp')) return;
   // A reply is owed: the interviewer answers instead of offering the "Ask the interviewer?" chip.
   t.out.askChip = false;
   const pending = s.pending;
+  if (afterBrainQuestion && pending === null) {
+    ackAndNext(s, t);
+    return;
+  }
   if (s.v3.parkOwed && pending === null && (s.phase === 'discussing' || s.phase === 'coding')) {
     // The parking line was dropped: they still need to hear that the question waits for the code.
     s.v3.parkOwed = false;

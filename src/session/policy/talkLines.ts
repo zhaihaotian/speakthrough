@@ -79,6 +79,12 @@ export const ENCOURAGE = ["No worries, you're close. Take a breath.", "That's ok
 
 export const GO_ON = ['Okay, go on.', 'Mm-hm. Keep going.', 'Okay. Take your time.'] as const;
 
+/** To "can I explain how I would solve it?" (wave 6, decision 5): the approach question then waits. */
+export const OFFER_REPLY = 'Sure, go ahead.';
+
+/** To "okay, I'll fix it" while the failing input is discussed: they go to the code. */
+export const GO_AHEAD_FIX = ['Okay, go ahead.', 'Okay, take a look at the code.'] as const;
+
 /** To "let me think about it later" (m3): the question is let go, with no "go on". */
 export const DEFER_LINE = 'Sure, we can come back to it.';
 
@@ -207,6 +213,15 @@ export const WHICH_PART = 'Which part are you unsure about?';
 
 export const WHICH_PART_AGAIN = 'Which part of it should we look at?';
 
+/** Both "which part" questions were said lately: a concrete step, and no question again (decision 6). */
+export const BY_HAND = 'Try that input by hand, one line at a time, and tell me what you see.';
+
+/** They named the crash themselves ("the array is one too short"): the next step, never the fix. */
+export const DIAGNOSED = [
+  'Okay, so an index goes past the end of the list there. What would you change?',
+  'Okay, so the list is too short for that index. How would you change your code?',
+] as const;
+
 // ---- Replies to an answer about the failing input ----
 
 interface Subscripts {
@@ -287,6 +302,45 @@ export const RERUN = ['so do you want to run it again?', 'so what do you get if 
  * with its code: it was the last run, before the edit, and the question is to run it again.
  */
 export function failReplyLine(r: FailReply): string {
+  return failReplyForms(r)[0] ?? '';
+}
+
+/**
+ * The same reply, fullest first, then shorter forms with the same facts (wave 6, decision 6 and
+ * m9): the line's code left out, then the input named as "that input" (it was just said), then a
+ * shorter question.
+ */
+export function failReplyForms(r: FailReply): string[] {
+  const full = failReplyFull(r);
+  if (!r.crash || r.stale) return [full];
+  const out = [full, failReplyFull({ ...r, rung: 1 })];
+  const type = r.crash.type;
+  const where = r.crash.line === null ? 'your code' : `line ${r.crash.line}`;
+  const what = type === 'Timeout' ? "doesn't finish" : `raises ${withArticle(type)} first`;
+  const ack = r.value === null ? 'Okay' : r.valueMatches ? `Okay, ${r.value} is what I'd expect there` : `Okay, you'd return ${r.value}`;
+  const quick = type === 'IndexError' ? 'Which index there goes past the end?' : crashQuestion(null, type);
+  out.push(`${firstSentence(failReplyFull({ ...r, rung: 1 }))} ${quick}`);
+  // "That input" only where the caller knows the input was just said.
+  const short = `${ack}, but on ${THAT_INPUT} ${where} ${what}.`;
+  out.push(`${short} ${crashQuestion(r.crash.lineText, type)}`, `${short} ${quick}`);
+  // The crash itself was said in the last two lines: the acknowledgement and a question about its
+  // line are enough.
+  const differs = r.value !== null && !r.valueMatches ? `, but I'd expect ${r.expected} there` : '';
+  const atLine = type === 'IndexError' && r.crash.line !== null
+    ? `On line ${r.crash.line}, which index goes past the end?`
+    : crashElsewhere(r.crash.line, type);
+  out.push(`${ack}${differs}. ${atLine}`);
+  return [...new Set(out)];
+}
+
+/** How a short failing-input reply names an input said in the last lines. */
+export const THAT_INPUT = 'that input';
+
+function firstSentence(line: string): string {
+  return line.slice(0, line.search(/[.?!](?:\s|$)/) + 1) || line;
+}
+
+function failReplyFull(r: FailReply): string {
   const ack = r.value === null
     ? 'Okay'
     : r.valueMatches ? `Okay, ${r.value} is what I'd expect there` : `Okay, you'd return ${r.value}`;

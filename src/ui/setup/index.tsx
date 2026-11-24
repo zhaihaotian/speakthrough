@@ -12,6 +12,7 @@ import { useReadiness } from './readiness';
 import { ReadyChecklist } from './readiness/ReadyChecklist';
 import { SetupHeader } from './SetupHeader';
 import { useDeviceVoice } from './useDeviceVoice';
+import { useHeadset } from './useHeadset';
 import { StartBar } from './StartBar';
 import './setup.css';
 
@@ -26,6 +27,7 @@ export function SetupScreen({ onStart, onHistory }: SetupScreenProps) {
   const readiness = useReadiness(services, online);
   const own = useOwnProblems(services.archive);
   const deviceVoice = useDeviceVoice(services.speaker);
+  const headset = useHeadset();
 
   const catalog = useMemo(() => buildCatalog(services.problems, own.problems), [services.problems, own.problems]);
   // The picker renders from these public rows; full problems (with hidden notes) stay in byId.
@@ -114,7 +116,7 @@ export function SetupScreen({ onStart, onHistory }: SetupScreenProps) {
         <section className="card setup-card" aria-labelledby="setup-style-title">
           <h2 id="setup-style-title"><span className="setup-step" aria-hidden="true">3</span>Interviewer</h2>
           <ModeChooser model={readiness.model} speech={readiness.speech.status} settings={settings} deviceVoice={deviceVoice} onChange={update} />
-          <InterviewerOptions settings={settings} privateMode={mode === 'private'} deviceVoice={deviceVoice} onChange={update} />
+          <InterviewerOptions settings={settings} privateMode={mode === 'private'} deviceVoice={deviceVoice} headset={headset} onChange={update} />
         </section>
       </main>
       <StartBar

@@ -12,6 +12,8 @@ import { DEFLECTION, affirmLed, answerProblem, asksAboutInput, deflects, questio
 import type { HiddenNotes, QuestionKind } from './approachGuard';
 import { asksForTime } from './cues';
 import { narrowFact } from './factClauses';
+import { impossibleFact, returnAsk, statementReturn } from './returnRule';
+import { SAYS_SIGN, signFactFilter, signOnly } from './signSubject';
 import type { TaskSpec } from './types';
 
 type In = TaskIO['answerClarification']['in'];
@@ -56,10 +58,18 @@ function timeAnswer(secLeft: number | null): string {
 
 // The facts arrive as plain sentences, so common clarifying questions are matched by concept:
 // "how long can it be" shares no word with "at most 100,000 characters".
-const CONCEPTS: { ask: RegExp; fact: RegExp }[] = [
+// `sign`: the concept scores only facts about the thing the question names (signSubject.ts).
+const CONCEPTS: { ask: RegExp; fact: RegExp; sign?: true }[] = [
   { ask: /\b(?:how (?:long|large|big|many|small)|length|size|maximum|max|limit|upper bound|constraints?)\b/, fact: /\b(?:at most|at least|up to|no more than|maximum|minimum|fewer than|between \d+)\b|\d{4,}/ },
+  // "the largest amount" asks for the upper limit, as "the maximum amount" does; "at least 1" is not
+  // it (wave 6, M4).
+  { ask: /\b(?:largest|biggest|highest|greatest)\b/, fact: /\b(?:at most|up to|no more than|maximum|as (?:large|big|long|high) as)\b|\d{4,}/ },
   { ask: /\b(?:empty|blank|no (?:characters|elements|items|input)|zero length|none)\b|\bnull\b(?! terminat)/, fact: /\bempty\b/ },
-  { ask: /\b(?:negative|minus|below zero|positive)\b/, fact: /\b(?:negative|non negative|positive)\b/ },
+  { ask: /\b(?:negative|minus|below zero|positive)\b/, fact: /\b(?:negative|non negative|positive)\b/, sign: true },
+  // "can a coin be zero" is answered by "every coin value is a positive integer" (wave 6, M4).
+  // When the question names its subject, a fact about that subject that says "zero" also answers
+  // it: "is zero a valid amount" gets "the amount can be zero" (wave 6 review M2).
+  { ask: /\bzero\b(?! ?(?:based|indexed|index|length))/, fact: /\b(?:non negative|positive)\b/, sign: true },
   { ask: /\b(?:duplicates?|repeated|same (?:value|number|element)s?|twice|distinct|unique)\b/, fact: /\b(?:duplicates?|distinct|unique|more than once|can repeat)\b/ },
   { ask: /\b(?:sorted|ordered|in order|ascending|descending)\b/, fact: /\b(?:sorted|ascending|descending|in order|ordered)\b/ },
   { ask: /\b(?:ascii|unicode|alphabet|digits?|symbols?|spaces?|special characters?|punctuation|only letters|letters only|(?:what|which) (?:kind of |kinds of |type of |types of )?characters|character set|charset)\b/, fact: /\b(?:ascii|unicode|alphabet|digits?|symbols?|only (?:lowercase|uppercase|letters))\b/ },
@@ -74,12 +84,14 @@ const CASE_IDIOM = /\b(?:in (?:that|this|the|which) case|(?:the|a) case (?:when|
  * found in most facts ("string") says little about which one was asked.
  */
 function bestFacts(question: string, facts: readonly Fact[]): string[] {
-  const asked = flat(question).replace(CASE_IDIOM, ' ');
+  // "what if the amount equals 0": the bank's keywords spell the number.
+  const asked = flat(question).replace(CASE_IDIOM, ' ').replace(/\b0\b/g, 'zero');
   const askedContent = new Set(contentStems(asked));
   // Word positions in the question, so two matching facts come back in the order they were asked.
   const askedOrder = stems(asked);
   if (facts.length === 0) return [];
   const factStems = facts.map((entry) => contentStems(entry.fact));
+  const aboutSubject = signFactFilter(question, facts.map((entry) => entry.fact));
   const frequency = new Map<string, number>();
   for (const stemsOfFact of factStems) for (const w of stemsOfFact) frequency.set(w, (frequency.get(w) ?? 0) + 1);
   const scored = facts.map((entry, i) => {
@@ -89,6 +101,7 @@ function bestFacts(question: string, facts: readonly Fact[]): string[] {
     for (const keyword of entry.keywords) {
       const phrase = stems(keyword);
       if (phrase.length === 0 || !hasPhrase(askedOrder, keyword)) continue;
+      if (aboutSubject && signOnly(keyword) && !aboutSubject(entry.fact)) continue;
       points += 2 * phrase.length;
       specific = true;
       position = Math.min(position, askedOrder.indexOf(phrase[0] ?? ''));
@@ -107,7 +120,9 @@ function bestFacts(question: string, facts: readonly Fact[]): string[] {
     const factFlat = flat(entry.fact);
     for (const concept of CONCEPTS) {
       const hit = concept.ask.exec(asked);
-      if (!hit || !concept.fact.test(factFlat)) continue;
+      if (!hit) continue;
+      const fits = concept.sign && aboutSubject ? aboutSubject(entry.fact) && SAYS_SIGN.test(factFlat) : concept.fact.test(factFlat);
+      if (!fits) continue;
       points += 2;
       specific = true;
       position = Math.min(position, asked.slice(0, hit.index).split(' ').filter(Boolean).length);
@@ -120,6 +135,18 @@ function bestFacts(question: string, facts: readonly Fact[]): string[] {
   return scored.slice(0, 2).filter((s) => s.points >= top.points * 0.5).sort((a, b) => a.position - b.position).map((s) => s.fact);
 }
 
+/**
+ * asSentence for a fact, except that a parameter name at the start keeps its case: "n can be as
+ * large as 20,000", not "N", because `n` is a name in the candidate's code (wave 6 review m5).
+ */
+function factSentence(question: string, fact: string, statement: string): string {
+  const sentence = asSentence(narrowFact(question, fact));
+  const lead = /^\s*([a-z_][a-z0-9_]*)\b/.exec(fact)?.[1];
+  const names = new Set([...statement.matchAll(/`([A-Za-z_][A-Za-z0-9_]*)`/g)].map((m) => m[1]));
+  const keep = lead && names.has(lead) && sentence.toLowerCase().startsWith(`${lead} `);
+  return keep ? lead + sentence.slice(lead.length) : sentence;
+}
+
 function hiddenOf(input: In): HiddenNotes {
   return { avoid: input.avoid ?? [], notes: [input.statement, ...input.examples, ...input.facts.map((entry) => entry.fact)].join(' ') };
 }
@@ -130,8 +157,17 @@ function hiddenOf(input: In): HiddenNotes {
  */
 function fromNotes(input: In, kind: QuestionKind, uncovered?: string): Out {
   if (kind === 'approach') return { answer: DEFLECTION };
+  const ret = returnAsk(input.question);
+  // "What do I return if it is impossible": the case's own rule, even when a fact about the
+  // returned value in general shares more words with the question.
+  if (ret === 'impossible') {
+    const rule = impossibleFact(input.facts.map((entry) => entry.fact)) ?? statementReturn(input.statement, ret);
+    if (rule) return { answer: rule };
+  }
   const facts = bestFacts(input.question, input.facts);
-  if (facts.length > 0) return { answer: facts.map((fact) => asSentence(narrowFact(input.question, fact))).join(' ') };
+  if (facts.length > 0) return { answer: facts.map((fact) => factSentence(input.question, fact, input.statement)).join(' ') };
+  const fromStatement = ret && statementReturn(input.statement, ret);
+  if (fromStatement) return { answer: fromStatement };
   // A technique word in a question about the input ("is the index zero based") is not an idea.
   return { answer: uncovered ?? (kind === 'technique' && !asksAboutInput(input.question) ? DEFLECTION : UP_TO_YOU) };
 }

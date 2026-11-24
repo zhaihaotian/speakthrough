@@ -5,6 +5,14 @@ export interface SpeakOutcome {
   interrupted: boolean;
 }
 
+export interface SpeakOptions {
+  rate?: number;
+  localOnly?: boolean;
+  protect?: boolean;
+  /** Only recognised words can cut this line off, never a bare voice onset (the reply to typed text). */
+  wordsOnly?: boolean;
+}
+
 export interface VoiceOptions {
   /**
    * How long after a line ends the recogniser's words may still be its echo. v0.3: 0 (the echo
@@ -22,7 +30,7 @@ export interface Voice {
    * A line that makes no sound (text-only private mode, a muted voice) resolves at once and
    * touches neither the microphone nor the echo rules (wave 5, decision 3).
    */
-  speak(text: string, opts?: { rate?: number; localOnly?: boolean; protect?: boolean }): Promise<SpeakOutcome>;
+  speak(text: string, opts?: SpeakOptions): Promise<SpeakOutcome>;
   stop(): void;
   readonly speaking: boolean;
   /**

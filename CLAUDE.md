@@ -35,6 +35,7 @@ python3 scripts/verify_problems.py [id ...]   # problem bank check (reference so
 | `src/runner/**` (except `harness.py`); in iteration 2 also `src/session/versions.ts`, `src/session/versions.test.ts`, `src/session/codeFacts.ts`, `src/session/codeFacts.test.ts` | code runner |
 | `src/session/policy.ts`, `src/session/policy/**`, `src/session/lines.ts`, `src/session/lines.test.ts`, `src/session/clock.ts`, `src/session/clock.test.ts`, `src/session/fixtures/**` | interviewer policy |
 | the rest of `src/session/**` | session controller |
+| `src/shared/cutOff.ts` (+ its tests in `src/session/`), from wave 6 of iteration 2 | session controller (the one cut-off rule shared by the turn assembler and the policy) |
 | `src/storage/**`, `firebase.json`, `.firebaserc`, `firestore.rules`, `firestore.indexes.json`, `scripts/check-dist.mjs` | backend |
 | `src/firebase/**`, `src/telemetry/**`, `remoteconfig.template.json` | backend; lead in iteration 2 |
 | `src/ui/setup/**`, `src/ui/components/**` | setup screen |

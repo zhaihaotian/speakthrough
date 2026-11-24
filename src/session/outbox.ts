@@ -41,11 +41,19 @@ export interface OutLine {
   localOnly: boolean;
   /** The candidate cannot cut it off, and it is never dropped (the opening). */
   protect: boolean;
+  /** Only recognised words cut it off, not a bare voice onset: the reply to typed text (review Major 2). */
+  wordsOnly?: boolean;
   rate?: number;
   /** A replay of a line already in the transcript: no new transcript line. */
   replay?: boolean;
   /** The line that ends the interview: a turn opened after it does not hold or drop it. */
   closing?: boolean;
+  /**
+   * A reply to an explanation (wave 6, decision 4): it starts only after this much quiet since the
+   * candidate's last voice, so a breath inside the explanation is not taken for its end. Voice that
+   * resumes first opens a turn, and that turn drops it (dropWaiting).
+   */
+  quietMs?: number;
 }
 
 export interface Outbox {
@@ -84,6 +92,11 @@ export const WORDLESS_HOLD_MS = 1200;
 export const WORDLESS_HOLD_CAP_MS = 3000;
 /** No voice for this long counts as quiet for the hold (speech has short gaps between syllables). */
 const HOLD_QUIET_MS = 300;
+/**
+ * Longest wait for a reply's own quiet (OutLine.quietMs): voice with no words (a room) must not hold
+ * the reply for ever; after this the usual gate alone decides.
+ */
+export const QUIET_WAIT_CAP_MS = 10_000;
 /** Longest wait, after the candidate cut off the closing line, for their turn before the end. */
 export const CLOSING_TURN_WAIT_MS = 20_000;
 
@@ -168,6 +181,8 @@ export function createOutbox(core: SessionCore, voice: Voice, deps: OutboxDeps):
       return turn === 'none' && !deps.inPipeline() && deps.deciding?.() !== true && deps.quietMs() >= floor.unpromptedQuietMs;
     }
     if (deps.inPipeline() || turn === 'words') return false;
+    const wanted = item.line.quietMs ?? 0;
+    if (wanted > 0 && deps.quietMs() < wanted && now - item.queuedAt < QUIET_WAIT_CAP_MS) return false;
     return turn === 'none' || wordlessHeldEnough(item);
   }
 
@@ -220,7 +235,8 @@ export function createOutbox(core: SessionCore, voice: Voice, deps: OutboxDeps):
       if (line.move === 'hint') store.update((view) => ({ ...view, hints: { ...view.hints, lastText: line.text } }));
     }
     const result = await voice.speak(line.text, {
-      localOnly: line.localOnly, protect: line.protect, ...(line.rate !== undefined ? { rate: line.rate } : {}),
+      localOnly: line.localOnly, protect: line.protect, ...(line.wordsOnly === true ? { wordsOnly: true } : {}),
+      ...(line.rate !== undefined ? { rate: line.rate } : {}),
     });
     if (line.closing) {
       // The interview ends with this line: a line still waiting (an unprompted one, or a reply to
@@ -273,7 +289,9 @@ export function createOutbox(core: SessionCore, voice: Voice, deps: OutboxDeps):
     // candidate's turn is answered first, and the unprompted line keeps its own gate.
     const next = playing || !core.live()
       ? undefined
-      : waiting.find((item) => !item.line.unprompted && mayPlay(item, now)) ?? waiting.find((item) => mayPlay(item, now));
+      : waiting.find((item) => !item.line.unprompted && mayPlay(item, now))
+        // A reply waiting for its own quiet (decision 4) still goes first (N-m1).
+        ?? (waiting.some((item) => !item.line.unprompted && !item.line.closing) ? undefined : waiting.find((item) => mayPlay(item, now)));
     if (next) {
       waiting.splice(waiting.indexOf(next), 1);
       play(next).catch((err: unknown) => { console.warn('[session] could not play a line', err); });

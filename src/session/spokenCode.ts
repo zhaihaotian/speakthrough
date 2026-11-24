@@ -43,7 +43,19 @@ const TOKEN = /\s+|==|!=|<=|>=|\+=|-=|\*=|\/=|->|\*\*|\/\/|[A-Za-z_][A-Za-z0-9_]
 /** Names that read better as words than as letters. */
 const NAMES: Readonly<Record<string, string>> = { len: 'the length of', inf: 'infinity' };
 
-type Kind = 'value' | 'close' | 'op' | 'open' | 'start';
+type Kind = 'value' | 'close' | 'op' | 'open' | 'start' | 'keyword';
+
+/**
+ * Python words that are not names: a bracket after them is a list or a group, not a call or an
+ * index (`return []` is "return an empty list", not "return of nothing"; session-review m2).
+ */
+const KEYWORDS: ReadonlySet<string> = new Set([
+  'return', 'if', 'elif', 'else', 'while', 'for', 'in', 'not', 'and', 'or', 'is', 'yield', 'lambda', 'assert', 'del',
+]);
+/** Statement heads: brackets right after them hold the whole condition or value. */
+const HEADS: ReadonlySet<string> = new Set(['if', 'elif', 'while', 'return', 'yield', 'assert']);
+/** String prefixes: `f"{x}"` is an f-string, not a name "f" and a string. */
+const STRING_PREFIX = /^(?:[fFrRbBuU]|[fFrRbB]{2})$/;
 
 function nameWords(name: string): string {
   return name.replace(/_+/g, ' ').trim();
@@ -126,9 +138,16 @@ function render(tokens: readonly string[]): string {
         prev = 'close';
         continue;
       }
+      if (STRING_PREFIX.test(token) && /^['"]/.test(next)) {
+        // An f-string reads as its text, with each {expression} said in words.
+        out.push(stringWords(next.slice(1, -1).replace(/\{([^{}]*)\}/g, (_m, expr: string) => ` ${render(tokensOf(expr))} `)));
+        i += 1;
+        prev = 'value';
+        continue;
+      }
       const spoken = NAMES[token] ?? nameWords(token);
       if (spoken !== '') out.push(spoken);
-      prev = 'value';
+      prev = KEYWORDS.has(token) ? 'keyword' : 'value';
       continue;
     }
     if (/^\d/.test(token)) {
@@ -138,13 +157,14 @@ function render(tokens: readonly string[]): string {
     }
     if (/^['"]/.test(token)) {
       const inner = token.slice(1, -1);
-      out.push(NAMES[inner] ?? nameWords(inner));
+      out.push(NAMES[inner] ?? stringWords(inner));
       prev = 'value';
       continue;
     }
     if (OPENERS[token] !== undefined) {
       const end = matching(tokens, i);
       const inner = tokens.slice(i + 1, end);
+      const before = tokens[i - 1] ?? '';
       i = end;
       if (token === '{') out.push(inner.length === 0 ? 'an empty dictionary' : `a dictionary of ${render(inner)}`);
       else if (token === '[' && afterValue) {
@@ -153,7 +173,12 @@ function render(tokens: readonly string[]): string {
       } else if (token === '[') out.push(inner.length === 0 ? 'an empty list' : `a list of ${render(inner)}`);
       else if (afterValue) {
         if (inner.length > 0) out.push(`of ${render(inner)}`);
-      } else out.push(groupWords(inner));
+      } else {
+        // After `if` / `while` the brackets only hold the condition: no pause needed around it. After
+        // `not` / `and` / `or` they change the meaning ("not (a and b)"), so the pause stays (review m2).
+        const group = groupWords(inner);
+        out.push(prev === 'keyword' && HEADS.has(before) && group.startsWith(',') ? render(inner) : group);
+      }
       prev = 'close';
       continue;
     }
@@ -193,6 +218,11 @@ function render(tokens: readonly string[]): string {
   return tidy(out.join(' '));
 }
 
+/** A string's text as said; an empty one is named (`t = ""` read as "t" and nothing was lost on the listener). */
+function stringWords(inner: string): string {
+  return inner.trim() === '' ? 'an empty string' : nameWords(inner);
+}
+
 function tidy(text: string): string {
   return text
     .replace(/\s+,/g, ',')
@@ -216,7 +246,10 @@ function assignment(code: string): [string, string] | null {
 
 /** A value written in a test input: `[3, 7]` → "3 and 7", `[]` → "an empty list". */
 function valueWords(value: string): string {
-  if (/^['"]/.test(value)) return value.slice(1, -1);
+  if (/^['"]/.test(value)) return stringWords(value.slice(1, -1));
+  const power = /^(-?\d+)\^(\d+)$/.exec(value);
+  if (power) return `${power[1] ?? ''} ${POWERS[power[2] ?? ''] ?? `to the power of ${power[2] ?? ''}`}`;
+  if (/^\d+(?:\.\d+)?[eE]\+?\d+$/.test(value)) return numberWords(value);
   if (!value.startsWith('[')) return value;
   const items = value.slice(1, -1).split(',').map((v) => v.trim()).filter(Boolean).map((v) => valueWords(v));
   if (items.length === 0) return 'an empty list';
@@ -226,8 +259,11 @@ function valueWords(value: string): string {
 
 /** Test inputs written outside backticks: "coins = [3, 7], amount = 0" → "coins 3 and 7, amount 0". */
 function plainWords(text: string): string {
-  return text.replace(/\b([A-Za-z_]\w*) = (\[[^\]\n]*\]|-?\d+(?:\.\d+)?|'[^'\n]*'|"[^"\n]*")/g,
-    (_m, name: string, value: string) => `${nameWords(name)} ${valueWords(value)}`);
+  return text
+    .replace(/\b([A-Za-z_]\w*) = (\[[^\]\n]*\]|-?\d+(?:\.\d+)?(?:\^\d+|[eE]\+?\d+)?|'[^'\n]*'|"[^"\n]*")/g,
+      (_m, name: string, value: string) => `${nameWords(name)} ${valueWords(value)}`)
+    // A big-O outside backticks (a cloud reply): "O(n^2)" → "O of n squared" (session-review m3).
+    .replace(/\bO\((?:[^()\n]|\([^()\n]*\))*\)/g, (bigO) => spokenCode(bigO));
 }
 
 /**

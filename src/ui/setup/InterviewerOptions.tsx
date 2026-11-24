@@ -32,14 +32,22 @@ interface InterviewerOptionsProps {
   privateMode: boolean;
   /** speaker.deviceVoice(); null while unknown. */
   deviceVoice?: boolean | null;
+  /** The microphone or audio output in use looks like a headset (useHeadset). */
+  headset?: boolean;
   onChange(patch: Partial<Settings>): void;
 }
 
-export function InterviewerOptions({ settings, privateMode, deviceVoice = null, onChange }: InterviewerOptionsProps) {
+/** Wave 6, lead decision 7: one line and a button; the box is never ticked without the click. */
+export const HEADSET_HINT = 'Your microphone or sound output looks like a headset. '
+  + 'With the box ticked, you can talk over the interviewer and it stops to listen.';
+
+export function InterviewerOptions({ settings, privateMode, deviceVoice = null, headset = false, onChange }: InterviewerOptionsProps) {
   const style = offeredStyle(settings.style);
   // Open from the start when demo mode is already on, so an active setting is never hidden.
   const [moreOpen] = useState(settings.debug);
   const setStyle = (patch: Partial<InterviewerStyle>) => onChange({ style: { ...style, ...patch } });
+  // Private mode without a device voice: no line is spoken, so "it stops to listen" would be untrue.
+  const textOnly = privateMode && deviceVoice === false;
 
   return (
     <div className="style-options">
@@ -68,6 +76,14 @@ export function InterviewerOptions({ settings, privateMode, deviceVoice = null, 
         checked={settings.headphones}
         onChange={(headphones) => onChange({ headphones })}
       />
+      {headset && !settings.headphones && !textOnly && (
+        <p className="headset-hint" role="note">
+          {HEADSET_HINT}{' '}
+          <button type="button" className="btn small" onClick={() => onChange({ headphones: true })}>
+            Yes, I'm wearing it
+          </button>
+        </p>
+      )}
       <details className="style-more" open={moreOpen}>
         <summary>More</summary>
         <CheckField

@@ -14,7 +14,10 @@ import type { State } from './state';
 import { onTurnEvent } from './supervise';
 import { cutOffTick } from './cutOff';
 import { onTick, syncClock } from './tick';
+import { normalise } from './cues';
+import { GO_ON, REASK, rephraseFor } from './talkLines';
 import { newTurn, say } from './turn';
+import { variant } from './v3state';
 import type { Turn } from './turn';
 import { answerQuestion, onUtterance } from './utterance';
 import { doneWithFollowUp, onEndPressed, onFollowUpAsked } from './wrap';
@@ -110,6 +113,38 @@ function handle(s: State, t: Turn, event: PolicyEvent): boolean {
   }
 }
 
+/** Moves that say a line again on purpose (a replay, the question again more slowly). */
+const SAYS_AGAIN_ON_PURPOSE: ReadonlySet<InterviewerMove> = new Set<InterviewerMove>(['repeat', 'rephraseLast', 'opening']);
+
+/** The decided line is the one said last, word for word (wave 6, decision 6). */
+function saysAgain(s: State, t: Turn, lastSaid: string | null): boolean {
+  const line = t.out.say;
+  if (line === null || t.out.replayRate !== null || SAYS_AGAIN_ON_PURPOSE.has(t.out.move)) return false;
+  return [lastSaid, s.v3.lastSpokenLine].some((l) => l !== null && normalise(l) === normalise(line));
+}
+
+/**
+ * Never the same line twice in a row, whatever produced it (decision 6): a shorter line with the
+ * same question (the lead-in sentence left out); for a question with no lead-in, its other wording
+ * (review m1: "Okay, go on." would drop the question while it stays pending); else a "go on".
+ */
+export function sayOtherwise(s: State, t: Turn, lastSaid: string | null): void {
+  const old = t.out.say ?? '';
+  const last = [lastSaid, s.v3.lastSpokenLine].filter((l): l is string => l !== null).map(normalise);
+  const fresh = (line: string | null | undefined): line is string => !!line && line !== old && !last.includes(normalise(line));
+  const rest = old.slice(old.search(/[.!](?:\s|$)/) + 1).trim();
+  const asks = s.pending !== null && s.v3.pendingLine === old ? s.pending : null;
+  const reworded = asks === null ? undefined
+    : [...(REASK[asks] ?? []), rephraseFor(asks, s.judge.failInput)].find(fresh);
+  const same = fresh(rest) ? rest : reworded ?? null;
+  const line = same ?? variant(s.v3, 'goOn', GO_ON, [...s.v3.recent, ...(lastSaid ? [lastSaid] : [])]);
+  // A "go on" does not replace the open question: the brief still names the question asked.
+  if (same !== null && s.v3.pendingLine === old) s.v3.pendingLine = line;
+  if (s.lastSay === old) s.lastSay = line;
+  t.out.say = line;
+  if (same === null) t.out.move = 'ack';
+}
+
 function isV3(event: PolicyEvent): boolean {
   return event.kind === 'turn' || event.kind === 'spoken' || event.kind === 'floor';
 }
@@ -136,6 +171,10 @@ export function createEngine(init: PolicyInit, hooks: EngineHooks = {}): Policy 
       const b = before(s);
       syncClock(s, at);
       const mustReply = handle(s, t, event);
+      if (s.v3.on && saysAgain(s, t, lastSaid)) {
+        if (QUESTIONS.has(t.out.move)) hooks.onRepeatedQuestion?.(t.out.say ?? '');
+        sayOtherwise(s, t, lastSaid);
+      }
       if (t.out.say !== null && t.out.say === lastSaid && QUESTIONS.has(t.out.move)) {
         hooks.onRepeatedQuestion?.(t.out.say);
         t.out.move = 'silent';

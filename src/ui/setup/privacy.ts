@@ -82,8 +82,12 @@ export function voiceLine(speech: SpeechStatus): string | null {
  * the cloud's code check (reviewCode, cloud only by design) may give the follow-up its first
  * sentence, and pickFollowUp runs on Gemini Nano. Shared by the Private card and this summary.
  */
+export const FOLLOW_UP_START = 'One sentence from that check can start the follow-up question.';
+
+// "can help pick": Nano is asked only when there are two or more candidates, and a miss keeps the
+// first one (wave 5 ui-review m1), so it is not always involved.
 export const PRIVATE_FOLLOW_UP = 'One sentence from that check can start the follow-up question, and Gemini Nano on this device '
-  + "helps pick that question from the problem's own list.";
+  + "can help pick that question from the problem's own list.";
 
 const REVIEW = 'your code with the problem once it passes every hidden test, for a complexity check';
 const REPORT_AFTER_APPROVAL = 'the final report, only after you approve exactly what is sent';

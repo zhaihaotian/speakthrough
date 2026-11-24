@@ -11,8 +11,9 @@ import type { State } from './state';
 import { capComplexity } from './parking';
 import { ensureReply, valueOf } from './talk';
 import { syncClock } from './tick';
-import { onTurnRules, readTurn } from './turnRules';
-import type { TurnReading } from './turnRules';
+import { readTurn } from './turnReading';
+import type { TurnReading } from './turnReading';
+import { onTurnRules } from './turnRules';
 import { newTurn } from './turn';
 import type { Turn } from './turn';
 import { has } from './utterance';
@@ -37,7 +38,9 @@ export function runLayer1(
   if (read.filler) return;
   const phaseBefore = s.phase;
   onTurnRules(s, t, turn, read, facts, value);
-  if (read.addressed || read.answersPending || s.v3.owedReply) ensureReply(s, t, read.answersPending, read.effective, turn.text);
+  if (read.addressed || read.answersPending || read.answersBrain || s.v3.owedReply) {
+    ensureReply(s, t, read.answersPending, read.effective, turn.text, read.answersBrain);
+  }
   capComplexity(s, t, phaseBefore);
 }
 
@@ -132,7 +135,7 @@ export function computeBrief(
   runLayer1(copy, t, request.turn, read, request.facts, valueOf(request.turn.text, null));
 
   const answersPending = read.answersPending && (verdict === null || answers(verdict, s.pending));
-  const mustReply = !read.filler && (read.addressed || answersPending || s.v3.owedReply);
+  const mustReply = !read.filler && (read.addressed || answersPending || read.answersBrain || s.v3.owedReply);
   const statesIdea = read.effective === 'approach' || has(read.info, 'approach') || read.info.time !== null || read.info.space !== null;
   // Beyond the brief's definition (mustReply, or an idea stated while discussing): whenever layer 1
   // itself speaks (an encouragement, the go-ahead on "let me start coding"), the brain may word it.

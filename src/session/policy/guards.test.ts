@@ -178,6 +178,10 @@ describe('accepted brain words', () => {
 describe('fallback of the R track is the bank line the brief promised', () => {
   it('turn 33', () => {
     // Wave 4 (ACC-m5): the acknowledgement and the crash are one sentence, the question the second.
-    expect(fallbackOf(33)).toMatch(/^Okay, -1 is what I'd expect there, but on coins = \[2\], amount = 3, line 10 raises an IndexError first\. /);
+    // Wave 6 (m9, M3): at most about 25 words; the question just before named the input and the
+    // IndexError on line 10, so the reply acknowledges -1 and asks about line 10 without saying both again.
+    const line = fallbackOf(33) ?? '';
+    expect(line).toMatch(/^Okay, -1 is what I'd expect there\. .*line 10.*\?$/);
+    expect(line.split(/\s+/).length).toBeLessThanOrEqual(25);
   });
 });

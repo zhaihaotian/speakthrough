@@ -86,14 +86,15 @@ describe('wave 4 item 2 (ui-copy): the voice, from speaker.deviceVoice()', () =>
     expect(voiceRadio(/Instant browser voice/).disabled).toBe(false);
     expect(voiceText()).toContain('A voice on this device.');
     expect(voiceText()).not.toMatch(TEXT_ONLY);
-    expect(card('Private')).toContain('It speaks with a voice on this device.');
+    // Wave 6 (wave-5 ui-review m2): "The interviewer", not "It" after the Gemini Nano sentence.
+    expect(card('Private')).toContain('The interviewer speaks with a voice on this device.');
     expect(summary()).toContain('The interviewer speaks with a voice on this device: no interviewer line is sent to an online voice.');
   });
 
   it('private, still checking: no claim either way', async () => {
     await renderSetup({ deviceVoice: null, settings: { interviewMode: 'private' } });
     expect(voiceText()).toContain('Checking whether this browser has one');
-    expect(card('Private')).toContain('It speaks only with a voice on this device, or shows its lines as text if there is none.');
+    expect(card('Private')).toContain('The interviewer speaks only with a voice on this device, or shows its lines as text if there is none.');
     expect(summary()).toContain('if this browser has none, its lines are shown as text');
   });
 

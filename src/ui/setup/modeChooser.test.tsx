@@ -70,7 +70,9 @@ describe('A23 (setup-ui part): the interviewer mode chooser', () => {
     // Wave 4 decisions 1 and 2: rules word the replies; the fake browser has a device voice.
     // Wave 5 decision 7: the rules only until the pass; the upload sentences were reworded with it.
     expect(priv).toContain("Until your code passes every hidden test, the interviewer's replies come from built-in rules that read your code and the test results");
-    expect(priv).toContain('It speaks with a voice on this device. What you say and type stays here.');
+    // Wave 6 (wave-5 ui-review m2): what stays here names the two uploads; the voice sentence names the interviewer.
+    expect(priv).toContain('Apart from that check and the final report, what you say and type stays here.');
+    expect(priv).toContain('The interviewer speaks with a voice on this device.');
     expect(priv).toContain('After that, your code is sent once to the cloud for a complexity check.');
     expect(priv).toContain('The final report is sent only if you confirm.');
   });

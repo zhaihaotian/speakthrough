@@ -21,6 +21,7 @@ import type { Hearing, Heard } from './hearing';
 import type { Outbox } from './outbox';
 import type { SerialQueue } from './queue';
 import type { ClosedTurn } from './turns';
+import { cutOff } from '@/shared/cutOff';
 import { hasHan, isFillerOnly, langOf, liveTipAllowed, wordsDiffer } from './turnText';
 import { UNPROMPTED, prompted } from './types';
 import type { Origin } from './types';
@@ -32,6 +33,12 @@ export const CHECK_CAP_MS = 300;
 export const TRANSLATE_WAIT_MS = 3000;
 /** Longest wait for the playing line to end before a closed turn is briefed anyway. */
 export const PLAYING_WAIT_MS = 6000;
+/**
+ * A spoken turn that starts this soon after the last one closed continues it when that one stopped
+ * mid-sentence (wave 6, decision 1) or its reply was dropped because the candidate went on talking
+ * (decision 4): the policy and the brain read the two parts as one text.
+ */
+export const CONTINUE_MS = 5000;
 
 export interface TurnFlowDeps {
   queue: SerialQueue;
@@ -78,6 +85,15 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
   const held: { make: () => PolicyEvent; origin: Origin }[] = [];
   /** Closed turns not briefed yet, oldest first. */
   const unbriefed: ClosedTurn[] = [];
+  /** The last turn the policy decided, with the text it read (the transcript keeps each part). */
+  let lastDecided: { text: string; closedMs: number; typed: boolean } | null = null;
+
+  /** The text the policy reads for this turn: joined to the last one when it continues it. */
+  function readText(turn: ClosedTurn, text: string, droppedReply: boolean): string {
+    const prev = lastDecided;
+    if (!prev || prev.typed || turn.typed || turn.startMs - prev.closedMs > CONTINUE_MS) return text;
+    return cutOff(prev.text) || droppedReply ? `${prev.text} ${text}` : text;
+  }
 
   function briefed(turn: ClosedTurn): void {
     const i = unbriefed.indexOf(turn);
@@ -177,6 +193,17 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
     return turns.slice(-core.deps.routing().brain.recentLines);
   }
 
+  /**
+   * The recent lines for a continued turn (lead, conversation request 3): the brain reads the joined
+   * text as the turn, so the candidate lines it already holds are not listed again before it.
+   */
+  function recentFor(lineId: string, read: string, text: string): Turn[] {
+    const turns = recent(lineId);
+    if (read === text) return turns;
+    while (turns.length > 0 && turns[turns.length - 1]?.who === 'you' && read.includes(turns[turns.length - 1]?.text ?? '')) turns.pop();
+    return turns;
+  }
+
   function safeBrief(request: Parameters<typeof policy.brief>[0]): TurnBrief | null {
     try {
       return policy.brief(request);
@@ -257,9 +284,10 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
     try {
       if (!core.live()) return;
       briefed(turn);
-      let info = await layer1(turn.lineId, text);
+      const first = await layer1(turn.lineId, text);
       if (!core.live()) return;
-      if (info.category === 'howToSay') {
+      if (first.category === 'howToSay') {
+        lastDecided = null;
         // A request for English help is between the candidate and the coach (as in iteration 1). For
         // the outbox it is like filler: a reply still waiting plays after it, it is not dropped.
         core.memory.privateLineIds.add(turn.lineId);
@@ -273,14 +301,15 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
       const dropped = deps.outbox.dropWaiting();
       for (const spoken of dropped) await deps.dispatch({ ...spoken, at: core.clampAt(spoken.at) }, UNPROMPTED);
       if (!core.live()) return;
-      if (dropped.length > 0) info = await layer1(turn.lineId, text);
+      const read = readText(turn, text, dropped.length > 0);
+      const info = dropped.length > 0 || read !== text ? await layer1(turn.lineId, read) : first;
       if (!core.live()) return;
 
       const code = store.get().code;
-      const facts: CodeFacts = buildCodeFacts({ text, code, judgedCode: deps.judgedCode(), syntax: await syntax(code) });
+      const facts: CodeFacts = buildCodeFacts({ text: read, code, judgedCode: deps.judgedCode(), syntax: await syntax(code) });
       if (!core.live()) return;
       const candidate: CandidateTurn = {
-        id: turn.lineId, text, draft: turn.draft, typed: turn.typed, lang, closedBy: turn.closedBy,
+        id: turn.lineId, text: read, draft: turn.draft, typed: turn.typed, lang, closedBy: turn.closedBy,
         startedAt: core.secAt(turn.startMs), info,
       };
       const heardAt = core.secAt(turn.lastVoiceMs);
@@ -292,19 +321,21 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
       // which drops nothing: this turn keeps its brain then.
       const laterWaits = turn.byTyping === true || unbriefed.some((t) => t.typed);
       if (brief?.callBrain && deps.brain.next !== 'rules' && !laterWaits) {
-        brain = await deps.brain.call({ brief, turn: candidate, code, recent: recent(turn.lineId) });
+        brain = await deps.brain.call({ brief, turn: candidate, code, recent: recentFor(turn.lineId, read, text) });
         if (!core.live()) return;
       }
-      useVerdictHeard(turn.lineId, candidate, brain);
+      // A continued turn: the brain's `heard` covers the earlier part too, which has its own line.
+      if (read === text) useVerdictHeard(turn.lineId, candidate, brain);
       // The tip reads the final text: hearing's, or the brain's repair (which sets heardAs).
       const line = lineOf(turn.lineId);
       if (line && liveTipAllowed(line)) deps.considerTip(line, info);
       const at = core.eventAt();
+      lastDecided = { text: read, closedMs: turn.closedMs, typed: turn.typed };
       inPipeline -= 1;
       counted = false;
       deciding += 1;
       try {
-        await deps.dispatch({ kind: 'turn', at, heardAt: Math.min(heardAt, at), turn: candidate, facts, brain }, prompted(turn.lineId, text));
+        await deps.dispatch({ kind: 'turn', at, heardAt: Math.min(heardAt, at), turn: candidate, facts, brain }, prompted(turn.lineId, read));
       } finally {
         deciding -= 1;
       }

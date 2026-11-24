@@ -37,6 +37,11 @@ export function onSpoken(s: State, at: number, move: string, line: string, outco
   const entry = index >= 0 ? s.v3.said[index] : undefined;
   if (index >= 0) s.v3.said.splice(index, 1);
   const said = outcome === 'played' || outcome === 'interrupted';
+  const brainAsked = s.v3.brainAsked;
+  if (brainAsked !== null && line === brainAsked.line) {
+    // Counted from the end of its playback; a dropped question was never asked.
+    s.v3.brainAsked = said ? { ...brainAsked, playedAt: at } : outcome === 'dropped' ? null : brainAsked;
+  }
   if (said) {
     if (typeof line === 'string' && line.trim() !== '') s.v3.lastSpokenLine = line;
     s.lastLineAt = Math.max(s.lastLineAt, at);

@@ -250,7 +250,9 @@ function ZhButton({ hold, disabled, blocked, pressed, stateTitle }: ZhButtonProp
 function VoiceToggle({ view, actions, live, deviceVoice }: {
   view: SessionView; actions: SessionActions; live: boolean; deviceVoice: boolean | null;
 }) {
-  if (view.interviewer?.mode === 'private' && deviceVoice === false) {
+  // Not in cloud mode: the session then uses the cloud or browser voice even with mode 'private'
+  // (session/voice.ts deviceOnly), so the switch must still mute it (wave 5 ui-review m3).
+  if (view.interviewer?.mode === 'private' && !view.cloudMode && deviceVoice === false) {
     return (
       <button type="button" className="iconbtn off" disabled aria-label="Interviewer voice off: text only" title={TEXT_ONLY_VOICE_TITLE}>
         {/* "Off", not "Text only": the start overlay already says text only once (wave 4, ui-copy m1). */}

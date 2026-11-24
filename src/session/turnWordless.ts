@@ -9,7 +9,7 @@
 import type { SessionCore } from './core';
 import type { Hearing } from './hearing';
 import type { OpenTurn, TurnAudio } from './turnAudio';
-import { isFillerOnly } from './turnText';
+import { isFillerOnly, wordsOf } from './turnText';
 import type { Voice } from './voice';
 
 /** The recogniser shows words about this long after they were said: a turn opened by words started earlier. */
@@ -36,17 +36,21 @@ export const WORDLESS_MAX_MS = 6000;
 export const LATE_WORD_MS = 2000;
 /** Room before a late first word: the recogniser's lag varies with the word. */
 const LATE_WORD_MARGIN_MS = 300;
+/** About how long one spoken word takes, for a first result that arrives with several words. */
+export const WORD_MS = 350;
 /**
  * How long past WORDLESS_CLOSE_MS a wordless turn waits for its hearing before it is discarded
  * anyway: an open turn holds the interviewer's lines, and a noise must not hold them for long.
  */
 export const WORDLESS_HEAR_WAIT_MS = 1200;
+/** A question shown this long ago (its playback plus the policy's 20 s) still waits for its answer. */
+export const ASKED_RECENTLY_SEC = 25;
 
 export interface Wordless {
   /** One poll of an open turn with no words. `voiced`: the last voiced moment. */
   poll(o: OpenTurn, silence: number, voiced: number): void;
-  /** The turn's first word arrived (before it is announced). */
-  firstWord(o: OpenTurn): void;
+  /** The turn's first words arrived (before it is announced): `text` is what the recogniser shows. */
+  firstWord(o: OpenTurn, text: string): void;
 }
 
 export function createWordless(core: SessionCore, parts: {
@@ -61,10 +65,21 @@ export function createWordless(core: SessionCore, parts: {
 
   function questionPending(): boolean {
     try {
-      return core.policy.view().pending !== null;
+      if (core.policy.view().pending !== null) return true;
     } catch {
       return false;
     }
+    return askedJustNow();
+  }
+
+  /**
+   * The interviewer's last line asked something (a question of the brain's own leaves nothing
+   * pending in the policy: wave 6, decision 3) and was shown within ASKED_RECENTLY_SEC, with no
+   * candidate line since: a short voice now may be its answer.
+   */
+  function askedJustNow(): boolean {
+    const last = core.store.get().lines.findLast((l) => l.who !== 'system' && !(l.who === 'you' && l.open === true));
+    return !!last && last.who === 'interviewer' && /\?["')\]]?\s*$/.test(last.text) && core.nowSec() - last.t <= ASKED_RECENTLY_SEC;
   }
 
   /** Audio with no words that hearing turns into the interviewer's own line is the loudspeaker. */
@@ -98,11 +113,13 @@ export function createWordless(core: SessionCore, parts: {
       }
       parts.close();
     },
-    firstWord(o) {
+    firstWord(o, text) {
       // The voice before a late first word was most likely the room: the turn (and its clip)
-      // starts at this word, minus the recogniser's lag.
+      // starts at this word, minus the recogniser's lag. A first result that already holds several
+      // words was said over the time those words take (session-review m1): back off by that too.
       if (o.announced) return;
-      const at = timers.now() - RECOGNISER_LAG_MS - LATE_WORD_MARGIN_MS;
+      const said = wordsOf(text).length * WORD_MS;
+      const at = timers.now() - RECOGNISER_LAG_MS - Math.max(LATE_WORD_MARGIN_MS, said);
       if (at - o.startMs <= LATE_WORD_MS) return;
       o.startMs = at;
       o.openedMs = Math.max(o.openedMs, at);

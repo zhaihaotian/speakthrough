@@ -1,7 +1,7 @@
 // Test helper for wave 5: the evidence session (track R) up to a moment, then the candidate talks
 // with ticks every second and every decided line played 3 s after it, as the controller does.
 
-import type { Decision, UtteranceCategory, UtteranceInfo } from '@/contracts';
+import type { CodeFacts, Decision, UtteranceCategory, UtteranceInfo } from '@/contracts';
 import { CODE_V1 } from '../fixtures/evidenceCoinChange';
 import { evidenceFacts, replayEvidence } from './evidenceDriver';
 import { turnOf } from './testkit';
@@ -26,12 +26,15 @@ export function early(until: number) {
     now = Math.max(now, to);
   };
   /** A turn from `at`; it closes `gap` seconds after its last word. Returns the close time too. */
-  const talk = (at: number, text: string, cat: UtteranceCategory, extra: Partial<UtteranceInfo> = {}, gap = 1.2) => {
+  const talk = (
+    at: number, text: string, cat: UtteranceCategory, extra: Partial<UtteranceInfo> = {}, gap = 1.2,
+    facts: CodeFacts = evidenceFacts(CODE_V1, null),
+  ) => {
     wait(at - 1);
     p.dispatch({ kind: 'floor', at, open: true });
     const end = at + Math.max(1, text.split(/\s+/).length * 0.4);
     const turn = turnOf(text, cat, extra, { startedAt: at });
-    const d = p.dispatch({ kind: 'turn', at: end + gap, heardAt: end, turn, facts: evidenceFacts(CODE_V1, null), brain: null });
+    const d = p.dispatch({ kind: 'turn', at: end + gap, heardAt: end, turn, facts, brain: null });
     p.dispatch({ kind: 'floor', at: end + gap, open: false });
     return { d: play(end + gap, d), closedAt: end + gap };
   };

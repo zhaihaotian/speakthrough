@@ -37,7 +37,8 @@ describe('decision 1 (setup-ui part): the interviewer voice copy', () => {
     expect(summary()).not.toContain('natural voice is made in the cloud');
     expect(summary()).toContain('The interviewer speaks with a voice on this device');
     const privateCard = modeRadio('Private').closest('label')?.textContent ?? '';
-    expect(privateCard).toContain('It speaks with a voice on this device.');
+    // Wave 6 (wave-5 ui-review m2): "The interviewer", not "It" after the Gemini Nano sentence.
+    expect(privateCard).toContain('The interviewer speaks with a voice on this device.');
   });
 
   it('private: the Cloud row does not list the natural voice as a cloud use', async () => {

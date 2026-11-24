@@ -37,6 +37,8 @@ export interface ReplayOptions {
   until?: number;
   /** Segments to leave out (by index). */
   skipSegments?: readonly number[];
+  /** The Done button at EVIDENCE_DONE_BUTTON_AT. Default true. */
+  doneButton?: boolean;
   /** Hold-key Chinese help at 112–127 (item 3). Default true. */
   zhHold?: boolean;
   /** The mode chosen on Setup. Default 'hybrid' (the evidence session). */
@@ -287,7 +289,7 @@ export async function replayEvidence(opts: ReplayOptions): Promise<Replay> {
     const code = ev.at === 464 ? code464 : ev.code ?? CODE_V1.split('\n').slice(0, 6).join('\n');
     add(ev.at, () => h.actions.setCode(code));
   }
-  add(EVIDENCE_DONE_BUTTON_AT, () => h.actions.done());
+  if (opts.doneButton !== false) add(EVIDENCE_DONE_BUTTON_AT, () => h.actions.done());
   if (opts.zhHold !== false) {
     add(EVIDENCE_ZH_HOLD.startedAt, () => h.actions.zhBegin());
     add(EVIDENCE_ZH_HOLD.endedAt, () => h.actions.zhEnd());

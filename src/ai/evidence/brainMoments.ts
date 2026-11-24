@@ -229,6 +229,34 @@ const MOMENTS_RAW: Omit<BrainMoment, 'heldOut'>[] = [
       }),
     },
   },
+  {
+    // Wave 5 decision 6 (wave 6, in the cloud prompt): the code changed since the crashing run, so
+    // the reply answers about line 11 and offers a new run; it asks nothing about the old crash.
+    id: 'stale-crash', item: 'w5-d6', lastSeg: 34, code: 'parses', act: 'reply', must: [/line 11/i, /\brun\b/i],
+    never: [/\bwrong\b/i, /\b(?:what|why|how|which)\b[^.?!]*(?:IndexError|line 10|`?dp`? there|reaches past)[^.?!]*\?/i],
+    input: {
+      notes: COIN_NOTES, code: CODE_AT_464_PARSES, recent: [...DISCUSSED_V1, you(turnText(33, 'heard'))], turn: turnOf(34),
+      brief: brief({
+        phase: 'afterDone', lastLine: ASK_V1, addressed: true, mustReply: true, covered: ['clarify', 'approach'],
+        facts: [...V1_FACTS, 'The code in the editor changed since version 1 was judged.', 'Line 11 of the editor now: `if dp[amount] == 999999 :`.', 'Python parses the code without a syntax error.'],
+        fallback: { move: 'answerCode', say: 'Line 11 is `if dp[amount] == 999999 :`, and Python reads it fine. Line 10 crashed in the last run, before your edit, so shall we run it again?' },
+      }),
+    },
+  },
+  {
+    // Wave 6 review m4: the stale-run fact is in every brief after an edit, but a reply about
+    // something else (a clarifying question here) does not tack on "shall we run the tests again?".
+    id: 'stale-clarify', item: 'w6-m4', lastSeg: 3, act: 'reply', must: [/20,?000|twenty thousand/i],
+    never: [/\brun\b[^.?!]*\?/i, /IndexError|line 10/i],
+    input: {
+      notes: COIN_NOTES, code: CODE_AT_464_PARSES, recent: [...DISCUSSED_V1, you(turnText(33, 'heard'))], turn: turnOf(3),
+      brief: brief({
+        phase: 'afterDone', lastLine: ASK_V1, addressed: true, mustReply: true, covered: ['clarify', 'approach'],
+        facts: [...V1_FACTS, 'The code in the editor changed since version 1 was judged.'],
+        fallback: { move: 'answer', say: 'The amount is at most 20,000.' },
+      }),
+    },
+  },
 ];
 
 /** Every other moment is held out (half), so the prompt is never tuned on the score it is judged by. */

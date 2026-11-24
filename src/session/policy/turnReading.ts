@@ -1,0 +1,105 @@
+// How layer 1 reads a closed candidate turn before acting on it (split out of turnRules.ts): who it
+// speaks to, what pending question it can answer, and whether it stopped mid-sentence.
+
+import type { CandidateTurn, PendingAsk, UtteranceCategory, UtteranceInfo } from '@/contracts';
+import { claimClosesTurn, dangling, dontKnow, isFillerOnly, trailingIntent } from './cues';
+import { MIN_REPLY_SEC } from './state';
+import type { State } from './state';
+import { META, cleanInfo, effectiveCategory } from './utterance';
+
+/** Turns that speak to the interviewer: they always get a reply. */
+export const ADDRESSED: readonly UtteranceCategory[] = [
+  'question', 'codeQuestion', 'checkIdea', 'clarifyLast', 'willRun', 'done', 'stuck', 'repeat', 'slower', 'timeAsk',
+];
+
+/** Requests about the conversation or the code: never an answer to the interviewer's question. */
+export const NOT_ANSWERS: readonly UtteranceCategory[] = [...META, 'codeQuestion', 'checkIdea', 'clarifyLast', 'willRun'];
+
+/** A line never reported as played or dropped counts as said this long after it was decided. */
+export const LOST_PLAYBACK_SEC = 30;
+
+/** How the policy reads a turn before acting on it (pure). */
+export interface TurnReading {
+  filler: boolean;
+  info: UtteranceInfo;
+  effective: UtteranceCategory;
+  /** The pending question the turn can answer by timing (finished after its playback ended). */
+  answerable: PendingAsk | null;
+  answersPending: boolean;
+  addressed: boolean;
+  /** Not addressed and cut off mid-sentence (ACC-M1): no reaction to it, no next question. */
+  unfinished: boolean;
+  /** It follows a question the brain asked with nothing else pending (wave 6, decision 3): a reply is owed. */
+  answersBrain: boolean;
+}
+
+/**
+ * What the turn can answer: the pending question, if the candidate finished the turn after that
+ * question's playback ended. Without 'spoken' events (an older controller) the decision time + 1 s.
+ */
+export function answerableAt(s: State, heard: number): PendingAsk | null {
+  if (s.pending === null) return null;
+  if (s.v3.on) {
+    // A line whose playback was never reported (lost) cannot block the question for ever.
+    const end = s.v3.pendingPlayedAt ?? s.pendingAt + LOST_PLAYBACK_SEC;
+    return heard >= end ? s.pending : null;
+  }
+  return heard - s.pendingAt >= MIN_REPLY_SEC ? s.pending : null;
+}
+
+export function readTurn(s: State, turn: CandidateTurn, raw: UtteranceInfo, heard: number): TurnReading {
+  const filler = isFillerOnly(turn.text);
+  const base = cleanInfo(raw);
+  const info = { ...base, text: base.text === '' ? turn.text : base.text };
+  let effective = effectiveCategory(info);
+  // The done veto: "I think I finished ... let me run it first" is not a submission.
+  if (effective === 'done' && trailingIntent(turn.text)) effective = 'willRun';
+  // Ask button / Ctrl+Enter: whatever it was taken as, it is addressed (answered as a question).
+  if (turn.closedBy === 'ask' && !ADDRESSED.includes(effective)) effective = 'question';
+  const answerable = filler ? null : answerableAt(s, heard);
+  const typedQuestion = turn.typed && /\?\s*$/.test(turn.text);
+  const addressed = !filler && (ADDRESSED.includes(effective) || turn.closedBy === 'ask' || typedQuestion);
+  const unfinished = !filler && !addressed && dangling(turn.text) && !finishedAnyway(s, turn.text, info, answerable);
+  return {
+    filler,
+    info,
+    effective,
+    answerable,
+    // Half a sentence answers nothing yet: the rest of it is still to come.
+    answersPending: answerable !== null && !NOT_ANSWERS.includes(effective) && !unfinished,
+    addressed,
+    unfinished,
+    answersBrain: !filler && !unfinished && answersBrainQuestion(s, heard),
+  };
+}
+
+/** How long after a brain question's playback the next turn still answers it (wave 6, decision 3). */
+export const BRAIN_QUESTION_SEC = 20;
+
+/** A turn heard within BRAIN_QUESTION_SEC after the brain's question ended, with nothing else pending. */
+export function answersBrainQuestion(s: State, heard: number): boolean {
+  const asked = s.v3.brainAsked;
+  if (asked === null || s.pending !== null) return false;
+  const end = asked.playedAt ?? asked.at;
+  return heard >= end && heard - end <= BRAIN_QUESTION_SEC;
+}
+
+/** The same reading with the turn taken as finished: nothing followed the half sentence (decision 1, wave 5). */
+export function asFinished(read: TurnReading): TurnReading {
+  return {
+    ...read,
+    unfinished: false,
+    answersPending: read.answerable !== null && !NOT_ANSWERS.includes(read.effective),
+  };
+}
+
+/**
+ * A turn that reads as cut off but is an answer all the same (review M1): in the wrap-up a short
+ * "no" is the answer, "I don't know …" is one, and so is a stated complexity whose clause is complete.
+ */
+function finishedAnyway(s: State, text: string, info: UtteranceInfo, answerable: PendingAsk | null): boolean {
+  if (s.phase === 'wrapUp' && answerable !== null) return true;
+  if (dontKnow(text)) return true;
+  return (info.time !== null || info.space !== null) && claimClosesTurn(text);
+}
+

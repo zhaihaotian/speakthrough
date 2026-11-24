@@ -23,15 +23,32 @@ const MENTION = new RegExp(
   'gi',
 );
 
-const TIME_AFTER = /^[\s,)]*(?:in\s+)?(?:time|runtime|run\s*time)\b/i;
-const SPACE_AFTER = /^[\s,)]*(?:in\s+)?(?:(?:extra|additional|auxiliary)\s+)?(?:space|memory)\b/i;
-const STORAGE_AFTER = /^[\s,)]*for\s+(?:the\s+|a\s+|an\s+|my\s+)?(?:hash\s*)?(?:map|set|dict|dictionary|table|array|list|stack|queue|heap|counter|counts?)\b/i;
+// "O(n) for time and O(1) for space" (wave 6): "for the time" names the value as much as "in time".
+const TIME_AFTER = /^[\s,)]*(?:in\s+|for\s+(?:the\s+)?)?(?:time|runtime|run\s*time)\b/i;
+const SPACE_AFTER = /^[\s,)]*(?:in\s+|for\s+(?:the\s+)?)?(?:(?:extra|additional|auxiliary)\s+)?(?:space|memory)\b/i;
+// One naming word may sit before the structure ("for the dp array"); a closed set, because "for the
+// whole array" or "for each hash map lookup" is a time claim (wave 6 review M3).
+const STORAGE_AFTER = /^[\s,)]*for\s+(?:the\s+|a\s+|an\s+|my\s+)?(?:(?:dp|memo|result|output|extra|new|helper|visited|seen|count|answer|prefix|auxiliary)\s+)?(?:hash\s*)?(?:map|set|dict|dictionary|table|array|list|stack|queue|heap|counter|counts?)\b/i;
+// One value for both labels (wave 6): "time and space are both O(n)", "O(n) for both time and space".
+const PAIR = String.raw`(?:the\s+)?(?:time|runtime|run\s*time|space|memory)\s+and\s+(?:the\s+)?(?:time|runtime|run\s*time|space|memory)`;
+const BOTH_BEFORE = new RegExp(
+  String.raw`\b(?:both\s+)?` + PAIR + String.raw`(?:\s*(?:complexit(?:y|ies)|are|is|'s|'re|would|will|should|both|be|like|um|uh|about|roughly|just|:))*\s*$`, 'i',
+);
+// "time and space are O(n) and O(1)": two values right after the pair split it, in the pair's order
+// (wave 6 review M1). Only "and" or a comma between them.
+const PAIR_GAP = /^[\s,)]*(?:and\s+)?$/i;
+const PAIR_LABELS = new RegExp(String.raw`\b(?:the\s+)?(time|runtime|run\s*time|space|memory)\s+and\s+(?:the\s+)?(time|runtime|run\s*time|space|memory)`, 'gi');
+const BOTH_AFTER = new RegExp(String.raw`^[\s,)]*(?:(?:in|for)\s+)?(?:both\s+)?` + PAIR + String.raw`\b`, 'i');
+// "O(n) time and space O(1)": the "space" there labels the next value, not this one.
+const LABELS_NEXT = /^\s*(?:complexity\s*)?(?:is|would\s+be|will\s+be|:)?\s*$/i;
+// "the time and space complexity is n times k": the head names space; the words before it, both.
+const OTHER_LABEL_BEFORE = /\b(?:time|runtime|space|memory)\s+and\s+(?:the\s+)?$/i;
 const TIME_WORD = /\b(?:time|runtime|run\s*time)\b/gi;
 const SPACE_WORD = /\b(?:space|memory)\b/gi;
 // "it's linear", "runs in linear": the word alone is a complexity. "… is constant" is one only when
 // time, space or complexity was named just before ("the space is constant", not "the size is constant").
 const WORD_LEAD = /(?:\bit'?s|\bthat'?s|\bthis is|\bit is|\bthat is|\bruns in|\bstill)\s+$/i;
-const WORD_SUBJECT = /\b(?:time|runtime|space|memory|complexity)\b[^.?!]{0,24}(?:\bis|\bbe|'s|\bstays|\bremains)\s+$/i;
+const WORD_SUBJECT = /\b(?:time|runtime|space|memory|complexity)\b[^.?!]{0,24}(?:\bis|\bare|\bbe|'s|\bstays|\bremains?)(?:\s+both)?\s+$/i;
 // A label right in front of a value names it: "time O(n) space O(1)", "time is O of n, space is O of
 // one" (wave 4, NM3: the label after the value used to win, so the time value became the space
 // claim). No comma between: in "O(n) time, O(1) space" the "time," belongs to the value before it.
@@ -41,7 +58,7 @@ const NOT_TIME_LABEL = String.raw`(?<!\b(?:same|each|every|one|first|last|next|a
 const TIME_BEFORE = new RegExp(String.raw`\b` + NOT_TIME_LABEL + String.raw`(?:time|runtime|run\s*time)` + LABEL_TAIL, 'i');
 const SPACE_BEFORE = new RegExp(String.raw`\b(?:(?:extra|additional|auxiliary)\s+)?(?:space|memory)` + LABEL_TAIL, 'i');
 
-type Role = 'time' | 'space' | null;
+type Role = 'time' | 'space' | 'both' | null;
 
 interface Mention {
   value: string;
@@ -59,9 +76,32 @@ function lastIndexOf(re: RegExp, text: string): number {
  * The role of a value, and how much of `after` its label used up (so the next value does not read
  * the same word as its own label in front).
  */
-function roleOf(before: string, after: string): [Role, number] {
+function labelRole(word: string): Role {
+  return /^(?:space|memory)$/i.test(word) ? 'space' : 'time';
+}
+
+/** The pair's two roles in the order it named them: "space and time" gives space first. */
+function pairRoles(before: string): [Role, Role] {
+  let last: RegExpExecArray | null = null;
+  PAIR_LABELS.lastIndex = 0;
+  for (let m = PAIR_LABELS.exec(before); m; m = PAIR_LABELS.exec(before)) last = m;
+  const first = labelRole(last?.[1] ?? 'time');
+  return [first, first === 'time' ? 'space' : 'time'];
+}
+
+function roleOf(before: string, after: string, last: boolean): [Role, number, Role?] {
+  const both = BOTH_BEFORE.exec(before);
+  if (both) {
+    if (!last && !/\bboth\b/i.test(both[0]) && PAIR_GAP.test(after)) {
+      const [first, second] = pairRoles(both[0]);
+      return [first, 0, second];
+    }
+    return ['both', 0];
+  }
   if (TIME_BEFORE.test(before)) return ['time', 0];
   if (SPACE_BEFORE.test(before)) return ['space', 0];
+  const bothAfter = BOTH_AFTER.exec(after);
+  if (bothAfter && (last || !LABELS_NEXT.test(after.slice(bothAfter[0].length)))) return ['both', bothAfter[0].length];
   const time = TIME_AFTER.exec(after);
   if (time) return ['time', time[0].length];
   const space = SPACE_AFTER.exec(after) ?? STORAGE_AFTER.exec(after);
@@ -223,6 +263,8 @@ function hasQuantityWord(inner: string): boolean {
 function findMentions(text: string): Mention[] {
   const found: Mention[] = [];
   let prevEnd = 0;
+  // The second value of "time and space are X and Y".
+  let paired: Role | undefined;
   MENTION.lastIndex = 0;
   for (let m = MENTION.exec(text); m; m = MENTION.exec(text)) {
     const head = m[0].toLowerCase();
@@ -236,7 +278,7 @@ function findMentions(text: string): Mention[] {
       // One word alone ("the time complexity is something …") is not a claim; "linear" is read by
       // the word pattern on the next pass.
       if (value && /^O\([a-z]{2,}\)$/.test(value)) { value = null; end = start + m[0].length; }
-      role = head.startsWith('time') ? 'time' : 'space';
+      role = OTHER_LABEL_BEFORE.test(text.slice(Math.max(0, start - 24), start)) ? 'both' : head.startsWith('time') ? 'time' : 'space';
     }
     else if (/\bof\s+$/.test(head)) [value, end] = readExpression(text, start + m[0].length, !/\boh\s+of\s+$/.test(head));
     else if (head.startsWith('order') || /^(?:big[\s-]*)?o\s+$/.test(head)) [value, end] = readExpression(text, start + m[0].length, false);
@@ -255,7 +297,8 @@ function findMentions(text: string): Mention[] {
       MENTION.lastIndex = end;
       const next = MENTION.exec(text);
       const after = text.slice(end, next ? next.index : end + 40);
-      const [valueRole, labelLength] = role ? [role, 0] : roleOf(before, after);
+      const [valueRole, labelLength, nextRole] = role ? [role, 0] : paired ? [paired, 0] : roleOf(before, after, next === null);
+      paired = nextRole;
       found.push({ value, role: valueRole });
       prevEnd = end + labelLength;
     }
@@ -280,6 +323,7 @@ export function extractComplexity(utterance: string, pending: PendingAsk | null 
   for (const mention of findMentions(text)) {
     if (mention.role === 'time') out.time ??= mention.value;
     else if (mention.role === 'space') out.space ??= mention.value;
+    else if (mention.role === 'both') { out.time ??= mention.value; out.space ??= mention.value; }
     else unlabelled.push(mention.value);
   }
   const first: keyof StatedComplexity = pending === 'spaceComplexity' ? 'space' : 'time';
