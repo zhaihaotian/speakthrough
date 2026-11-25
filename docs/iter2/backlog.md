@@ -117,3 +117,38 @@ whether they matter.
     loudspeaker an onset never stops a line, so decision 5 does nothing there.
 56. Free-tier cloud minutes (half the calls over the deadline) until the contest quota arrives.
 57. Whether the cloud model follows the stale-crash line of its prompt (eval cases exist).
+
+## Before and after the first deploy to Hosting (found 2026-11-25)
+State: anonymous sign-in is on, the Firestore database exists (Standard, nam5) with
+`firestore.rules` published, and the web app is registered for App Check with a reCAPTCHA
+Enterprise key (domains: the two hosting domains). The project is on the free Spark plan. The
+rules were run against the live database (29 calls as a signed-in guest and with no sign-in: the
+9 allowed ones pass, the 20 forbidden ones are refused), and the app's own save, save-again, list
+and delete work. Nothing is deployed to Hosting yet.
+
+58. The reCAPTCHA key cannot be tried before the first deploy: it only answers on the hosting
+    domains. After deploying, check on the hosted page that the "cloud" row on Setup turns ready
+    and that App Check still shows verified requests for Firebase AI Logic (it is enforced).
+59. A first visit downloads Pyodide when Setup opens (about 6-7 MB compressed, 15 MB if the
+    `.wasm` is served uncompressed). Free Hosting allows 360 MB a day: about 25 to 55 first
+    visits. Over the limit the site is off until the quota resets. Options: load Python when the
+    candidate presses Start, or measure the real transfer after the first deploy and decide.
+60. `/pyodide/*` has fixed file names and a one-year immutable cache: version the path or shorten
+    the cache before the next Pyodide upgrade. The `**` no-cache header rule overlaps the
+    `/assets/**` and `/pyodide/**` rules: check the real headers after the deploy.
+61. Whether the on-device model (`LanguageModel`, with audio input) is offered to a page on a
+    public origin in stable Chrome without flags or an origin-trial token. If not, every hosted
+    visitor is in cloud mode.
+62. `?fake=1` still signs in and reads (and can delete) the visitor's real synced history; only
+    saving is skipped.
+63. A History delete reports done before the server answers; a refused delete comes back on the
+    next list. A failed profile write is not tried again until the account changes.
+64. Abuse the rules cannot stop: a script can create any number of anonymous accounts and
+    session documents and use up the free daily writes (20,000). Turn on App Check enforcement
+    for Cloud Firestore once the hosted page shows verified requests; consider automatic cleanup
+    of anonymous accounts older than 30 days (a console setting).
+65. `problemId`, `problemTitle` and `id` are free text (up to 456 characters together), so the
+    rules stop extra fields, not what a scripted client writes into these three.
+66. Not deployed yet: the Remote Config template (`firebase deploy --only remoteconfig`); the app
+    uses its bundled defaults until then. Set a release retention limit in Hosting after the
+    first deploy.

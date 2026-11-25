@@ -31,9 +31,12 @@ function Interview({ session, onLeave, onHistory }: { session: SessionStore; onL
 
 export function App() {
   const params = useMemo(() => new URLSearchParams(window.location.search), []);
+  // The evals page runs the labelled prompt set on the real cloud models. It is a development
+  // tool: on the hosted page one click would spend the cloud quota that every visitor shares.
+  const evalsPage = import.meta.env.DEV && params.has('evals');
   const services = useMemo(
-    () => createServices({ fakeAi: params.has('fake'), simulateNoOnDevice: params.has('cloud'), evals: params.has('evals') }),
-    [params],
+    () => createServices({ fakeAi: params.has('fake'), simulateNoOnDevice: params.has('cloud'), evals: evalsPage }),
+    [params, evalsPage],
   );
   // Dev only: the speech lab (src/lab) reaches the running services through this handle.
   useEffect(() => {
@@ -70,7 +73,7 @@ export function App() {
   if (params.get('demo') === 'room') body = <RoomDemo />;
   else if (params.get('demo') === 'report') body = <ReportDemo />;
   else if (params.get('demo') === 'setup') body = <SetupDemo />;
-  else if (params.has('evals')) body = <Evals />;
+  else if (evalsPage) body = <Evals />;
   else if (screen === 'interview' && session) {
     body = <Interview session={session} onLeave={() => leave('setup')} onHistory={() => leave('history')} />;
   } else if (screen === 'history') body = <HistoryScreen onBack={() => setScreen('setup')} />;

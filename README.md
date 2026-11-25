@@ -134,7 +134,7 @@ URL switches:
 |---|---|
 | `?fake=1` | A rule-only AI client. No model is called. Layer 1 is the whole interviewer. The end-to-end tests use it. |
 | `?cloud=1` | Acts as if this laptop had no on-device model (cloud mode). |
-| `?evals` | The prompt evals page. It runs labelled cases on the real models. Options: `&task=interviewerTurn` (or another task, comma-separated), `&set=tuning` or `&set=heldout`, `&engine=cloud` or `&engine=device`. Best on the port-5175 server, so edits do not reload a long run. |
+| `?evals` | Development builds only. The prompt evals page. It runs labelled cases on the real models. Options: `&task=interviewerTurn` (or another task, comma-separated), `&set=tuning` or `&set=heldout`, `&engine=cloud` or `&engine=device`. Best on the port-5175 server, so edits do not reload a long run. |
 | `?demo=setup`, `?demo=room`, `?demo=report` | One screen with fixed fake data, no services. `?demo=room&scene=<id>` opens one scene. `?demo=setup` reads more switches from the URL (`model`, `speech`, `mode`, `audio`, `offline`, …; see `src/ui/setup/SetupDemo.tsx`). |
 
 In a dev build, `window.__speakthroughTrace.entries()` lists what each model call was asked and
@@ -144,7 +144,10 @@ The app talks to the Firebase project in `firebase-web-config.json`. To use your
 create a Firebase project; enable AI Logic (Gemini Developer API), App Check, Authentication
 (anonymous), Firestore and Remote Config; replace the web config; register an App Check debug
 token and put it in `.env.development.local` as `VITE_APPCHECK_DEBUG_TOKEN=...` (git ignores this
-file). For hosting, register a reCAPTCHA Enterprise key and set `VITE_RECAPTCHA_ENTERPRISE_KEY`.
+file). For hosting, create a reCAPTCHA Enterprise key (score-based, for your hosting domains),
+register it for the web app under App Check, and put the site key in `.env.production` as
+`VITE_RECAPTCHA_ENTERPRISE_KEY=...` (a site key is public; this repository commits its own).
+Publish the database rules with `npx firebase deploy --only firestore:rules,firestore:indexes`.
 
 ## Tests
 
