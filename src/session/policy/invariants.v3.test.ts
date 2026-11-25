@@ -96,7 +96,7 @@ interface Step {
   after: { pending: string | null; phase: string; time: string | null };
 }
 
-function simulate(seed: number, init: PolicyInit, length: number): Step[] {
+function simulate(seed: number, init: PolicyInit, length: number, hybrid = false): Step[] {
   const rng = prng(seed);
   const policy = createEngine(init, {
     onRepeatedQuestion: (line) => {
@@ -139,7 +139,13 @@ function simulate(seed: number, init: PolicyInit, length: number): Step[] {
       const facts = pick(rng, FACTS);
       const request = { at, heardAt: at - pick(rng, [0, 0.5, 1.2, 3]), turn, facts };
       const brief = policy.brief(request);
-      dispatch({ kind: 'turn', ...request, brain: brief.callBrain ? randomBrain(rng, turn) : null }, brief);
+      const mode = hybrid ? { rulesMaySpeak: false } : {};
+      let d = dispatch({ kind: 'turn', ...request, brain: brief.callBrain ? randomBrain(rng, turn) : null, ...mode }, brief);
+      // Wave 10: the session asks again for the same turn (routing.brain.attempts = 2), then leaves it.
+      if (hybrid && d.unanswered === true) {
+        const again = policy.brief(request);
+        d = dispatch({ kind: 'turn', ...request, brain: again.callBrain ? randomBrain(rng, turn) : null, ...mode }, again);
+      }
       if (chance(rng, 0.9)) dispatch({ kind: 'floor', at, open: false });
     } else if (roll < 0.55) {
       while (waiting.length > 0) speak(waiting.shift() as Decision, chance(rng, 0.85) ? 'played' : 'dropped');
@@ -164,7 +170,8 @@ function replied(d: Decision): boolean {
 
 const COMPLEXITY_PENDING = ['complexity', 'timeComplexity', 'spaceComplexity'];
 
-function check(steps: Step[], label: string): void {
+function check(steps: Step[], label: string, hybrid = false): void {
+  const droppedLines = new Set<string>();
   let v3 = false;
   let finished = false;
   let complexityAsked = false;
@@ -219,7 +226,23 @@ function check(steps: Step[], label: string): void {
       must(d.unprompted !== true, 'unprompted line while the floor is open');
       if (event.kind === 'tick' || event.kind === 'codeChanged') must(d.move === 'silent', 'a line over an open turn');
     }
+    if (event.kind === 'spoken' && event.outcome === 'dropped') droppedLines.add(event.line);
     if (event.kind !== 'turn' || !brief) return;
+    if (hybrid) {
+      // Wave 10, decisions 1 and 2: no layer-1 line as a reaction. Unanswered says nothing and does
+      // nothing; a bank line only where it is not a reaction (the judge, a fixed line, a replay, the
+      // dropped reply said now).
+      if (d.unanswered === true) {
+        must(d.say === null && d.move === 'silent' && d.effects.length === 0 && d.checks.length === 0, 'unanswered with content');
+        return;
+      }
+      const exception = d.effects.includes('judge') || brief.mandatory || d.move === 'repeat' || d.replayRate !== null
+        || (d.say !== null && droppedLines.has(d.say));
+      if (d.words !== 'brain' && !exception) {
+        must(d.say === null, 'a layer-1 line as a reaction in hybrid mode');
+        must(!d.effects.includes('answerQuestion'), 'the clarifier as a reaction in hybrid mode');
+      }
+    }
     // Never silent when a reply is owed. The brain may say a timing-only answer is not one (cut off
     // mid-sentence), but not when it carries what the question asked: a complexity, a value.
     const v = event.brain?.verdict;
@@ -259,6 +282,39 @@ describe.each(SETUPS)('v0.3 invariants over random sessions: %s', (name, init) =
         expect(replay.dispatch(step.event), `${name} seed ${seed} step ${i}`).toEqual(step.decision);
       }
     }
+  });
+});
+
+describe.each(SETUPS)('wave 10, hybrid (rulesMaySpeak false): %s', (name, init) => {
+  it('no layer-1 line as a reaction, unanswered decisions are empty, and the v0.3 invariants hold', () => {
+    for (const seed of SEEDS) check(simulate(seed, init, 300, true), `${name} hybrid seed ${seed}`, true);
+  });
+
+  it('deterministic: the same events give the same decisions', () => {
+    for (const seed of SEEDS.slice(0, 30)) {
+      const steps = simulate(seed, init, 300, true);
+      const replay = createPolicy(init);
+      for (const [i, step] of steps.entries()) {
+        expect(replay.dispatch(step.event), `${name} hybrid seed ${seed} step ${i}`).toEqual(step.decision);
+      }
+    }
+  });
+
+  it('the hybrid sessions reach unanswered turns, accepted words and the exceptions', () => {
+    let unanswered = 0;
+    let brain = 0;
+    let judge = 0;
+    for (const seed of SEEDS) {
+      for (const s of simulate(seed, init, 300, true)) {
+        if (s.event.kind !== 'turn') continue;
+        if (s.decision.unanswered === true) unanswered += 1;
+        if (s.decision.words === 'brain') brain += 1;
+        if (s.decision.effects.includes('judge')) judge += 1;
+      }
+    }
+    expect(unanswered).toBeGreaterThan(50);
+    expect(brain).toBeGreaterThan(50);
+    expect(judge).toBeGreaterThan(5);
   });
 });
 

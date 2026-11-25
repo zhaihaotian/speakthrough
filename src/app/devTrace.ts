@@ -51,10 +51,13 @@ function summariseIn(task: string, input: unknown, opts: unknown): Bag {
       ...o,
       turn: pick(i.turn, ['heard', 'draft', 'typed', 'lang']),
       brief: {
-        ...pick(brief, ['phase', 'mustReply', 'maySpeak', 'addressed', 'answersPending', 'mandatory', 'lastLine', 'nextGoal']),
+        ...pick(brief, ['phase', 'mustReply', 'maySpeak', 'addressed', 'answersPending', 'mandatory', 'lastLine', 'nextGoal', 'comesNext']),
         pending: bag(brief.pending).ask ?? null,
         fallback: pick(brief.fallback, ['move', 'say']),
+        // Wave 10: the hint the model may give, and (below) why an earlier attempt was not used.
+        hint: brief.hint ? pick(brief.hint, ['level', 'rung']) : null,
       },
+      ...(i.retry ? { retry: pick(i.retry, ['say', 'why']) } : {}),
     };
   }
   if (task === 'classifyUtterance') return { ...o, ...pick(i, ['utterance', 'pending', 'coding']) };

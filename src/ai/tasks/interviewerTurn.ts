@@ -11,6 +11,7 @@ import { words } from '../text';
 import { brainFewShot } from './brainFewShot';
 import { contentProblem, dropTrailingQuestion, normaliseValue, swallowsJson } from './brainGuard';
 import { BRAIN_SYSTEM, DEVICE_SYSTEM, NO_INTENT, brainSchema, cloudPrompt, deviceSchema, deviceTurnPrompt, notesText } from './brainPrompt';
+import type { BrainLeg } from './brainPrompt';
 import { classifyUtterance } from './classifyUtterance';
 import { GOOD_QUESTION } from './answerClarification';
 
@@ -110,7 +111,26 @@ function capitalised(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-export function parseBrain(rawText: string, input: In): BrainVerdict {
+/**
+ * Kinds of turn whose plain answer gets no question back (prompt cases 1 and 3: a question about
+ * the problem or about the interview itself).
+ */
+const PLAIN_ASKS: readonly UtteranceCategory[] = ['question', 'timeAsk', 'smallTalk'];
+
+/**
+ * The safety-net move is `answer` (layer 1 reads a question about the problem) and the model's own
+ * labels agree: a question, not an answer to the open question, nothing else in the turn. Then a
+ * trailing question is dropped (the prompt says "no question back"). Wave 10: the model does not
+ * see the move any more, so when it read the turn as something else (an idea, a check of an idea,
+ * an answer to the open question) its step toward the next goal stays.
+ */
+function plainAnswer(input: In, kind: UtteranceCategory, also: readonly UtteranceCategory[], answersPending: boolean): boolean {
+  if (input.brief.fallback.move !== 'answer' || answersPending) return false;
+  return PLAIN_ASKS.includes(kind) && also.every((c) => PLAIN_ASKS.includes(c));
+}
+
+/** `leg`: which prompt the words answer ('cloud' never saw a non-mandatory safety-net line). */
+export function parseBrain(rawText: string, input: In, leg: BrainLeg = 'device'): BrainVerdict {
   const raw = extractObject(rawText);
   // The device leg writes no `act`: a reply is a `say` with words in it.
   const act = raw.act === undefined && typeof raw.say === 'string'
@@ -124,13 +144,14 @@ export function parseBrain(rawText: string, input: In): BrainVerdict {
   const written = capitalised(looseText(raw.say).replace(GOOD_QUESTION, '').trim());
   // JSON pieces are checked on the words as written, before anything is cut from them.
   const spilled = swallowsJson(written);
-  const sayText = input.brief.fallback.move === 'answer' && !spilled ? dropTrailingQuestion(written) : written;
+  const answersPending = input.brief.pending !== null && (raw.answersPending === true || raw.answers === true);
+  const sayText = plainAnswer(input, kind, also, answersPending) && !spilled ? dropTrailingQuestion(written) : written;
   const replying = act === 'reply' && sayText.length > 0;
   const verdict: BrainVerdict = {
     heard,
     kind,
     also,
-    answersPending: input.brief.pending !== null && (raw.answersPending === true || raw.answers === true),
+    answersPending,
     approach: approachOf(raw, input, kind, also),
     time,
     space,
@@ -143,7 +164,7 @@ export function parseBrain(rawText: string, input: In): BrainVerdict {
     guardNote: null,
   };
   if (verdict.say !== null) {
-    const problem = spilled ? 'swallowed JSON (bad output)' : contentProblem(verdict.say, input, answerValue);
+    const problem = spilled ? 'swallowed JSON (bad output)' : contentProblem(verdict.say, input, answerValue, leg);
     if (problem) return { ...verdict, say: null, guardNote: problem };
   }
   return verdict;
@@ -163,7 +184,8 @@ export interface BrainSpec {
   /** The device leg's per-turn prompt (its base session holds the notes and the practice turns). */
   turnPrompt(input: In): string;
   fewShot(): LanguageModelMessage[];
-  parse(raw: string, input: In): BrainVerdict;
+  /** `leg` (default 'device'): the prompt the raw text answers, for the content guards. */
+  parse(raw: string, input: In, leg?: BrainLeg): BrainVerdict;
 }
 
 /** The generic schema (no problem): what the hygiene tests check. Calls use brainSchema(notes). */
@@ -180,9 +202,9 @@ export const interviewerTurn: BrainSpec = {
   buildPrompt: cloudPrompt,
   turnPrompt: deviceTurnPrompt,
   fewShot: brainFewShot,
-  parse(raw, input) {
+  parse(raw, input, leg = 'device') {
     try {
-      return parseBrain(raw, input);
+      return parseBrain(raw, input, leg);
     } catch (err) {
       if (err instanceof BadOutputError) throw err;
       throw new BadOutputError(err instanceof Error ? err.message : String(err));

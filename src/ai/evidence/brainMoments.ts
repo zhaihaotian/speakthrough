@@ -2,104 +2,21 @@
 // parse tests and the `?evals` cases. Turn texts come from the shared fixture; the briefs are
 // written the way the policy words them (src/session/policy/brief.ts), with the exact facts.
 // No scripted model output lives here: that comes only from the fixture's helpers.
+// Wave 10: the cloud model no longer sees the safety-net line (`fallback.say`), so no rule here
+// requires its words; a rule asks for the line's goal. Wave-10 moments: brainMoments10.ts.
 
-import type { BrainNotes, TaskIO, Turn, TurnBrief } from '@/contracts';
-import problem from '@/content/problems/coin-change.json';
 import {
-  CODE_AT_464_NO_COLON, CODE_AT_464_PARSES, CODE_V1, CODE_V2, EVIDENCE_STYLE, turnLang, turnText,
+  CODE_AT_464_NO_COLON, CODE_AT_464_PARSES, CODE_V1, CODE_V2, turnText,
 } from '@/session/fixtures/evidenceCoinChange';
+import {
+  ASK_APPROACH, ASK_COMPLEXITY, ASK_V1, ASK_V2, COIN_NOTES, COMPLEXITY_IN_WORDS, OPENING, PARKING_LINE, REACT_26, V1_FACTS, V2_FACTS,
+  brief, ownTurn, sameWords, them, turnOf, you,
+} from './momentKit';
+import type { BrainMoment, In } from './momentKit';
+import { WAVE10_MOMENTS } from './brainMoments10';
 
-type In = TaskIO['interviewerTurn']['in'];
-
-interface BankProblem {
-  id: string;
-  title: string;
-  statement: string;
-  entry: string;
-  examples: { input: string; output: string }[];
-  hidden: {
-    constraints: { fact: string }[];
-    edgeCases: { id: string; label: string }[];
-    approaches: { id: string; name: string; summary: string; tier: 'brute' | 'better' | 'optimal'; time: string; space: string }[];
-  };
-}
-
-const P = problem as unknown as BankProblem;
-
-/** What the session builds at Start: never the reference or slow solution. */
-export const COIN_NOTES: BrainNotes = {
-  problemId: P.id,
-  title: P.title,
-  statement: P.statement,
-  examples: P.examples.map((e) => `${e.input} -> ${e.output}`),
-  entry: P.entry,
-  facts: P.hidden.constraints.map((c) => c.fact),
-  edgeCases: P.hidden.edgeCases.map((e) => ({ id: e.id, label: e.label })),
-  approaches: P.hidden.approaches.map((a) => ({ id: a.id, name: a.name, summary: a.summary, tier: a.tier, time: a.time, space: a.space })),
-  style: EVIDENCE_STYLE,
-};
-
-const OPENING = "Hi, thanks for joining. Here's the problem: you have coins of a few given values, as many of each as you like, and a target amount. Find the fewest coins that add up to exactly that amount, or return minus one if it can't be done. Feel free to ask questions, and think out loud as you go.";
-const ASK_APPROACH = 'Okay, before you code, can you walk me through your approach?';
-const REACT_26 = 'Yes, the plan works. Take your time with the complexity: how does the work grow with the amount and the number of coins?';
-const ASK_V1 = "Let's try one input. On coins = [2], amount = 3, line 10 raises an IndexError. What is happening there?";
-const ASK_V2 = 'Progress: 11 of 15 pass now. On coins = [3, 7], amount = 0, line 5 raises an IndexError. What happens there?';
-
-const V1_FACTS = [
-  'Hidden tests: 0 of 15 pass (code version 1).',
-  'On coins = [2], amount = 3 (expected -1) line 10 `dp[i] = min(dp[i] , dp[i - value] + 1)` raises IndexError: list index out of range.',
-];
-const V2_FACTS = [
-  'Hidden tests: 11 of 15 pass (code version 2).',
-  'On coins = [3, 7], amount = 0 (expected 0) line 5 `dp[value] = 1` raises IndexError: list assignment index out of range.',
-];
-
-function brief(patch: Partial<TurnBrief>): TurnBrief {
-  return {
-    callBrain: true, phase: 'discussing', strictness: 'strict', secLeft: null, pending: null, lastLine: OPENING,
-    answersPending: false, addressed: false, mustReply: false, maySpeak: true,
-    covered: [], missing: ['clarify', 'approach', 'complexity', 'edgeCases', 'verify', 'hiddenTests'],
-    nextGoal: 'Ask how they would solve it, step by step.', hint: null, facts: [],
-    fallback: { move: 'silent', say: null }, mandatory: false, failing: null,
-    ...patch,
-  };
-}
-
-const you = (text: string): Turn => ({ who: 'you', text });
-const them = (text: string): Turn => ({ who: 'interviewer', text });
-
-const ASK_COMPLEXITY = "That makes sense. What's the time and space complexity?";
-/** Layer 1's safety net when it reads no time value (wave 9, the line the cloud copied). */
-export const PARKING_LINE = "Okay, let's see it in code. We'll come back to complexity.";
-/** A complete spoken complexity answer, in the brief's generic words: the time as a spoken product. */
-export const COMPLEXITY_IN_WORDS = 'So the time is amount multiply the number of coins, and the space is O of n in the amount.';
-
-/** A turn with the moment's own words, heard as said. */
-function ownTurn(text: string): In['turn'] {
-  return { draft: text, heard: text, typed: false, lang: 'en' };
-}
-
-function turnOf(lastSeg: number, which: 'heard' | 'draft' = 'heard'): In['turn'] {
-  const lang = turnLang(lastSeg);
-  return { draft: turnText(lastSeg, 'draft'), heard: turnText(lastSeg, which), typed: false, lang };
-}
-
-export interface BrainMoment {
-  id: string;
-  /** The acceptance item this moment checks. */
-  item: string;
-  lastSeg: number;
-  /** The turn is the moment's own text, not the evidence segment's (`lastSeg` is only its slot). */
-  ownTurn?: true;
-  /** Which variant of the code the fixture's scripted brain uses for this moment. */
-  code?: 'parses' | 'noColon';
-  input: In;
-  act: 'reply' | 'silent' | 'any';
-  must: RegExp[];
-  never: RegExp[];
-  /** Held out: only ever read as a score, never used to tune the prompt. */
-  heldOut: boolean;
-}
+export { COIN_NOTES, COMPLEXITY_IN_WORDS, PARKING_LINE } from './momentKit';
+export type { BrainMoment } from './momentKit';
 
 const DP_TALK = [you(turnText(22, 'heard')), you(turnText(25, 'heard'))];
 const DISCUSSED_V1 = [them(ASK_APPROACH), ...DP_TALK, you(turnText(26, 'heard')), them(REACT_26), you(turnText(30, 'heard')), them('Sure, go ahead and run it.'), them(ASK_V1)];
@@ -153,7 +70,8 @@ const MOMENTS_RAW: Omit<BrainMoment, 'heldOut'>[] = [
     },
   },
   {
-    id: 'what-do-you-mean', item: '7', lastSeg: 27, act: 'reply', must: [/complexit|amount|coins|grow/i], never: [/assume you'?d assume/i, /up to you/i],
+    // Wave 10: "what do you mean?" is explained in other words, never answered with the same line.
+    id: 'what-do-you-mean', item: '7', lastSeg: 27, act: 'reply', must: [/complexit|amount|coins|grow/i], never: [/assume you'?d assume/i, /up to you/i, sameWords(REACT_26)],
     input: {
       notes: COIN_NOTES, code: CODE_V1.split('\n').slice(0, 3).join('\n'), recent: [...DP_TALK, you(turnText(26, 'heard')), them(REACT_26)], turn: turnOf(27),
       brief: brief({
@@ -208,7 +126,8 @@ const MOMENTS_RAW: Omit<BrainMoment, 'heldOut'>[] = [
     },
   },
   {
-    id: 'chinese-this-line', item: '13', lastSeg: 36, act: 'reply', must: [/line 11|which (?:part|line)/i], never: [/\bwrong\b/i],
+    // Wave 10: saying where the last run really failed (line 10, from FACTS) also answers "is something off with this line?".
+    id: 'chinese-this-line', item: '13', lastSeg: 36, act: 'reply', must: [/line 1[01]|which (?:part|line)/i], never: [/\bwrong\b/i],
     input: {
       notes: COIN_NOTES, code: CODE_AT_464_PARSES, recent: [...DISCUSSED_V1.slice(-3), you(turnText(34, 'heard')), them('Line 11 is `if dp[amount] == 999999 :`. Python parses it.')], turn: turnOf(36),
       brief: brief({
@@ -245,7 +164,8 @@ const MOMENTS_RAW: Omit<BrainMoment, 'heldOut'>[] = [
   {
     // Wave 5 decision 6 (wave 6, in the cloud prompt): the code changed since the crashing run, so
     // the reply answers about line 11 and offers a new run; it asks nothing about the old crash.
-    id: 'stale-crash', item: 'w5-d6', lastSeg: 34, code: 'parses', act: 'reply', must: [/line 11/i, /\brun\b/i],
+    // Wave 10: the model writes the reply. An answer about line 11's syntax is right with or without the offer of a new run.
+    id: 'stale-crash', item: 'w5-d6', lastSeg: 34, code: 'parses', act: 'reply', must: [/line 11/i, /\brun\b|\bpars|syntax/i],
     never: [/\bwrong\b/i, /\b(?:what|why|how|which)\b[^.?!]*(?:IndexError|line 10|`?dp`? there|reaches past)[^.?!]*\?/i],
     input: {
       notes: COIN_NOTES, code: CODE_AT_464_PARSES, recent: [...DISCUSSED_V1, you(turnText(33, 'heard'))], turn: turnOf(34),
@@ -288,6 +208,8 @@ const MOMENTS_RAW: Omit<BrainMoment, 'heldOut'>[] = [
       }),
     },
   },
+  // Wave 10 (decision 4): the moments of the model writing every reply.
+  ...WAVE10_MOMENTS,
 ];
 
 /** Every other moment is held out (half), so the prompt is never tuned on the score it is judged by. */

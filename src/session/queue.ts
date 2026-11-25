@@ -3,7 +3,7 @@
 
 export interface SerialQueue {
   /** Adds a job behind everything already queued. Resolves when the job has run or was dropped. */
-  push(job: () => Promise<void> | void): Promise<void>;
+  push(job: () => Promise<unknown> | void): Promise<void>;
   /** Drops the jobs that have not started. The running job finishes on its own. */
   clear(): void;
   /** Resolves when nothing is running or queued. */
@@ -12,7 +12,7 @@ export interface SerialQueue {
 }
 
 interface Entry {
-  job: () => Promise<void> | void;
+  job: () => Promise<unknown> | void;
   done: () => void;
 }
 

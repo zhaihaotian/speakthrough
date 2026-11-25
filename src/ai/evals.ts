@@ -170,20 +170,26 @@ function howToSayCases(): Case[] {
  * interviewerTurn at the acceptance moments of the evidence session, on one engine: the act it
  * must take, and regexes its words must (and must never) match.
  */
+/**
+ * What is wrong with a verdict at a moment (null = right): the act it must take, and regexes its
+ * words must (and must never) match. Wave 10: a reply equal to the moment's safety-net line is
+ * judged like any other words (the cloud model never saw that line).
+ */
+export function judgeMoment(m: Pick<BrainMoment, 'act' | 'must' | 'never'>, v: Pick<BrainVerdict, 'act' | 'say' | 'guardNote'>): string | null {
+  const shown = `${v.act}: ${v.say ?? (v.guardNote ? `(guard: ${v.guardNote})` : '(nothing)')}`;
+  if (m.act === 'silent') return v.act === 'silent' ? null : shown;
+  if (m.act === 'reply' && v.say === null) return shown;
+  const say = v.say ?? '';
+  const ok = m.must.every((re) => re.test(say)) && !m.never.some((re) => re.test(say));
+  return ok ? null : shown;
+}
+
 function brainCases(moments: readonly BrainMoment[], engine: BrainEngine): Case[] {
   return moments.map((m): Case => ({
     input: `${m.id} (item ${m.item}): "${m.input.turn.heard}"`,
     expected: `${m.act}${m.must.length ? ` matching ${m.must.map(String).join(' and ')}` : ''}${m.never.length ? `, never ${m.never.map(String).join(' or ')}` : ''}`,
     run: (client) => client.run('interviewerTurn', m.input, { engines: [engine] }),
-    judge(value) {
-      const v = value as BrainVerdict;
-      const shown = `${v.act}: ${v.say ?? (v.guardNote ? `(guard: ${v.guardNote})` : '(nothing)')}`;
-      if (m.act === 'silent') return v.act === 'silent' ? null : shown;
-      if (m.act === 'reply' && v.say === null) return shown;
-      const say = v.say ?? '';
-      const ok = m.must.every((re) => re.test(say)) && !m.never.some((re) => re.test(say));
-      return ok ? null : shown;
-    },
+    judge: (value) => judgeMoment(m, value as BrainVerdict),
   }));
 }
 

@@ -3,7 +3,7 @@
 // passes is noticed (decision 5).
 
 import { FILLER_WORDS } from '@/contracts';
-import type { UtteranceCategory, UtteranceInfo } from '@/contracts';
+import type { BrainVerdict, UtteranceCategory, UtteranceInfo } from '@/contracts';
 import { bareYes, dontKnow, holdsFloor, questionSentence, sameLine, wordCount, words } from './cues';
 import { FOLLOW_UP_CHECK_IN, NOT_YET, PASS_NOTICED, WORKS_SHORT, followUpHintLine } from './flowLines';
 import { quietFor } from './state';
@@ -34,12 +34,22 @@ const FLOW = [
   new RegExp(String.raw`\b(?:is there )?anything else${END}`, 'i'),
   /\b(?:have|got) anything else\b/i,
   /\b(?:should|can|shall|do) (?:i|we) move on\b/i,
+  // Wave 10 (review B2): more wordings of the same questions.
+  /\bis there (?:another|a next|one more|any other|a second) (?:problems?|questions?|ones?)\b/i,
+  new RegExp(String.raw`\bam i (?:done|finished)${END}`, 'i'),
+  new RegExp(String.raw`\bis that it${END}`, 'i'),
+  /\bwhat (?:should|do) (?:i|we) do now\b/i,
+  /\b(?:go|move) (?:on )?to the next (?:one|problem|question)\b/i,
+  new RegExp(String.raw`\b(?:the )?next (?:step|problem|question)${END}`, 'i'),
 ];
+
+/** "Do I need to handle anything else?": a question about the problem, not the flow (review M2). */
+const ABOUT_PROBLEM = /\b(?:handle|check|consider|cover|need|test|return|support)\b.*\banything else\b/i;
 
 /** A short question about the flow of the interview (decision 3). */
 export function flowQuestion(text: string): boolean {
   const p = plain(text);
-  return wordCount(p) <= 14 && FLOW.some((re) => re.test(p));
+  return wordCount(p) <= 14 && FLOW.some((re) => re.test(p)) && !ABOUT_PROBLEM.test(p);
 }
 
 const WORKS = /\b(?:it|this|that|the code|my code)(?: all)? (?:works|is working|runs correctly|runs fine|runs right|works correctly|works fine)\b|\bthat should be it\b|\bi think that'?s it\b/i;
@@ -73,10 +83,18 @@ export function endsInHold(text: string): boolean {
   return false;
 }
 
-/** "Give me a hint", "can I get a hint?", "any hints": a request for a hint. */
+const HINT_NOUN = String.raw`(?:hints?|clues?|pointers?|nudge)`;
+/** "No hint", "I don't need a hint", "not a hint": the negation is local to the noun (review B1). */
+const NO_HINT = new RegExp(String.raw`\b(?:no|not|don't|do not|without)\s+(?:(?:need|want)\s+)?(?:(?:a|any)\s+)?${HINT_NOUN}\b`, 'i');
+
+/**
+ * "Give me a hint", "I don't know, can you give me a hint?", "any pointers?", "could you help me a
+ * bit": a request for a hint, anywhere in the turn (review B1: no word cap, a local negation).
+ */
 export function asksHint(text: string): boolean {
   const p = plain(text);
-  return wordCount(p) <= 12 && /\bhints?\b/i.test(p) && !/\b(?:no|don't|do not|not)\b/i.test(p);
+  if (NO_HINT.test(p)) return false;
+  return new RegExp(String.raw`\b${HINT_NOUN}\b`, 'i').test(p) || /\b(?:can|could|would) you help me\b/i.test(p);
 }
 
 /** Spoken fillers beyond the recogniser's own: they carry no content either. */
@@ -97,7 +115,11 @@ export function contentWords(text: string): number {
  */
 export function flowReply(s: State, t: Turn): boolean {
   if (s.phase === 'discussing' || s.phase === 'coding') {
-    say(s, t, 'ack', NOT_YET, 'none');
+    // Review M3: after a passing run the line that says so, never "Not yet" and then that line.
+    const seq = s.v3.codeSeq ?? 0;
+    const pass = passedNow(s) && s.v3.passSaidSeq !== seq;
+    if (pass) s.v3.passSaidSeq = seq;
+    say(s, t, 'ack', pass ? PASS_NOTICED : NOT_YET, 'none');
     return true;
   }
   if (s.phase === 'followUp') {
@@ -122,6 +144,19 @@ export function flowReply(s: State, t: Turn): boolean {
 }
 
 // ---- Decision 4: the follow-up listens ----
+
+/** Kinds of turn that never answer the open follow-up, whatever else the verdict says (wave 10, decision 5). */
+const NEVER_CLOSE: readonly UtteranceCategory[] = ['stuck', 'question', 'clarifyLast', 'thinking'];
+
+/**
+ * Wave 10, decision 5 (review B1, M4): the model's reading closes the open follow-up only when it
+ * says the turn answers it, the turn has content, and it is not a hold, a hint request, a question,
+ * "what do you mean" or "I'm stuck".
+ */
+export function closesFollowUp(v: Pick<BrainVerdict, 'answersPending' | 'kind'>, text: string): boolean {
+  if (!v.answersPending || NEVER_CLOSE.includes(v.kind)) return false;
+  return contentWords(text) > 0 && !asksHint(text) && !endsInHold(text) && !holdsFloor(plain(text));
+}
 
 /** A hold on the open follow-up: no line, and the wait for the answer starts again from here. */
 export function noteHold(s: State, t: Turn): void {
@@ -152,7 +187,7 @@ export function hintOnFollowUp(s: State, t: Turn, text: string): boolean {
  * that are not filler. "I don't know" leaves it; a hint request, "I'm stuck" or a yes to the
  * check-in gets a hint; anything shorter waits for more (reply-always gives a go-on when owed).
  */
-export function followUpTurn(s: State, t: Turn, info: UtteranceInfo, effective: UtteranceCategory): void {
+export function followUpTurn(s: State, t: Turn, info: UtteranceInfo, effective: UtteranceCategory, brainCloses?: boolean): void {
   const text = info.text;
   if (dontKnow(text) && !asksHint(text)) {
     leaveFollowUp(s, t);
@@ -164,7 +199,8 @@ export function followUpTurn(s: State, t: Turn, info: UtteranceInfo, effective: 
     followUpHint(s, t);
     return;
   }
-  if (content >= FOLLOW_UP_ANSWER_WORDS) {
+  // Read with the model's verdict, its reading decides (wave 10, decision 5).
+  if (content >= FOLLOW_UP_ANSWER_WORDS && brainCloses !== false) {
     t.out.tag = 'follow-up';
     answerFollowUp(s, t);
     return;
@@ -205,7 +241,8 @@ export function noteRun(s: State, at: number, ok: boolean): void {
   s.v3.runPass = { seq, at };
 }
 
-function passedNow(s: State): boolean {
+/** This code passed a run of the examples (the first passing run since its last change). */
+export function passedNow(s: State): boolean {
   return s.v3.runPass != null && s.v3.runPass.seq === (s.v3.codeSeq ?? 0);
 }
 
@@ -218,6 +255,8 @@ export function passTick(s: State, t: Turn): boolean {
   const seq = s.v3.codeSeq ?? 0;
   const at = s.v3.runPass?.at ?? t.at;
   if (s.v3.passSaidSeq === seq || t.at - at < PASS_QUIET_SEC || quietFor(s, t.at) < PASS_QUIET_SEC) return false;
+  // Wave 10, review M3: not over an open question, and not after any line said since that run.
+  if (s.pending !== null || s.lastLineAt > at) return false;
   s.v3.passSaidSeq = seq;
   // Said last already (an earlier version passed, nothing since): once is enough.
   const last = s.v3.lastSpokenLine ?? s.lastSay;

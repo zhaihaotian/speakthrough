@@ -62,7 +62,8 @@ export function askAboutCrash(s: State, t: Turn, r: JudgeSummary, input: string,
   if (index === 0) s.v3.uses.crashFirst = asked + 1;
   const line = ladder[index] ?? rung(facts, 1, withExpected);
   const move = index === 0 && !withExpected ? 'askFailingInput' : 'pointAtBug';
-  const folded = index === 0 && later;
+  // v0.3: a later rung stays two sentences; the progress was told with the first one (wave 10).
+  const folded = (index === 0 && later) || s.v3.on;
   ask(s, t, move, (folded ? '' : progressPrefix(s, r, n)) + line, 'failingInput', 'none');
   return true;
 }

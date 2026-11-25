@@ -76,7 +76,7 @@ export function createTurns(core: SessionCore, voice: Voice, hearing: Hearing, h
       lineId: line.id, segments: [], interim: '', openedMs: now,
       startMs: Math.max(byWords ? now - RECOGNISER_LAG_MS : voiceAt ?? now, lastHoldEndMs),
       lastTextMs: now, anchorMs: now, attempt: null, attemptDraft: '', attemptHeard: undefined, lastSpecStartMs: null,
-      holds: [], deadlineMs: null, announced: false, pauseNowMs: 0, longestPauseMs: 0, clips: [], pauseCutMs: null, pauseWords: 0, cutWords: 0,
+      holds: [], deadlineMs: null, announced: false, pauseNowMs: 0, longestPauseMs: 0, clips: [], pauseCutMs: null, pauseWords: 0, gapCutMs: null, gapWords: 0, cutWords: 0,
     };
     open = o;
     setOpenView(true);

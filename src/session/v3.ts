@@ -2,7 +2,7 @@
 // one session and keeps the v0.3 parts of the view (interviewer, turnOpen, zh, audio) current.
 // The controller uses it when SessionDeps.interviewMode is 'hybrid' or 'private'.
 
-import type { InterviewerView, PolicyEvent } from '@/contracts';
+import type { Decision, InterviewerView, PolicyEvent } from '@/contracts';
 import { createBrain } from './brain';
 import type { Brain } from './brain';
 import type { Coach } from './coach';
@@ -58,7 +58,7 @@ export function createV3(core: SessionCore, parts: {
   coach: Coach;
   queue: SerialQueue;
   classifier: Classifier;
-  dispatch(event: PolicyEvent, origin: Origin): Promise<void>;
+  dispatch(event: PolicyEvent, origin: Origin): Promise<Decision | null | void>;
 }): V3 {
   const { deps, store, timers } = core;
   const unsubs: (() => void)[] = [];
@@ -75,22 +75,37 @@ export function createV3(core: SessionCore, parts: {
 
   const hearing = createHearing(core, { vocabulary: () => vocabulary });
   const rawBrain = createBrain(core, setInterviewer);
-  // "The interviewer is thinking" while the brain works on a closed turn.
+  // "The interviewer is thinking" while the brain works on a closed turn, and through the attempts
+  // for a turn the policy left unanswered (wave 10): one count, so it never flickers off between.
+  let thinkingHolds = 0;
+  function holdThinking(): () => void {
+    thinkingHolds += 1;
+    setInterviewer({ thinking: true });
+    const done = core.thinking();
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      done();
+      thinkingHolds -= 1;
+      if (core.alive()) setInterviewer(thinkingHolds === 0 ? { thinking: false, engine: rawBrain.engine } : { engine: rawBrain.engine });
+    };
+  }
   const brain: Brain = {
     get engine() {
       return rawBrain.engine;
     },
-    nextFor: (brief) => rawBrain.nextFor(brief),
+    nextFor: (brief, again) => rawBrain.nextFor(brief, again),
+    modelAskable: () => rawBrain.modelAskable(),
+    offlineOnly: () => rawBrain.offlineOnly(),
     notes: rawBrain.notes,
     deviceMayRun: rawBrain.deviceMayRun,
     async call(args) {
-      setInterviewer({ thinking: true });
-      const done = core.thinking();
+      const release = holdThinking();
       try {
         return await rawBrain.call(args);
       } finally {
-        done();
-        if (core.alive()) setInterviewer({ thinking: false, engine: rawBrain.engine });
+        release();
       }
     },
   };
@@ -130,6 +145,8 @@ export function createV3(core: SessionCore, parts: {
     chineseCard: (zhText, english, later) => zh.card(zhText, english, later),
     translate: (text) => zh.translate(text),
     judgedCode: () => core.memory.judgedCodeSeen,
+    holdThinking,
+    talking: () => turns.isOpen && turns.hasWords,
   });
   flowRef = flow;
   // Ask / Ctrl+Enter just after a turn closed by silence (its hearing window) asks for a reply to

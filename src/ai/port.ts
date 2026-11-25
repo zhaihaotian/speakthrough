@@ -18,6 +18,8 @@ export interface GenerateRequest {
   cloudModel: string | null;
   timeoutMs: number;
   signal: AbortSignal;
+  /** Cloud sampling temperature; absent = the model's default. */
+  temperature?: number;
 }
 
 export interface GenerateResult {

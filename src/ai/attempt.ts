@@ -29,7 +29,7 @@ export function callModel(
     };
     cancelTimer = timers.setTimer(() => {
       controller.abort();
-      settle(() => reject(new ModelError('timeout', `no answer within ${request.timeoutMs} ms`)));
+      settle(() => reject(new ModelError('timeout', `no answer within ${Math.round(request.timeoutMs)} ms`)));
     }, request.timeoutMs);
     outer?.addEventListener('abort', onAbort, { once: true });
     let pending: Promise<GenerateResult>;

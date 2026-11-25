@@ -2,6 +2,13 @@
 // - Decision 1: a verdict that gives no usable words gives nothing. On track S hybrid, with each
 //   silent or refused cell of the wave-7 matrix on every turn, the interviewer says exactly what it
 //   says with no brain at all, line for line and at the same times; and that is what private mode says.
+//   Wave 10 (hybrid: layer 1 never words a reaction) retires "what it says with no brain" for hybrid:
+//   with no engine left (no brain) layer 1 still speaks, but a silent or refused verdict now gives an
+//   unanswered turn. What stays: the label of a verdict without usable words does not count, so
+//   every silent cell gives the same replay, line for line, as a silent verdict with another label,
+//   and every refused cell the same as a reply with no words at all; no layer-1 reaction is said; an
+//   unanswered turn leaves the policy's view as it was; each turn ends held over with one system
+//   line, or (silent cells, a turn layer 1 does not take as addressed) in the silence the model gave twice.
 // - Decision 5: headphones on, a wordless 400 ms voice 0.3 s into every line the speaker plays (a
 //   cough, a keyboard). Every line it stops is said again from its start and heard in full, unless
 //   the candidate's own words follow within 2.5 s or meet the second playing; the policy hears of
@@ -14,6 +21,7 @@ import type { BrainVerdict, TaskIO } from '@/contracts';
 import { EVIDENCE_SEGMENTS } from '@/session/fixtures/evidenceCoinChange';
 import { WORD_SEC, interviewerLines, replayEvidence, spokenSteps, turnSteps } from './evidenceReplayDriver';
 import type { Playback, Replay, ReplayOptions, Track } from './evidenceReplayDriver';
+import { bankReactions, expectHeldOver, expectSilenceStands, isHeldOver, turnsById, viewBefore } from './evidenceReplayHeld';
 
 type Input = TaskIO['interviewerTurn']['in'];
 
@@ -148,6 +156,9 @@ beforeAll(async () => {
   runs['S no brain'] = await replayEvidence({ track: 'S', brain: () => new AiMissError('interviewerTurn', 'cloud', 'unavailable', 'no brain') });
   runs['S private'] = await replayEvidence({ track: 'S', interviewMode: 'private' });
   for (const cell of CELLS) runs[`S ${cell.name}`] = await replayEvidence({ track: 'S', brain: ({ input }) => cell.verdict(input) });
+  // Wave 10 references: a silent verdict and a reply with no words, both with a label no cell uses.
+  runs['S silent smallTalk'] = await replayEvidence({ track: 'S', brain: ({ input }) => base(input, { kind: 'smallTalk' }) });
+  runs['S no words smallTalk'] = await replayEvidence({ track: 'S', brain: ({ input }) => base(input, { act: 'reply', kind: 'smallTalk' }) });
   for (const track of ['S', 'R'] as const) {
     runs[`${track} quiet`] = await replayEvidence({ track, liveWords: true });
     const noisy = await noisyReplay({ track });
@@ -162,13 +173,36 @@ describe('decision 1: a verdict without usable words gives nothing (track S hybr
     expect(said(run('S no brain'))).toEqual(said(run('S private')));
   });
 
-  it.each(CELLS.map((c) => c.name))('"%s" on every turn: the interviewer says what it says with no brain, line for line', (name) => {
+  it.each(CELLS.map((c) => c.name))('"%s" on every turn: the interviewer says what it says with any other verdict without usable words, line for line; no layer-1 reaction (wave 10)', (name) => {
     const r = run(`S ${name}`);
+    const silent = name.startsWith('silent ');
+    const reference = run(silent ? 'S silent smallTalk' : 'S no words smallTalk');
     expect(r.calls.filter((c) => c.task === 'interviewerTurn').length).toBeGreaterThanOrEqual(turnSteps(r).length - 1);
-    expect(said(r)).toEqual(said(run('S no brain')));
-    expect(turnSteps(r).map((s) => [s.event.turn.text, s.decision.move, s.decision.say])).toEqual(
-      turnSteps(run('S no brain')).map((s) => [s.event.turn.text, s.decision.move, s.decision.say]),
+    expect(said(r)).toEqual(said(reference));
+    expect(turnSteps(r).map((s) => [s.event.turn.text, s.decision.move, s.decision.say, s.decision.unanswered === true])).toEqual(
+      turnSteps(reference).map((s) => [s.event.turn.text, s.decision.move, s.decision.say, s.decision.unanswered === true]),
     );
+    // Nothing the candidate said gets a reaction: no layer-1 line, and no words of the model's.
+    expect(bankReactions(r)).toEqual([]);
+    expect(turnSteps(r).filter((s) => s.decision.words === 'brain' && s.decision.say !== null).map((s) => s.decision.say)).toEqual([]);
+    // An unanswered turn leaves the policy as it was.
+    for (const s of turnSteps(r).filter((x) => x.decision.unanswered === true)) expect(s.view, `${s.at}`).toEqual(viewBefore(r, s));
+    let held = 0;
+    for (const { id, attempts } of turnsById(r)) {
+      if (isHeldOver(r, id)) {
+        held += 1;
+        expectHeldOver(r, id, 'noAnswer');
+        continue;
+      }
+      const first = attempts[0];
+      if (attempts.length > 1 && first) {
+        // Asked again, and silent again on a turn layer 1 does not take as addressed: decision 2.
+        expect(silent, `${id}: a second reading that stood`).toBe(true);
+        expect(r.briefs.find((b) => b.at === first.event.at && b.turnText === first.event.turn.text)?.brief.addressed, id).toBe(false);
+        expectSilenceStands(r, id);
+      } else expect(attempts.map((a) => a.decision.say), `${id}: one attempt, no line`).toEqual([null]);
+    }
+    expect(held, 'turns held over').toBeGreaterThan(5);
   });
 });
 

@@ -3,6 +3,11 @@
 // (wave 6, decision 1) or the reply to it was not said because the candidate went on talking (a
 // reply dropped before it started, wave 6 decision 4, or talked into, wave 7 decision 3). The
 // transcript keeps each part as it was said; the policy and the brain read the joined text.
+// Wave 10, decision 3: a turn the interviewer could not answer (every attempt unanswered, or the
+// attempts stopped because the candidate spoke) is owed: the candidate's next turn is read with it,
+// however it is closed (typed too), and English help in between keeps it. Third pass (lead): the
+// hold-over carries at most ONE earlier turn (an unanswered joined turn holds over only its own new
+// part), and a held-over turn older than HOLD_MAX_MS when the next turn closes is not joined.
 
 import type { Turn } from '@/contracts';
 import { cutOff } from '@/shared/cutOff';
@@ -12,6 +17,8 @@ import type { ClosedTurn } from './turns';
 
 /** A continuation must start this soon after the last turn closed. */
 export const CONTINUE_MS = 5000;
+/** A held-over turn is joined only when the next turn closes within this long of it. */
+export const HOLD_MAX_MS = 60_000;
 
 export interface Read {
   text: string;
@@ -35,18 +42,27 @@ export interface TurnJoin {
   read(turn: ClosedTurn, text: string, droppedReply: boolean, goOnEndMs?: number | null): Read;
   /** The policy decided `turn`, reading `read`. */
   decided(turn: ClosedTurn, read: Read): void;
-  /** The last turn is not one to continue (English help went in between). */
+  /**
+   * The policy took nothing from `turn` (it was left unanswered): the next turn is read with its
+   * own words `own` (never a part it was itself joined with).
+   */
+  owe(turn: ClosedTurn, own: string): void;
+  /** The last turn is not one to continue (English help went in between); an owed turn stays. */
   forget(): void;
 }
 
 export function createTurnJoin(): TurnJoin {
-  let last: { text: string; closedMs: number; lastVoiceMs: number; typed: boolean; pauseMs: number } | null = null;
+  let last: { text: string; closedMs: number; lastVoiceMs: number; typed: boolean; pauseMs: number; owed: boolean } | null = null;
   return {
     read(turn, text, droppedReply, goOnEndMs = null) {
       const prev = last;
       const own = turn.longestPauseMs ?? 0;
       const alone: Read = { text, joined: false, pauseMs: own, afterOffer: prev !== null && bareOffer(prev.text) };
       if (!prev) return alone;
+      if (prev.owed) {
+        if (turn.closedMs - prev.closedMs > HOLD_MAX_MS) return { ...alone, afterOffer: false };
+        return { text: `${prev.text} ${text}`, joined: true, pauseMs: Math.max(prev.pauseMs, own), afterOffer: false };
+      }
       const from = goOnEndMs !== null && goOnEndMs > prev.closedMs ? goOnEndMs : prev.closedMs;
       if (prev.typed || turn.typed || turn.startMs - from > CONTINUE_MS) return alone;
       if (!cutOff(prev.text) && !droppedReply) return alone;
@@ -54,9 +70,13 @@ export function createTurnJoin(): TurnJoin {
       return { text: `${prev.text} ${text}`, joined: true, pauseMs: Math.max(prev.pauseMs, gap, own), afterOffer: false };
     },
     decided(turn, read) {
-      last = { text: read.text, closedMs: turn.closedMs, lastVoiceMs: turn.lastVoiceMs, typed: turn.typed, pauseMs: read.pauseMs };
+      last = { text: read.text, closedMs: turn.closedMs, lastVoiceMs: turn.lastVoiceMs, typed: turn.typed, pauseMs: read.pauseMs, owed: false };
+    },
+    owe(turn, own) {
+      last = { text: own, closedMs: turn.closedMs, lastVoiceMs: turn.lastVoiceMs, typed: turn.typed, pauseMs: turn.longestPauseMs ?? 0, owed: true };
     },
     forget() {
+      if (last?.owed) return;
       last = null;
     },
   };

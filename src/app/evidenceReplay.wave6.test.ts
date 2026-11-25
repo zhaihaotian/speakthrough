@@ -3,7 +3,10 @@
 // - Decision 6: no interviewer line is word for word the line said just before it.
 // - Decision 2: a turn said to the interviewer that layer 1 has a spoken reply for is never left
 //   silent by a silent brain (track S: the fixture's verdicts, and every verdict forced silent with
-//   the kind of the lead's device case; track R: every model call misses).
+//   the kind of the lead's device case; track R: every model call misses). Wave 10 (hybrid: layer 1
+//   never words a reaction): in hybrid mode such a turn is not answered by layer 1 either: the model
+//   is asked again, then the turn is held over with one system line and read with the next turn.
+//   Private mode and track R (no model can be asked) keep layer 1's reply.
 // - Decision 4: a reply to an explanation starts no earlier than 3.5 s after the candidate's last
 //   voice, and no interviewer line starts while a candidate segment is being said.
 // - Decision 1: the session's turn assembler and the policy read "cut off" with the one shared
@@ -18,6 +21,7 @@ import { cutOff } from '@/shared/cutOff';
 import { goTo, speak } from '@/session/testkit/v3';
 import { interviewerLines, lines, replayEvidence, replyToLine, turnSteps } from './evidenceReplayDriver';
 import type { Replay, Track } from './evidenceReplayDriver';
+import { bankReactions, expectHeldOver, expectSilenceStands, turnsById } from './evidenceReplayHeld';
 
 /** Every call of the shared cut-off rule, with the module that made it (from the call stack). */
 const cutOffCalls = vi.hoisted(() => [] as { text: string; result: boolean; caller: 'session' | 'policy' | 'other' }[]);
@@ -85,19 +89,28 @@ describe.each(TRACKS)('track %s (wave 6)', (track) => {
   it('decision 6: no interviewer line is the same as the interviewer line just before it', () => {
     for (const key of [...keys, ...(track === 'S' ? MODES.map((m) => `S-${m}-silent`) : [])]) {
       const said = interviewerLines(run(key)).map((l) => l.text.trim());
-      expect(said.length, key).toBeGreaterThan(10);
+      // Wave 10: with every verdict silent in hybrid mode, no reaction is said at all: only the
+      // opening, the unprompted lines and the judge's lines remain (each said, none a reaction).
+      if (key === 'S-hybrid-silent') {
+        expect(said.length, key).toBeGreaterThanOrEqual(4);
+        expect(bankReactions(run(key)), key).toEqual([]);
+        expect(turnSteps(run(key)).filter((s) => s.decision.say !== null && s.decision.words === 'brain'), key).toEqual([]);
+      } else expect(said.length, key).toBeGreaterThan(10);
       said.forEach((line, i) => {
         if (i > 0) expect(line, `${key}: line ${i} repeats the line before it`).not.toBe(said[i - 1]);
       });
     }
   });
 
-  it('decision 2: a turn said to the interviewer that layer 1 has a spoken reply for is never left silent by a silent brain', () => {
+  it('decision 2: a turn said to the interviewer that layer 1 has a spoken reply for is never left silent by a silent brain (hybrid S, wave 10: asked again, then held over with one system line, never layer 1\'s line)', () => {
     const silentKeys = track === 'S' ? [...keys, ...MODES.map((m) => `S-${m}-silent`)] : keys;
     for (const key of silentKeys) {
       const r = run(key);
+      // Track R is rule-only: no model can be asked, so layer 1 answers there in both modes.
+      const hybrid = track === 'S' && key.includes('hybrid');
       let checked = 0;
-      for (const step of turnSteps(r)) {
+      for (const { id, attempts } of turnsById(r)) {
+        const step = must(attempts[0], id);
         const v = step.event.brain?.verdict ?? null;
         const brainSilent = v === null || v.act === 'silent' || v.say === null;
         if (!brainSilent) continue;
@@ -107,23 +120,41 @@ describe.each(TRACKS)('track %s (wave 6)', (track) => {
         // 'done' that goes to the judge is answered by the judge's lines, not by a reply.
         if (step.event.turn.info.category === 'done' && !brief.callBrain) continue;
         checked += 1;
+        if (hybrid) {
+          // Not left silent without a word: the model is asked again; then one system line tells the
+          // candidate, and the turn is read with their next one. Layer 1's line is never said.
+          // Except (decision 2 of wave 10) an optional reaction: a turn layer 1's own reading takes
+          // neither as addressed nor as an answer to its open question, read silent twice by the
+          // model, keeps its silence.
+          const label = `${key}: "${step.event.turn.text}" (layer 1: "${brief.fallback.say}")`;
+          // Policy third pass: an answer to the interviewer's own open question stays owed too.
+          if (brief.addressed || brief.answersPending) expectHeldOver(r, id, 'noAnswer', label);
+          else expectSilenceStands(r, id, label);
+          continue;
+        }
         expect(step.decision.say, `${key}: "${step.event.turn.text}" (layer 1: "${brief.fallback.say}")`).not.toBeNull();
         expect(replyToLine(r, step.event.turn.id).length, `${key}: no line after "${step.event.turn.text}"`).toBeGreaterThan(0);
       }
-      // The fixture's own brain is silent on few such turns; forced silence and track R cover them all.
-      expect(checked, key).toBeGreaterThan(track === 'S' && !key.endsWith('-silent') ? 0 : 2);
+      // Forced silence and track R cover several such turns. S-hybrid (the fixture's verdicts) has
+      // none since wave 10: the driver's default model answers the turns the fixture does not
+      // script, and the fixture's own silent verdict (turn 22) is on a turn nobody addressed.
+      expect(checked, key).toBeGreaterThan(key === 'S-hybrid' ? -1 : 2);
+      if (hybrid) expect(bankReactions(r), key).toEqual([]);
     }
   });
 
-  it('decision 2 (the lead\'s device case): "… let me run it first" with the brain silent (kind startCoding) gets "go ahead and run it"', async () => {
+  it('decision 2 (the lead\'s device case): "… let me run it first" with the brain silent (kind startCoding) gets "go ahead and run it" (hybrid S, wave 10: asked again, then held over, never layer 1\'s line)', async () => {
     for (const interviewMode of MODES) {
       // Without the Done button pressed at 377 s, which starts the tests and changes the reply.
       const r = await replayEvidence({
-        track, interviewMode, until: 390, doneButton: false, ...(track === 'S' ? { brain: ({ input }) => silentVerdict(input.turn.heard) } : {}),
+        track, interviewMode, until: 400, doneButton: false, ...(track === 'S' ? { brain: ({ input }) => silentVerdict(input.turn.heard) } : {}),
       });
       const runFirst = must(turnSteps(r).find((s) => /let me run (it )?first/i.test(s.event.turn.text)), `${interviewMode}: the run-first turn`);
       expect(runFirst.event.brain?.verdict.say ?? null).toBeNull();
-      expect(replyToLine(r, runFirst.event.turn.id).map((l) => l.text).join(' '), interviewMode).toMatch(/go ahead and run it/i);
+      if (track === 'S' && interviewMode === 'hybrid') {
+        expectHeldOver(r, runFirst.event.turn.id, 'noAnswer', `${interviewMode}: the run-first turn`);
+        expect(lines(r).filter((l) => /go ahead and run it/i.test(l.text))).toEqual([]);
+      } else expect(replyToLine(r, runFirst.event.turn.id).map((l) => l.text).join(' '), interviewMode).toMatch(/go ahead and run it/i);
     }
   });
 

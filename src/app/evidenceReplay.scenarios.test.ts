@@ -1,13 +1,18 @@
 // The integration replay, part 2 (part 1: evidenceReplay.test.ts): whole acceptance items that
 // need their own run of the evidence session through the real session + policy + rule-only client:
 // engine switching (A20), brain replies that break a rule (A21), and the immediate closes (A27).
+// Wave 10 (hybrid: layer 1 never words a reaction): a turn with no usable model words is asked again
+// (routing.brain.attempts), then held over with one system line and read with the candidate's next
+// turn (evidenceReplayHeld.ts); the attempts of one turn count as one miss at most.
 
 import { describe, expect, it } from 'vitest';
 import { AiMissError, DEFAULT_ROUTING } from '@/contracts';
 import type { TranscriptLine } from '@/contracts';
 import { parseBrain } from '@/ai/tasks/interviewerTurn';
+import { layer1Info } from '@/session/fixtures/evidenceCoinChange';
 import { goTo, speak } from '@/session/testkit/v3';
-import { replayEvidence, replyTo, replyToLine, turnStep, turnSteps } from './evidenceReplayDriver';
+import { lastSegOfDraft, lines, replayEvidence, replyTo, replyToLine, turnStep, turnSteps } from './evidenceReplayDriver';
+import { attemptsOf, bankReactions, expectHeldOver } from './evidenceReplayHeld';
 
 const text = (ls: TranscriptLine[]): string => ls.map((l) => l.text).join(' ');
 const must = <T>(value: T | undefined | null, what: string): T => {
@@ -20,19 +25,26 @@ const must = <T>(value: T | undefined | null, what: string): T => {
 const WITH_DEVICE_BRAIN = { deviceBrain: true, brain: DEFAULT_ROUTING.brain } as const;
 
 describe('A20: the brain switches engines (hybrid, routing.deviceBrain true)', () => {
-  it('A20: two cloud timeouts in a row: each missed turn gets layer 1\'s line; the device runs from the next turn and lastSwitch says why; the cloud is tried again after 60 s', async () => {
+  it('A20: two cloud timeouts in a row: the first missed turn is asked again and held over (no layer-1 line); the second miss switches, and the device answers that turn\'s next attempt and later turns; the cloud is tried again after 60 s', async () => {
     const r = await replayEvidence({
       track: 'S', routing: WITH_DEVICE_BRAIN, until: 300, zhHold: false,
       brain: ({ lastSeg, engine }) => (engine === 'cloud' && (lastSeg === 2 || lastSeg === 3)
         ? new AiMissError('interviewerTurn', 'cloud', 'timeout', 'deadline') : undefined),
     });
-    for (const seg of [2, 3]) {
-      const reply = replyTo(r, seg);
-      expect(reply.length, `turn ${seg}`).toBeGreaterThan(0);
-      expect(reply[0]?.words).toBe('bank');
-    }
-    const switchAt = must(turnStep(r, 3), 'turn 3').clockSec;
     const brainCalls = r.calls.filter((c) => c.task === 'interviewerTurn');
+    // Turn 2: both attempts time out on the cloud; they count as one miss, so no switch yet.
+    const turn2 = must(turnStep(r, 2), 'turn 2');
+    const joined = must(expectHeldOver(r, turn2.event.turn.id, 'miss', 'turn 2'), 'the turn read with turn 2');
+    expect(brainCalls.filter((c) => c.atSec <= turn2.clockSec).map((c) => c.opts?.engines)).toEqual([['cloud'], ['cloud']]);
+    // Turn 3 is read with it: its first attempt is the second miss and switches; the second attempt
+    // runs on the device, whose words answer both.
+    expect(lastSegOfDraft(joined.event.turn.draft)).toBe(3);
+    const attempts3 = attemptsOf(r, joined.event.turn.id);
+    expect(attempts3.map((a) => a.decision.unanswered === true)).toEqual([true, false]);
+    expect(must(attempts3.at(-1), 'turn 3 answered').event.brain?.engine).toBe('device');
+    expect(replyToLine(r, joined.event.turn.id).map((l) => [l.words, l.source])).toEqual([['brain', 'on_device']]);
+    expect(bankReactions(r)).toEqual([]);
+    const switchAt = must(attempts3[0], 'turn 3').clockSec;
     const next = must(brainCalls.find((c) => c.atSec > switchAt + 0.5), 'the next brain call');
     expect(next.opts?.engines).toEqual(['device']);
     const back = must(brainCalls.find((c) => c.opts?.engines?.[0] === 'cloud' && c.atSec > switchAt), 'the cloud again');
@@ -60,66 +72,76 @@ describe('A20: the brain switches engines (hybrid, routing.deviceBrain true)', (
 });
 
 describe('A20: the brain switches engines (hybrid, default routing: the device never words replies)', () => {
-  it('A20: two cloud timeouts in a row: each missed turn gets layer 1\'s line; then the built-in replies (rules), never the device; the cloud is tried again after 60 s', async () => {
+  it('A20: two cloud timeouts in a row: each missed turn is asked again and held over with one system line (no layer-1 line); the switch goes to the built-in rules, never the device; a turn owed a reply tries the cloud again', async () => {
     expect(DEFAULT_ROUTING.deviceBrain).toBe(false);
     const r = await replayEvidence({
       track: 'S', routing: { brain: DEFAULT_ROUTING.brain }, until: 300, zhHold: false,
       brain: ({ lastSeg, engine }) => (engine === 'cloud' && (lastSeg === 2 || lastSeg === 3)
         ? new AiMissError('interviewerTurn', 'cloud', 'timeout', 'deadline') : undefined),
     });
-    for (const seg of [2, 3]) {
-      const reply = replyTo(r, seg);
-      expect(reply.length, `turn ${seg}`).toBeGreaterThan(0);
-      expect(reply[0]?.words).toBe('bank');
-    }
+    // Turn 2, then turn 3 read with it: every attempt misses on the cloud; each is held over.
+    const turn2 = must(turnStep(r, 2), 'turn 2');
+    const with2 = must(expectHeldOver(r, turn2.event.turn.id, 'miss', 'turn 2'), 'the turn read with turn 2');
+    expect(lastSegOfDraft(with2.event.turn.draft)).toBe(3);
+    const with3 = must(expectHeldOver(r, with2.event.turn.id, 'miss', 'turn 3'), 'the turn read with turn 3');
+    // The next turn carries turn 3's own words only (session third pass: never the part turn 3 was
+    // itself read with, so not turn 2's); the cloud (tried again for a turn owed a reply, wave 10
+    // decision 3) answers it in the model's words: the switch to the rules is undone ('back').
+    expect(with3.event.turn.text.includes(turn2.event.turn.text)).toBe(false);
+    const answer = must(attemptsOf(r, with3.event.turn.id).at(-1), 'the answer to the turn read with turn 3');
+    expect(answer.event.brain?.engine).toBe('cloud');
+    expect(replyToLine(r, with3.event.turn.id).map((l) => [l.words, l.source])).toEqual([['brain', 'cloud']]);
+    expect(r.h.view().interviewer?.lastSwitch).toMatchObject({ from: 'rules', to: 'cloud', reason: 'back' });
     const brainCalls = r.calls.filter((c) => c.task === 'interviewerTurn');
     expect(brainCalls.filter((c) => c.opts?.engines?.includes('device'))).toEqual([]);
-    const switchAt = must(turnStep(r, 3), 'turn 3').clockSec;
-    // Between the switch and the retry, turns get layer 1's line at once: no brain call at all.
-    const retryAt = switchAt + DEFAULT_ROUTING.brain.cloudRetryAfterMs / 1000;
-    expect(brainCalls.filter((c) => c.atSec > switchAt + 0.5 && c.atSec < retryAt)).toEqual([]);
-    const back = must(brainCalls.find((c) => c.atSec > switchAt + 0.5), 'the cloud again');
-    expect(back.opts?.engines).toEqual(['cloud']);
+    // The two attempts of turn 2 are one miss: turn 3's first attempt is still on the cloud.
+    expect(brainCalls.filter((c) => c.atSec <= with2.clockSec).map((c) => c.opts?.engines)).toEqual([['cloud'], ['cloud'], ['cloud'], ['cloud']]);
     expect(must(turnStep(r, 25), 'turn 25').event.brain?.engine).toBe('cloud');
+    expect(bankReactions(r)).toEqual([]);
     for (const l of r.h.view().lines.filter((x) => x.who === 'interviewer')) expect(l.source, l.text).not.toBe('on_device');
   });
 
-  it('A20: a 429 moves to the built-in replies at once: the same turn gets layer 1\'s line, lastSwitch says quota, no device call', async () => {
+  it('A20: a 429 moves to the built-in replies at once (lastSwitch quota, no device call); the cloud is still asked for a turn owed a reply, so each turn is asked again and held over with one system line, never layer 1\'s line', async () => {
     const r = await replayEvidence({
       track: 'S', until: 75, zhHold: false,
       // Wave 9: a must-reply turn tries the cloud again even while it is switched off, so the
       // quota error stays for every later cloud call.
       brain: ({ lastSeg, engine }) => (engine === 'cloud' && (lastSeg ?? 0) >= 2 ? new AiMissError('interviewerTurn', 'cloud', 'quota', 'HTTP 429') : undefined),
     });
-    expect(replyTo(r, 2)[0]).toMatchObject({ words: 'bank' });
     expect(r.h.view().interviewer).toMatchObject({ engine: 'rules', lastSwitch: { from: 'cloud', to: 'rules', reason: 'quota' } });
-    const step3 = must(turnStep(r, 3), 'turn 3');
-    expect(step3.event.brain).toBeNull();
-    expect(replyTo(r, 3).length).toBeGreaterThan(0);
-    expect(replyTo(r, 3)[0]?.words).toBe('bank');
-    expect(r.calls.filter((c) => c.task === 'interviewerTurn' && c.opts?.engines?.includes('device'))).toEqual([]);
+    // A 429 is not "no model can be asked" (the cloud is not gone for good): layer 1 may not speak.
+    const turn2 = must(turnStep(r, 2), 'turn 2');
+    for (const a of attemptsOf(r, turn2.event.turn.id)) expect(a.event.rulesMaySpeak).toBe(false);
+    const with2 = must(expectHeldOver(r, turn2.event.turn.id, 'miss', 'turn 2'), 'the turn read with turn 2');
+    expect(lastSegOfDraft(with2.event.turn.draft)).toBe(3);
+    for (const a of attemptsOf(r, with2.event.turn.id)) expect(a.event.brain).toBeNull();
+    expectHeldOver(r, with2.event.turn.id, 'miss', 'turn 3');
+    const brainCalls = r.calls.filter((c) => c.task === 'interviewerTurn');
+    expect(brainCalls.map((c) => c.opts?.engines)).toEqual([['cloud'], ['cloud'], ['cloud'], ['cloud']]);
+    expect(lines(r).filter((l) => l.who === 'interviewer').map((l) => l.words ?? 'bank')).toEqual(['bank']); // the opening only
   });
 });
 
 describe('A21: brain replies that break a rule never reach the candidate', () => {
   const raw = (verdict: object, say: string): string => JSON.stringify({ ...verdict, act: 'reply', say });
 
-  it('A21: content rules: the AI guard drops a "wrong" reply (guardNote) and the policy answers with layer 1', async () => {
+  it('A21: content rules: the AI guard drops a "wrong" reply (guardNote); the turn is asked again, then held over with one system line (no layer-1 line) and answered with the next turn', async () => {
     const r = await replayEvidence({
-      track: 'S', until: 45, zhHold: false,
+      track: 'S', until: 75, zhHold: false,
       brain: ({ lastSeg, scripted, input }) => (lastSeg === 2 && scripted
         ? parseBrain(raw(scripted, "That's wrong. There are at most twelve coin values."), input) : undefined),
     });
     const step = must(turnStep(r, 2), 'turn 2');
-    expect(step.event.brain?.verdict.say).toBeNull();
-    expect(step.event.brain?.verdict.guardNote).toBeTruthy();
-    const reply = replyTo(r, 2);
-    expect(reply).toHaveLength(1);
-    expect(reply[0]?.words).toBe('bank');
-    expect(text(reply)).not.toMatch(/wrong/i);
+    for (const a of attemptsOf(r, step.event.turn.id)) {
+      expect(a.event.brain?.verdict.say).toBeNull();
+      expect(a.event.brain?.verdict.guardNote).toBeTruthy();
+    }
+    const joined = must(expectHeldOver(r, step.event.turn.id, 'noAnswer', 'turn 2'), 'the turn read with turn 2');
+    expect(lines(r).filter((l) => /wrong/i.test(l.text))).toEqual([]);
+    expect(replyToLine(r, joined.event.turn.id).map((l) => l.words)).toEqual(['brain']);
   });
 
-  it('A21: content rules: code, three sentences and "I will add a check" are dropped by the guard', async () => {
+  it('A21: content rules: code, three sentences and "I will add a check" are dropped by the guard, and nothing replaces them (wave 10: held over)', async () => {
     for (const bad of [
       'Use dp = [0] * (amount + 1) here.',
       'There are twelve values. They are small. The amount is large.',
@@ -129,29 +151,43 @@ describe('A21: brain replies that break a rule never reach the candidate', () =>
         track: 'S', until: 45, zhHold: false,
         brain: ({ lastSeg, scripted, input }) => (lastSeg === 2 && scripted ? parseBrain(raw(scripted, bad), input) : undefined),
       });
-      const reply = replyTo(r, 2);
-      expect(reply.length, bad).toBe(1);
-      expect(text(reply), bad).not.toBe(bad);
-      expect(reply[0]?.words, bad).toBe('bank');
+      // Wave 10: nothing replaces the dropped words: asked again, then one system line.
+      const step = must(turnStep(r, 2), `turn 2: ${bad}`);
+      for (const a of attemptsOf(r, step.event.turn.id)) expect(a.event.brain?.verdict.say, bad).toBeNull();
+      expectHeldOver(r, step.event.turn.id, 'noAnswer', bad);
+      expect(lines(r).filter((l) => l.text === bad), bad).toEqual([]);
     }
   });
 
-  it('A21: policy rules: silence on a mustReply turn and a hint nobody asked for are replaced', async () => {
+  it('A21: policy rules: silence on a mustReply turn and a hint nobody asked for are never left as they are: asked again, held over with one system line (no layer-1 line), answered with the next turn', async () => {
     const r = await replayEvidence({
       track: 'S', until: 300, zhHold: false,
-      brain: ({ lastSeg, scripted }) => {
-        if (!scripted) return undefined;
-        if (lastSeg === 26) return { ...scripted, act: 'silent', say: null, intent: null, answersPending: true };
-        if (lastSeg === 27) return { ...scripted, say: 'Try a dp array of size amount + 1.', intent: 'hint' };
+      brain: ({ lastSeg, scripted, input }) => {
+        if (lastSeg === 26 && scripted) return { ...scripted, act: 'silent', say: null, intent: null, answersPending: true };
+        // Turn 27 has no scripted verdict (before wave 10 this case never ran): its layer-1 reading.
+        if (lastSeg === 27) {
+          const info = must(layer1Info(27, 'heard'), 'turn 27');
+          return {
+            heard: input.turn.heard, kind: info.category, also: info.also, answersPending: false, approach: info.approach, time: null, space: null,
+            edgeIds: info.edgeIds, answerValue: null, lineRefs: [], act: 'reply', say: 'Try a dp array of size amount + 1.', intent: 'hint', guardNote: null,
+          };
+        }
         return undefined;
       },
     });
-    const r26 = replyTo(r, 26);
-    expect(r26.length).toBeGreaterThan(0);
-    expect(r26[0]?.words).toBe('bank');
-    const r27 = text(replyTo(r, 27));
-    expect(r27).not.toMatch(/amount \+ 1/);
-    expect(replyTo(r, 27).length).toBeGreaterThan(0);
+    // "Is that okay?" is owed a reply: a silent verdict, given twice, does not end it silently.
+    const step26 = must(turnStep(r, 26), 'turn 26');
+    const with26 = must(expectHeldOver(r, step26.event.turn.id, 'noAnswer', 'turn 26'), 'the turn read with turn 26');
+    // Turn 27 is read with it; the hint nobody asked for is refused on both attempts.
+    expect(lastSegOfDraft(with26.event.turn.draft)).toBe(27);
+    for (const a of attemptsOf(r, with26.event.turn.id)) expect(a.event.brain?.verdict).toMatchObject({ intent: 'hint', say: 'Try a dp array of size amount + 1.' });
+    const with27 = must(expectHeldOver(r, with26.event.turn.id, 'noAnswer', 'turn 27'), 'the turn read with turn 27');
+    expect(lines(r).filter((l) => /amount \+ 1/.test(l.text))).toEqual([]);
+    // The candidate's next turn carries turn 27's own words, not turn 26's (session third pass),
+    // and the model's words answer it.
+    expect(with27.event.turn.text.includes(step26.event.turn.text)).toBe(false);
+    expect(replyToLine(r, with27.event.turn.id).map((l) => l.words)).toEqual(['brain']);
+    expect(bankReactions(r)).toEqual([]);
   });
 
   // ACC-m7: the repeat case, at the integration level (the policy part is guards.test.ts).
@@ -163,10 +199,10 @@ describe('A21: brain replies that break a rule never reach the candidate', () =>
       brain: ({ lastSeg, scripted }) => (lastSeg === 30 && scripted ? { ...scripted, say: `Sure. ${asked}` } : undefined),
     });
     expect(text(replyTo(r, 26))).toContain(asked);
-    const reply = replyTo(again, 30);
-    expect(reply.length).toBeGreaterThan(0);
-    expect(reply[0]?.words).toBe('bank');
-    expect(text(reply)).not.toMatch(/how does the work grow/i);
+    // Wave 10: refused on both attempts; nothing replaces it (the line after it is the judge's).
+    const step = must(turnStep(again, 30), 'turn 30');
+    expectHeldOver(again, step.event.turn.id, 'noAnswer', 'turn 30');
+    expect(lines(again).filter((l) => /how does the work grow/i.test(l.text) && l.t > 300)).toEqual([]);
   });
 });
 

@@ -2,18 +2,21 @@
 // (src/session/fixtures/evidenceCoinChange.ts) through the REAL session controller, the REAL policy
 // and the REAL rule-only AI client (layer 1), with fakes only for the clock, the microphone, the
 // voice, Chinese help, the runner's results and the two model tasks.
-// - Track S: hearing gives the segments' `heard` text; the brain is `scriptedBrainTurn` (a miss on
-//   the turns the fixture does not script).
+// - Track S: hearing gives the segments' `heard` text; the brain is `scriptedBrainTurn`; on the turns
+//   the fixture does not script it answers with layer 1's reading and line (wave 10,
+//   evidenceReplayBrain.ts), or misses (`unscripted: 'miss'`).
 // - Track R: every model call misses (the rule-only client: hearTurn and interviewerTurn are
 //   'unavailable'); no audio capture, so the draft stands and Chinese goes through the Translator.
 
 import { AiMissError, DEFAULT_ROUTING } from '@/contracts';
 import type {
-  AiClient, BrainEngine, BrainVerdict, CreatePolicy, Decision, PolicyEvent, TaskIO, Policy, RoutingPolicy, RunOpts,
+  AiClient, BrainEngine, BrainVerdict, CreatePolicy, Decision, PolicyEvent, PolicyView, TaskIO, Policy, RoutingPolicy, RunOpts,
   SyntaxCheck, TaskName, TurnBrief,
 } from '@/contracts';
 import { createFakeAiClient } from '@/ai/fake';
 import { createPolicy } from '@/session/policy';
+import { DEFLECTION, avoidTerms, clarificationFacts, guardTerms, safeAnswer } from '@/session/clarify';
+import { TurnReadings } from './evidenceReplayBrain';
 import {
   CODE_AT_464_NO_COLON, CODE_AT_464_PARSES, CODE_V1, EVIDENCE_CODE_EVENTS, EVIDENCE_DONE_BUTTON_AT,
   EVIDENCE_SEGMENTS, EVIDENCE_SETUP, EVIDENCE_STYLE, EVIDENCE_TURNS, EVIDENCE_ZH_HOLD, JUDGE_V1, JUDGE_V2,
@@ -53,6 +56,14 @@ export interface ReplayOptions {
    */
   brain?: (ctx: { lastSeg: number | null; engine: BrainEngine; scripted: BrainVerdict | null; input: TaskIO['interviewerTurn']['in'] }) => BrainVerdict | Error | undefined;
   /**
+   * Track S, wave 10: what the model does on a turn the fixture does not script (and `brain` leaves
+   * alone). 'layer1' (default): it answers with usable words that agree with layer 1 (its reading,
+   * and its line as the model's `say`: evidenceReplayBrain.ts), which is what the old fallback
+   * produced, so the replay keeps its shape. 'miss': the call fails (a miss), as before wave 10:
+   * in hybrid the turn is then unanswered, asked again, and held over with one system line.
+   */
+  unscripted?: 'layer1' | 'miss';
+  /**
    * The recogniser shows the segment's words as they come (three words 0.8 s in), as a real one
    * does, so a line playing over the candidate is stopped by their words (headphones). Default false:
    * only the first word shows until the segment ends.
@@ -69,6 +80,8 @@ export interface PolicyStep {
   decision: Decision;
   /** The time complexity the policy holds as stated, right after this decision (null: none yet). */
   timeClaim: string | null;
+  /** The policy's view right after this decision (wave 10: an unanswered turn leaves it as it was). */
+  view: PolicyView;
 }
 
 export interface BriefStep {
@@ -167,18 +180,21 @@ export async function replayEvidence(opts: ReplayOptions): Promise<Replay> {
   const briefs: BriefStep[] = [];
   let policyRef: Policy | null = null;
   let clockSec = (): number => 0;
+  const readings = new TurnReadings();
   const recording: CreatePolicy = (init) => {
     const real = createPolicy(init);
     policyRef = real;
     return {
       dispatch(event) {
         const decision = real.dispatch(event);
-        steps.push({ at: event.at, clockSec: clockSec(), event, decision, timeClaim: real.view().complexity.time });
+        const view = structuredClone(real.view());
+        steps.push({ at: event.at, clockSec: clockSec(), event, decision, timeClaim: view.complexity.time, view });
         return decision;
       },
       view: () => real.view(),
       brief(request) {
         const brief = real.brief(request);
+        readings.note(request.turn);
         briefs.push({ at: request.at, turnText: request.turn.text, brief });
         return brief;
       },
@@ -223,14 +239,22 @@ export async function replayEvidence(opts: ReplayOptions): Promise<Replay> {
       const lang = segs.some((i) => EVIDENCE_SEGMENTS[i]?.lang !== 'en') ? 'mixed' as const : 'en' as const;
       return answered({ text: pick('heard'), lang, original: lang === 'en' ? null : pick('draft') }, { source: 'on_device', latencyMs: 400 });
     });
-    h.ai.on('interviewerTurn', (input, runOpts) => {
+    // The rule-only clarifier's answer, kept as safe as the session keeps it (effects.ts `answer`).
+    const clarify = async (question: string): Promise<string> => {
+      const result = await ruleOnly.run('answerClarification', {
+        question, recent: [], statement: COIN_CHANGE.statement, examples: COIN_CHANGE.examples.map((e) => `${e.input} → ${e.output}`),
+        facts: clarificationFacts(COIN_CHANGE), avoid: avoidTerms(COIN_CHANGE), secLeft: null,
+      });
+      return safeAnswer(question, result.value.answer, COIN_CHANGE, guardTerms(COIN_CHANGE)) ?? DEFLECTION;
+    };
+    h.ai.on('interviewerTurn', async (input, runOpts) => {
       calls.push({ task: 'interviewerTurn', opts: runOpts, atSec: clockSec() });
       const engine = runOpts?.engines?.[0] ?? 'cloud';
       const lastSeg = lastSegOfDraft(input.turn.draft);
       const brain = lastSeg === null ? null : scriptedBrainTurn(lastSeg, { code: opts.code ?? 'parses', engine });
       const override = opts.brain?.({ lastSeg, engine, scripted: brain?.verdict ?? null, input });
       if (override instanceof Error) throw override;
-      const verdict = override ?? brain?.verdict;
+      const verdict = override ?? brain?.verdict ?? (opts.unscripted === 'miss' ? undefined : await readings.verdict(input, clarify) ?? undefined);
       if (!verdict) throw new AiMissError('interviewerTurn', engine, 'badOutput', 'not scripted for this turn');
       return answered(verdict, { source: engine === 'cloud' ? 'cloud' : 'on_device', latencyMs: brain?.latencyMs ?? 1200 });
     });

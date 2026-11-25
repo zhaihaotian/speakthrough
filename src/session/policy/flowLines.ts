@@ -19,6 +19,9 @@ export const UP_TO_YOU_MEANT = "The problem statement doesn't say, so it's your 
 /** The "simplest reading" answer to a question the notes do not cover (written by the session). */
 export const SIMPLEST_READING = /\bsimplest reading\b/i;
 
+/** The brief's level for the follow-up hint (wave 10b): a follow-up allows one hint of its own. */
+export const FOLLOW_UP_HINT_LEVEL = 1;
+
 /** After a hold on a follow-up and 45 s of quiet: one check-in (decision 4). */
 export const FOLLOW_UP_CHECK_IN = 'Take your time. Would a hint help?';
 

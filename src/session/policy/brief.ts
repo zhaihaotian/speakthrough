@@ -9,6 +9,10 @@ import { speakable } from '../lines';
 import { left } from './state';
 import type { State } from './state';
 import { capComplexity } from './parking';
+import { closesFollowUp, passedNow } from './flow';
+import { comesNext } from './comesNext';
+import { goalForDecision } from './goals';
+import { FOLLOW_UP_HINT_LEVEL } from './flowLines';
 import { ensureReply, valueOf } from './talk';
 import { syncClock } from './tick';
 import { readTurn } from './turnReading';
@@ -19,12 +23,21 @@ import type { Turn } from './turn';
 import { has } from './utterance';
 import { MAY_BE_ASKING, mightAsk } from './possibleQuestion';
 
-/** Moves whose meaning is fixed when a turn triggers them: the brain may only word them. */
+/**
+ * Moves whose meaning is fixed when a turn triggers them: the brain may only word them. Their facts
+ * come from the judge (the failing input, the crash), the clock (time lines) or the state machine
+ * (a follow-up, the self-assessment, the wrap-up). Wave 10: 'ackFollowUp' is no longer one: it is a
+ * reaction to the candidate's answer, and a mandatory line is printed to the model as facts it must
+ * include, so a hint request read as an answer would have been told to say "That's enough".
+ */
 const FIXED: readonly InterviewerMove[] = [
-  'selfAssess', 'wrapUp', 'followUp', 'ackFollowUp', 'timeWarning', 'scopeCut', 'askFailingInput', 'pointAtBug',
+  'selfAssess', 'wrapUp', 'followUp', 'timeWarning', 'scopeCut', 'askFailingInput', 'pointAtBug',
 ];
 /** Judge-pipeline questions: fixed when asked after "I'm done". */
 const PIPELINE: readonly InterviewerMove[] = ['askComplexity', 'challengeComplexity', 'pushOptimize', 'askOtherCases', 'askWalkthrough'];
+
+/** The fact sentence for a passing run of the code as it is now (wave 10, the lead's addition 2). */
+export const RUN_PASSED_FACT = 'The last run passed every visible example; the code has not changed since.';
 
 export function isMandatory(fallback: Decision, phaseBefore: string): boolean {
   if (FIXED.includes(fallback.move)) return true;
@@ -39,7 +52,7 @@ export function runLayer1(
   if (read.filler) return;
   const phaseBefore = s.phase;
   onTurnRules(s, t, turn, read, facts, value);
-  if (read.addressed || read.answersPending || read.answersBrain || s.v3.owedReply) {
+  if (!read.holding && (read.addressed || read.answersPending || read.answersBrain || s.v3.owedReply)) {
     ensureReply(s, t, read.answersPending, read.effective, turn.text, read.answersBrain);
   }
   capComplexity(s, t, phaseBefore);
@@ -74,6 +87,8 @@ export function factSentences(s: State, facts: CodeFacts): string[] {
     }
     if (facts.changedSinceJudge) out.push(`The code in the editor changed since version ${judge.version} was judged.`);
   }
+  // Wave 10: the model must know the run passed when the candidate says "it runs".
+  if (passedNow(s)) out.push(RUN_PASSED_FACT);
   for (const line of facts.lines) out.push(`Line ${line.line} of the editor now: \`${line.text.trim()}\`.`);
   for (const n of facts.missingLines) out.push(`The editor has ${facts.codeLines} lines; there is no line ${n}.`);
   if (facts.syntax?.ok === true) out.push('Python parses the code without a syntax error.');
@@ -105,7 +120,7 @@ function neutral(s: State, strictness: TurnBrief['strictness']): TurnBrief {
   return {
     callBrain: false, phase: s.phase, strictness, secLeft: left(s, s.now), pending: null, lastLine: null,
     answersPending: false, addressed: false, mustReply: false, maySpeak: false, covered: [], missing: [],
-    nextGoal: null, hint: null, facts: [], fallback: { move: 'silent', say: null }, mandatory: false, failing: null,
+    nextGoal: null, comesNext: comesNext(s), hint: null, facts: [], fallback: { move: 'silent', say: null }, mandatory: false, failing: null,
   };
 }
 
@@ -130,6 +145,7 @@ export function computeBrief(
   const at = Number.isFinite(request.at) ? Math.max(request.at, s.now) : s.now;
   const heard = Number.isFinite(request.heardAt) ? Math.min(request.heardAt, at) : at;
   const read = readTurn(s, request.turn, info, heard);
+  if (verdict !== null) read.brainCloses = closesFollowUp(verdict, request.turn.text);
   const copy = structuredClone(s);
   copy.now = at;
   syncClock(copy, at);
@@ -138,7 +154,8 @@ export function computeBrief(
   runLayer1(copy, t, request.turn, read, request.facts, valueOf(request.turn.text, null));
 
   const answersPending = read.answersPending && (verdict === null || answers(verdict, s.pending));
-  const mustReply = !read.filler && (read.addressed || answersPending || read.answersBrain || s.v3.owedReply);
+  // A hold is never owed a reply, in any phase, a question open or not (wave 10, the lead's addition 3).
+  const mustReply = !read.filler && !read.holding && (read.addressed || answersPending || read.answersBrain || s.v3.owedReply);
   const statesIdea = read.effective === 'approach' || has(read.info, 'approach') || read.info.time !== null || read.info.space !== null;
   // Beyond the brief's definition (mustReply, or an idea stated while discussing): whenever layer 1
   // itself speaks (an encouragement, the go-ahead on "let me start coding"), the brain may word it.
@@ -150,11 +167,15 @@ export function computeBrief(
   const ownAddressed = verdict === null ? read.addressed : readTurn(s, request.turn, request.turn.info, heard).addressed;
   const invited = !read.filler && !read.addressed && !ownAddressed && mightAsk(request.turn.text);
   const maySpeak = layer1May || invited;
-  const goal = read.filler ? null : nextGoal(copy);
+  // Wave 10c: the goal says what layer 1 decided for this turn; the phase's goal only when nothing more specific.
+  const goal = read.filler ? null : goalForDecision(t.out, s, copy, request.turn.text) ?? nextGoal(copy);
   const covered = CHECK_ITEMS.filter((item: CheckItem) => copy.checklist[item] !== undefined);
   // The ladder ran for real on the copy: a hint is allowed exactly when layer 1 gives one now.
-  const hintNow = t.out.move === 'hint' && t.out.hintLevel !== null && t.out.say !== null
-    ? { level: t.out.hintLevel, text: t.out.say } : null;
+  // Wave 10b: the follow-up's own hint (no ladder rung) is the allowed hint too, as level 1: a
+  // follow-up has its own one-hint allowance, separate from the problem's ladder.
+  const followUpHint = t.out.move === 'hint' && t.out.hintLevel === null && copy.phase === 'followUp';
+  const level = t.out.hintLevel ?? (followUpHint ? FOLLOW_UP_HINT_LEVEL : null);
+  const hintNow = t.out.move === 'hint' && level !== null && t.out.say !== null ? { level, text: t.out.say } : null;
   const fail = s.v3.lastJudge?.summary.shortestFail;
   const pending: PendingAsk | null = s.pending;
   const brief: TurnBrief = {
@@ -176,6 +197,7 @@ export function computeBrief(
     covered,
     missing: CHECK_ITEMS.filter((item) => !covered.includes(item)),
     nextGoal: invited ? `${MAY_BE_ASKING}${goal === null ? '' : ` ${goal}`}` : goal,
+    comesNext: comesNext(s),
     hint: hintNow ? { level: hintNow.level, rung: hintNow.text } : null,
     facts: factSentences(s, request.facts),
     fallback: { move: t.out.move, say: t.out.say },

@@ -4,6 +4,8 @@
 // model call misses.
 import { AiMissError, DEFAULT_ROUTING } from '@/contracts';
 import type { AiClient, BrainVerdict, CreatePolicy, Policy, PolicyEvent, Decision, RunOpts, TaskIO, TaskName } from '@/contracts';
+import { TurnReadings } from '@/app/evidenceReplayBrain';
+import { DEFLECTION, avoidTerms, clarificationFacts, guardTerms, safeAnswer } from '@/session/clarify';
 import { createFakeAiClient } from '@/ai/fake';
 import { createPolicy } from '@/session/policy';
 import { EVIDENCE_STYLE, JUDGE_V1, JUDGE_V2 } from '@/session/fixtures/evidenceCoinChange';
@@ -24,11 +26,36 @@ export interface Opts {
   deviceVoice?: boolean;
   headphones?: boolean;
   gate?: boolean;
-  brain?: (input: TaskIO['interviewerTurn']['in']) => BrainVerdict | null;
+  /** The model's verdict; null = no verdict (a miss, or `echo`'s); an Error = this turn's call fails with it. */
+  brain?: (input: TaskIO['interviewerTurn']['in']) => BrainVerdict | Error | null;
+  /**
+   * Wave 10: in hybrid mode layer 1 no longer words a reaction, so a timing scenario needs a model
+   * that answers. `echo` (track S): a turn `brain` leaves without a verdict gets one that agrees
+   * with layer 1 (its reading from the brief request, and the brief's fallback words as `say`),
+   * the same model as the app replay's default for unscripted turns (evidenceReplayBrain.ts).
+   */
+  echo?: boolean;
 }
+
 
 export interface Voiced { from: number; to: number; text: string; worded: boolean }
 export interface Play { text: string; from: number; to: number | null; audible: boolean }
+
+/**
+ * Wave 10: a model that answers one question in its own words (the turn whose heard text contains
+ * `fragment` and nothing much more). In hybrid mode a question about the problem is no longer answered
+ * by the clarifier from a turn event, so a scenario that opens with one needs the model's answer.
+ */
+export function answers(fragment: string, say: string): (input: TaskIO['interviewerTurn']['in']) => BrainVerdict | null {
+  return (input) => {
+    const heard = input.turn.heard || input.turn.draft;
+    if (!heard.includes(fragment) || heard.split(/\s+/).length > fragment.split(/\s+/).length + 3) return null;
+    return {
+      heard, kind: 'question', also: [], answersPending: false, approach: null, time: null, space: null, edgeIds: [],
+      answerValue: null, lineRefs: [], act: 'reply', say, intent: 'answer', guardNote: null,
+    };
+  };
+}
 
 function defer(): Deferred<void> {
   let resolve!: () => void;
@@ -38,6 +65,7 @@ function defer(): Deferred<void> {
 
 export function build(o: Opts) {
   let policyRef: Policy | null = null;
+  const readings = new TurnReadings();
   const steps: { at: number; ev: PolicyEvent; d: Decision }[] = [];
   const recording: CreatePolicy = (init) => {
     const real = createPolicy(init);
@@ -45,7 +73,7 @@ export function build(o: Opts) {
     return {
       dispatch(event) { const d = real.dispatch(event); steps.push({ at: event.at, ev: event, d }); return d; },
       view: () => real.view(),
-      brief: (r) => real.brief(r),
+      brief: (r) => { readings.note(r.turn); return real.brief(r); },
     };
   };
   const h = setup({
@@ -78,10 +106,20 @@ export function build(o: Opts) {
       if (inClip.length === 0) throw new AiMissError('hearTurn', 'device', 'badOutput', 'nothing in clip');
       return answered({ text: inClip.map((v) => v.text).join(' '), lang: 'en' as const, original: null }, { source: 'on_device', latencyMs: 400 });
     });
-    h.ai.on('interviewerTurn', (input, runOpts) => {
+    // The rule-only clarifier's answer, kept as safe as the session keeps it (as the app replay does).
+    const clarify = async (question: string): Promise<string> => {
+      const result = await ruleOnly.run('answerClarification', {
+        question, recent: [], statement: COIN_CHANGE.statement, examples: COIN_CHANGE.examples.map((e) => `${e.input} → ${e.output}`),
+        facts: clarificationFacts(COIN_CHANGE), avoid: avoidTerms(COIN_CHANGE), secLeft: null,
+      });
+      return safeAnswer(question, result.value.answer, COIN_CHANGE, guardTerms(COIN_CHANGE)) ?? DEFLECTION;
+    };
+    h.ai.on('interviewerTurn', async (input, runOpts) => {
       calls.push({ task: 'interviewerTurn', at: sec() });
       const engine = runOpts?.engines?.[0] ?? 'cloud';
-      const v = o.brain?.(input) ?? null;
+      const own = o.brain?.(input) ?? null;
+      if (own instanceof Error) throw own;
+      const v = own ?? (o.echo ? await readings.verdict(input, clarify) : null);
       if (!v) throw new AiMissError('interviewerTurn', engine, 'badOutput', 'no script');
       return answered(v, { source: 'cloud', latencyMs: 1200 });
     });

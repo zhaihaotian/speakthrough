@@ -2,7 +2,9 @@
 // heard in consecutive clips of at most that long: each clip goes to hearing as soon as it is
 // complete, in the background, while the candidate goes on talking (voice after it cannot make it
 // stale: its audio is fixed). A clip is cut at the latest pause in its second half, else where it
-// would pass the cap. The close hears only what came after the last clip, so it waits for that
+// would pass the cap. Wave 10 (review minor 6): with no pause there, at the latest short gap between
+// words (GAP_MS of no voice) in the second half, so a word is not cut in two; only with neither
+// is it cut at the cap itself. The close hears only what came after the last clip, so it waits for that
 // tail alone. The turn's text is the clips' texts and the tail's, in order; a part that missed
 // gives the draft of its own span only (the draft's words up to the cut belong to the clip).
 //
@@ -16,6 +18,8 @@ import type { Heard, Hearing, HearingAttempt, HearingRange } from './hearing';
 
 /** Voice quiet this long inside a turn marks a pause, a clean place to cut a clip. */
 export const CLIP_PAUSE_MS = 250;
+/** Voice quiet this long (one poll) is a gap between words: a cut there splits no word. */
+export const GAP_MS = 100;
 
 export interface TurnClip {
   fromMs: number;
@@ -36,6 +40,9 @@ export interface ClipFields {
   pauseCutMs: number | null;
   /** How many words the draft had during that pause (the words said before it). */
   pauseWords: number;
+  /** The latest short gap between words since the last cut (wave 10), and the draft's words then. */
+  gapCutMs: number | null;
+  gapWords: number;
   /** How many of the draft's words the clips already hold. */
   cutWords: number;
 }
@@ -58,8 +65,12 @@ export function createTurnClips(core: SessionCore, hearing: Hearing) {
   return {
     /** Remembers a pause in the voice (one poll of an open turn with words). */
     notePause(o: ClipFields, voiced: number, now: number, draft: string): void {
-      if (voiced <= o.startMs || now - voiced < CLIP_PAUSE_MS) return;
-      o.pauseCutMs = Math.min(now, voiced + deps.routing().hearing.padMs);
+      if (voiced <= o.startMs || now - voiced < GAP_MS) return;
+      const cut = Math.min(now, voiced + deps.routing().hearing.padMs);
+      o.gapCutMs = cut;
+      o.gapWords = wordsOf(draft).length;
+      if (now - voiced < CLIP_PAUSE_MS) return;
+      o.pauseCutMs = cut;
       // Taken on every poll of the pause: the recogniser's words for the speech before it come late.
       o.pauseWords = wordsOf(draft).length;
     },
@@ -73,14 +84,16 @@ export function createTurnClips(core: SessionCore, hearing: Hearing) {
       const { maxClipMs, padMs, deadlineMs } = deps.routing().hearing;
       const from = nextFromMs(o);
       if (!hearing.enabled() || now + padMs + pollMs < from + maxClipMs) return false;
-      const pause = o.pauseCutMs;
-      const atPause = pause !== null && pause >= from + maxClipMs / 2 && pause <= now;
-      const to = atPause ? pause : now;
+      const usable = (at: number | null): at is number => at !== null && at >= from + maxClipMs / 2 && at <= now;
+      const place = usable(o.pauseCutMs) ? { at: o.pauseCutMs, words: o.pauseWords }
+        : usable(o.gapCutMs) ? { at: o.gapCutMs, words: o.gapWords } : null;
+      const to = place ? place.at : now;
       const words = wordsOf(draft);
-      const upTo = atPause ? Math.min(words.length, Math.max(o.cutWords, o.pauseWords)) : words.length;
+      const upTo = place ? Math.min(words.length, Math.max(o.cutWords, place.words)) : words.length;
       const clipDraft = words.slice(o.cutWords, upTo).join(' ');
       o.cutWords = upTo;
       o.pauseCutMs = null;
+      o.gapCutMs = null;
       const range: HearingRange = {
         fromMs: from, toMs: to, voiceMs: to, gaps: o.holds, draft: clipDraft, padBefore: false, padAfter: false,
       };

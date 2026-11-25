@@ -55,6 +55,9 @@ function positive(value: number | undefined, fallback: number): number {
 }
 
 /** Why an engine did not answer, in the session's words. */
+/** Sampling temperature of the cloud brain: low, so the same turn gets the same kind of reply. */
+export const BRAIN_TEMPERATURE = 0.3;
+
 export function missReason(error: ModelError, timedOut: boolean): MissReason {
   if (timedOut || error.kind === 'timeout' || error.kind === 'busy') return 'timeout';
   if (error.kind === 'http') return error.status === 429 ? 'quota' : 'error';
@@ -62,6 +65,11 @@ export function missReason(error: ModelError, timedOut: boolean): MissReason {
   if (error.kind === 'unavailable') return 'unavailable';
   if (error.kind === 'bad_output' || error.kind === 'blocked') return 'badOutput';
   return 'error';
+}
+
+/** The miss message when the runner's own deadline ended the call. */
+export function deadlineMessage(ms: number): string {
+  return `no answer within ${Math.round(ms)} ms`;
 }
 
 /** Rejects with ModelError 'aborted' as soon as the signal fires; otherwise settles with the promise. */
@@ -182,6 +190,9 @@ export function createDirectRunner(d: DirectDeps): DirectRunner {
       schema: interviewerTurn.schemaFor(input.notes),
       cloudModel: model,
       timeoutMs: leftMs,
+      // Measured 2026-11-25 with the wave-10 prompt: at the default temperature the same moment
+      // passed in one eval run and failed in the next. A reply should not depend on the draw.
+      temperature: BRAIN_TEMPERATURE,
     }, timers, signal);
     if (result.source !== 'cloud') throw new ModelError('unknown', 'a cloud-only call did not come from the cloud');
     return { text: result.text, model: result.model ?? model };
@@ -269,7 +280,7 @@ export function createDirectRunner(d: DirectDeps): DirectRunner {
               text = await brainOnDevice(brainIn, controller.signal, reached);
             }
             try {
-              value = interviewerTurn.parse(text, brainIn) as TaskIO[K]['out'];
+              value = interviewerTurn.parse(text, brainIn, engine) as TaskIO[K]['out'];
             } catch (err) {
               throw new ModelError('bad_output', err instanceof BadOutputError ? err.message : String(err));
             }
@@ -284,7 +295,9 @@ export function createDirectRunner(d: DirectDeps): DirectRunner {
           const error = toModelError(err);
           if (outer?.aborted) break;
           lastReason = missReason(error, timedOut);
-          lastMessage = error.message;
+          // Our own deadline aborts the call through the same signal as a caller would: say so
+          // in its words, never "cancelled" (wave 10, decision 4).
+          lastMessage = timedOut ? deadlineMessage(deadlineMs) : error.message;
           // Nothing was asked of a model that does not exist here: no call to record.
           if (lastReason === 'unavailable' || (engine === 'cloud' && lastReason === 'offline' && !deps.online())) attempted = null;
           if (timedOut) break;
@@ -302,7 +315,10 @@ export function createDirectRunner(d: DirectDeps): DirectRunner {
       if (reached.model || speculative) d.record({ task, engine: attempted ?? lastEngine ?? 'device', latencyMs: elapsed(), ok: false, ...flags, ...(speculative ? { discarded: true } : {}) });
       throw new AiAbortedError(task);
     }
-    if (timedOut && lastReason === null) lastReason = 'timeout';
+    if (timedOut && lastReason === null) {
+      lastReason = 'timeout';
+      lastMessage = deadlineMessage(deadlineMs);
+    }
     if (attempted && reached.model) d.record({ task, engine: attempted, latencyMs: elapsed(), ok: false, ...(attempted === 'cloud' && model ? { model } : {}), ...flags });
     const reason = lastReason ?? 'unavailable';
     throw new AiMissError(task, lastEngine, reason, `${task} missed on ${lastEngine ?? 'no engine'} (${reason})${lastMessage ? `: ${lastMessage}` : ''}`);

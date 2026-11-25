@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { PolicyEvent } from '@/contracts';
-import { build } from './testkit/ownerKit';
+import { answers, build } from './testkit/ownerKit';
 import { goTo, setupV3 } from './testkit/v3';
 import { BARGE_IN_NOTE } from './voice';
 
@@ -14,9 +14,11 @@ type Spoken = Extract<PolicyEvent, { kind: 'spoken' }>;
 
 const PART = 'so I would use dynamic programming with a table for every amount from zero up to the target';
 
+// Wave 10: in hybrid mode layer 1 no longer words a reaction; track S gets a model that agrees with
+// layer 1 (ownerKit `echo`), so the subject (the timing of the replies) is unchanged.
 describe('m2: the cough that stopped a question is not heard as its answer', () => {
   it('track S, headphones: a cough the device hears as "Cough." 0.3 s into the question; the question is said again in full, the policy never gets "Cough."', async () => {
-    const k = build({ track: 'S', mode: 'hybrid', headphones: true });
+    const k = build({ track: 'S', mode: 'hybrid', headphones: true, echo: true, brain: answers('can the amount be zero', 'The amount can be zero. No coins are needed for it, so return 0.') });
     await k.h.start();
     let t = await k.waitQuiet(1.5, 60);
     await k.say(t, 'can the amount be zero');

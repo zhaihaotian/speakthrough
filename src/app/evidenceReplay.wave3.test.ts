@@ -13,6 +13,7 @@ import { spokenText } from '@/session/voice';
 import { goTo, speak } from '@/session/testkit/v3';
 import { interviewerLines, lastSegOfDraft, lines, replayEvidence, turnStep, turnSteps } from './evidenceReplayDriver';
 import type { Replay, Track } from './evidenceReplayDriver';
+import { expectHeldOver, isHeldOver, turnsById } from './evidenceReplayHeld';
 
 const TRACKS: Track[] = ['S', 'R'];
 /** A candidate segment of this many words or fewer is a backchannel ("uh", "Um ah"), not a turn. */
@@ -26,10 +27,15 @@ const must = <T>(value: T | undefined | null, what: string): T => {
 };
 
 const hybrid: Partial<Record<Track, Replay>> = {};
+const priv: Partial<Record<Track, Replay>> = {};
 beforeAll(async () => {
-  for (const track of TRACKS) hybrid[track] = await replayEvidence({ track });
+  for (const track of TRACKS) {
+    hybrid[track] = await replayEvidence({ track });
+    priv[track] = await replayEvidence({ track, interviewMode: 'private' });
+  }
 }, 60_000);
 const replay = (track: Track): Replay => must(hybrid[track], `replay ${track}`);
+const privateReplay = (track: Track): Replay => must(priv[track], `private replay ${track}`);
 
 const turnOfSeg = (i: number): number => EVIDENCE_TURNS.findIndex((t) => t.includes(i));
 
@@ -83,13 +89,24 @@ describe.each(TRACKS)('track %s (fix wave)', (track) => {
     for (const l of crash) expect(l.text).toMatch(/which index|how long/i);
   });
 
-  it('ACC-M3 / decision 6: the answer at about 465 calls the line-10 crash the last run, before the edit', () => {
-    const r = replay(track);
-    const line = must(interviewerLines(r).find((l) => l.t >= 464 && l.t < 470), 'the line at about 465');
-    expect(line.text).toMatch(/line 11/i);
-    if (/line 10/.test(line.text)) expect(line.text).toMatch(track === 'R' ? /in the last run, before your edit/ : /in the last run/);
-    // A crash of the old code is never stated as a fact about the code on screen.
-    expect(line.text).not.toMatch(/\b(?:the tests|it|your code) (?:crash|crashes|raises)\b/i);
+  it('ACC-M3 / decision 6: the answer at about 465 calls the line-10 crash the last run, before the edit (layer 1\'s wording: private mode; S hybrid: never said)', () => {
+    // Wave 10: this checks layer 1's own wording of the stale crash, which hybrid mode no longer says
+    // as a reaction; private mode keeps it. (Track R is rule-only: the same line in both modes.)
+    for (const r of [privateReplay(track), ...(track === 'R' ? [replay(track)] : [])]) {
+      const line = must(interviewerLines(r).find((l) => l.t >= 464 && l.t < 470), 'the line at about 465');
+      expect(line.text).toMatch(/line 11/i);
+      if (/line 10/.test(line.text)) expect(line.text).toMatch(track === 'R' ? /in the last run, before your edit/ : /in the last run/);
+      // A crash of the old code is never stated as a fact about the code on screen.
+      expect(line.text).not.toMatch(/\b(?:the tests|it|your code) (?:crash|crashes|raises)\b/i);
+    }
+    if (track === 'S') {
+      // S hybrid: the model's answer quizzes the crash the edit removed, which the guard refuses on
+      // both attempts. Nothing is said about it: the turn is held over with one system line.
+      const r = replay(track);
+      expectHeldOver(r, must(turnStep(r, 34), 'turn 34').event.turn.id, 'noAnswer', 'turn 34');
+      expect(interviewerLines(r).filter((l) => l.t >= 464 && l.t < 470)).toEqual([]);
+      expect(interviewerLines(r).filter((l) => /line 10/.test(l.text) && l.t > 450 && l.t < 520)).toEqual([]);
+    }
   });
 
   it('decision 2: no backtick reaches the speaker; the transcript keeps them', () => {
@@ -150,17 +167,33 @@ const R_CONTEXT: Readonly<Record<number, { category: string; why: string }>> = {
   36: { category: 'answer', why: 'the Translator keeps "line And something wrong": no question cue, read under the pending failing input' },
 };
 
+/** Wave 10: the fixture turns read joined with a held-over turn (S: the replies to 30 and 34 are refused). */
+const S_JOINED: Readonly<Record<Track, number[]>> = { S: [33, 36], R: [] };
+
 describe('fixture agreement', () => {
   it('ACC-m9: every replayed turn is one of the fixture turns, on both tracks, none skipped', () => {
     for (const track of TRACKS) {
-      const replayed = turnSteps(replay(track)).map((s) => lastSegOfDraft(s.event.turn.draft));
+      // Wave 10: a turn asked again is one turn (its attempts share its id). A turn read joined with a
+      // held-over one keeps its own draft, so it is still its fixture turn.
+      const replayed = turnsById(replay(track)).map((t) => lastSegOfDraft(must(t.attempts[0], t.id).event.turn.draft));
       expect(replayed, track).toEqual(EVIDENCE_TURNS.map((t) => t[t.length - 1]));
     }
   });
 
-  it('layer 1 of the real rule-only client equals the fixture on every replayed turn (S: heard, R: draft), except the listed R context turns', () => {
+  it('layer 1 of the real rule-only client equals the fixture on every replayed turn (S: heard, R: draft), except the listed R context turns and the S turns read joined with a held-over one', () => {
     for (const track of TRACKS) {
-      for (const step of turnSteps(replay(track))) {
+      const r = replay(track);
+      const joined = new Set<string>();
+      for (const { id } of turnsById(r)) {
+        if (!isHeldOver(r, id)) continue;
+        const next = expectHeldOver(r, id, 'auto', `${track} ${id}`);
+        if (next) joined.add(next.event.turn.id);
+      }
+      // Wave 10: the S turns read with turns 30 and 34 (A8, A12a) are read as one text with them;
+      // layer 1 reads that joined text, which the fixture has no row for.
+      expect([...joined].map((id) => lastSegOfDraft(must(turnSteps(r).find((s) => s.event.turn.id === id), id).event.turn.draft)), track).toEqual(S_JOINED[track]);
+      for (const step of turnSteps(r)) {
+        if (joined.has(step.event.turn.id)) continue;
         const seg = must(lastSegOfDraft(step.event.turn.draft), `fixture turn of "${step.event.turn.draft}"`);
         const listed = track === 'R' ? R_CONTEXT[seg] : undefined;
         const want = listed?.category ?? (layer1Info(seg, track === 'S' ? 'heard' : 'draft') ?? layer1Info(seg, 'heard'))?.category;

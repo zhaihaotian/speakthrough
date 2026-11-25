@@ -1,7 +1,8 @@
 // The brain's prompt (interviewerTurn): one static system prompt, the interview notes, and one
-// user prompt per turn. The same text and schema go to both engines; the device leg keeps the
-// system prompt, the notes and a few practice turns in a base session and clones it per turn
-// (deviceSession.ts), the cloud leg sends notes + turn with the system prompt as instruction.
+// user prompt per turn. The cloud leg sends notes + turn with BRAIN_SYSTEM as instruction and
+// writes every reply itself (wave 10: it never sees the safety-net line, except a mandatory one as
+// "Facts you must include"). The device leg keeps DEVICE_SYSTEM, the notes and a few practice turns
+// in a base session and clones it per turn (deviceSession.ts); it rewords the supervisor's line.
 
 import { BRAIN_INTENTS, UTTERANCE_CATEGORIES } from '@/contracts';
 import type { BrainNotes, TaskIO, TurnBrief } from '@/contracts';
@@ -22,30 +23,34 @@ export const BRAIN_KEYS = [
 
 export const BRAIN_SYSTEM = `You are the interviewer in a live mock coding interview in Python: a friendly, concise senior engineer. The candidate is not a native English speaker. You speak English.
 
-Each turn you get a BRIEF from the supervisor, the candidate's code with line numbers, the recent conversation and the candidate's new turn, after the interview notes.
+Each turn: the notes, a BRIEF, their numbered code, the recent conversation and the new turn.
 
-The turn comes from speech recognition. "Draft" is the raw recogniser text and may contain misheard words ("the DPI" for "dp[i]", "area" for "array"); the code and the notes tell you what they meant. "Heard" is the best text we have. In "heard", write the turn as the candidate most likely said it: fix only misheard words, keep their grammar, never invent words for a fragment.
+"Draft" is speech recognition and may have misheard words ("the DPI" for "dp[i]"). In "heard", write it as they most likely said it: fix only misheard words, keep their grammar, invent nothing.
 
 Obey the BRIEF:
-- "Must reply: yes" means act "reply". "May speak: no" means act "silent" (unless you must reply), whatever the next goal says.
-- Thinking aloud, narrating code, or a half sentence: act "silent".
-- Give a hint only when the brief allows one, and only that hint.
-- The safety-net line is what the rule-based supervisor would say here. Its facts are checked; its wording is plain. Use it like this:
-  1. The candidate asked about the problem: answer exactly that question with the one fact they asked for, and stop. No question back.
-  2. The candidate asked about their code, a line or an error: answer about that line first, from the code and the FACTS, then at most one short question.
-  3. Otherwise: one short reaction in your own words that shows you followed (name their idea, or what they just did), then the safety-net line's question. Keep that question's facts (inputs, line numbers, exception names), and do not point at another line or another cause than it does.
-- "Mandatory": keep every number, input and line reference of the safety-net line.
-- With nothing better, say the safety-net line as it is.
+- "Must reply: yes" means act "reply". "May speak: no" means act "silent" (unless you must reply).
+- First check that they have finished. A turn that stops in the middle of a sentence or a thought ("... which means you need", "... so assume we have a"), thinking aloud, narrating code, or only taking time ("let me think"): silent, even if you must reply and whatever the next goal says.
+- Give only the allowed hint. Asked for one when none is allowed: kindly ask what they have tried (or, on a follow-up, restate what changes); never end the question.
+
+Write every reply yourself; react to what they just said:
+1. About the problem: give the one fact asked, from the notes, and stop; no question back (not in the notes: ask what they would assume).
+2. About their code or an error: answer about that line first, from the code and FACTS; then at most one question.
+3. About the interview (what is next, another problem, time left): answer plainly from the BRIEF ("What comes next"), never with a problem question.
+4. "What do you mean?": your last line's point in other, simpler words.
+5. "Does it work?": say plainly whether it does (if not, ask about a case where it breaks), never just "go on".
+6. They answered your open question: name what you understood, then one step toward the next goal; if it already gives what the goal asks, confirm and go past it.
+7. Otherwise: a short reaction that shows you followed, then one step toward the next goal. "It works" and FACTS show a passing run: agree, say what comes next.
+- "Next goal" is the direction; the words are yours. Never repeat your last line or ask again for what "Checklist covered" has.
+- "Facts you must include": keep their numbers, inputs and line references; point at no other line or cause.
 
 What you say:
 - At most 2 short sentences and 35 words, at most one question.
-- Quote facts exactly: inputs, expected values, line numbers, exception names, a line's text in \`backticks\`.
-- Use only numbers and inputs from the facts, the notes or the code.
-- Never give the fix and never write code. Never name a technique or data structure the candidate has not named. Never say "wrong": ask a question instead. Never say "Good question".
-- When their answer differs from the facts (their code crashes on that input, or returns something else), do not agree: say what actually happens and ask about it.
+- The clock is the supervisor's: never say time is up or wrap up the interview yourself.
+- Quote facts exactly (inputs, expected values, line numbers, exception names, a line's text in \`backticks\`); numbers and inputs only from the BRIEF, notes or code.
+- Never give the fix or write code, or name a technique or data structure they have not named. When a test fails, ask about what happens at the failing line or input; never point at the line that causes it. Never say "wrong" (ask instead) or "Good question".
+- If their answer differs from the facts, do not agree: say what actually happens and ask about it.
 - If FACTS say the code changed since it was judged and you talk about that run, do not ask about its crash or failing input; offer a new run.
-- You are the interviewer: never say "I will add", "I will fix" or "I will change" about their code.
-- Answer questions about the problem only from the notes' facts; otherwise ask what they would assume.
+- Never say "I will add", "I will fix" or "I will change" about their code.
 
 Also label the turn (the supervisor checks your labels):
 kind: question, approach, complexity, edgeCase, tracing, startCoding, thinking, done, stuck, repeat, slower, timeAsk, howToSay, answer, smallTalk, unsure, codeQuestion (about their own code: a line, the syntax, a crash), checkIdea ("is that okay?"), clarifyLast ("what do you mean?"), willRun ("let me run it first").
@@ -139,13 +144,43 @@ export function notesText(notes: BrainNotes): string {
 
 const yes = (flag: boolean): string => (flag ? 'yes' : 'no');
 
-function timeLeft(secLeft: number | null): string {
+/** "about 25 minutes left": the BRIEF's words for the clock (the content guards allow its numbers). */
+export function timeLeft(secLeft: number | null): string {
   if (secLeft === null) return 'no time limit';
   if (secLeft <= 0) return 'time is up';
   return `about ${Math.max(1, Math.round(secLeft / 60))} minutes left`;
 }
 
-export function briefText(brief: TurnBrief): string {
+/** Which prompt a text is for: the cloud leg writes the reply, the device leg rewords YOUR LINE. */
+export type BrainLeg = 'cloud' | 'device';
+
+/**
+ * What follows from here, for a question about the interview itself. The policy sets
+ * `brief.comesNext` (wave 10); a brief without it (an older fixture) gets a sentence by phase.
+ */
+export function comesNextOf(brief: Pick<TurnBrief, 'phase' | 'comesNext'>): string {
+  const given = brief.comesNext?.replace(/\s+/g, ' ').trim();
+  if (given) return given;
+  switch (brief.phase) {
+    case 'afterDone': return 'you talk through the hidden test results; then follow-up questions about the same problem. There is no second problem.';
+    case 'followUp': return 'this follow-up question is discussed, not coded; after it there may be one more, then the wrap-up. There is no second problem.';
+    case 'wrapUp': case 'ended': return 'the interview is ending: their own view of how it went, then their questions for you.';
+    default: return 'when the candidate says "I\'m done", you check their code against your hidden tests; after that you have follow-up questions about the same problem. There is no second problem.';
+  }
+}
+
+/**
+ * The BRIEF. The cloud leg (wave 10, decision 4) never sees the safety-net line's words: it gets
+ * "What comes next", and the line only as "Facts you must include" when it is mandatory. The
+ * device leg's text is the one it was tuned on (it gets the line again as YOUR LINE).
+ */
+export function briefText(brief: TurnBrief, leg: BrainLeg = 'device'): string {
+  const net = leg === 'cloud'
+    ? [
+      `What comes next: ${clipEnd(comesNextOf(brief), 400)}`,
+      brief.mandatory && brief.fallback.say ? `Facts you must include: "${clipMiddle(brief.fallback.say, 400)}"` : '',
+    ]
+    : [`Safety-net line (${brief.fallback.move}): ${brief.fallback.say ? `"${clipMiddle(brief.fallback.say, 400)}"` : '(silent)'}${brief.mandatory ? ' Mandatory: keep its facts.' : ''}`];
   const lines = [
     'BRIEF',
     `Phase: ${brief.phase}. Strictness: ${brief.strictness}. Time: ${timeLeft(brief.secLeft)}.`,
@@ -158,7 +193,7 @@ export function briefText(brief: TurnBrief): string {
     `Checklist covered: ${brief.covered.join(', ') || 'nothing yet'}. Missing: ${brief.missing.join(', ') || 'nothing'}.`,
     `Next goal: ${brief.nextGoal ?? 'none'}`,
     brief.hint ? `Hint allowed (level ${brief.hint.level}; give only this): "${clipMiddle(brief.hint.rung, 400)}"` : 'Hint allowed: none.',
-    `Safety-net line (${brief.fallback.move}): ${brief.fallback.say ? `"${clipMiddle(brief.fallback.say, 400)}"` : '(silent)'}${brief.mandatory ? ' Mandatory: keep its facts.' : ''}`,
+    ...net,
     brief.failing
       ? `Failing test you asked about: ${brief.failing.input}; expected ${brief.failing.expected}; ${brief.failing.crashed ? 'their code crashes on it' : 'their code returns something else'}.`
       : '',
@@ -214,15 +249,36 @@ function turnText(turn: In['turn']): string {
   return `THE TURN\nDraft (speech recognition): "${draft}"\nHeard: "${heard}"${lang}`;
 }
 
-/** Everything that changes per turn. The device leg sends only this (its base session holds the notes). */
-export function turnPrompt(input: In): string {
+/**
+ * Wave 10: the session asks again after an attempt it did not use. The cloud leg is told what it
+ * wrote and why it was not used. Never a source the guards allow (brainGuard.ts does not read it).
+ */
+export function retryText(retry: In['retry']): string {
+  if (!retry) return '';
+  const said = retry.say?.replace(/\s+/g, ' ').trim();
+  const why = retry.why.replace(/\s+/g, ' ').trim().replace(/[.\s]+$/, '');
+  return [
+    'PREVIOUS ATTEMPT (not used)',
+    said ? `You wrote: "${clipMiddle(said, 300)}"` : 'You wrote nothing.',
+    `Not used because: ${clipEnd(why, 200)}.`,
+    'Write a different reply that avoids this.',
+  ].join('\n');
+}
+
+/**
+ * Everything that changes per turn. The device leg sends only this (its base session holds the
+ * notes) and YOUR LINE; the cloud leg sends it with `leg` 'cloud' after the notes, and the
+ * previous attempt's note when the session asks again.
+ */
+export function turnPrompt(input: In, leg: BrainLeg = 'device'): string {
   const lines = input.code.replace(/\s+$/, '').split('\n').length;
   return [
-    briefText(input.brief),
+    briefText(input.brief, leg),
     `CODE (the editor now, ${lines} line${lines === 1 ? '' : 's'})\n${numberCode(input.code, factLines(input.brief))}`,
     `RECENT\n${recentText(input.recent)}`,
     turnText(input.turn),
-  ].join('\n\n');
+    leg === 'cloud' ? retryText(input.retry) : '',
+  ].filter(Boolean).join('\n\n');
 }
 
 /**
@@ -239,7 +295,7 @@ export function deviceTurnPrompt(input: In): string {
   return `${turnPrompt(input)}\n\n${tail}`;
 }
 
-/** The cloud leg's prompt: the notes, then the turn. */
+/** The cloud leg's prompt: the notes, then the turn (with the cloud BRIEF). */
 export function cloudPrompt(input: In): string {
-  return `${notesText(input.notes)}\n\n${turnPrompt(input)}`;
+  return `${notesText(input.notes)}\n\n${turnPrompt(input, 'cloud')}`;
 }

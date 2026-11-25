@@ -53,7 +53,7 @@ export interface Step {
 /** How effects feed their results back into the policy. */
 export interface Ports {
   /** Dispatch inside the current queue job (the result belongs to the event being handled). */
-  dispatch(event: PolicyEvent, origin: Origin): Promise<void>;
+  dispatch(event: PolicyEvent, origin: Origin): Promise<Decision | null | void>;
   /** Queue behind everything else (the result arrives on its own time). */
   enqueue(make: () => PolicyEvent, origin: Origin): void;
 }

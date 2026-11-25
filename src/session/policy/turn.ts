@@ -82,7 +82,11 @@ export function check(s: State, t: Turn, item: CheckItem, state: CheckState): vo
   else t.out.checks.push(entry);
 }
 
-/** True when the line is not the one the interviewer said last: never the same question twice in a row. */
+/**
+ * True when the line is not the one the interviewer said last: never the same question twice in a
+ * row. v0.3: nor the line heard last (a dropped line puts `lastSay` back to an older one, while the
+ * candidate still heard this one last; the engine's repeat rule looks at both).
+ */
 export function isFresh(s: State, text: string): boolean {
-  return s.lastSay !== text;
+  return s.lastSay !== text && !(s.v3.on && s.v3.lastSpokenLine === text);
 }

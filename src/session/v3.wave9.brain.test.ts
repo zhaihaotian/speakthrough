@@ -130,15 +130,20 @@ describe('wave 9, decision 2: while the cloud is off, a turn that owes a reply s
     expect(h.view().interviewer).toMatchObject({ engine: 'cloud', lastSwitch: { from: 'rules', to: 'cloud', reason: 'back' } });
   });
 
-  it('an addressed turn tries the cloud too; an optional turn (maySpeak only) and a narration turn wait for the retry time', async () => {
+  // Changed in wave 10 (decision 3): with no device, layer 1 may not word the reply, so an optional
+  // turn (maySpeak only) tries the cloud too. Only a narration turn waits for the retry time.
+  it('an addressed turn and an optional turn (maySpeak only) try the cloud too; a narration turn waits for the retry time', async () => {
     const { h } = await switchedOff();
     h.policy.briefPatch = (request) => (request.turn.text.startsWith('so is') ? { ...MAY, addressed: true } : request.turn.text.startsWith(OPTIONAL) ? MAY : SILENT);
-    await oneTurn(h, 30, OPTIONAL);
-    await oneTurn(h, 40, NARRATION);
+    await oneTurn(h, 30, NARRATION);
     expect(h.ai.callsOf('interviewerTurn')).toHaveLength(2);
-    await oneTurn(h, 50, 'so is that allowed');
+    await oneTurn(h, 40, OPTIONAL);
     expect(h.ai.callsOf('interviewerTurn')).toHaveLength(3);
-    expect(h.ai.callsOf('interviewerTurn').at(-1)?.opts).toMatchObject({ engines: ['cloud'], deadlineMs: DEADLINE });
+    await oneTurn(h, 50, 'so is that allowed');
+    expect(h.ai.callsOf('interviewerTurn')).toHaveLength(4);
+    expect(h.ai.callsOf('interviewerTurn').slice(2).map((c) => c.opts)).toMatchObject([
+      { engines: ['cloud'], deadlineMs: DEADLINE }, { engines: ['cloud'], deadlineMs: DEADLINE },
+    ]);
   });
 });
 

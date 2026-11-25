@@ -10,34 +10,43 @@
 // - lines that have not started playing are dropped before a real turn's brief (outbox).
 // Hearing runs outside the serial queue; everything from the classification to the dispatch is one
 // queue job, so the brief is written against the state the dispatch meets.
+// Wave 10, decision 3: in hybrid mode layer 1 may not word a reply while a model can be asked
+// (`rulesMaySpeak: false`). A decision the policy leaves `unanswered` says nothing and changes
+// nothing; the session asks the brain again for the same turn, routing.brain.attempts in all, with
+// "the interviewer is thinking" kept on. After the last: one system line (GIVE_UP_LINE), nothing
+// said, and the candidate's next turn is read with this one. A newer turn that closes with words
+// stops the attempts (and a silent turn's single request) at once: never a miss, the turn is owed.
 
 import type {
-  BrainTurn, CandidateTurn, CodeFacts, PolicyEvent, SyntaxCheck, TranscriptLine, Turn, TurnBrief, UtteranceInfo,
+  BrainTurn, CandidateTurn, CodeFacts, Decision, PolicyEvent, SyntaxCheck, TranscriptLine, Turn, TurnBrief, UtteranceInfo,
 } from '@/contracts';
 import type { Brain } from './brain';
 import { buildCodeFacts } from './codeFacts';
 import type { SessionCore } from './core';
-import type { Hearing, Heard } from './hearing';
+import type { Hearing } from './hearing';
 import type { Outbox } from './outbox';
 import type { SerialQueue } from './queue';
 import type { ClosedTurn } from './turns';
 import { CONTINUE_MS, createTurnJoin, withoutJoinedParts } from './turnJoin';
-import { hasHan, isFillerOnly, langOf, liveTipAllowed, wordsDiffer } from './turnText';
+import { GIVE_UP_LINE, NO_ANSWER_LINE, OFFLINE_LINE, WHY_MISSED, WHY_SILENT, giveUpNotes } from './turnAnswerLines';
+import { createSettle } from './turnSettle';
+import { isFillerOnly, liveTipAllowed } from './turnText';
 import { UNPROMPTED, prompted } from './types';
 import type { Origin } from './types';
 import type { Classifier } from './utterances';
 
 /** Longest wait for runner.check before the syntax counts as unknown. */
 export const CHECK_CAP_MS = 300;
-/** Without an audio model, Chinese in the draft waits this long for the Translator before the turn goes on. */
-export const TRANSLATE_WAIT_MS = 3000;
+export { TRANSLATE_WAIT_MS } from './turnSettle';
 /** Longest wait for the playing line to end before a closed turn is briefed anyway. */
 export const PLAYING_WAIT_MS = 6000;
 export { CONTINUE_MS };
+export { GIVE_UP_LINE, NO_ANSWER_LINE, OFFLINE_LINE, SYSTEM_LINE_GAP_MS, WHY_MISSED, WHY_SILENT } from './turnAnswerLines';
 
 export interface TurnFlowDeps {
   queue: SerialQueue;
-  dispatch(event: PolicyEvent, origin: Origin): Promise<void>;
+  /** The decision is returned when the caller has it (a turn's `unanswered` matters, wave 10). */
+  dispatch(event: PolicyEvent, origin: Origin): Promise<Decision | null | void>;
   hearing: Hearing;
   brain: Brain;
   outbox: Outbox;
@@ -53,6 +62,10 @@ export interface TurnFlowDeps {
   translate(zh: string): Promise<string | null>;
   /** The code of the last judged version, or null. */
   judgedCode(): string | null;
+  /** Keeps "the interviewer is thinking" on until the returned function runs (wave 10 attempts). */
+  holdThinking?(): () => void;
+  /** A turn with words is open: the candidate is talking (wave 10: the attempts stop for it). */
+  talking?(): boolean;
 }
 
 export interface TurnFlow {
@@ -81,6 +94,14 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
   /** Closed turns not briefed yet, oldest first. */
   const unbriefed: ClosedTurn[] = [];
   const join = createTurnJoin();
+  const settle = createSettle(core, deps);
+  /**
+   * The turn whose brain call is running and its stop. `stoppable`: a newer turn's close stops it
+   * (a turn that needs no reply, or a later attempt); a first attempt for a reply runs on, and its
+   * reply is dropped by the newer turn's brief as before (wave 10).
+   */
+  let asking: { turn: ClosedTurn; stop: AbortController; stoppable: boolean } | null = null;
+  const giveUp = giveUpNotes(() => timers.now(), (line) => core.addLine({ who: 'system', text: line }));
 
   function briefed(turn: ClosedTurn): void {
     const i = unbriefed.indexOf(turn);
@@ -119,50 +140,6 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
     return store.get().lines.find((l) => l.id === lineId);
   }
 
-  async function hear(turn: ClosedTurn): Promise<Heard | null> {
-    if (turn.typed || turn.noAudio || turn.byTyping === true || !deps.hearing.enabled()) {
-      turn.attempt?.abort();
-      return null;
-    }
-    if (turn.attempt) return turn.attempt.result;
-    const hearing = core.deps.routing().hearing;
-    const spent = turn.lastSpecStartMs === null ? 0 : turn.closedMs - turn.lastSpecStartMs;
-    const left = hearing.deadlineMs - Math.max(0, spent);
-    if (left <= 0) return null;
-    return deps.hearing.start({ fromMs: turn.startMs, toMs: turn.lastVoiceMs, voiceMs: turn.lastVoiceMs },
-      { speculative: false, deadlineMs: left }).result;
-  }
-
-  /** The text the policy reads, with the line updated to match. */
-  async function settleText(turn: ClosedTurn, heard: Heard | null): Promise<{ text: string; lang: CandidateTurn['lang'] }> {
-    const draft = turn.draft;
-    if (heard) {
-      const changed = wordsDiffer(heard.text, draft);
-      core.patchLine(turn.lineId, {
-        text: heard.text, stage: 'heard', heardBy: heard.source, lang: heard.lang,
-        heardAs: changed || heard.lang !== 'en' ? draft : null,
-      });
-      if (heard.lang !== 'en') deps.chineseCard(heard.original ?? draft, heard.text);
-      return { text: heard.text, lang: heard.lang };
-    }
-    if (!turn.typed && hasHan(draft)) {
-      // No audio model (or it missed): the Translator, briefly; never drop the Chinese.
-      const lang = langOf(draft);
-      const translation = deps.translate(draft);
-      // A turn closed by typing does not keep the typed turn waiting (wave 5, decision 5).
-      const quick = turn.byTyping === true ? null : await timers.withTimeout(translation, TRANSLATE_WAIT_MS);
-      if (quick?.ok && quick.value) {
-        core.patchLine(turn.lineId, { text: quick.value, stage: 'heard', heardBy: null, lang, heardAs: draft });
-        deps.chineseCard(draft, quick.value);
-        return { text: quick.value, lang };
-      }
-      core.patchLine(turn.lineId, { lang });
-      deps.chineseCard(draft, null, translation);
-      return { text: draft, lang };
-    }
-    return { text: draft, lang: 'en' };
-  }
-
   async function syntax(code: string): Promise<SyntaxCheck | null> {
     const checked = await timers.withTimeout(Promise.resolve().then(() => core.deps.runner.check(code)), CHECK_CAP_MS);
     return checked.ok ? checked.value : null;
@@ -193,18 +170,6 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
     }
   }
 
-  /** The brain's repaired words stand in for a draft that hearing did not replace. */
-  function useVerdictHeard(lineId: string, turn: CandidateTurn, brain: BrainTurn | null): void {
-    const line = lineOf(lineId);
-    const heard = brain?.verdict.heard?.trim() ?? '';
-    if (!brain || !line || turn.typed || heard === '') return;
-    if ((line.stage ?? 'draft') !== 'draft' || (line.lang ?? 'en') !== 'en') return;
-    if (!wordsDiffer(heard, turn.draft)) return;
-    core.patchLine(lineId, {
-      text: heard, stage: 'heard', heardAs: turn.draft, heardBy: brain.engine === 'cloud' ? 'cloud' : 'on_device',
-    });
-  }
-
   async function discard(turn: ClosedTurn): Promise<void> {
     briefed(turn);
     removeLine(turn.lineId);
@@ -214,12 +179,12 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
   async function run(turn: ClosedTurn): Promise<void> {
     let queued = false;
     try {
-      let heard = await hear(turn);
+      let heard = await settle.hear(turn);
       if (!core.live()) return;
       // Ask was pressed for this turn: hearing that finds only filler must not swallow the request,
       // so the recogniser's words stand.
       if (heard && turn.closedBy === 'ask' && isFillerOnly(heard.text) && !isFillerOnly(turn.draft)) heard = null;
-      const { text, lang } = await settleText(turn, heard);
+      const { text, lang } = await settle.settleText(turn, heard);
       if (!core.live()) return;
       if (isFillerOnly(text)) {
         await discard(turn);
@@ -297,30 +262,83 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
       };
       const heardAt = core.secAt(turn.lastVoiceMs);
       const brief = safeBrief({ at: core.eventAt(), heardAt: Math.min(heardAt, core.eventAt()), turn: candidate, facts });
-      let brain: BrainTurn | null = null;
       // Typed text closed after this turn (wave 4 decision 4, wave 5 decision 5): this turn's reply
       // cannot play before the typed turn's brief drops it, so a brain call would only delay the
       // typed turn. A later spoken turn may still be filler or English help (flow-review m1),
-      // which drops nothing: this turn keeps its brain then.
+      // which drops nothing: this turn keeps its brain then. Layer 1 words that reply (it is
+      // dropped, and the typed turn owes it).
       const laterWaits = turn.byTyping === true || unbriefed.some((t) => t.typed);
-      if (brief?.callBrain && deps.brain.nextFor(brief) !== 'rules' && !laterWaits) {
-        brain = await deps.brain.call({ brief, turn: candidate, code, recent: recentFor(turn.lineId, read, text) });
-        if (!core.live()) return;
-      }
-      // A continued turn: the brain's `heard` covers the earlier part too, which has its own line.
-      if (read === text) useVerdictHeard(turn.lineId, candidate, brain);
-      // The tip reads the final text: hearing's, or the brain's repair (which sets heardAs).
-      const line = lineOf(turn.lineId);
-      if (line && liveTipAllowed(line)) deps.considerTip(line, info);
-      const at = core.eventAt();
-      join.decided(turn, reading);
-      inPipeline -= 1;
-      counted = false;
-      deciding += 1;
+      /** Layer 1 words the reply: no model can be asked (private mode, every engine gone), or it is dropped anyway. */
+      const rulesMay = () => laterWaits || !deps.brain.modelAskable();
+      const asks = brief?.callBrain === true && !laterWaits;
+      const tries = rulesMay() || !asks ? 1 : Math.max(1, core.deps.routing().brain.attempts);
+      const stop = new AbortController();
+      const needsNoReply = brief !== null && !brief.mustReply && !brief.maySpeak;
+      const mine = { turn, stop, stoppable: needsNoReply };
+      asking = mine;
+      const unhold = tries > 1 ? deps.holdThinking?.() : undefined;
+      const recentTurns = recentFor(turn.lineId, read, text);
+      /** What the model is told on a later attempt (wave 10b): its last words and why they were not used. */
+      let retry: { say: string | null; why: string } | undefined;
       try {
-        await deps.dispatch({ kind: 'turn', at, heardAt: Math.min(heardAt, at), turn: candidate, facts, brain }, prompted(turn.lineId, read, joined, { pauseMs: reading.pauseMs, afterOffer: reading.afterOffer }));
+        for (let n = 1; n <= tries; n += 1) {
+          let brain: BrainTurn | null = null;
+          mine.stoppable = needsNoReply || n > 1;
+          if (brief && asks && deps.brain.nextFor(brief, n > 1) !== 'rules') {
+            brain = await deps.brain.call({
+              brief, turn: candidate, code, recent: recentTurns, again: n > 1, signal: stop.signal, ...(retry ? { retry } : {}),
+            });
+            if (!core.live()) return;
+          }
+          // Read after the call: it can find the last engine gone, and layer 1 then words the reply.
+          const rulesMaySpeak = rulesMay();
+          // The candidate spoke again: this turn is read with their next one (counted: the finally).
+          if (stop.signal.aborted) {
+            join.owe(turn, text);
+            return;
+          }
+          // A continued turn: the brain's `heard` covers the earlier part too, which has its own line.
+          if (read === text) settle.useVerdictHeard(turn.lineId, candidate, brain);
+          // The tip reads the final text: hearing's, or the brain's repair (which sets heardAs).
+          const line = lineOf(turn.lineId);
+          if (n === 1 && line && liveTipAllowed(line)) deps.considerTip(line, info);
+          const at = core.eventAt();
+          join.decided(turn, reading);
+          inPipeline -= 1;
+          counted = false;
+          deciding += 1;
+          let decision: Decision | null | void;
+          try {
+            decision = await deps.dispatch(
+              { kind: 'turn', at, heardAt: Math.min(heardAt, at), turn: candidate, facts, brain, rulesMaySpeak },
+              prompted(turn.lineId, read, joined, { pauseMs: reading.pauseMs, afterOffer: reading.afterOffer }),
+            );
+          } finally {
+            deciding -= 1;
+          }
+          if (!core.live()) return;
+          if (decision?.unanswered !== true) break;
+          // Unanswered: the policy took nothing from the turn; it is back in the pipeline.
+          inPipeline += 1;
+          counted = true;
+          // The candidate is talking (or a newer turn has words): no more attempts, no system line.
+          if (stop.signal.aborted || deps.talking?.() === true || unbriefed.length > 0) {
+            join.owe(turn, text);
+            return;
+          }
+          // Offline with no device brain: a second attempt would fail as fast (lead, wave 10).
+          const offline = deps.brain.offlineOnly();
+          if (n === tries || offline) {
+            join.owe(turn, text);
+            giveUp(offline ? OFFLINE_LINE : brain ? NO_ANSWER_LINE : GIVE_UP_LINE);
+            return;
+          }
+          const words = brain && brain.verdict.act !== 'silent' ? brain.verdict.say ?? null : null;
+          retry = { say: words, why: decision.unansweredWhy ?? (brain ? WHY_SILENT : WHY_MISSED) };
+        }
       } finally {
-        deciding -= 1;
+        if (asking === mine) asking = null;
+        unhold?.();
       }
       await release(true);
       deps.outbox.pump();
@@ -348,6 +366,9 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
       }
       inPipeline += 1;
       unbriefed.push(turn);
+      // A newer turn with words: the brain attempts for the turn before it stop at once (wave 10).
+      // Its own pipeline waits for that turn's job, so it cannot be told any later than here.
+      if (asking !== null && asking.turn !== turn && asking.stoppable) asking.stop.abort();
       // Unprompted lines that waited for this turn are dropped before its brief is queued.
       deps.outbox.pump();
       chain = chain.then(() => run(turn));

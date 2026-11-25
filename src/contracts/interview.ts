@@ -343,6 +343,13 @@ export interface Decision {
    * or joined with the candidate's next part. Absent = false.
    */
   unanswered?: boolean;
+  /**
+   * Wave 10b, with `unanswered`: why no model words were used, in plain words a model can act on
+   * ("no answer came", "said nothing although a reply is owed", or the guard's reason such as
+   * "gives a hint that is not allowed"). The controller passes it, with the refused words, to the
+   * model on the next attempt (`interviewerTurn` input `retry`). Null or absent = no reason known.
+   */
+  unansweredWhy?: string | null;
   /** Whether an on-device task may reword `say`: 'reply' → interviewerReply, 'hint' → pickHint. */
   rephrase: 'none' | 'reply' | 'hint';
   effects: PolicyEffect[];

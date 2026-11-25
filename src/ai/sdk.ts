@@ -104,9 +104,11 @@ function onDeviceParams(req: GenerateRequest): OnDeviceParams {
 }
 
 function inCloudParams(req: GenerateRequest, model: string): NonNullable<HybridParams['inCloudParams']> {
-  const generationConfig: GenerationConfig | undefined = req.schema
-    ? { responseMimeType: 'application/json', responseSchema: toCloudSchema(req.schema) }
-    : undefined;
+  const config: GenerationConfig = {
+    ...(req.schema ? { responseMimeType: 'application/json', responseSchema: toCloudSchema(req.schema) } : {}),
+    ...(req.temperature !== undefined ? { temperature: req.temperature } : {}),
+  };
+  const generationConfig: GenerationConfig | undefined = Object.keys(config).length > 0 ? config : undefined;
   return {
     model,
     ...(req.system ? { systemInstruction: req.system } : {}),

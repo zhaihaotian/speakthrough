@@ -207,9 +207,18 @@ describe('m3: steps told without a technique name are an approach attempt', () =
     });
   }
 
-  it('m3: a vague answer with no steps still gets the approach question again', () => {
+  // Changed in wave 10 (the lead's addition 3): a turn that ends in a hold ("…I need to think") is a
+  // hold in every phase, a question open or not: no reply is owed, and asking again would talk into it.
+  it('m3 (wave 10): a vague answer that ends in a hold gets no line; the approach question stays open', () => {
     const e = early(186);
     const { d } = e.talk(190, 'hmm I am not sure yet, I need to think', 'thinking', {}, 2.5);
+    expect(d.say).toBeNull();
+    expect(d.move).toBe('silent');
+  });
+
+  it('m3 guard: a vague answer with no hold still gets the approach question again', () => {
+    const e = early(186);
+    const { d } = e.talk(190, 'hmm I am not sure yet how to start', 'thinking', {}, 2.5);
     expect(d.say).not.toBeNull();
   });
 });

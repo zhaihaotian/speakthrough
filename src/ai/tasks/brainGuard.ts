@@ -1,10 +1,17 @@
 // The brain's CONTENT guards (docs/briefs/iter2/ai.md): what the interviewer's words may never do,
 // whatever the policy decides afterwards. A guard that fires removes `say` and leaves a short
-// `guardNote`; the policy then answers from layer 1. The policy's own guards (mustReply, maySpeak,
-// hint cap, repeats, cooldowns) are not here.
+// `guardNote`; the policy then has no usable model words for the turn. The policy's own guards
+// (mustReply, maySpeak, hint cap, repeats, cooldowns) are not here.
+//
+// What the model may repeat is what it was shown. Wave 10: the cloud leg sees the safety-net line
+// only when it is mandatory ("Facts you must include"), so a number or a technique that only that
+// line holds is the cloud model's own invention otherwise; the device leg still sees it (YOUR LINE).
 
 import type { TaskIO } from '@/contracts';
 import { TECHNIQUE_NAMES, flat, termsNamed, words } from '../text';
+import { comesNextOf, timeLeft } from './brainPrompt';
+import { timeClaimProblem } from './timeClaim';
+import type { BrainLeg } from './brainPrompt';
 
 type In = TaskIO['interviewerTurn']['in'];
 
@@ -49,11 +56,22 @@ function squashSpaces(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
 }
 
-function allowedOf(input: In): Allowed {
+/** The safety-net line, when this leg was shown it; else ''. */
+export function shownNet(input: In, leg: BrainLeg): string {
+  const say = input.brief.fallback.say ?? '';
+  return leg === 'cloud' && !input.brief.mandatory ? '' : say;
+}
+
+/** BRIEF rows with values the model may repeat that are not facts: the clock, and (cloud) what comes next. */
+function briefWords(input: In, leg: BrainLeg): string[] {
+  return [timeLeft(input.brief.secLeft), leg === 'cloud' ? comesNextOf(input.brief) : ''];
+}
+
+function allowedOf(input: In, leg: BrainLeg): Allowed {
   const { brief, notes, turn, recent, code } = input;
   const candidate = [turn.heard, turn.draft, ...recent.filter((t) => t.who === 'you').map((t) => t.text)].join(' \n ');
   const parts = [
-    ...brief.facts, brief.fallback.say ?? '', brief.hint?.rung ?? '', brief.nextGoal ?? '', brief.lastLine ?? '', brief.pending?.line ?? '',
+    ...brief.facts, shownNet(input, leg), ...briefWords(input, leg), brief.hint?.rung ?? '', brief.nextGoal ?? '', brief.lastLine ?? '', brief.pending?.line ?? '',
     brief.failing ? `${brief.failing.input} ${brief.failing.expected}` : '',
     notes.statement, ...notes.examples, ...notes.facts, ...notes.edgeCases.map((e) => e.label), notes.entry,
     code, candidate, ...recent.map((t) => t.text),
@@ -87,13 +105,14 @@ function writesCode(say: string, allowed: Allowed): boolean {
   return false;
 }
 
-/** Technique names the candidate has not used (and no fact, hint or fallback line uses either). */
-function newTechnique(say: string, input: In, allowed: Allowed): string | null {
+/** Technique names the candidate has not used (and no fact, hint or shown safety-net line uses either). */
+function newTechnique(say: string, input: In, allowed: Allowed, leg: BrainLeg): string | null {
   const { notes } = input;
   const names = [...TECHNIQUE_NAMES, ...notes.approaches.map((a) => a.name.toLowerCase())];
   const sayText = say.replace(BACKTICKS, ' ');
-  const allowedSource = [allowed.candidate, input.code, ...input.brief.facts, input.brief.fallback.say ?? '', input.brief.hint?.rung ?? '', input.brief.nextGoal ?? ''].join(' ');
-  const named = termsNamed(sayText, names, allowedSource);
+  const allowedSource = [allowed.candidate, input.code, ...input.brief.facts, shownNet(input, leg), input.brief.hint?.rung ?? '', input.brief.nextGoal ?? ''].join(' ');
+  // Stemming makes "tried" and "try" look like "trie": that name counts only when the word itself is there.
+  const named = termsNamed(sayText, names, allowedSource).filter((term) => term !== 'trie' || /\btries?\b(?! to\b| every\b| each\b| all\b)/i.test(sayText.replace(/\b(?:it|that|this|which|code|loop|function|he|she|one)\s+tries\b/gi, ' ')));
   return named[0] ?? null;
 }
 
@@ -200,17 +219,20 @@ function readsNotes(say: string, input: In): boolean {
 
 /**
  * Why `say` must not be spoken, or null. `answerValue` is the brain's own reading of the turn,
- * already normalised. The checks are ordered from the worst to the mildest.
+ * already normalised. `leg` is the prompt the words answer (what the model was shown). The checks
+ * are ordered from the worst to the mildest.
  */
-export function contentProblem(say: string, input: In, answerValue: string | null): string | null {
+export function contentProblem(say: string, input: In, answerValue: string | null, leg: BrainLeg = 'device'): string | null {
   if (swallowsJson(say)) return 'swallowed JSON (bad output)';
-  const allowed = allowedOf(input);
+  const allowed = allowedOf(input, leg);
   if (WRONG.test(say)) return 'says wrong';
   if (ROLE_CONFUSION.test(say)) return 'speaks as the candidate (I will add…)';
   if (writesCode(say, allowed)) return 'writes code';
-  const technique = newTechnique(say, input, allowed);
+  const technique = newTechnique(say, input, allowed, leg);
   if (technique) return `names a technique first (${technique})`;
   if (readsNotes(say, input)) return 'reads the notes out';
+  const clock = timeClaimProblem(say, input.brief.secLeft);
+  if (clock) return clock;
   const failing = input.brief.failing;
   if (failing && (failing.crashed || answerValue !== normaliseValue(failing.expected)) && agrees(say)) {
     return 'agrees with an answer the facts contradict';

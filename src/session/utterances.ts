@@ -3,7 +3,7 @@
 // the policy sees events in the order they happened, however long each classification takes.
 
 import type {
-  ApproachMatch, ApproachQuality, PolicyEvent, PolicyView, TaskIO, TranscriptLine, UtteranceCategory,
+  ApproachMatch, ApproachQuality, Decision, PolicyEvent, PolicyView, TaskIO, TranscriptLine, UtteranceCategory,
   UtteranceInfo,
 } from '@/contracts';
 import { UTTERANCE_CATEGORIES } from '@/contracts';
@@ -107,13 +107,14 @@ export function createPipeline(args: {
   const { memory, policy, store } = core;
   let tickQueued = false;
 
-  async function dispatch(event: PolicyEvent, origin: Origin): Promise<void> {
-    if (!core.live()) return;
+  async function dispatch(event: PolicyEvent, origin: Origin): Promise<Decision | null> {
+    if (!core.live()) return null;
     const before = policy.view();
     const decision = policy.dispatch(event);
     // What the interviewer waits for may have changed, and with it what the pill shows.
     core.refreshMic();
     await args.effects().carryOut({ event, decision, origin, before });
+    return decision;
   }
 
   function enqueue(make: () => PolicyEvent, origin: Origin): void {

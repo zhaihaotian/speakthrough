@@ -235,6 +235,8 @@ const HOLD_PIECES = [
   `(?:give me|i need|i just need) (?:a|one) ${MOMENT}(?: to think)?`,
   `(?:just )?(?:one|a) ${MOMENT}`,
   "i(?:'m| am) (?:still |just )?thinking", 'bear with me', 'hold on', `wait(?: a ${MOMENT})?`,
+  // "Can I think about it for a minute?" (wave 10, review B1): a request for time, not a question.
+  `(?:can|could|may) i (?:think(?: about (?:it|that|this))?|have a ${MOMENT}(?: to think)?)(?: (?:for )?a ${MOMENT})?\\??`,
 ];
 const HOLD_PIECE = new RegExp(`^(?:${HOLD_PIECES.join('|')})(?=$|[\\s,.!])[\\s,.!]*`, 'i');
 const HOLD_FILLER = /^(?:hmm+|mm+|um+|uh+|okay|ok|so|well|yeah|right|alright|oh|just|please)(?=$|[\s,.!])[\s,.!]*/i;

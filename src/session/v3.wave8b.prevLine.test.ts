@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import type { BrainVerdict, TaskIO, UtteranceCategory } from '@/contracts';
 import { CODE_V1 } from './fixtures/evidenceCoinChange';
 import { build } from './testkit/ownerKit';
+import { NO_ANSWER_LINE } from './turnFlow';
 import type { Opts } from './testkit/ownerKit';
 import { goTo } from './testkit/v3';
 
@@ -123,15 +124,26 @@ describe('B1: a reply that repeats the previous line is refused; the turn is lay
     }
   }
 
+  // Wave 10: the refused words are no longer replaced by layer 1's fact. The turn is asked again
+  // (the model is told its refused words), refused again, and ends with the "no answer yet" line.
   it('guard: the cell really reaches the brain and its words are the line the candidate heard last', async () => {
     const seen: (string | null)[] = [];
-    const k = build({ track: 'S', mode: 'hybrid', brain: (i) => { seen.push(i.brief.lastLine); return previousLine('question')(i); } });
+    const retries: (string | null | undefined)[] = [];
+    const k = build({ track: 'S', mode: 'hybrid', brain: (i) => {
+      seen.push(i.brief.lastLine); retries.push(i.retry?.say);
+      return previousLine('question')(i);
+    } });
     await k.h.start();
     const t = await k.waitQuiet(1.5, 60);
     await goTo(k.h, t); k.h.actions.say('Can the amount be zero?'); await k.h.settle();
     await goTo(k.h, k.sec() + 10);
-    expect(seen.length).toBeGreaterThan(0);
+    expect(seen).toHaveLength(2);
     expect(seen[0]).toMatch(/^Hi, thanks for joining/);
-    expect(k.h.view().lines.filter((l) => l.who === 'interviewer').at(-1)?.text).toMatch(/amount can be zero/i);
+    expect(retries[0]).toBeUndefined();
+    expect(retries[1]).toBe(seen[0]);
+    const lines = k.h.view().lines.filter((l) => l.who === 'interviewer');
+    expect(lines).toHaveLength(1);
+    expect(lines[0]?.text).toMatch(/^Hi, thanks for joining/);
+    expect(k.h.systemLines()).toContain(NO_ANSWER_LINE);
   }, 60_000);
 });

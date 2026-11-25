@@ -96,7 +96,8 @@ describe('the v0.3 brain schema (interviewerTurn)', () => {
   });
 
   it('the system prompt is static, short (≤ 1.2k tokens), describes its JSON and every key', () => {
-    expect(estimateTokens(interviewerTurn.system)).toBeLessThanOrEqual(1000);
+    // Wave 10 (lead): 1100, for the rule that a turn cut off mid-sentence gets no reply.
+    expect(estimateTokens(interviewerTurn.system)).toBeLessThanOrEqual(1100);
     expect(interviewerTurn.system).toMatch(/JSON/);
     for (const key of BRAIN_KEYS) expect(interviewerTurn.system, key).toContain(key);
   });

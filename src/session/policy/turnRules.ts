@@ -17,7 +17,7 @@ import { giveHint } from './hints';
 import { advance } from './pipeline';
 import { approachKey, isComplexityAsk, left, markActivity, setPending } from './state';
 import type { State } from './state';
-import { NOT_ANSWERS } from './turnReading';
+import { ADDRESSED as ADDRESSED_CATS, NOT_ANSWERS } from './turnReading';
 import type { TurnReading } from './turnReading';
 import { DEICTIC_LINE, answerCode, askComplexityReact, bannedNow, checkIdea, encourageAllowed, failingReply, rephraseLast, reword } from './talk';
 import { CHECK_IN_START, CHECK_IN_STEP, CHECK_IN_WHAT, ENCOURAGE, FIX_GO_AHEAD, GO_AHEAD_FIX, GO_ON, GO_ON_SHORT, OFFER_REPLY, REASK, RUN_IT, TESTS_RUNNING, THANKS_TRACE, offersRerun, testsRanLine } from './talkLines';
@@ -97,8 +97,21 @@ export function onTurnRules(
 
   // Wave 9, decision 3: a question about the interview's flow never goes to the clarifier; and
   // decision 5: "it works" while coding is told how to submit it.
-  if (flowQuestion(turn.text) && flowReply(s, t)) return;
+  if (flowQuestion(turn.text)) {
+    if (flowReply(s, t)) return;
+    // Wave 10 (review B2): never the clarifier. The wrap-up takes it as its answer; elsewhere the
+    // reply-always rule answers ("The tests are still running.").
+    if (s.phase !== 'wrapUp') return;
+    effective = 'answer';
+  }
   if (pending === 'followUp' && hintOnFollowUp(s, t, turn.text)) return;
+  // "…would that work?" on the open follow-up is its answer, not a plan to check (review M4).
+  if (pending === 'followUp' && s.phase === 'followUp' && effective === 'checkIdea') effective = 'answer';
+  // "Can I think about it for a minute?" taken as a question is a hold all the same (review B1).
+  if (read.holding && ADDRESSED_CATS.includes(effective)) {
+    noteHold(s, t);
+    return;
+  }
   if (claimsItWorks(turn.text) && worksReply(s, t)) return;
   switch (effective) {
     case 'timeAsk':
@@ -170,7 +183,7 @@ export function onTurnRules(
     effective = 'answer';
   }
   if (s.phase === 'followUp') {
-    if (pending === 'followUp') followUpTurn(s, t, info, effective);
+    if (pending === 'followUp') followUpTurn(s, t, info, effective, read.brainCloses);
     else replyToFollowUp(s, t, info, effective, pending);
     return;
   }

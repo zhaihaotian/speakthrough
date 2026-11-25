@@ -4,22 +4,23 @@
 // The again-neg rows fail on d8f4a29 ("Sure. Every coin value is a positive integer.").
 
 import { describe, expect, it } from 'vitest';
-import type { BrainVerdict, TaskIO } from '@/contracts';
 import { sayAgain } from './effectsText';
 import { build } from './testkit/ownerKit';
 import type { Opts } from './testkit/ownerKit';
 import { goTo } from './testkit/v3';
 
-type In = TaskIO['interviewerTurn']['in'];
-
-const silentVerdict = (i: In): BrainVerdict => ({
-  heard: i.turn.heard || i.turn.draft, kind: 'answer', also: [], answersPending: false, approach: null, time: null, space: null,
-  edgeIds: [], answerValue: null, lineRefs: [], act: 'silent', say: null, intent: null, guardNote: null,
-});
-
+// Wave 10: in hybrid mode a silent verdict no longer gets layer 1's fact (it is unanswered, asked
+// again, then held over), and a fact said again is worded by the model, not led by sayAgain. The
+// lead wording is layer 1's, so M2 runs in private mode on both tracks (the old hybrid row was track S).
 const MODES: [string, Opts][] = [
   ['private', { track: 'R', mode: 'private' }],
-  ['hybrid, a silent brain', { track: 'S', mode: 'hybrid', brain: silentVerdict }],
+  ['private, track S', { track: 'S', mode: 'private' }],
+];
+// A replay is still layer 1's in hybrid mode: the fact is said by a model that agrees with layer 1
+// (ownerKit `echo`, the rule-only clarifier's answer), and "repeat that" replays it.
+const REPLAY_MODES: [string, Opts][] = [
+  ['private', { track: 'R', mode: 'private' }],
+  ['hybrid, a model that agrees with layer 1', { track: 'S', mode: 'hybrid', echo: true }],
 ];
 
 /** A lead a listener takes for "yes", or for doubt. */
@@ -81,7 +82,7 @@ describe('m8: no "Hmm." lead, and no "yes" lead, on any line said again', () => 
 });
 
 describe('guard: a real request to repeat still gets the line itself', () => {
-  for (const [label, o] of MODES) {
+  for (const [label, o] of REPLAY_MODES) {
     it(`${label}: "sorry can you repeat that" after the fact replays it word for word, with its replay note`, async () => {
       const { k } = await ask(o, ['are negative coins allowed', 'sorry can you repeat that']);
       const fact = 'Every coin value is a positive integer.';

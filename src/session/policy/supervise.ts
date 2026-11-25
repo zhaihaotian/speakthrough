@@ -8,23 +8,22 @@ import { BRAIN_INTENTS, UTTERANCE_CATEGORIES } from '@/contracts';
 import type {
   BrainIntent, BrainTurn, BrainVerdict, CandidateTurn, CodeFacts, InterviewerMove, PendingAsk, TurnBrief, UtteranceInfo,
 } from '@/contracts';
-import { agrees, dangling, questionSentence, roleConfusion, sameLine, sameQuestion, sentenceCount, statesFix, wordCount } from './cues';
-import { GO_ON_SHORT, syntaxHead } from './talkLines';
+import { guardReason } from './brainGuards';
 import { computeBrief, runLayer1 } from './brief';
 import { noteTurn } from './cutOff';
 import { heldAfterDrop, takeDroppedBack } from './resume';
-import { asksAboutComplexity, complexityBlocked } from './parking';
-import { sameValue } from './numbers';
 import { echoesNet, withNetValues } from './netEcho';
 import { isComplexityAsk, owe, setPending } from './state';
 import type { State } from './state';
-import { ENCOURAGE_COOLDOWN_SEC, valueOf } from './talk';
+import { valueOf } from './talk';
 import type { Turn } from './turn';
+import { isReaction, lineSnapshot, markUnanswered, noteSilent, silentBefore, unsay } from './unanswered';
+import type { TurnMemo } from './unanswered';
+import { NO_ANSWER, SAID_NOTHING, aiNoteWhy, guardWhy } from './unansweredWhy';
 import { isSolid } from './utterance';
 import { followUpAnswered } from './wrap';
 
-export const MAX_SENTENCES = 2;
-export const MAX_WORDS = 35;
+export { MAX_SENTENCES, MAX_WORDS, guardReason, testsAlreadyRan } from './brainGuards';
 
 const INTENT_MOVE: Record<BrainIntent, InterviewerMove> = {
   ack: 'ack', answer: 'answer', answerCode: 'answerCode', confirm: 'react', probe: 'probe', correct: 'restate',
@@ -36,6 +35,8 @@ export interface TurnEvent {
   turn: CandidateTurn;
   facts: CodeFacts;
   brain: BrainTurn | null;
+  /** Wave 10: false = layer 1 may not word a reaction to the turn (hybrid). Absent = true. */
+  rulesMaySpeak?: boolean;
 }
 
 /** The brain's output crossed a module boundary: keep it only in the shape the contract promises. */
@@ -52,124 +53,6 @@ function infoFrom(v: BrainVerdict, turn: CandidateTurn): UtteranceInfo {
     text: turn.text, category: v.kind, also: Array.isArray(v.also) ? v.also : [], approach: v.approach ?? null,
     time: v.time ?? null, space: v.space ?? null, edgeIds: Array.isArray(v.edgeIds) ? v.edgeIds : [],
   };
-}
-
-/** Numbers, quoted code and line references of a mandatory line: the brain's wording must keep them all. */
-function anchors(line: string): string[] {
-  const out = new Set<string>();
-  for (const m of line.matchAll(/`[^`]+`/g)) out.add(m[0].slice(1, -1).toLowerCase());
-  for (const m of line.matchAll(/-?\d+(?:[.,]\d+)*/g)) out.add(m[0]);
-  return [...out];
-}
-
-/**
- * "Sounds good, go ahead" while the complexity was asked for and no time was stated (lead decision
- * 4): agreement with something nobody said. Also while coding (a fix after a failed run).
- */
-function praisesUnstatedComplexity(s: State, v: BrainVerdict, words: string): boolean {
-  if ((s.phase !== 'discussing' && s.phase !== 'coding') || s.claims.time !== null) return false;
-  // Also asked after an earlier "I'm done" whose question was then dropped (wave 9: the pipeline
-  // remembers it asked, so the go-ahead would still agree with a complexity nobody stated).
-  const asked = s.complexityAskedBeforeCoding || s.v3.complexityAsks > 0 || s.v3.complexityAsksAfter > 0
-    || isComplexityAsk(s.pending) || s.gate !== null || s.askedAfterDone.time || s.askedAfterDone.space;
-  if (!asked) return false;
-  // "Go ahead and walk me through it" invites more talk; only a go-ahead to code is agreement.
-  const goAhead = v.intent === 'goAhead' || /\bgo ahead\b(?! and (?:walk|explain|tell|describe|trace|think|finish|continue|run|test|try|check))/i.test(words);
-  return goAhead && /\b(good|great|sounds|makes sense|works|right|yes|sure|fine|perfect)\b/i.test(words);
-}
-
-/** "How would you change it?", "Where would you change it?", "So what would you do to fix it?" (review m2). */
-function asksForChange(words: string): boolean {
-  const asked = questionSentence(words);
-  return asked !== null && /\b(?:change|fix)\b/i.test(asked) && /\b(?:what|how|where|which)\b/i.test(asked)
-    && /\b(?:you|your)\b/i.test(asked);
-}
-
-const RUN_IT_WORDS = /\bgo ahead(?:,)? (?:and )?(?:run|test)\b|\brun (?:it|the tests|your code)\b/i;
-
-/** The tests are running now, or their last run was on the code as it is (N10). */
-export function testsAlreadyRan(s: State, facts: CodeFacts): boolean {
-  if (s.judge.waitingSince !== null) return true;
-  const last = s.v3.lastJudge?.summary;
-  return !!last && !facts.changedSinceJudge && last.error === null;
-}
-
-/**
- * A question about the last run's crash after the code was edited (lead decision 6, wave 5): the
- * crash may be named as the last run's, and a new run offered, but not quizzed.
- */
-function quizzesStaleCrash(s: State, facts: CodeFacts, words: string): boolean {
-  const crash = s.v3.lastJudge?.summary.shortestFail?.crash;
-  if (!crash || !facts.changedSinceJudge) return false;
-  const asked = questionSentence(words);
-  if (asked === null || /\b(?:re-?)?run (?:it|them|the tests|your code)\b/i.test(asked)) return false;
-  const aboutLine = crash.line !== null && new RegExp(`\\bline ${crash.line}\\b`, 'i').test(asked);
-  return aboutLine || asked.includes(crash.type) || /\b(?:that|the last) run\b/i.test(asked);
-}
-
-/**
- * "Sure. Every coin value is a positive integer." to "are negative coins allowed": a yes-word in
- * front of a fact that says no or only (wave 8 decision 8, wave 8b review m-3). Layer 1 says it plainly.
- */
-function yesBeforeNo(words: string): boolean {
-  return /^\s*(?:sure|of course|yes|yeah|yep|right|correct|absolutely|certainly)\s*[,.!]/i.test(words)
-    && /\b(?:not|never|positive|only|cannot|can't|isn't|aren't|won't|doesn't|don't)\b/i.test(words);
-}
-
-/** Why the brain's words cannot be used, or null when they can. Exported for the guard tests. */
-export function guardReason(
-  s: State, brief: TurnBrief, v: BrainVerdict, words: string,
-  ctx: { facts: CodeFacts; text: string; encourageBefore: number | null; recent: string[]; unfinished?: boolean },
-): string | null {
-  // `ctx.recent` is the one repeat set (`repeatSet`): the engine's own repeat rule looks at the same lines.
-  if (!brief.maySpeak && !brief.addressed) return 'may not speak';
-  // Cut off mid-sentence (ACC-M1): no reaction to half a thought and no next question. Layer 1's
-  // reading decides, so a finished answer that only looks cut off is not refused (review M1).
-  const unfinished = ctx.unfinished ?? (!brief.addressed && dangling(ctx.text));
-  if (unfinished && !(GO_ON_SHORT as readonly string[]).includes(words)) return 'turn cut off mid-sentence';
-  // The tests are running, or already ran on this very code: sending them to run it is wrong (N10, review m6).
-  if (RUN_IT_WORDS.test(words) && testsAlreadyRan(s, ctx.facts)) return 'tests already ran';
-  if (quizzesStaleCrash(s, ctx.facts, words)) return 'quizzes a crash the edit removed';
-  if (/\bwrong\b/i.test(words)) return 'says wrong';
-  // They just said what they will change (wave 7, item 4): asking it again ignores the answer.
-  if (brief.pending?.ask === 'failingInput' && statesFix(ctx.text) && asksForChange(words)) return 'asks for the fix they stated';
-  if (roleConfusion(words)) return 'role confusion';
-  const syntax = ctx.facts.syntax;
-  const aboutCode = v.kind === 'codeQuestion' || v.intent === 'answerCode';
-  if (syntax?.ok === false && aboutCode) {
-    const lower = words.toLowerCase();
-    const needLine = syntax.line === null || lower.includes(`line ${syntax.line}`);
-    // The message's first sentence, as the bank line says it.
-    if (!needLine || !lower.includes(syntaxHead(syntax.message ?? '').toLowerCase())) return 'syntax error not named';
-  }
-  if (brief.failing && agrees(words)) {
-    const value = valueOf(ctx.text, v.answerValue);
-    if (brief.failing.crashed || value === null || !sameValue(value, brief.failing.expected)) return 'agrees with a value that differs';
-  }
-  if (v.intent === 'hint' && brief.hint === null) return 'hint not allowed';
-  if (v.intent === 'askComplexity' && s.claims.time !== null && s.claims.space !== null) return 'complexity covered';
-  // Rephrasing the open complexity question asks it again too.
-  const rephrases = v.intent === 'rephraseLast' && isComplexityAsk(s.pending);
-  if (complexityBlocked(s) && (v.intent === 'askComplexity' || rephrases || asksAboutComplexity(words))) return 'complexity asked twice';
-  if (praisesUnstatedComplexity(s, v, words)) return 'go-ahead without a time claim';
-  // "Go ahead" is about coding: in the follow-up or the wrap-up there is nothing to go ahead with.
-  if (v.intent === 'goAhead' && s.phase !== 'discussing' && s.phase !== 'coding') return 'go-ahead out of place';
-  // A go-ahead that asks the complexity is mislabelled: as a go-ahead it would close the question it asks.
-  if (v.intent === 'goAhead' && asksAboutComplexity(words)) return 'go-ahead that asks the complexity';
-  if (v.intent === 'askWalkthrough' && s.verifiedSinceEdit) return 'walkthrough covered';
-  if (v.intent === 'askEdgeCases' && s.checklist.edgeCases !== undefined) return 'edge cases covered';
-  if (v.kind === 'question' && yesBeforeNo(words)) return 'yes before a no';
-  if (ctx.recent.some((line) => sameLine(line, words))) return 'repeats a recent line';
-  if (ctx.recent.some((line) => sameQuestion(line, words))) return 'repeats a recent question';
-  if (v.intent === 'encourage' && ctx.encourageBefore !== null && s.now - ctx.encourageBefore < ENCOURAGE_COOLDOWN_SEC) {
-    return 'encourage cooldown';
-  }
-  if (brief.mandatory && brief.fallback.say) {
-    const lower = words.toLowerCase();
-    if (anchors(brief.fallback.say).some((a) => !lower.includes(a.toLowerCase()))) return 'mandatory facts missing';
-  }
-  if (sentenceCount(words) > MAX_SENTENCES || wordCount(words) > MAX_WORDS) return 'too long';
-  return null;
 }
 
 /**
@@ -262,7 +145,7 @@ export interface TurnResult {
  * never quieter than private, and one wrong label on a silent verdict cannot move the interview.
  * The guards judge the words against the state the turn leaves, so they are tried on a copy first.
  */
-export function onTurnEvent(s: State, t: Turn, ev: TurnEvent): TurnResult | null {
+export function onTurnEvent(s: State, t: Turn, ev: TurnEvent, memo: TurnMemo = { silent: [] }): TurnResult | null {
   // Decision 3: the dropped reply's turn plus a hold is that turn alone; its reply is said now.
   // A hold alone keeps the floor quiet, with the question open again (review M1).
   const held = heldAfterDrop(s, ev.turn);
@@ -272,21 +155,60 @@ export function onTurnEvent(s: State, t: Turn, ev: TurnEvent): TurnResult | null
     takeDroppedBack(s, t, held);
     return { brief, mustReply: held.joined, rejected: ev.brain ? 'dropped reply taken back' : null };
   }
+  const hybrid = ev.rulesMaySpeak === false;
   const verdict = cleanVerdict(ev.brain);
-  if (!verdict || verdict.act !== 'reply' || verdict.say === null) return decide(s, t, ev, null);
-  // Wave 9, decision 1: the safety-net line word for word is no words of the brain's own.
-  const net = computeBrief(s, { at: t.at, heardAt: t.heard, turn: ev.turn, facts: ev.facts });
-  if (echoesNet(verdict.say, net.brief.fallback.say)) {
-    const alone = decide(s, t, { ...ev, turn: withNetValues(ev.turn, verdict, net.read) }, null);
-    return alone && { ...alone, rejected: 'the safety-net line' };
+  if (!verdict || verdict.act !== 'reply' || verdict.say === null) {
+    // Wave 10b: why, in words the model can act on next attempt.
+    const why = verdict === null ? NO_ANSWER : verdict.act === 'silent' ? SAID_NOTHING : aiNoteWhy(verdict.guardNote);
+    return hybrid ? withoutWords(s, t, ev, verdict, memo, why) : decide(s, t, ev, null);
+  }
+  // Wave 9, decision 1: the safety-net line word for word is no words of the brain's own. Private
+  // mode only (wave 10, decision 2): in hybrid the model no longer sees that line, so equal words
+  // are its own and the guards judge them like any other.
+  if (!hybrid) {
+    const net = computeBrief(s, { at: t.at, heardAt: t.heard, turn: ev.turn, facts: ev.facts });
+    if (echoesNet(verdict.say, net.brief.fallback.say)) {
+      const alone = decide(s, t, { ...ev, turn: withNetValues(ev.turn, verdict, net.read) }, null);
+      return alone && { ...alone, rejected: 'the safety-net line' };
+    }
   }
   const trial = structuredClone(t);
   const tried = decide(structuredClone(s), trial, ev, verdict);
   if (tried !== null && tried.rejected === null && trial.out.words === 'brain' && trial.out.say !== null) {
     return decide(s, t, ev, verdict);
   }
-  const alone = decide(s, t, ev, null);
+  const alone = hybrid ? withoutWords(s, t, ev, null, memo, guardWhy(tried?.rejected ?? 'not used')) : decide(s, t, ev, null);
   return alone && { ...alone, rejected: tried?.rejected ?? 'not used' };
+}
+
+/**
+ * Wave 10, decision 2 (hybrid, no usable model words): layer 1 decides alone when that is silence
+ * or not a reaction (`isReaction`). Otherwise the turn is `unanswered` (the engine puts the state
+ * back as it was before the event), except a second silent verdict on the same turn when no reply
+ * is owed: then the silence stands, with layer 1's reading of the turn but no line.
+ */
+function withoutWords(
+  s: State, t: Turn, ev: TurnEvent, verdict: BrainVerdict | null, memo: TurnMemo, why: string,
+): TurnResult | null {
+  const trial = structuredClone(t);
+  const tried = decide(structuredClone(s), trial, ev, null);
+  if (tried === null || !isReaction(trial.out, tried.brief)) return decide(s, t, ev, null);
+  const silent = verdict?.act === 'silent';
+  if (silent && silentBefore(memo, ev.turn)) {
+    const request = { at: t.at, heardAt: t.heard, turn: ev.turn, facts: ev.facts };
+    // A turn spoken to the interviewer, or one that answers the interviewer's own open question by
+    // layer 1's reading (wave 10c, lead decision), is always owed its reply, whatever the verdict's labels.
+    const owed = tried.brief.addressed || tried.brief.answersPending || computeBrief(s, request, infoFrom(verdict, ev.turn), verdict, brainAnswers).brief.mustReply;
+    if (!owed) {
+      const before = lineSnapshot(s);
+      const alone = decide(s, t, ev, null);
+      unsay(s, t, before, alone?.brief.answersPending === true);
+      return alone && { ...alone, mustReply: false, rejected: 'silent twice: the silence stands' };
+    }
+  }
+  if (silent) noteSilent(memo, ev.turn);
+  markUnanswered(t, why);
+  return { brief: tried.brief, mustReply: tried.mustReply, rejected: silent ? 'silent: unanswered' : 'no usable words: unanswered' };
 }
 
 function decide(s: State, t: Turn, ev: TurnEvent, verdict: BrainVerdict | null): TurnResult | null {
@@ -299,7 +221,10 @@ function decide(s: State, t: Turn, ev: TurnEvent, verdict: BrainVerdict | null):
   const snap = askingSnapshot(s);
   const recent = repeatSet(s, brief);
   const pre = s.pending;
-  const answered = brief.answersPending;
+  // Wave 10, decision 5: the open follow-up is answered by the model's reading only when it says so
+  // and the turn has content (never a hold, a hint request, a question or "I'm stuck").
+  const onFollowUp = pre === 'followUp' && s.phase === 'followUp';
+  const answered = brief.answersPending && (!onFollowUp || read.brainCloses !== false);
   const preSeq = s.v3.pendingSeq;
   const value = valueOf(ev.turn.text, verdict?.answerValue);
   s.handlingHeard = t.heard;
@@ -340,10 +265,14 @@ function decide(s: State, t: Turn, ev: TurnEvent, verdict: BrainVerdict | null):
     t.out.askChip = false;
     t.out.effects = fallback.effects.filter((e) => e !== 'answerQuestion');
     // brief.hint is non-null only when the fallback itself is that hint: layer 1 already counted it.
-    if (intent === 'hint' && brief.hint) t.out.hintLevel = brief.hint.level;
+    // The fallback's own level: a ladder rung, or null for the follow-up hint (not a ladder rung, wave 10b).
+    if (intent === 'hint' && brief.hint) t.out.hintLevel = fallback.hintLevel;
     if (intent === 'encourage') s.v3.lastEncourageAt = t.at;
     s.lastSay = words;
-    const next = pendingAfter(s, intent, words, { pre, answered, fallbackAsked });
+    // Wave 10c: layer 1 left or closed the open follow-up (its decision, in the brief's goal): the
+    // model's words only word that, and the follow-up stays left exactly as layer 1 left it.
+    const layer1Closed = onFollowUp && s.phase === 'followUp' && s.followUps.current === null;
+    const next = layer1Closed ? null : pendingAfter(s, intent, words, { pre, answered, fallbackAsked });
     if (next !== null && (next === 'complexity' || next === 'timeComplexity' || next === 'spaceComplexity')) {
       if (s.claims.time === null) owe(s, 'time', t.at);
       if (s.claims.space === null) owe(s, 'space', t.at);
@@ -352,7 +281,7 @@ function decide(s: State, t: Turn, ev: TurnEvent, verdict: BrainVerdict | null):
     if (next !== null && words.includes('?')) setPending(s, next, t.at);
     else if (next !== s.pending) setPending(s, next, t.at);
     // Wave 9, decision 4: accepted words that answer the open follow-up close it.
-    if (pre === 'followUp' && answered && s.phase === 'followUp' && s.followUps.current !== null) followUpAnswered(s, t);
+    if (onFollowUp && answered && s.phase === 'followUp' && s.followUps.current !== null) followUpAnswered(s, t);
   }
   s.lastSay = words;
   s.lastMove = t.out.move;

@@ -3,7 +3,7 @@
 
 import type { CandidateTurn, PendingAsk, UtteranceCategory, UtteranceInfo } from '@/contracts';
 import { claimClosesTurn, dangling, describesData, describesSteps, dontKnow, holdsFloor, isFillerOnly, trailingIntent } from './cues';
-import { endsInHold, flowQuestion } from './flow';
+import { asksHint, endsInHold, flowQuestion } from './flow';
 import { MIN_REPLY_SEC } from './state';
 import type { State } from './state';
 import { META, cleanInfo, effectiveCategory } from './utterance';
@@ -42,6 +42,11 @@ export interface TurnReading {
   attempt: boolean;
   /** The turn asks for time ("let me think"), or (on an open follow-up) ends doing so: no line is owed. */
   holding: boolean;
+  /**
+   * Wave 10, decision 5: set when the turn is read with the model's verdict: whether that reading
+   * may close the open follow-up (`closesFollowUp`). Undefined for layer 1's own reading.
+   */
+  brainCloses?: boolean;
 }
 
 /**
@@ -70,12 +75,19 @@ export function readTurn(s: State, turn: CandidateTurn, raw: UtteranceInfo, hear
   const answerable = filler ? null : answerableAt(s, heard);
   const typedQuestion = turn.typed && /\?\s*$/.test(turn.text);
   // "Do you have another problem?" is spoken to the interviewer whatever it was taken as (wave 9, decision 3).
-  const addressed = !filler && (ADDRESSED.includes(effective) || turn.closedBy === 'ask' || typedQuestion || flowQuestion(turn.text));
+  // A request for time ("can I think about it for a minute?") is a hold, not a question (wave 10, review B1).
+  const addressed = !filler && !holdsFloor(turn.text) && (ADDRESSED.includes(effective) || turn.closedBy === 'ask' || typedQuestion || flowQuestion(turn.text)
+    // A hint request is spoken to the interviewer whatever it was taken as (wave 10b).
+    || asksHint(turn.text));
   // A typed message is finished by its Send (wave 7): whatever its last word, it is answered at once.
   const unfinished = !filler && !addressed && !turn.typed && dangling(turn.text) && !finishedAnyway(s, turn.text, info, answerable);
   // "Hmm, let me think" asks for time: it is not the answer yet (wave 7, decision 1).
-  // On an open follow-up, a turn that ends in a hold is a hold too (wave 9, decision 4).
-  const holding = !addressed && (holdsFloor(turn.text) || (answerable === 'followUp' && s.phase === 'followUp' && endsInHold(turn.text)));
+  // On an open follow-up, a turn that ends in a hold is a hold too (wave 9, decision 4); wave 10 (the
+  // lead's addition 3) makes it general: in any phase, a turn that ends in a hold and states nothing
+  // the checklist reads (no plan, complexity or case) is a hold.
+  const statesNothing = info.approach === null && info.time === null && info.space === null && info.edgeIds.length === 0;
+  const endsHeld = endsInHold(turn.text) && ((answerable === 'followUp' && s.phase === 'followUp') || statesNothing);
+  const holding = !addressed && (holdsFloor(turn.text) || endsHeld);
   const attempt = answerable === 'approach' && approachHeardLast(s) && !addressed && !holding && !unfinished && info.approach === null
     && info.time === null && info.space === null && !ATTEMPT_ENDS.includes(effective)
     && !describesSteps(turn.text) && describesData(turn.text);
@@ -85,7 +97,9 @@ export function readTurn(s: State, turn: CandidateTurn, raw: UtteranceInfo, hear
     effective,
     answerable,
     // Half a sentence answers nothing yet: the rest of it is still to come.
-    answersPending: answerable !== null && !NOT_ANSWERS.includes(effective) && !unfinished && !holding && !attempt,
+    // A hint request (and "I'm stuck" on a follow-up) does not answer the open question either (wave 10b).
+    answersPending: answerable !== null && !NOT_ANSWERS.includes(effective) && !unfinished && !holding && !attempt
+      && !asksHint(turn.text) && !(answerable === 'followUp' && effective === 'stuck'),
     addressed,
     unfinished,
     answersBrain: !filler && !unfinished && !holding && answersBrainQuestion(s, heard),

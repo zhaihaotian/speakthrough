@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import type { PolicyEvent } from '@/contracts';
 import { replayEvidence } from '@/app/evidenceReplayDriver';
 import { GO_ON, GO_ON_SHORT } from './policy/talkLines';
-import { build } from './testkit/ownerKit';
+import { answers, build } from './testkit/ownerKit';
 import type { Opts } from './testkit/ownerKit';
 import { goTo } from './testkit/v3';
 
@@ -28,12 +28,15 @@ const I_PARTS = [
   'and I take one plus the best answer for the amount minus that coin',
 ];
 
+/** The plain question that opens the unasked scenario, and the model's answer to it (wave 10). */
+const ZERO_Q = 'can the amount be zero';
+const ZERO_FACT = 'The amount can be zero. No coins are needed for it, so return 0.';
 /** Scenario i: after "can I explain my approach" (or a plain question), four parts with the given pauses. */
 async function scenarioI(o: Opts, asked: boolean, gaps: readonly number[]) {
   const k = build(o);
   await k.h.start();
   let t = await k.waitQuiet(1.5, 60);
-  await k.say(t, asked ? 'can I explain my approach' : 'can the amount be zero');
+  await k.say(t, asked ? 'can I explain my approach' : ZERO_Q);
   t = await k.waitQuiet(1.5, k.sec() + 30);
   let end = 0;
   for (let i = 0; i < I_PARTS.length; i++) {
@@ -44,12 +47,14 @@ async function scenarioI(o: Opts, asked: boolean, gaps: readonly number[]) {
   return { k, end };
 }
 
+// Wave 10: in hybrid mode layer 1 no longer words a reaction; track S gets a model that agrees with
+// layer 1 (ownerKit `echo`), so the subject (the timing of the replies) is unchanged.
 describe('M2 (decision 3): scenario i, pauses of 2, 3 and 4 s', () => {
   for (const track of ['R', 'S'] as const) {
     for (const headphones of [false, true]) {
       for (const asked of [true, false]) {
         it(`${track} headphones=${headphones} ${asked ? 'after the offer' : 'unasked'}: no line inside a part, the complexity question heard in full after part 4`, async () => {
-          const { k, end } = await scenarioI({ track, mode: 'hybrid', headphones }, asked, [2, 3, 4]);
+          const { k, end } = await scenarioI({ track, mode: 'hybrid', headphones, echo: true, brain: answers(ZERO_Q, ZERO_FACT) }, asked, [2, 3, 4]);
           expect(startsInsideAPart(k)).toEqual([]);
           // No line plays while the candidate starts a part either (talked into).
           const into = k.voiced.filter((v) => k.plays.some((p) => p.audible && v.from > p.from && v.from < (p.to ?? Infinity)));

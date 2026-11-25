@@ -1,7 +1,7 @@
 // The policy engine: one state, one synchronous dispatch. No timers, no Date, no randomness, no
 // I/O: time enters only through event.at, so the same events always give the same decisions.
 
-import type { InterviewerMove, Policy, PolicyEvent, PolicyInit, TurnBrief } from '@/contracts';
+import type { Decision, InterviewerMove, Policy, PolicyEvent, PolicyInit, TurnBrief } from '@/contracts';
 import { openingLine } from '../lines';
 import { onCodeChanged } from './approach';
 import { computeBrief } from './brief';
@@ -18,6 +18,8 @@ import { onTick, syncClock } from './tick';
 import { sameLine } from './cues';
 import { GO_ON, REASK, rephraseFor } from './talkLines';
 import { newTurn, say } from './turn';
+import { createTurnMemo } from './unanswered';
+import type { TurnMemo } from './unanswered';
 import { variant } from './v3state';
 import type { Turn } from './turn';
 import { answerQuestion, onUtterance } from './utterance';
@@ -29,6 +31,8 @@ export interface EngineHooks {
    * before. The rules are written so this never happens; tests pass a hook that throws.
    */
   onRepeatedQuestion?: (line: string) => void;
+  /** Tests only (wave 10): the state after every dispatch, to prove what a decision left unchanged. */
+  inspect?: (s: Readonly<State>) => void;
 }
 
 /** Moves that ask the candidate for something. The same one is never said twice in a row. */
@@ -50,7 +54,7 @@ function heardAt(event: PolicyEvent | null | undefined, at: number): number {
 }
 
 /** Handles the event; returns true when it was a turn that required a reply. */
-function handle(s: State, t: Turn, event: PolicyEvent): boolean {
+function handle(s: State, t: Turn, event: PolicyEvent, memo: TurnMemo): boolean {
   switch (event.kind) {
     case 'start':
       return false;
@@ -104,7 +108,7 @@ function handle(s: State, t: Turn, event: PolicyEvent): boolean {
       onEndPressed(s, t);
       return false;
     case 'turn':
-      return onTurnEvent(s, t, event)?.mustReply ?? false;
+      return onTurnEvent(s, t, event, memo)?.mustReply ?? false;
     case 'spoken':
       onSpoken(s, t.at, event.move, event.line, event.outcome);
       return false;
@@ -166,50 +170,73 @@ function isV3(event: PolicyEvent): boolean {
   return event.kind === 'turn' || event.kind === 'spoken' || event.kind === 'floor';
 }
 
+/** Puts every field of the state back as it was in `saved` (the same object stays in use). */
+function restore(s: State, saved: State): void {
+  const target = s as unknown as Record<string, unknown>;
+  for (const key of Object.keys(target)) delete target[key];
+  Object.assign(target, saved);
+}
+
 export function createEngine(init: PolicyInit, hooks: EngineHooks = {}): Policy {
   const s = createState(init);
+  // Wave 10: kept outside the state, which an unanswered turn must leave exactly as it was.
+  const memo = createTurnMemo();
+  const step = (event: PolicyEvent): Decision => {
+    // Event times never run backwards, whatever the caller's clock does.
+    const at = Number.isFinite(event?.at) ? Math.max(event.at, s.now) : s.now;
+    const t = newTurn(at, heardAt(event, at));
+    // Before start and after finish nothing counts, not even for the clock.
+    if (!event || s.ended || (!s.started && event.kind !== 'start')) return t.out;
+    // Wave 10, decision 2: a hybrid turn may come back unanswered, with the state as before it.
+    const asBefore = event.kind === 'turn' && event.rulesMaySpeak === false && s.started ? structuredClone(s) : null;
+    s.now = at;
+    if (!s.started) {
+      s.started = true;
+      s.phase = 'discussing';
+      s.lastActivityAt = at;
+      say(s, t, 'opening', openingLine(s.problem.spoken ?? '', s.cfg.totalSec), 'none');
+      return t.out;
+    }
+    if (isV3(event)) s.v3.on = true;
+    const lastSaid = s.lastSay;
+    const b = before(s);
+    syncClock(s, at);
+    const mustReply = handle(s, t, event, memo);
+    if (t.out.unanswered === true && asBefore !== null) {
+      restore(s, asBefore);
+      t.out.words = 'bank';
+      t.out.intent = null;
+      t.out.unprompted = false;
+      return t.out;
+    }
+    if (s.v3.on && saysAgain(s, t, lastSaid)) {
+      if (QUESTIONS.has(t.out.move)) hooks.onRepeatedQuestion?.(t.out.say ?? '');
+      sayOtherwise(s, t, lastSaid);
+    }
+    if (t.out.say !== null && t.out.say === lastSaid && QUESTIONS.has(t.out.move)) {
+      hooks.onRepeatedQuestion?.(t.out.say);
+      t.out.move = 'silent';
+      t.out.say = null;
+      t.out.rephrase = 'none';
+      t.out.hintLevel = null;
+    }
+    if (s.v3.on) {
+      noteOpenQuestion(s, t);
+      // Every v0.3 decision says where its words come from and whether it waits for the floor.
+      t.out.rephrase = 'none';
+      t.out.words ??= 'bank';
+      t.out.intent ??= null;
+      t.out.unprompted = UNPROMPTED_EVENTS.has(event.kind) && t.out.move !== 'silent';
+      countComplexityAsk(s, t.out, b.phase);
+      remember(s, event, t.out, b, mustReply);
+    }
+    return t.out;
+  };
   return {
     dispatch(event) {
-      // Event times never run backwards, whatever the caller's clock does.
-      const at = Number.isFinite(event?.at) ? Math.max(event.at, s.now) : s.now;
-      const t = newTurn(at, heardAt(event, at));
-      // Before start and after finish nothing counts, not even for the clock.
-      if (!event || s.ended || (!s.started && event.kind !== 'start')) return t.out;
-      s.now = at;
-      if (!s.started) {
-        s.started = true;
-        s.phase = 'discussing';
-        s.lastActivityAt = at;
-        say(s, t, 'opening', openingLine(s.problem.spoken ?? '', s.cfg.totalSec), 'none');
-        return t.out;
-      }
-      if (isV3(event)) s.v3.on = true;
-      const lastSaid = s.lastSay;
-      const b = before(s);
-      syncClock(s, at);
-      const mustReply = handle(s, t, event);
-      if (s.v3.on && saysAgain(s, t, lastSaid)) {
-        if (QUESTIONS.has(t.out.move)) hooks.onRepeatedQuestion?.(t.out.say ?? '');
-        sayOtherwise(s, t, lastSaid);
-      }
-      if (t.out.say !== null && t.out.say === lastSaid && QUESTIONS.has(t.out.move)) {
-        hooks.onRepeatedQuestion?.(t.out.say);
-        t.out.move = 'silent';
-        t.out.say = null;
-        t.out.rephrase = 'none';
-        t.out.hintLevel = null;
-      }
-      if (s.v3.on) {
-        noteOpenQuestion(s, t);
-        // Every v0.3 decision says where its words come from and whether it waits for the floor.
-        t.out.rephrase = 'none';
-        t.out.words ??= 'bank';
-        t.out.intent ??= null;
-        t.out.unprompted = UNPROMPTED_EVENTS.has(event.kind) && t.out.move !== 'silent';
-        countComplexityAsk(s, t.out, b.phase);
-        remember(s, event, t.out, b, mustReply);
-      }
-      return t.out;
+      const d = step(event);
+      hooks.inspect?.(s);
+      return d;
     },
     view: () => toView(s),
     brief(request): TurnBrief {

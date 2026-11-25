@@ -189,10 +189,13 @@ describe('v0.3 turns: closing, filler and the floor', () => {
     const h = setupV3('S');
     const gate = defer<void>();
     let calls = 0;
-    h.policy.briefPatch = { callBrain: true };
+    // Wave 10, decision 3: a turn that needs no reply has its request stopped by a newer turn's close,
+    // so the turns here owe a reply (the ordering behind a running brain call is what is tested).
+    // Such a turn's cloud request is hedged: every request for the first turn waits on the gate.
+    h.policy.briefPatch = { callBrain: true, mustReply: true, maySpeak: true };
     h.ai.on('interviewerTurn', async (input) => {
       calls += 1;
-      if (calls === 1) await gate.promise;
+      if (input.turn.draft === 'Is that okay') await gate.promise;
       return answered({
         heard: input.turn.heard, kind: 'question', also: [], answersPending: false, approach: null, time: null, space: null,
         edgeIds: [], answerValue: null, lineRefs: [], act: 'reply', say: 'Sure.', intent: 'ack', guardNote: null,

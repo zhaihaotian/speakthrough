@@ -62,11 +62,13 @@ function complexityHeardOnce(k: Kit, end: number): void {
   expect(k.policy().view().pending).toBe('complexity');
 }
 
+// Wave 10: in hybrid mode layer 1 no longer words a reaction; track S gets a model that agrees with
+// layer 1 (ownerKit `echo`), so the subject (the timing of the replies) is unchanged.
 describe('decision 6: scenario i with pauses of 4, 5 and 6 s', () => {
   for (const track of ['R', 'S'] as const) {
     for (const headphones of [false, true]) {
       it(`${track} headphones=${headphones}, after the offer: no line in or into a part, the complexity question heard once in full within 8 s`, async () => {
-        const { k, end } = await scenarioI({ track, mode: 'hybrid', headphones }, true, [4, 5, 6]);
+        const { k, end } = await scenarioI({ track, mode: 'hybrid', headphones, echo: true }, true, [4, 5, 6]);
         expect(startsInsideAPart(k)).toEqual([]);
         expect(partsIntoALine(k)).toEqual([]);
         expect(k.plays.filter((p) => /complexity/i.test(p.text))).toHaveLength(1);

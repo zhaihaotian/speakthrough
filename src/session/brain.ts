@@ -16,11 +16,15 @@
 // answer says nothing about the cloud the candidate is waiting on. While the cloud is switched off,
 // a turn that owes a reply or is addressed still tries it with the normal deadline; only optional
 // turns wait for the retry time. A call the app cancels (End, dispose) is never a miss.
+// Wave 10, decision 3 (review M1): while the cloud is off, the device answers when it can, as before
+// wave 9; with no device the cloud is the only model left, and layer 1 may no longer word a reply,
+// so every turn whose words could be said (and every second attempt) still tries the cloud. Only
+// a turn the brief keeps silent waits for the retry time. A cloud attempt is hedged (brainRequest.ts).
 
-import { AiAbortedError, AiMissError } from '@/contracts';
 import type {
   BrainEngine, BrainNotes, BrainTurn, CandidateTurn, InterviewerStyle, InterviewerView, MissReason, Problem, TurnBrief, Turn,
 } from '@/contracts';
+import { createBrainRequest } from './brainRequest';
 import type { SessionCore } from './core';
 
 type Engine = BrainEngine | 'rules';
@@ -35,9 +39,27 @@ export interface Brain {
    * The engine a call with this brief would try first: `engine`, or the cloud once the retry time
    * has come, or the cloud at once for a turn that owes a reply or is addressed (wave 9).
    */
-  nextFor(brief: TurnBrief): Engine;
-  /** The brain's turn, or null (not called, missed, timed out, disposed): layer 1 answers. */
-  call(args: { brief: TurnBrief; turn: CandidateTurn; code: string; recent: Turn[] }): Promise<BrainTurn | null>;
+  nextFor(brief: TurnBrief, again?: boolean): Engine;
+  /**
+   * The brain's turn, or null (not called, missed, timed out, stopped, disposed). `again`: a later
+   * attempt for a turn the policy left unanswered (wave 10): it is hedged and tries a model like a
+   * turn that owes a reply. `signal` stops the call (never a miss).
+   */
+  call(args: {
+    brief: TurnBrief; turn: CandidateTurn; code: string; recent: Turn[]; again?: boolean; signal?: AbortSignal;
+    /** Wave 10b: on a later attempt, the last attempt's words and why they were not used (sent to the model). */
+    retry?: { say: string | null; why: string };
+  }): Promise<BrainTurn | null>;
+  /**
+   * Wave 10: a model engine can still be asked in this interview (hybrid, and the cloud is not gone
+   * or offline, or the device brain is usable). False in private mode. When false, layer 1 words replies.
+   */
+  modelAskable(): boolean;
+  /**
+   * Wave 10 (lead): hybrid, the browser is offline and the device brain cannot answer. A turn then
+   * gets one attempt (it fails fast) and the offline system line.
+   */
+  offlineOnly(): boolean;
   /** Static notes for the interview (never the reference or slow solution). */
   readonly notes: BrainNotes;
   /**
@@ -88,6 +110,7 @@ export function createBrain(core: SessionCore, view: (patch: Partial<Interviewer
   /** When later turns left a wedged device for the rules (for the retry); null otherwise. */
   let leftDeviceAt: number | null = null;
   const notes = brainNotes(deps.problem, deps.style);
+  const request = createBrainRequest(core, notes);
 
   /** The device was demoted for timeouts and its retry time has not come yet. */
   function deviceResting(): boolean {
@@ -118,62 +141,36 @@ export function createBrain(core: SessionCore, view: (patch: Partial<Interviewer
   }
 
   /**
-   * The engine this turn tries: the current one, or the cloud again once the retry time has come,
-   * or at once for a turn that owes a reply or is addressed (wave 9, decision 2).
+   * The engine this turn tries: the current one, or the cloud again once the retry time has come.
+   * While the cloud is off and the device answers, the device answers every turn (review M1); with
+   * no device to answer, a turn that owes a reply, is addressed, may be answered, or is asked again
+   * tries the cloud at once (wave 9 decision 2, wave 10 decision 3).
    */
-  function choose(brief: TurnBrief): Engine {
+  function choose(brief: TurnBrief, again = false): Engine {
     const retryMs = deps.routing().brain.cloudRetryAfterMs;
-    if (mode === 'hybrid' && current !== 'cloud' && leftCloudAt !== null && !gone.has('cloud')
-      && (urgent(brief) || timers.now() - leftCloudAt >= retryMs)) return 'cloud';
+    const cloudOff = mode === 'hybrid' && current !== 'cloud' && leftCloudAt !== null && !gone.has('cloud');
+    if (cloudOff && timers.now() - (leftCloudAt ?? 0) >= retryMs) return 'cloud';
     if (current === 'rules' && leftDeviceAt !== null && !gone.has('device') && timers.now() - leftDeviceAt >= retryMs) return 'device';
+    if (cloudOff && current === 'rules' && (again || urgent(brief) || counts(brief))) return 'cloud';
     return current;
   }
+
+  /** False only in private mode or when every engine is gone for good (unavailable / refused); offline stays true (lead). */
+  function modelAskable(): boolean {
+    if (mode !== 'hybrid') return false;
+    return !gone.has('cloud') || (deviceUsable && !gone.has('device'));
+  }
+
+  function offlineOnly(): boolean {
+    return mode === 'hybrid' && !deps.online() && !(deviceUsable && !gone.has('device'));
+  }
+
+  /** The turn whose miss already counted toward a switch: its later attempts add none (lead, wave 10). */
+  let missCountedFor: string | null = null;
 
   function deadlineOf(engine: BrainEngine): number {
     const brain = deps.routing().brain;
     return engine === 'cloud' ? brain.cloudDeadlineMs : brain.deviceDeadlineMs;
-  }
-
-  async function attempt(
-    engine: BrainEngine, deadlineMs: number, input: Parameters<Brain['call']>[0],
-  ): Promise<{ turn: BrainTurn } | { miss: MissReason | 'aborted' }> {
-    const started = timers.now();
-    const result = await core.call('interviewerTurn', {
-      notes,
-      brief: input.brief,
-      code: input.code,
-      recent: input.recent,
-      turn: { draft: input.turn.draft, heard: input.turn.text, typed: input.turn.typed, lang: input.turn.lang },
-    }, { capMs: deadlineMs + 500, run: { engines: [engine], deadlineMs } });
-    if (result.ok) {
-      privacyRow(engine);
-      return { turn: { verdict: result.value.value, engine, latencyMs: result.value.latencyMs ?? timers.now() - started } };
-    }
-    // Cut off by End: the request was already on its way, so the privacy log still lists it.
-    if (result.reason === 'disposed') {
-      privacyRow(engine);
-      return { miss: 'aborted' };
-    }
-    if (result.reason === 'timeout') {
-      privacyRow(engine);
-      return { miss: 'timeout' };
-    }
-    const err = result.error;
-    if (err instanceof AiAbortedError) {
-      privacyRow(engine);
-      return { miss: 'aborted' };
-    }
-    const reason: MissReason = err instanceof AiMissError ? err.reason : 'error';
-    // Refused before any request: offline (the runner checks first), or an engine that is not here.
-    const sentNothing = reason === 'unavailable' || reason === 'refused' || (reason === 'offline' && !deps.online());
-    if (!sentNothing) privacyRow(engine);
-    if (!(err instanceof AiMissError)) console.warn('[session] the interviewer brain failed', err);
-    return { miss: reason };
-  }
-
-  function privacyRow(engine: BrainEngine): void {
-    if (engine === 'cloud') core.privacy('cloud', 'Interviewer turn', 'your words + code + test results');
-    else core.privacy('device', 'Interviewer turn', 'your words + code');
   }
 
   /** A device turn that answered or timed out: wedged-device bookkeeping. */
@@ -216,14 +213,17 @@ export function createBrain(core: SessionCore, view: (patch: Partial<Interviewer
   }
 
   async function call(input: Parameters<Brain['call']>[0]): Promise<BrainTurn | null> {
-    const counted = counts(input.brief);
-    let engine = choose(input.brief);
+    const again = input.again === true;
+    // The attempts for one turn are at most one miss toward missesBeforeSwitch.
+    const counted = counts(input.brief) && !(again && missCountedFor === input.turn.id);
+    let engine = choose(input.brief, again);
     let budget = engine === 'rules' ? 0 : deadlineOf(engine);
     const total = budget;
     const started = timers.now();
-    while (engine !== 'rules' && core.alive()) {
+    while (engine !== 'rules' && core.alive() && input.signal?.aborted !== true) {
       const retrying = engine === 'cloud' ? current !== 'cloud' : current === 'rules' && leftDeviceAt !== null;
-      const outcome = await attempt(engine, budget, input);
+      // A turn that needs no reply gets one request, never a hedge (wave 10).
+      const outcome = await request.attempt(engine, budget, input, { hedge: counts(input.brief) || again, signal: input.signal });
       if ('turn' in outcome) {
         if (engine === 'cloud') {
           cloudMisses = 0;
@@ -254,6 +254,7 @@ export function createBrain(core: SessionCore, view: (patch: Partial<Interviewer
       // A 429 or going offline says the cloud is not there, whatever the turn; any other miss says
       // something about it only on a turn whose words could be said.
       if (counted || miss === 'quota' || miss === 'offline') cloudMissed(miss, retrying);
+      if (counted) missCountedFor = input.turn.id;
       // A fast miss left time: this turn still gets a brain, from the next engine.
       const next = retrying ? current : after('cloud');
       if (miss === 'timeout' || next !== 'device' || left < FALLBACK_MIN_MS) return null;
@@ -269,6 +270,8 @@ export function createBrain(core: SessionCore, view: (patch: Partial<Interviewer
     },
     nextFor: choose,
     call,
+    modelAskable,
+    offlineOnly,
     notes,
     deviceMayRun: modelHere && (mode === 'private' || mode === 'hybrid'),
   };

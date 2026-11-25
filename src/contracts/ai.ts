@@ -208,6 +208,13 @@ export interface TaskIO {
         typed: boolean;
         lang: TurnLang;
       };
+      /**
+       * Wave 10b: this is another attempt for the same turn. `say` is what the model wrote last time
+       * (null when it wrote nothing or chose silence) and `why` is the supervisor's reason for not
+       * using it, in plain words ("gives a hint that is not allowed", "writes code", "said nothing
+       * although a reply is owed"). The prompt shows both so the next reply avoids the same thing.
+       */
+      retry?: { say: string | null; why: string };
     };
     out: BrainVerdict;
   };

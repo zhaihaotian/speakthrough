@@ -40,7 +40,9 @@ const runs: Record<string, Replay> = {};
 
 describe('B-1: the previous line behind a lead word is refused (evidence replay, track S hybrid)', () => {
   beforeAll(async () => {
-    runs.none = await replayEvidence({ track: 'S', brain: () => new AiMissError('interviewerTurn', 'cloud', 'unavailable', 'no brain') });
+    // Wave 10: refused words are no words. The comparison run's model gives no usable words on any
+    // turn without being gone ('badOutput', not 'unavailable', which would let layer 1 word replies).
+    runs.none = await replayEvidence({ track: 'S', brain: () => new AiMissError('interviewerTurn', 'cloud', 'badOutput', 'no words') });
     for (const lead of LEADS) {
       runs[lead] = await replayEvidence({ track: 'S', brain: ({ input }) => verdict(input, {
         act: 'reply', say: `${lead}${input.brief.lastLine ?? ''}`, intent: 'ack', kind: 'approach',
@@ -70,8 +72,10 @@ const OWN_QUESTIONS: [string, string, BrainIntent, string][] = [
 describe('M-1: the answer to the cloud\'s own question is not an attempt at the approach (hybrid)', () => {
   for (const [name, first, intent, words] of OWN_QUESTIONS) {
     it(`${name}: "${words}" answered at once gets a real line within ${REPLY_WITHIN_SEC} s`, async () => {
-      const k = build({ track: 'S', mode: 'hybrid', brain: (i) => (
-        (i.turn.heard || i.turn.draft) === first ? verdict(i, { act: 'reply', say: words, intent, kind: 'question' }) : verdict(i, {})
+      // Wave 10: a silent verdict on the owed answer is no longer layer 1's turn; the other turns get a
+      // model that agrees with layer 1 (echo), so a held attempt would still show as its "Go on.".
+      const k = build({ track: 'S', mode: 'hybrid', echo: true, brain: (i) => (
+        (i.turn.heard || i.turn.draft) === first ? verdict(i, { act: 'reply', say: words, intent, kind: 'question' }) : null
       ) });
       const { h } = k;
       await h.start();
@@ -94,11 +98,15 @@ describe('M-1: the answer to the cloud\'s own question is not an attempt at the 
 
 describe('m-3: no yes-word in front of a fact that says no (hybrid, accepted cloud answer)', () => {
   it('"are negative coins allowed" never hears "Sure. Every coin value is a positive integer."', async () => {
-    const k = build({ track: 'S', mode: 'hybrid', brain: (i) => (
-      /negative/.test(i.turn.heard || i.turn.draft)
-        ? verdict(i, { act: 'reply', say: 'Sure. Every coin value is a positive integer.', intent: 'answer', kind: 'question' })
-        : verdict(i, {})
-    ) });
+    // Wave 10: the refused words are not replaced by layer 1's line; the session asks again, and the
+    // model's second answer (plain words) is the one said.
+    let asked = 0;
+    const k = build({ track: 'S', mode: 'hybrid', echo: true, brain: (i) => {
+      if (!/negative/.test(i.turn.heard || i.turn.draft)) return null;
+      asked += 1;
+      const say = asked === 1 ? 'Sure. Every coin value is a positive integer.' : 'No. Every coin value is a positive integer.';
+      return verdict(i, { act: 'reply', say, intent: 'answer', kind: 'question' });
+    } });
     const { h } = k;
     await h.start();
     const t = await k.waitQuiet(1.5, 60);
@@ -108,6 +116,7 @@ describe('m-3: no yes-word in front of a fact that says no (hybrid, accepted clo
     expect(lines.length).toBeGreaterThan(1);
     expect(lines.some((l) => /^\s*(?:sure|of course|yes)\b/i.test(l))).toBe(false);
     expect(lines.at(-1)).toMatch(/positive/i);
+    expect(asked).toBe(2);
   }, 60_000);
 });
 
