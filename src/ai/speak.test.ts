@@ -50,7 +50,8 @@ describe('speakStream', () => {
     const chunks = await pending;
     expect(chunks).toEqual([{ data: bytes(1, 2), mimeType: PCM }, { data: bytes(3, 4), mimeType: PCM }]);
     expect(port.ttsRequests[0]).toMatchObject({ model: DEFAULT_ROUTING.ttsModel, voice: DEFAULT_ROUTING.ttsVoice, timeoutMs: DEFAULT_ROUTING.cloudTimeoutMs });
-    expect(port.ttsRequests[0]?.text).toContain('Sounds good. Go ahead and code it.');
+    // Exactly the line: the voice model reads every word it is sent, a direction included.
+    expect(port.ttsRequests[0]?.text).toBe('Sounds good. Go ahead and code it.');
     expect(world.meter.records).toEqual([]);
     expect(timers.pending).toBe(0);
   });
@@ -182,12 +183,12 @@ describe("run('speak')", () => {
     expect(world.meter.records).toHaveLength(1);
   });
 
-  it('asks for a slower delivery when rate is below 1', async () => {
+  it('sends only the words to speak, at any rate: a direction such as "Say calmly:" would be read aloud', async () => {
     port.tts = async function* () { yield chunk(1); };
-    await client.run('speak', { text: 'One more time.', rate: 0.8 });
+    await client.run('speak', { text: '  One more time.  ', rate: 0.8 });
     await client.run('speak', { text: 'One more time.' });
-    expect(port.ttsRequests[0]?.text).toMatch(/slowly/i);
-    expect(port.ttsRequests[1]?.text).not.toMatch(/slowly/i);
+    expect(port.ttsRequests[0]?.text).toBe('One more time.');
+    expect(port.ttsRequests[1]?.text).toBe('One more time.');
   });
 
   it('rejects with AiUnavailableError offline, and records the failed call', async () => {

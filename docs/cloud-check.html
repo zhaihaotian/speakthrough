@@ -31,7 +31,7 @@ window.runCheck = async () => {
     const t0 = performance.now();
     try {
       const m = ai.getGenerativeModel(aiInst, { model, generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } } } } });
-      const r = await m.generateContent('Say calmly: Hi, thanks for joining. Feel free to ask clarifying questions.');
+      const r = await m.generateContent('Hi, thanks for joining. Feel free to ask clarifying questions.');
       const part = r.response.candidates?.[0]?.content?.parts?.find(p => p.inlineData);
       out['tts:' + model] = { ok: !!part, ms: Math.round(performance.now() - t0), mime: part?.inlineData?.mimeType, bytes: part ? Math.round(part.inlineData.data.length * 3 / 4) : 0 };
     } catch (e) { out['tts:' + model] = { ok: false, ms: Math.round(performance.now() - t0), error: String(e.message || e).slice(0, 300) }; }

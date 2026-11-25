@@ -25,7 +25,7 @@ export type RecordSpeak = (started: number, outcome: { source: AiSource; model?:
  */
 export async function* speakLine(
   deps: Pick<AiDeps, 'routing' | 'online'>, port: ModelPort, timers: Timers, health: ModelHealth,
-  text: string, rate: number | undefined, opts: RunOpts, record: RecordSpeak | null, stats: VoiceStats,
+  text: string, opts: RunOpts, record: RecordSpeak | null, stats: VoiceStats,
 ): AsyncGenerator<SpeechChunk> {
   const started = timers.now();
   let firstAt: number | null = null;
@@ -68,9 +68,11 @@ export async function* speakLine(
   outer?.addEventListener('abort', onAbort, { once: true });
   let iterator: AsyncIterator<TtsChunk> | null = null;
   try {
-    // A slower replay is asked for in words; the voice model follows the direction before the colon.
-    const prompt = `${rate !== undefined && rate < 0.95 ? 'Say slowly and clearly' : 'Say calmly'}: ${line}`;
-    iterator = port.ttsStream({ text: prompt, model, voice: deps.routing().ttsVoice, timeoutMs: route.cloudTimeoutMs, signal: controller.signal })[Symbol.asyncIterator]();
+    // The voice model reads its input word for word (Gemini 3.8 TTS treats the text strictly as a
+    // verbatim transcript), so a direction in front of the line ("Say calmly: ...") is spoken too:
+    // the candidate heard "say calmly" before every interviewer line. Send the line and nothing
+    // else. A slower replay is made by the player, which stretches the audio at its own pitch.
+    iterator = port.ttsStream({ text: line, model, voice: deps.routing().ttsVoice, timeoutMs: route.cloudTimeoutMs, signal: controller.signal })[Symbol.asyncIterator]();
     for (;;) {
       // Cancelled while the listener was busy with the previous chunk.
       if (outer?.aborted) throw new ModelError('aborted', 'the call was cancelled');

@@ -301,7 +301,7 @@ export function createClient(deps: AiDeps, port: ModelPort, timers: Timers = rea
     const stats: VoiceStats = { source: 'cloud', latencyMs: 0 };
     const chunks: SpeechChunk[] = [];
     const recordSpeak = (started: number, outcome: { source: AiSource; model?: string; ok: boolean }, endedAt: number): number => record('speak', started, outcome, endedAt);
-    for await (const chunk of speakLine(deps, port, timers, health, input.text, input.rate, opts, recordSpeak, stats)) chunks.push(chunk);
+    for await (const chunk of speakLine(deps, port, timers, health, input.text, opts, recordSpeak, stats)) chunks.push(chunk);
     return {
       value: { audio: concat(chunks), mimeType: chunks[0]?.mimeType ?? 'audio/wav' },
       source: stats.source, latencyMs: stats.latencyMs, task: 'speak',
@@ -318,7 +318,7 @@ export function createClient(deps: AiDeps, port: ModelPort, timers: Timers = rea
 
     speakStream(text: string, opts?: RunOpts): AsyncIterable<SpeechChunk> {
       // No telemetry here: the Speaker records the lines it actually plays.
-      return speakLine(deps, port, timers, health, text, undefined, opts ?? {}, null, { source: 'cloud', latencyMs: 0 });
+      return speakLine(deps, port, timers, health, text, opts ?? {}, null, { source: 'cloud', latencyMs: 0 });
     },
 
     prepareInterview(notes: BrainNotes): Promise<void> {
