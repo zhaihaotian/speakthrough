@@ -50,6 +50,9 @@ describe('minor-1: the device is demoted only after fair tries', () => {
 
   it('a device demoted before the cloud came back is tried again at the next cloud outage, once its retry time passed', async () => {
     const h = brainSession();
+    // Wave 9, decision 2: while the cloud is off a turn that owes a reply still tries it; only
+    // optional turns (maySpeak, no reply owed) wait for the retry time, so these turns are optional.
+    h.policy.briefPatch = { callBrain: true, mustReply: false, maySpeak: true, addressed: false };
     let cloud: 'ok' | 'quota' = 'quota';
     let device: 'ok' | 'timeout' = 'timeout';
     h.ai.on('interviewerTurn', (input, opts) => {

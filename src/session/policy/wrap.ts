@@ -113,6 +113,18 @@ export function answerFollowUp(s: State, t: Turn): void {
 }
 
 /**
+ * Wave 9, decision 4: the brain's accepted words say the turn answers the follow-up. Their words are
+ * the reply; the follow-up counts as discussed and the next step comes after the usual pause.
+ */
+export function followUpAnswered(s: State, t: Turn): void {
+  recordFollowUp(s, t);
+  if (s.pending === 'followUp') setPending(s, null, t.at);
+  s.followUps.current = null;
+  s.followUps.awaitingAsk = false;
+  s.followUps.nextAt = t.at + AFTER_ACK_SEC;
+}
+
+/**
  * The "I'm done" button while a follow-up is waiting is the same as saying it: that was their
  * answer. A press before the question could be heard is ignored, and the hidden tests are not run
  * again either way: they are about the solution, not about the variant.

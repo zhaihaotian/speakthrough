@@ -161,6 +161,17 @@ export interface V3State {
    * that line, so it is never held as an attempt at the approach (wave 8b, verify M1).
    */
   heardOtherQuestion?: boolean;
+  /** Wave 9: code versions seen (one per 'codeChanged'), to tie a passing run to the code it ran. */
+  codeSeq?: number;
+  /** Wave 9 decision 5: the first passing run of the current code (its code version and time). */
+  runPass?: { seq: number; at: number } | null;
+  /** Wave 9 decision 5: the code version whose passing run was already pointed out. */
+  passSaidSeq?: number | null;
+  /** Wave 9 decision 4: a hold heard on the open follow-up (its index and when the hold ended). */
+  followUpHeld?: { index: number; at: number } | null;
+  /** Wave 9 decision 4: the follow-up (index) that already had its check-in, and the one that had its hint. */
+  followUpCheckedIn?: number | null;
+  followUpHinted?: number | null;
 }
 
 export function createV3(): V3State {
@@ -170,7 +181,8 @@ export function createV3(): V3State {
     approachFirstDue: false, lastEncourageAt: null, owedReply: false, uses: {}, failAnswers: 0, reask: null, told: [],
     complexityAsks: 0, complexityParked: false, complexityGoOn: false, parkOwed: false, lastCodeLine: null,
     complexityAsksAfter: 0, complexityLetGo: null, wrapComplexity: null, wrapComplexityAsked: false, complexityDeferred: false,
-    cutOff: null, brainAsked: null, droppedReply: null, dropped: [],
+    cutOff: null, brainAsked: null, droppedReply: null, dropped: [], codeSeq: 0, runPass: null, passSaidSeq: null,
+    followUpHeld: null, followUpCheckedIn: null, followUpHinted: null,
   };
 }
 

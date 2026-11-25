@@ -76,7 +76,7 @@ export function createTurns(core: SessionCore, voice: Voice, hearing: Hearing, h
       lineId: line.id, segments: [], interim: '', openedMs: now,
       startMs: Math.max(byWords ? now - RECOGNISER_LAG_MS : voiceAt ?? now, lastHoldEndMs),
       lastTextMs: now, anchorMs: now, attempt: null, attemptDraft: '', attemptHeard: undefined, lastSpecStartMs: null,
-      holds: [], deadlineMs: null, announced: false, pauseNowMs: 0, longestPauseMs: 0,
+      holds: [], deadlineMs: null, announced: false, pauseNowMs: 0, longestPauseMs: 0, clips: [], pauseCutMs: null, pauseWords: 0, cutWords: 0,
     };
     open = o;
     setOpenView(true);
@@ -115,7 +115,7 @@ export function createTurns(core: SessionCore, voice: Voice, hearing: Hearing, h
     const lastVoiceMs = Math.max(voiced > o.startMs ? voiced : o.lastTextMs, o.startMs);
     lastClosed = { draft, closedMs: now };
     // The close's own hearing starts here, with the speculative attempt's clip rule; the pipeline uses it.
-    if (byTyping) audio.dropStale(o, voiced, true);
+    if (byTyping) audio.dropAll(o);
     const attempt: HearingAttempt | null = byTyping ? null : audio.atClose(o, voiced, now);
     if (draft !== '') announce(o);
     core.patchLine(o.lineId, { text: draft, open: false });
@@ -159,6 +159,8 @@ export function createTurns(core: SessionCore, voice: Voice, hearing: Hearing, h
       close('silence');
       return;
     }
+    // A turn longer than maxClipMs is heard in clips while it goes on (wave 9, decision 6).
+    audio.clipPoll(o, voiced, now, POLL_MS);
     // Filler is discarded at the close whatever hearing would say: not worth the model's time.
     if (!o.attempt && silence >= routing.hearing.speculativeAfterMs && hearing.enabled() && !isFillerOnly(text)) audio.speculate(o, voiced);
   }
@@ -349,7 +351,7 @@ export function createTurns(core: SessionCore, voice: Voice, hearing: Hearing, h
     dispose() {
       cancelLateOpen?.();
       cancelLateOpen = null;
-      open?.attempt?.abort();
+      if (open) audio.dropAll(open);
       open = null;
       stopPoll?.();
       stopPoll = null;

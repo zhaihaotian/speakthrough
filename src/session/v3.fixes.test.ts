@@ -28,7 +28,9 @@ function verdict(heard: string, say = TWELVE): BrainVerdict {
 describe('review fixes: the brain engine', () => {
   it('A20 (session part): hybrid without Nano: after two cloud misses the engine is "rules", and the cloud is still tried again after 60 s', async () => {
     const h = setupV3('R', { onDevice: 'unavailable' });
-    h.policy.briefPatch = { callBrain: true, mustReply: true };
+    // Wave 9, decision 2: while the cloud is off a turn that owes a reply still tries it; only
+    // optional turns (maySpeak, no reply owed) wait for the retry time, so these turns are optional.
+    h.policy.briefPatch = { callBrain: true, mustReply: false, maySpeak: true, addressed: false };
     let cloudUp = false;
     h.ai.on('interviewerTurn', (input, opts) => {
       if (!cloudUp) throw new AiMissError('interviewerTurn', 'cloud', 'timeout', 'deadline');

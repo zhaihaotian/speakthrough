@@ -27,6 +27,13 @@ export interface HearingRange {
    * cap hears in pieces), and a result far shorter than the draft is refused (heardFitsDraft).
    */
   draft?: string;
+  /**
+   * Wave 9, decision 6: the range is one clip of a long turn, cut where the clip before it ended
+   * (`padBefore: false`) or where the next one starts (`padAfter: false`): no padding on that side,
+   * so consecutive clips neither overlap nor leave a gap.
+   */
+  padBefore?: false;
+  padAfter?: false;
 }
 
 interface Piece {
@@ -36,8 +43,8 @@ interface Piece {
 
 /** The padded range minus the gaps, cut into clips of at most `maxClipMs`. */
 export function piecesOf(range: HearingRange, padMs: number, maxClipMs: number): Piece[] {
-  const from = range.fromMs - padMs;
-  const to = Math.max(from + 1, range.toMs + padMs);
+  const from = range.fromMs - (range.padBefore === false ? 0 : padMs);
+  const to = Math.max(from + 1, range.toMs + (range.padAfter === false ? 0 : padMs));
   const gaps = [...(range.gaps ?? [])].filter((g) => g.toMs > from && g.fromMs < to).sort((a, b) => a.fromMs - b.fromMs);
   const spans: Piece[] = [];
   let at = from;
@@ -70,13 +77,21 @@ function draftSlice(draft: string, pieces: readonly Piece[], index: number): str
  * come from the draft. Without a draft, or when nothing was heard, null.
  */
 function joinParts(parts: readonly (Heard | null)[], pieces: readonly Piece[], draft: string | null): Heard | null {
+  if (draft === null && parts.some((p) => p === null)) return null;
+  return joinHeard(parts, parts.map((_, i) => draftSlice(draft ?? '', pieces, i)));
+}
+
+/**
+ * Consecutive parts of one turn as one result, in order: a part that missed (null) gives its own
+ * span's draft (`drafts[i]`), never more. Null when no part was heard.
+ */
+export function joinHeard(parts: readonly (Heard | null)[], drafts: readonly string[]): Heard | null {
   const heard = parts.filter((p): p is Heard => p !== null);
   if (heard.length === 0) return null;
-  if (heard.length < parts.length && draft === null) return null;
   const texts: string[] = [];
   const originals: string[] = [];
   parts.forEach((part, i) => {
-    const text = part ? part.text : draftSlice(draft ?? '', pieces, i);
+    const text = part ? part.text : (drafts[i] ?? '').trim();
     if (text !== '') texts.push(text);
     const original = part ? part.original ?? part.text : text;
     if (original !== '') originals.push(original);

@@ -52,6 +52,9 @@ describe('decision 1: the device brain is off by default (routing.deviceBrain fa
 
   it('hybrid: a fast cloud miss gives layer 1 for that turn (never the device); two misses switch to the rules; the cloud comes back after 60 s', async () => {
     const h = brainSession('hybrid');
+    // Wave 9, decision 2: while the cloud is off a turn that owes a reply still tries it; only
+    // optional turns (maySpeak, no reply owed) wait for the retry time, so these turns are optional.
+    h.policy.briefPatch = { callBrain: true, mustReply: false, maySpeak: true, addressed: false };
     let cloudUp = false;
     h.ai.on('interviewerTurn', (input, opts) => {
       const engine = opts?.engines?.[0];

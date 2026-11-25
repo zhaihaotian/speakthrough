@@ -80,9 +80,7 @@ export function createV3(core: SessionCore, parts: {
     get engine() {
       return rawBrain.engine;
     },
-    get next() {
-      return rawBrain.next;
-    },
+    nextFor: (brief) => rawBrain.nextFor(brief),
     notes: rawBrain.notes,
     deviceMayRun: rawBrain.deviceMayRun,
     async call(args) {

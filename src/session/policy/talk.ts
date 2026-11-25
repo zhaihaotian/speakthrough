@@ -4,7 +4,7 @@
 
 import type { CodeFacts, UtteranceCategory } from '@/contracts';
 import { speakable } from '../lines';
-import { agrees, normalise, questionSentence, sameQuestion, wordCount, wrapsUp } from './cues';
+import { agrees, normalise, questionSentence, sameLine, sameQuestion, wordCount, wrapsUp } from './cues';
 import { isSolid } from './utterance';
 import { complexityBlocked } from './parking';
 import { isComplexityAsk, owe, setPending } from './state';
@@ -16,6 +16,10 @@ import {
   staleCrashLine, syntaxLine,
 } from './talkLines';
 import type { FailReply } from './talkLines';
+import { PARAPHRASE_DEFAULT, SIMPLEST_READING, UP_TO_YOU_MEANT, paraphraseFor } from './flowLines';
+
+/** "Say that again", "repeat that": they ask to hear the line again, not what it meant. */
+const HEAR_AGAIN = /\b(?:say (?:that|it) again|repeat (?:that|it)|one more time|once more)\b/i;
 import { act, ask, say, spoke } from './turn';
 import type { Turn } from './turn';
 import { variant } from './v3state';
@@ -169,14 +173,29 @@ export function checkIdea(s: State, t: Turn): void {
   say(s, t, 'ack', variant(s.v3, 'goOn', GO_ON, s.v3.recent), 'none');
 }
 
-/** "What do you mean?": a plainer wording of the open question, or the last line again, slower. */
-export function rephraseLast(s: State, t: Turn): void {
+/**
+ * "What do you mean?": a plainer wording of the open question. It never gets the sentence it asks
+ * about again (wave 9, decision 3): after the "simplest reading" line, what that line meant; else a
+ * short paraphrase built from the line's move. The last line again, slower, only when they asked to
+ * hear it again ("say that again").
+ */
+export function rephraseLast(s: State, t: Turn, text = ''): void {
+  const last = s.v3.lastSpokenLine ?? s.lastSay;
+  const fresh = (line: string | null): line is string => line !== null && line !== s.lastSay && !(last !== null && sameLine(last, line));
+  if (last !== null && SIMPLEST_READING.test(last) && fresh(UP_TO_YOU_MEANT)) {
+    say(s, t, 'rephraseLast', UP_TO_YOU_MEANT, 'none');
+    return;
+  }
   const plain = s.pending ? rephraseFor(s.pending, s.judge.failInput) : null;
-  if (plain && plain !== s.lastSay) {
+  if (fresh(plain)) {
     say(s, t, 'rephraseLast', plain, 'none');
     return;
   }
-  const last = s.v3.lastSpokenLine ?? s.lastSay;
+  const own = HEAR_AGAIN.test(text) ? null : [paraphraseFor(s.lastMove), ...PARAPHRASE_DEFAULT].find(fresh);
+  if (own) {
+    say(s, t, 'rephraseLast', own, 'none');
+    return;
+  }
   if (last) {
     t.out.move = 'rephraseLast';
     t.out.say = last;

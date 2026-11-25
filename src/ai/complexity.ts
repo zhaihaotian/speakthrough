@@ -19,6 +19,9 @@ const MENTION = new RegExp(
     // "the time complexity is amount times coins": a claim with no "O of" (wave 4, m6). An "O" right
     // after it is left to the patterns above.
     String.raw`\b(?:time|space)\s+complexity\s+(?:is|would\s+be|will\s+be|should\s+be)\s+(?!(?:big[\s-]*)?(?:o|oh)\b)`,
+    // A product or a sum said with no "O" at all: "amount times the number of coins", "n multiplied by
+    // m" (wave 9, decision 1). Matches nothing itself: the head of the expression, read below as BARE.
+    String.raw`\b(?=(?:the\s+)?(?:(?:number|size|length|count)\s+of\s+(?:the\s+)?)?[a-z]+\s+(?:times|multiply|multiplies|multiplied\s+by|plus)\s+[a-z])`,
   ].join('|'),
   'gi',
 );
@@ -140,6 +143,12 @@ const HESITATION = new Set([
 ]);
 // A lone word claim ("O of amount") needs a sign that it is a complexity: a time/space word in the clause.
 const CLAIM_WORD = /\b(?:time|runtime|space|memory|complexity)\b/i;
+// "every time", "at the same time", "this time": phrases, not a claim word (wave 9).
+const TIME_PHRASE = /\b(?:same|each|every|one|first|last|next|any|this|that|a|some|more|no)\s+time\b/gi;
+// Spoken counts: "three times the amount" is a multiple, not a complexity (wave 9).
+const COUNT_WORD = /^(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|hundred|thousand|million|twice|half|double|triple|many|few|several)$/;
+// Size variables that are a complexity on their own in a bare product: "n times m".
+const SIZE_LETTER = /^[nmk]$/;
 
 type Piece =
   | { kind: 'letter' | 'num' | 'log'; text: string }
@@ -193,7 +202,11 @@ function readExpression(text: string, from: number, words: boolean): [string | n
       while (i + 1 < tokens.length && tokens[i + 1]!.index < scanned) i += 1;
       continue;
     }
-    if (token === 'times' || token === '*') piece = prev && prev.kind !== 'op' ? { kind: 'op', text: '*' } : null;
+    if (token === 'times' || token === '*' || token === 'multiply' || token === 'multiplies' || (token === 'multiplied' && next === 'by')) {
+      piece = prev && prev.kind !== 'op' ? { kind: 'op', text: '*' } : null;
+      // "multiplied by", "multiply by": the "by" is part of the operator.
+      if (piece && next === 'by' && token !== 'times' && token !== '*') { i += 1; scanned = tokens[i]!.end; }
+    }
     else if (token === 'plus' || token === '+') piece = prev && prev.kind !== 'op' ? { kind: 'op', text: '+' } : null;
     else if (token === 'squared' || token === 'cubed') piece = prev && prev.kind !== 'op' ? { kind: 'pow', text: token === 'squared' ? '^2' : '^3' } : null;
     else if (prev?.kind === 'word') piece = null; // after a word only an operator or a power continues
@@ -260,7 +273,23 @@ function hasQuantityWord(inner: string): boolean {
   return (inner.toLowerCase().match(/[a-z]{2,}/g) ?? []).some((w) => !/^(?:log|sqrt|times|plus|squared|cubed)$/.test(w));
 }
 
-function findMentions(text: string): Mention[] {
+/**
+ * A product or a sum with no "O" in front (wave 9): "amount multiply the number of coins", "n times m".
+ * It is a claim when every factor is a size letter (n, m, k), or when the interviewer asked for a
+ * complexity, or when time or space is named in the same clause. Counts ("two times", "three times
+ * the amount") never are.
+ */
+function readBare(text: string, start: number, asked: boolean): [string | null, number] {
+  const [value, end] = readExpression(text, start, true);
+  if (!value || !/[*+]/.test(value)) return [null, start];
+  const factors = value.slice(2, -1).split(/\s*[*+]\s*/).map((f) => f.replace(/\^\d+$/, ''));
+  if (factors.some((f) => /^\d+$/.test(f) || COUNT_WORD.test(f))) return [null, start];
+  if (factors.every((f) => SIZE_LETTER.test(f)) || asked) return [value, end];
+  const clause = (text.slice(Math.max(0, start - 60), start).split(/[.?!;,]|\band\b|\bbut\b/i).pop() ?? '').replace(TIME_PHRASE, '');
+  return CLAIM_WORD.test(clause) || TIME_AFTER.test(text.slice(end)) || SPACE_AFTER.test(text.slice(end)) ? [value, end] : [null, start];
+}
+
+function findMentions(text: string, asked: boolean): Mention[] {
   const found: Mention[] = [];
   let prevEnd = 0;
   // The second value of "time and space are X and Y".
@@ -272,7 +301,8 @@ function findMentions(text: string): Mention[] {
     let value: string | null;
     let end: number;
     let role: Role | undefined;
-    if (head.endsWith('(')) [value, end] = readParen(text, start + m[0].length);
+    if (head === '') [value, end] = readBare(text, start, asked);
+    else if (head.endsWith('(')) [value, end] = readParen(text, start + m[0].length);
     else if (/complexity\s/.test(head)) {
       [value, end] = readExpression(text, start + m[0].length, true);
       // One word alone ("the time complexity is something …") is not a claim; "linear" is read by
@@ -307,6 +337,9 @@ function findMentions(text: string): Mention[] {
   return found;
 }
 
+/** The asks to which a bare product is an answer. */
+const COMPLEXITY_ASKS: readonly (PendingAsk | null)[] = ['complexity', 'timeComplexity', 'spaceComplexity', 'confirmComplexity'];
+
 export interface StatedComplexity {
   time: string | null;
   space: string | null;
@@ -320,7 +353,7 @@ export function extractComplexity(utterance: string, pending: PendingAsk | null 
   const text = utterance.replace(/[‘’]/g, "'");
   const out: StatedComplexity = { time: null, space: null };
   const unlabelled: string[] = [];
-  for (const mention of findMentions(text)) {
+  for (const mention of findMentions(text, COMPLEXITY_ASKS.includes(pending))) {
     if (mention.role === 'time') out.time ??= mention.value;
     else if (mention.role === 'space') out.space ??= mention.value;
     else if (mention.role === 'both') { out.time ??= mention.value; out.space ??= mention.value; }

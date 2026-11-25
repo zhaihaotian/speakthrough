@@ -125,6 +125,9 @@ describe('A20: the brain\'s engines', () => {
 
   it('A20 (session part): two cloud timeouts in a row move later turns to the device, with lastSwitch; the cloud is tried again after 60 s', async () => {
     const h = brainSession();
+    // Wave 9, decision 2: while the cloud is off a turn that owes a reply still tries it; only
+    // optional turns (maySpeak, no reply owed) wait for the retry time, so these turns are optional.
+    h.policy.briefPatch = { callBrain: true, mustReply: false, maySpeak: true, addressed: false };
     let cloudUp = false;
     h.ai.on('interviewerTurn', (input, opts) => {
       const engine = opts?.engines?.[0];

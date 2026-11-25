@@ -10,6 +10,12 @@
 // 429, a bad answer) gives the same turn to the next engine in the time left; a timeout does not
 // (its time is spent). Only a device attempt that had its full deadline counts toward demoting it:
 // a fallback in the cloud's left-over time is not a fair test of a model that needs up to 4 s.
+// Wave 9, decision 2: a miss counts toward a switch only on a turn whose words could be said
+// (`mustReply` or `maySpeak`); a turn the brief keeps silent is still sent (the verdict can make it
+// addressed: supervise.ts recomputes the brief with the verdict's kind), but its timeout or bad
+// answer says nothing about the cloud the candidate is waiting on. While the cloud is switched off,
+// a turn that owes a reply or is addressed still tries it with the normal deadline; only optional
+// turns wait for the retry time. A call the app cancels (End, dispose) is never a miss.
 
 import { AiAbortedError, AiMissError } from '@/contracts';
 import type {
@@ -25,8 +31,11 @@ export const FALLBACK_MIN_MS = 1000;
 export interface Brain {
   /** Where the next turn's brain runs. */
   readonly engine: Engine;
-  /** The engine the next call would try: `engine`, or the cloud once the retry time has come. */
-  readonly next: Engine;
+  /**
+   * The engine a call with this brief would try first: `engine`, or the cloud once the retry time
+   * has come, or the cloud at once for a turn that owes a reply or is addressed (wave 9).
+   */
+  nextFor(brief: TurnBrief): Engine;
   /** The brain's turn, or null (not called, missed, timed out, disposed): layer 1 answers. */
   call(args: { brief: TurnBrief; turn: CandidateTurn; code: string; recent: Turn[] }): Promise<BrainTurn | null>;
   /** Static notes for the interview (never the reference or slow solution). */
@@ -52,6 +61,16 @@ export function brainNotes(problem: Problem, style: InterviewerStyle): BrainNote
     approaches: hidden.approaches.map(({ id, name, summary, tier, time, space }) => ({ id, name, summary, tier, time, space })),
     style,
   };
+}
+
+/** A reply is owed, or the candidate spoke to the interviewer: the cloud is worth a try even while switched off. */
+function urgent(brief: TurnBrief): boolean {
+  return brief.mustReply === true || brief.addressed === true;
+}
+
+/** The brain's words could be said on this turn: only then does its miss count toward a switch. */
+function counts(brief: TurnBrief): boolean {
+  return brief.mustReply === true || brief.maySpeak === true;
 }
 
 export function createBrain(core: SessionCore, view: (patch: Partial<InterviewerView>) => void): Brain {
@@ -98,11 +117,14 @@ export function createBrain(core: SessionCore, view: (patch: Partial<Interviewer
     else view({ engine: current });
   }
 
-  /** The engine this turn tries: the current one, or the cloud again once the retry time has come. */
-  function choose(): Engine {
+  /**
+   * The engine this turn tries: the current one, or the cloud again once the retry time has come,
+   * or at once for a turn that owes a reply or is addressed (wave 9, decision 2).
+   */
+  function choose(brief: TurnBrief): Engine {
     const retryMs = deps.routing().brain.cloudRetryAfterMs;
     if (mode === 'hybrid' && current !== 'cloud' && leftCloudAt !== null && !gone.has('cloud')
-      && timers.now() - leftCloudAt >= retryMs) return 'cloud';
+      && (urgent(brief) || timers.now() - leftCloudAt >= retryMs)) return 'cloud';
     if (current === 'rules' && leftDeviceAt !== null && !gone.has('device') && timers.now() - leftDeviceAt >= retryMs) return 'device';
     return current;
   }
@@ -194,7 +216,8 @@ export function createBrain(core: SessionCore, view: (patch: Partial<Interviewer
   }
 
   async function call(input: Parameters<Brain['call']>[0]): Promise<BrainTurn | null> {
-    let engine = choose();
+    const counted = counts(input.brief);
+    let engine = choose(input.brief);
     let budget = engine === 'rules' ? 0 : deadlineOf(engine);
     const total = budget;
     const started = timers.now();
@@ -225,10 +248,12 @@ export function createBrain(core: SessionCore, view: (patch: Partial<Interviewer
         continue;
       }
       if (engine === 'device') {
-        deviceOutcome(false, miss === 'timeout' && budget >= deadlineOf('device'), retrying);
+        deviceOutcome(false, counted && miss === 'timeout' && budget >= deadlineOf('device'), retrying);
         return null;
       }
-      cloudMissed(miss, retrying);
+      // A 429 or going offline says the cloud is not there, whatever the turn; any other miss says
+      // something about it only on a turn whose words could be said.
+      if (counted || miss === 'quota' || miss === 'offline') cloudMissed(miss, retrying);
       // A fast miss left time: this turn still gets a brain, from the next engine.
       const next = retrying ? current : after('cloud');
       if (miss === 'timeout' || next !== 'device' || left < FALLBACK_MIN_MS) return null;
@@ -242,9 +267,7 @@ export function createBrain(core: SessionCore, view: (patch: Partial<Interviewer
     get engine() {
       return current;
     },
-    get next() {
-      return choose();
-    },
+    nextFor: choose,
     call,
     notes,
     deviceMayRun: modelHere && (mode === 'private' || mode === 'hybrid'),

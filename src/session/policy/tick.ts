@@ -11,6 +11,7 @@ import {
 import type { State } from './state';
 import { ask, isFresh, say, spoke } from './turn';
 import { askApproachFirst } from './approach';
+import { followUpTickV3, passTick } from './flow';
 import type { Turn } from './turn';
 import { afterFollowUp, afterWrapComplexity, answerFollowUp, askLastQuestions, finish, leaveFollowUp, startSelfAssess } from './wrap';
 
@@ -59,6 +60,11 @@ function halfTimeTick(s: State, t: Turn): void {
 function followUpTick(s: State, t: Turn): void {
   if (s.followUps.nextAt !== null) {
     if (t.at >= s.followUps.nextAt) afterFollowUp(s, t);
+    return;
+  }
+  // v0.3 (wave 9, decision 4): silence never closes a follow-up with the acknowledgement.
+  if (s.v3.on) {
+    followUpTickV3(s, t);
     return;
   }
   const open = s.pending === 'followUp' || s.followUps.awaitingAsk;
@@ -116,6 +122,8 @@ export function onTick(s: State, t: Turn): void {
     followUpTick(s, t);
     return;
   }
+  // A run that passed, then quiet with no "I'm done" (wave 9, decision 5).
+  if (passTick(s, t)) return;
   pipelineTick(s, t);
   if (spoke(t)) return;
   halfTimeTick(s, t);

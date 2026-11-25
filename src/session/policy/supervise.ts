@@ -15,11 +15,13 @@ import { noteTurn } from './cutOff';
 import { heldAfterDrop, takeDroppedBack } from './resume';
 import { asksAboutComplexity, complexityBlocked } from './parking';
 import { sameValue } from './numbers';
+import { echoesNet, withNetValues } from './netEcho';
 import { isComplexityAsk, owe, setPending } from './state';
 import type { State } from './state';
 import { ENCOURAGE_COOLDOWN_SEC, valueOf } from './talk';
 import type { Turn } from './turn';
 import { isSolid } from './utterance';
+import { followUpAnswered } from './wrap';
 
 export const MAX_SENTENCES = 2;
 export const MAX_WORDS = 35;
@@ -66,8 +68,10 @@ function anchors(line: string): string[] {
  */
 function praisesUnstatedComplexity(s: State, v: BrainVerdict, words: string): boolean {
   if ((s.phase !== 'discussing' && s.phase !== 'coding') || s.claims.time !== null) return false;
+  // Also asked after an earlier "I'm done" whose question was then dropped (wave 9: the pipeline
+  // remembers it asked, so the go-ahead would still agree with a complexity nobody stated).
   const asked = s.complexityAskedBeforeCoding || s.v3.complexityAsks > 0 || s.v3.complexityAsksAfter > 0
-    || isComplexityAsk(s.pending) || s.gate !== null;
+    || isComplexityAsk(s.pending) || s.gate !== null || s.askedAfterDone.time || s.askedAfterDone.space;
   if (!asked) return false;
   // "Go ahead and walk me through it" invites more talk; only a go-ahead to code is agreement.
   const goAhead = v.intent === 'goAhead' || /\bgo ahead\b(?! and (?:walk|explain|tell|describe|trace|think|finish|continue|run|test|try|check))/i.test(words);
@@ -270,6 +274,12 @@ export function onTurnEvent(s: State, t: Turn, ev: TurnEvent): TurnResult | null
   }
   const verdict = cleanVerdict(ev.brain);
   if (!verdict || verdict.act !== 'reply' || verdict.say === null) return decide(s, t, ev, null);
+  // Wave 9, decision 1: the safety-net line word for word is no words of the brain's own.
+  const net = computeBrief(s, { at: t.at, heardAt: t.heard, turn: ev.turn, facts: ev.facts });
+  if (echoesNet(verdict.say, net.brief.fallback.say)) {
+    const alone = decide(s, t, { ...ev, turn: withNetValues(ev.turn, verdict, net.read) }, null);
+    return alone && { ...alone, rejected: 'the safety-net line' };
+  }
   const trial = structuredClone(t);
   const tried = decide(structuredClone(s), trial, ev, verdict);
   if (tried !== null && tried.rejected === null && trial.out.words === 'brain' && trial.out.say !== null) {
@@ -341,6 +351,8 @@ function decide(s: State, t: Turn, ev: TurnEvent, verdict: BrainVerdict | null):
     }
     if (next !== null && words.includes('?')) setPending(s, next, t.at);
     else if (next !== s.pending) setPending(s, next, t.at);
+    // Wave 9, decision 4: accepted words that answer the open follow-up close it.
+    if (pre === 'followUp' && answered && s.phase === 'followUp' && s.followUps.current !== null) followUpAnswered(s, t);
   }
   s.lastSay = words;
   s.lastMove = t.out.move;

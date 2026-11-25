@@ -46,7 +46,9 @@ describe('A20: the brain switches engines (hybrid, routing.deviceBrain true)', (
   it('A20: a 429 switches at once: the same turn and the next run on the device and lastSwitch says quota', async () => {
     const r = await replayEvidence({
       track: 'S', until: 75, zhHold: false, routing: { deviceBrain: true },
-      brain: ({ lastSeg, engine }) => (engine === 'cloud' && lastSeg === 2 ? new AiMissError('interviewerTurn', 'cloud', 'quota', 'HTTP 429') : undefined),
+      // Wave 9: a must-reply turn tries the cloud again even while it is switched off, so the
+      // quota error stays for every later cloud call.
+      brain: ({ lastSeg, engine }) => (engine === 'cloud' && (lastSeg ?? 0) >= 2 ? new AiMissError('interviewerTurn', 'cloud', 'quota', 'HTTP 429') : undefined),
     });
     expect(must(turnStep(r, 2), 'turn 2').event.brain?.engine).toBe('device');
     expect(replyTo(r, 2)[0]).toMatchObject({ words: 'brain', source: 'on_device' });
@@ -85,7 +87,9 @@ describe('A20: the brain switches engines (hybrid, default routing: the device n
   it('A20: a 429 moves to the built-in replies at once: the same turn gets layer 1\'s line, lastSwitch says quota, no device call', async () => {
     const r = await replayEvidence({
       track: 'S', until: 75, zhHold: false,
-      brain: ({ lastSeg, engine }) => (engine === 'cloud' && lastSeg === 2 ? new AiMissError('interviewerTurn', 'cloud', 'quota', 'HTTP 429') : undefined),
+      // Wave 9: a must-reply turn tries the cloud again even while it is switched off, so the
+      // quota error stays for every later cloud call.
+      brain: ({ lastSeg, engine }) => (engine === 'cloud' && (lastSeg ?? 0) >= 2 ? new AiMissError('interviewerTurn', 'cloud', 'quota', 'HTTP 429') : undefined),
     });
     expect(replyTo(r, 2)[0]).toMatchObject({ words: 'bank' });
     expect(r.h.view().interviewer).toMatchObject({ engine: 'rules', lastSwitch: { from: 'cloud', to: 'rules', reason: 'quota' } });

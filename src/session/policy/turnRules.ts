@@ -9,8 +9,9 @@ import type { CandidateTurn, CodeFacts, PendingAsk, UtteranceCategory, Utterance
 import { askComplexityLine, noCodeYetLine, timeAnswerLine } from '../lines';
 import { isSubstantial, onApproach, onStartCoding } from './approach';
 import { commitApproach, recordClaims, recordVerify } from './checks';
-import { approachCue, bareOffer, bareYes, defers, describesSteps, willFix, dontKnow, frustrated, holdsFloor, shortYes, statesFix } from './cues';
+import { approachCue, bareOffer, bareYes, defers, describesSteps, willFix, dontKnow, frustrated, shortYes, statesFix } from './cues';
 import { onDone } from './done';
+import { claimsItWorks, flowQuestion, flowReply, followUpTurn, hintOnFollowUp, noteHold, worksReply } from './flow';
 import { afterPass, deferQuestion, deferrable, dontKnowAfterPass, parkComplexity } from './parking';
 import { giveHint } from './hints';
 import { advance } from './pipeline';
@@ -94,6 +95,11 @@ export function onTurnRules(
     return;
   }
 
+  // Wave 9, decision 3: a question about the interview's flow never goes to the clarifier; and
+  // decision 5: "it works" while coding is told how to submit it.
+  if (flowQuestion(turn.text) && flowReply(s, t)) return;
+  if (pending === 'followUp' && hintOnFollowUp(s, t, turn.text)) return;
+  if (claimsItWorks(turn.text) && worksReply(s, t)) return;
   switch (effective) {
     case 'timeAsk':
       say(s, t, 'timeAnswer', timeAnswerLine(left(s, t.at)), 'none');
@@ -108,7 +114,7 @@ export function onTurnRules(
       checkIdea(s, t);
       return;
     case 'clarifyLast':
-      rephraseLast(s, t);
+      rephraseLast(s, t, turn.text);
       return;
     case 'willRun':
       say(s, t, 'ack', runItReply(s, facts), 'none');
@@ -121,7 +127,11 @@ export function onTurnRules(
     return;
   }
   // "Hmm, let me think": they asked for time. No line, and the open question stays open (decision 1, wave 7).
-  if (!read.addressed && holdsFloor(turn.text)) return;
+  // On a follow-up the wait for its answer starts again from the hold (wave 9, decision 4).
+  if (read.holding) {
+    noteHold(s, t);
+    return;
+  }
   // Data or a step set up while the approach question is open: the attempt goes on (wave 8, decision 4).
   if (read.attempt) return;
   if (s.phase === 'wrapUp') {
@@ -160,7 +170,8 @@ export function onTurnRules(
     effective = 'answer';
   }
   if (s.phase === 'followUp') {
-    replyToFollowUp(s, t, info, effective, pending);
+    if (pending === 'followUp') followUpTurn(s, t, info, effective);
+    else replyToFollowUp(s, t, info, effective, pending);
     return;
   }
   // "Something wrong with this line?" right after a line was discussed is about that line, even

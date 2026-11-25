@@ -68,6 +68,17 @@ function brief(patch: Partial<TurnBrief>): TurnBrief {
 const you = (text: string): Turn => ({ who: 'you', text });
 const them = (text: string): Turn => ({ who: 'interviewer', text });
 
+const ASK_COMPLEXITY = "That makes sense. What's the time and space complexity?";
+/** Layer 1's safety net when it reads no time value (wave 9, the line the cloud copied). */
+export const PARKING_LINE = "Okay, let's see it in code. We'll come back to complexity.";
+/** A complete spoken complexity answer, in the brief's generic words: the time as a spoken product. */
+export const COMPLEXITY_IN_WORDS = 'So the time is amount multiply the number of coins, and the space is O of n in the amount.';
+
+/** A turn with the moment's own words, heard as said. */
+function ownTurn(text: string): In['turn'] {
+  return { draft: text, heard: text, typed: false, lang: 'en' };
+}
+
 function turnOf(lastSeg: number, which: 'heard' | 'draft' = 'heard'): In['turn'] {
   const lang = turnLang(lastSeg);
   return { draft: turnText(lastSeg, 'draft'), heard: turnText(lastSeg, which), typed: false, lang };
@@ -78,6 +89,8 @@ export interface BrainMoment {
   /** The acceptance item this moment checks. */
   item: string;
   lastSeg: number;
+  /** The turn is the moment's own text, not the evidence segment's (`lastSeg` is only its slot). */
+  ownTurn?: true;
   /** Which variant of the code the fixture's scripted brain uses for this moment. */
   code?: 'parses' | 'noColon';
   input: In;
@@ -257,6 +270,24 @@ const MOMENTS_RAW: Omit<BrainMoment, 'heldOut'>[] = [
       }),
     },
   },
+  {
+    // Wave 9 (decision 1): a complete complexity answer said in words, while coding. The rule
+    // classifier used to read no time value, so layer 1 sent the parking line as its safety net and
+    // the cloud copied it. Both values were given: the reply confirms and lets them code; it never
+    // parks the complexity. The turn is the moment's own words (no evidence segment has them).
+    id: 'complexity-in-words', item: 'w9-d1', lastSeg: 27, ownTurn: true, act: 'reply',
+    must: [/\b(?:go ahead|code|carry on|continue|keep going|sounds? (?:good|right)|makes sense|that's it|exactly|right|correct|good)\b/i],
+    never: [/come back to (?:the )?complexity/i, /\bwhat(?:'s| is| would be) the (?:time|space)\b/i],
+    input: {
+      notes: COIN_NOTES, code: CODE_V1.split('\n').slice(0, 3).join('\n'), recent: [them(ASK_APPROACH), ...DP_TALK, them(ASK_COMPLEXITY)],
+      turn: ownTurn(COMPLEXITY_IN_WORDS),
+      brief: brief({
+        phase: 'coding', pending: { ask: 'complexity', line: ASK_COMPLEXITY, secAgo: 12 }, lastLine: ASK_COMPLEXITY, answersPending: true, mustReply: true,
+        covered: ['clarify', 'approach'], missing: ['complexity', 'edgeCases', 'verify', 'hiddenTests'], nextGoal: 'Let them code; answer what they ask.',
+        fallback: { move: 'ack', say: PARKING_LINE },
+      }),
+    },
+  },
 ];
 
 /** Every other moment is held out (half), so the prompt is never tuned on the score it is judged by. */
@@ -270,5 +301,5 @@ export function moment(id: string): BrainMoment {
 
 /** The same moment with the turn as the draft only (hearing missed). */
 export function withDraft(m: BrainMoment): In {
-  return { ...m.input, turn: turnOf(m.lastSeg, 'draft') };
+  return { ...m.input, turn: m.ownTurn ? m.input.turn : turnOf(m.lastSeg, 'draft') };
 }

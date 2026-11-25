@@ -6,6 +6,7 @@ import { openingLine } from '../lines';
 import { onCodeChanged } from './approach';
 import { computeBrief } from './brief';
 import { onDone } from './done';
+import { noteCodeVersion, noteRun } from './flow';
 import { countComplexityAsk } from './parking';
 import { onJudged, onReviewed, onRun } from './pipeline';
 import { before, onFloor, onSpoken, remember } from './spoken';
@@ -70,9 +71,11 @@ function handle(s: State, t: Turn, event: PolicyEvent): boolean {
       answerQuestion(s, t);
       return false;
     case 'codeChanged':
+      noteCodeVersion(s);
       onCodeChanged(s, t, Number(event.lines) || 0, Number(event.chars) || 0);
       return false;
     case 'run':
+      noteRun(s, t.at, event.ok === true);
       onRun(s, t);
       return false;
     case 'doneButton':

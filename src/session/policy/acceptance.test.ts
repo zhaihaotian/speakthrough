@@ -258,7 +258,9 @@ describe('track S uses the brain words where the guards allow them', () => {
     const r = run('S');
     expect(r.turnStep(2).decision).toMatchObject({ move: 'answer', words: 'brain', intent: 'answer', effects: [] });
     expect(r.turnStep(25).decision).toMatchObject({ move: 'react', words: 'brain', intent: 'confirm' });
-    expect(r.turnStep(30).decision).toMatchObject({ move: 'ack', words: 'brain' });
+    // Wave 9, decision 1: the scripted reply at 30 is layer 1's own safety-net line word for word,
+    // so it has no words of its own: the same line is said, as layer 1's ('bank').
+    expect(r.turnStep(30).decision).toMatchObject({ move: 'ack', words: 'bank', say: 'Sure, go ahead and run it.' });
     expect(r.turnStep(33).decision).toMatchObject({ move: 'probe', words: 'brain' });
     // Wave 5, decision 6: the scripted reply at 465 quizzes the line-10 crash that the edit removed,
     // so the guard refuses it and layer 1's line about line 11 is said instead.

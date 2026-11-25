@@ -1,12 +1,16 @@
 // v0.3: the hearing side of one open turn (split out of turns.ts). One clip rule for the
 // speculative attempt and the close: from the turn's start to the later of the last voice and the
 // last word, Chinese holds left out. One staleness rule: voice after the clip, or different words.
+// A turn longer than maxClipMs is heard in clips cut while it is still open (turnClips.ts); the
+// speculative attempt and the close then hear only what came after the last clip.
 
 import type { SessionCore } from './core';
 import type { Heard, Hearing, HearingAttempt, HearingRange } from './hearing';
+import { createTurnClips } from './turnClips';
+import type { ClipFields } from './turnClips';
 import { isFillerOnly, joinText, wordsDiffer } from './turnText';
 
-export interface OpenTurn {
+export interface OpenTurn extends ClipFields {
   lineId: string;
   segments: string[];
   interim: string;
@@ -39,15 +43,21 @@ export interface TurnAudio {
   speculate(o: OpenTurn, voiced: number): void;
   /** Aborts the attempt if it no longer matches the turn (or always, with `force`). */
   dropStale(o: OpenTurn, voiced: number, force?: boolean): void;
+  /** Aborts the speculative attempt and every clip: the turn's audio will not be heard. */
+  dropAll(o: OpenTurn): void;
+  /** One poll of an open turn with words: notes a pause, and sends a clip to hearing when one is due (wave 9). */
+  clipPoll(o: OpenTurn, voiced: number, now: number, pollMs: number): void;
   /** The attempt the close hands to the pipeline: the speculative one if it still matches, else a new one. */
   atClose(o: OpenTurn, voiced: number, now: number): HearingAttempt | null;
 }
 
 export function createTurnAudio(core: SessionCore, hearing: Hearing): TurnAudio {
   const { deps, timers } = core;
+  const clips = createTurnClips(core, hearing);
 
-  function rangeOf(o: OpenTurn, voiced: number): HearingRange {
-    return { fromMs: o.startMs, toMs: Math.max(voiced, o.lastTextMs, o.startMs), voiceMs: voiced, gaps: o.holds, draft: draftOf(o) };
+  /** What the speculative attempt and the close hear: the turn, or what came after its last clip (null: nothing). */
+  function rangeOf(o: OpenTurn, voiced: number): HearingRange | null {
+    return clips.tailRange(o, voiced, draftOf(o));
   }
 
   function stale(o: OpenTurn, voiced: number): boolean {
@@ -75,9 +85,23 @@ export function createTurnAudio(core: SessionCore, hearing: Hearing): TurnAudio 
     }
   }
 
+  /** The close's attempt for the turn (or its tail after the clips): the speculative one if it still matches, else a new one. */
+  function tailAtClose(o: OpenTurn, voiced: number, now: number): HearingAttempt | null {
+    // A speculative answer is used only for the very audio and words it heard.
+    if (o.attempt && !stale(o, voiced)) return o.attempt;
+    if (o.attempt) drop(o);
+    const spoken = draftOf(o);
+    const range = rangeOf(o, voiced);
+    if (range === null || o.deadlineMs === null || !hearing.enabled() || isFillerOnly(spoken)) return null;
+    const left = o.deadlineMs - (o.lastSpecStartMs === null ? 0 : Math.max(0, now - o.lastSpecStartMs));
+    return left > 0 ? startOrFail(range, left) : null;
+  }
+
   return {
     speculate(o, voiced) {
-      const attempt = hearing.start(rangeOf(o, voiced), { speculative: true, deadlineMs: deps.routing().hearing.deadlineMs });
+      const range = rangeOf(o, voiced);
+      if (!range) return;
+      const attempt = hearing.start(range, { speculative: true, deadlineMs: deps.routing().hearing.deadlineMs });
       o.lastSpecStartMs = timers.now();
       o.attempt = attempt;
       o.attemptDraft = draftOf(o);
@@ -89,15 +113,21 @@ export function createTurnAudio(core: SessionCore, hearing: Hearing): TurnAudio 
     dropStale(o, voiced, force = false) {
       if (o.attempt && (force || stale(o, voiced))) drop(o);
     },
-    atClose(o, voiced, now) {
-      // A speculative answer is used only for the very audio and words it heard.
-      if (o.attempt && !stale(o, voiced)) return o.attempt;
+    dropAll(o) {
       if (o.attempt) drop(o);
-      // Filler is discarded whatever hearing would say.
+      clips.abortAll(o);
+    },
+    clipPoll(o, voiced, now, pollMs) {
+      clips.notePause(o, voiced, now, draftOf(o));
+      // The speculative attempt heard audio the new clip now holds.
+      if (clips.cutIfDue(o, draftOf(o), now, pollMs) && o.attempt) drop(o);
+    },
+    atClose(o, voiced, now) {
       const spoken = draftOf(o);
-      if (o.deadlineMs === null || !hearing.enabled() || isFillerOnly(spoken)) return null;
-      const left = o.deadlineMs - (o.lastSpecStartMs === null ? 0 : Math.max(0, now - o.lastSpecStartMs));
-      return left > 0 ? startOrFail(rangeOf(o, voiced), left) : null;
+      // Filler is discarded whatever hearing would say.
+      if (isFillerOnly(spoken)) clips.abortAll(o);
+      const tail = tailAtClose(o, voiced, now);
+      return o.clips.length === 0 || isFillerOnly(spoken) ? tail : clips.joined(o, tail, voiced, spoken);
     },
   };
 }

@@ -303,7 +303,7 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
       // typed turn. A later spoken turn may still be filler or English help (flow-review m1),
       // which drops nothing: this turn keeps its brain then.
       const laterWaits = turn.byTyping === true || unbriefed.some((t) => t.typed);
-      if (brief?.callBrain && deps.brain.next !== 'rules' && !laterWaits) {
+      if (brief?.callBrain && deps.brain.nextFor(brief) !== 'rules' && !laterWaits) {
         brain = await deps.brain.call({ brief, turn: candidate, code, recent: recentFor(turn.lineId, read, text) });
         if (!core.live()) return;
       }

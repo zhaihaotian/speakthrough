@@ -3,6 +3,7 @@
 
 import type { CandidateTurn, PendingAsk, UtteranceCategory, UtteranceInfo } from '@/contracts';
 import { claimClosesTurn, dangling, describesData, describesSteps, dontKnow, holdsFloor, isFillerOnly, trailingIntent } from './cues';
+import { endsInHold, flowQuestion } from './flow';
 import { MIN_REPLY_SEC } from './state';
 import type { State } from './state';
 import { META, cleanInfo, effectiveCategory } from './utterance';
@@ -39,6 +40,8 @@ export interface TurnReading {
    * data or a step set up, no plan or complexity yet. It is not asked again; it waits for the rest.
    */
   attempt: boolean;
+  /** The turn asks for time ("let me think"), or (on an open follow-up) ends doing so: no line is owed. */
+  holding: boolean;
 }
 
 /**
@@ -66,11 +69,13 @@ export function readTurn(s: State, turn: CandidateTurn, raw: UtteranceInfo, hear
   if (turn.closedBy === 'ask' && !ADDRESSED.includes(effective)) effective = 'question';
   const answerable = filler ? null : answerableAt(s, heard);
   const typedQuestion = turn.typed && /\?\s*$/.test(turn.text);
-  const addressed = !filler && (ADDRESSED.includes(effective) || turn.closedBy === 'ask' || typedQuestion);
+  // "Do you have another problem?" is spoken to the interviewer whatever it was taken as (wave 9, decision 3).
+  const addressed = !filler && (ADDRESSED.includes(effective) || turn.closedBy === 'ask' || typedQuestion || flowQuestion(turn.text));
   // A typed message is finished by its Send (wave 7): whatever its last word, it is answered at once.
   const unfinished = !filler && !addressed && !turn.typed && dangling(turn.text) && !finishedAnyway(s, turn.text, info, answerable);
   // "Hmm, let me think" asks for time: it is not the answer yet (wave 7, decision 1).
-  const holding = !addressed && holdsFloor(turn.text);
+  // On an open follow-up, a turn that ends in a hold is a hold too (wave 9, decision 4).
+  const holding = !addressed && (holdsFloor(turn.text) || (answerable === 'followUp' && s.phase === 'followUp' && endsInHold(turn.text)));
   const attempt = answerable === 'approach' && approachHeardLast(s) && !addressed && !holding && !unfinished && info.approach === null
     && info.time === null && info.space === null && !ATTEMPT_ENDS.includes(effective)
     && !describesSteps(turn.text) && describesData(turn.text);
@@ -85,6 +90,7 @@ export function readTurn(s: State, turn: CandidateTurn, raw: UtteranceInfo, hear
     unfinished,
     answersBrain: !filler && !unfinished && !holding && answersBrainQuestion(s, heard),
     attempt,
+    holding,
   };
 }
 
