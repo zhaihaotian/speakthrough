@@ -266,7 +266,19 @@ export type PolicyEvent =
    * The policy recomputes the brief at dispatch time; if its state changed since `brief()` (a tick,
    * an edit), the fresh brief rules.
    */
-  | { kind: 'turn'; at: number; heardAt: number; turn: CandidateTurn; facts: CodeFacts; brain: BrainTurn | null }
+  | {
+      kind: 'turn'; at: number; heardAt: number; turn: CandidateTurn; facts: CodeFacts; brain: BrainTurn | null;
+      /**
+       * Wave 10 (the owner's decision after the spoken retest): false = layer 1 must not word a reply
+       * to this turn. The controller sends false in hybrid mode while a model engine can still be
+       * asked. The policy then never puts a bank line into `say` as its reaction to what the
+       * candidate said; when it has a reply to make and no usable model words, it returns a decision
+       * with `unanswered: true` and leaves its state as it was before the event. Lines that are not
+       * a reaction stay allowed: a replay ("say that again"), a line whose facts come from the judge
+       * (`brief.mandatory`), and what an effect needs. Absent = true (private mode, old fixtures).
+       */
+      rulesMaySpeak?: boolean;
+    }
   /**
    * The line of a decision finished playing (`at` = end of playback), was cut off by the candidate
    * ('interrupted'), or was never played ('dropped'). Any decision can be dropped: an unprompted line
@@ -324,6 +336,13 @@ export interface Decision {
   unprompted?: boolean;
   /** Canonical English line to speak. null when silent, or when an effect produces the line. */
   say: string | null;
+  /**
+   * Wave 10: a reply was due, layer 1 was not allowed to word it (`rulesMaySpeak: false`) and no
+   * usable model words came. Nothing is said (`say` is null, no effects) and the policy's state is
+   * as before the event, so the same turn can be dispatched again with a later model answer, alone
+   * or joined with the candidate's next part. Absent = false.
+   */
+  unanswered?: boolean;
   /** Whether an on-device task may reword `say`: 'reply' → interviewerReply, 'hint' → pickHint. */
   rephrase: 'none' | 'reply' | 'hint';
   effects: PolicyEffect[];
@@ -499,6 +518,13 @@ export interface TurnBrief {
   missing: CheckItem[];
   /** The next goal as one plain sentence ("Ask for the time and space complexity."); null when none. */
   nextGoal: string | null;
+  /**
+   * Wave 10: what follows from here, in one or two plain sentences, so the model can answer a
+   * question about the interview itself ("is there another problem?", "what's next?"). E.g. "When
+   * they say they are done you check the code against hidden tests; then you have 2 follow-up
+   * questions about this problem. There is no second problem." The policy always sets it.
+   */
+  comesNext?: string;
   /** The only hint the reply may give (the rung's level and text); null = no hint allowed this turn. */
   hint: { level: number; rung: string } | null;
   /**

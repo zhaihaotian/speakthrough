@@ -30,8 +30,15 @@ export interface RoutingPolicy {
   deviceBrain: boolean;
   /** v0.3, layer 3: the brain (`interviewerTurn`). */
   brain: {
-    /** Cloud engine deadline per turn (hybrid). A miss: layer 1 answers THIS turn. */
+    /** Cloud engine deadline per attempt (hybrid). */
     cloudDeadlineMs: number;
+    /**
+     * Wave 10: when a cloud attempt has not answered after this long, the same request is sent a
+     * second time and the first good answer wins (both end at the attempt's deadline).
+     */
+    hedgeAfterMs: number;
+    /** Wave 10: cloud attempts for a turn that needs a reply before the turn is reported unanswered. */
+    attempts: number;
     /** Device engine deadline per turn (only when `deviceBrain` is true: private, or hybrid after a switch). */
     deviceDeadlineMs: number;
     /** Hybrid: this many cloud misses in a row move LATER turns off the cloud: to layer 1, or to the device engine when `deviceBrain` is true (a 429 or offline switches at once). */
@@ -106,7 +113,7 @@ export const DEFAULT_ROUTING: RoutingPolicy = {
   deviceBrain: false,
   // Measured 2026-11-24 (device-measurements.md): flash-lite answers in 0.9-2.3 s in a good minute, so
   // 2.8 s covers it and a miss costs the candidate less waiting; the lean Nano leg takes 1.2-2.6 s.
-  brain: { cloudDeadlineMs: 2800, deviceDeadlineMs: 4000, missesBeforeSwitch: 2, cloudRetryAfterMs: 60_000, recentLines: 10 },
+  brain: { cloudDeadlineMs: 2800, hedgeAfterMs: 1500, attempts: 2, deviceDeadlineMs: 4000, missesBeforeSwitch: 2, cloudRetryAfterMs: 60_000, recentLines: 10 },
   // Nano hears a 20-30 s clip in about 1-1.5 s (2.4 s on the first call after create).
   hearing: { deadlineMs: 2500, speculativeAfterMs: 600, maxClipMs: 30_000, padMs: 300 },
   floor: { addressedMs: 1200, completeMs: 2500, danglingMs: 4500, maxTurnMs: 45_000, unpromptedQuietMs: 2500, unpromptedGiveUpMs: 20_000 },

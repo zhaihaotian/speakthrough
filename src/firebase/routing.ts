@@ -31,6 +31,8 @@ export const ROUTING_LIMITS = {
 export const ROUTING_GROUP_LIMITS = {
   brain: {
     cloudDeadlineMs: [1_000, 10_000],
+    hedgeAfterMs: [500, 10_000],
+    attempts: [1, 4],
     deviceDeadlineMs: [1_000, 10_000],
     missesBeforeSwitch: [1, 5],
     cloudRetryAfterMs: [10_000, 600_000],
@@ -52,7 +54,7 @@ export const ROUTING_GROUP_LIMITS = {
   },
 } as const satisfies { [G in 'brain' | 'hearing' | 'floor']: Record<keyof RoutingPolicy[G], readonly [number, number]> };
 
-const WHOLE_NUMBERS: ReadonlySet<string> = new Set(['brain.missesBeforeSwitch', 'brain.recentLines']);
+const WHOLE_NUMBERS: ReadonlySet<string> = new Set(['brain.missesBeforeSwitch', 'brain.recentLines', 'brain.attempts']);
 
 /**
  * Floor values that must not decrease from left to right once merged: a turn addressed to the

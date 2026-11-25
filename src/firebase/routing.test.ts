@@ -355,7 +355,7 @@ describe('mergeRouting: v0.3 brain, hearing and floor', () => {
   it('the ranges are the ones the lead brief names', () => {
     expect(ROUTING_GROUP_LIMITS).toEqual({
       brain: {
-        cloudDeadlineMs: [1000, 10_000], deviceDeadlineMs: [1000, 10_000], missesBeforeSwitch: [1, 5],
+        cloudDeadlineMs: [1000, 10_000], hedgeAfterMs: [500, 10_000], attempts: [1, 4], deviceDeadlineMs: [1000, 10_000], missesBeforeSwitch: [1, 5],
         cloudRetryAfterMs: [10_000, 600_000], recentLines: [4, 20],
       },
       hearing: { deadlineMs: [1000, 10_000], speculativeAfterMs: [300, 1500], maxClipMs: [5000, 30_000], padMs: [0, 600] },
