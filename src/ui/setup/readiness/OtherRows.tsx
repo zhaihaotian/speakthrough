@@ -89,42 +89,23 @@ export function PythonRow({ python }: { python: PythonState }) {
 
 interface CloudRowProps {
   cloud: CloudState;
-  /** True when the interviewer itself depends on the cloud (no usable on-device model). */
+  /** True when the on-device model is known not to be usable: the interviewer then runs in cloud mode. */
   interviewerNeedsCloud: boolean;
-  /** Hybrid mode with the on-device model: cloud first, this device when the cloud fails. */
-  hybrid?: boolean;
-  /** Private mode: the natural voice is not used, so it is not named as a cloud use. */
-  privateMode?: boolean;
 }
 
 /**
  * The check behind this row asks Firebase for an App Check token and never calls a model, so the
  * wording stops at "Firebase is reachable": whether cloud Gemini answers is only known when it is asked.
+ * Since wave 11 cloud Gemini writes the interviewer's replies in every interview, and since wave 10
+ * no built-in reply takes over when it cannot be reached (the interviewer says nothing instead).
  */
-function describeCloud({ cloud, interviewerNeedsCloud, hybrid = false, privateMode = false }: CloudRowProps): { tone: StatusTone; text: string } {
-  if (hybrid && !interviewerNeedsCloud) {
-    switch (cloud.status) {
-      case 'offline':
-        return { tone: 'warn', text: "You're offline. In Hybrid mode the interviewer goes on with its built-in replies; the full report is generated when you're back online." };
-      case 'checking':
-        return { tone: 'busy', text: 'Checking the connection to Firebase…' };
-      case 'ok':
-        return { tone: 'ok', text: "Firebase is reachable. In Hybrid mode cloud Gemini writes the interviewer's replies; this check does not test the model itself." };
-      default:
-        return { tone: 'warn', text: 'Firebase is not reachable right now. In Hybrid mode the interviewer goes on with its built-in replies until the cloud is back.' };
-    }
-  }
+function describeCloud({ cloud, interviewerNeedsCloud }: CloudRowProps): { tone: StatusTone; text: string } {
   switch (cloud.status) {
     case 'offline':
-      return interviewerNeedsCloud
-        ? {
-          tone: 'warn',
-          text: "You're offline, and without an on-device model the interviewer needs the cloud. It can only follow its fixed rules until you're back online.",
-        }
-        : {
-          tone: 'warn',
-          text: "You're offline. You can still practice; the full report is generated when you're back online.",
-        };
+      return {
+        tone: 'warn',
+        text: "You're offline. Cloud Gemini writes the interviewer's replies, so the interviewer may not answer until you're back online; the full report waits too.",
+      };
     case 'checking':
       return { tone: 'busy', text: 'Checking the connection to Firebase…' };
     case 'ok':
@@ -135,18 +116,13 @@ function describeCloud({ cloud, interviewerNeedsCloud, hybrid = false, privateMo
         }
         : {
           tone: 'ok',
-          text: `Firebase is reachable. Cloud Gemini is only asked when needed (${privateMode ? '' : 'the natural voice, '}code review, the final report, new problems); this check does not test the model itself.`,
+          text: "Firebase is reachable. Cloud Gemini writes the interviewer's replies; this check does not test the model itself.",
         };
     default:
-      return interviewerNeedsCloud
-        ? {
-          tone: 'error',
-          text: 'Firebase is not reachable, and without an on-device model the interviewer needs the cloud. Check your connection, then retry.',
-        }
-        : {
-          tone: 'warn',
-          text: 'Firebase is not reachable right now. You can still practice; the full report waits until the cloud is back.',
-        };
+      return {
+        tone: 'error',
+        text: "Firebase is not reachable right now, and cloud Gemini writes the interviewer's replies. Check your connection, then retry.",
+      };
   }
 }
 

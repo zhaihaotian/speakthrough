@@ -275,7 +275,8 @@ export type PolicyEvent =
        * candidate said; when it has a reply to make and no usable model words, it returns a decision
        * with `unanswered: true` and leaves its state as it was before the event. Lines that are not
        * a reaction stay allowed: a replay ("say that again"), a line whose facts come from the judge
-       * (`brief.mandatory`), and what an effect needs. Absent = true (private mode, old fixtures).
+       * (`brief.mandatory`), and what an effect needs. Absent = true (no model engine can be asked:
+       * the rule-only client, every engine gone for good; and old fixtures).
        */
       rulesMaySpeak?: boolean;
     }
@@ -432,12 +433,13 @@ export interface Policy {
 export type BrainEngine = 'cloud' | 'device';
 
 /**
- * Settings.interviewMode, chosen on Setup (null until chosen; Start stays disabled):
- * - 'hybrid' (Recommended): the brain runs in the cloud first; the text of each turn, the code and
- *   test facts leave the device for `interviewerTurn` only. Never audio.
- * - 'private': the brain runs on the device (Gemini Nano). Nothing new leaves the device.
+ * How the interview runs. One mode since 2026-11-25 (the owner removed Private mode, wave 11):
+ * 'hybrid' = Gemini Nano on the device hears each turn; the brain runs in the cloud, and the text of
+ * each turn, the code and test facts leave the device for `interviewerTurn` only. Never audio.
+ * It is no longer a setting: the app always starts a session with 'hybrid'. The type stays as the
+ * marker of the v0.3 turn path (SessionDeps.interviewMode absent or null = the iteration-1 path).
  */
-export type InterviewMode = 'hybrid' | 'private';
+export type InterviewMode = 'hybrid';
 
 /** Language of a heard turn. 'zh' / 'mixed': the candidate spoke Mandarin and the text is its English meaning. */
 export type TurnLang = 'en' | 'zh' | 'mixed';

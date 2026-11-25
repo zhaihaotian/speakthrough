@@ -21,8 +21,8 @@ function verdict(heard: string): BrainVerdict {
 }
 
 describe('decision 1: the device brain is off by default (routing.deviceBrain false)', () => {
-  function brainSession(mode: 'hybrid' | 'private') {
-    const h = setupV3('R', { interviewMode: mode });
+  function brainSession() {
+    const h = setupV3('R', { interviewMode: 'hybrid' });
     h.policy.briefPatch = { callBrain: true, mustReply: true };
     return h;
   }
@@ -33,25 +33,16 @@ describe('decision 1: the device brain is off by default (routing.deviceBrain fa
     return turnsOf(h.policy.events).at(-1);
   }
 
-  it('private mode: no brain call at all; the engine is "rules" from the start, with no banner, privacy row or meter entry', async () => {
-    const h = brainSession('private');
-    h.ai.on('interviewerTurn', (input) => answered(verdict(input.turn.heard), { source: 'on_device' }));
+  it('hybrid with the device brain off: the on-device model is still prepared at Start (it hears the turns), without the reference solution', async () => {
+    const h = brainSession();
     await h.start();
-    expect(h.view().interviewer).toMatchObject({ mode: 'private', engine: 'rules', lastSwitch: null });
-    // The on-device model is still prepared at Start: it hears the turns.
     expect(h.ai.prepared).toHaveLength(1);
-    const t1 = await oneTurn(h, 10, 'Is that okay');
-    const t2 = await oneTurn(h, 20, 'What do you mean');
-    expect(t1?.brain).toBeNull();
-    expect(t2?.brain).toBeNull();
-    expect(h.ai.callsOf('interviewerTurn')).toHaveLength(0);
-    expect(h.view().interviewer).toMatchObject({ engine: 'rules', lastSwitch: null, thinking: false });
-    expect(h.view().privacyLog.some((e) => e.what === 'Interviewer turn')).toBe(false);
-    expect(h.meter.records.some((r) => r.task === 'interviewerTurn')).toBe(false);
+    expect(h.ai.prepared[0]).not.toHaveProperty('referenceSolution');
+    expect(JSON.stringify(h.ai.prepared[0])).not.toContain(h.deps.problem.hidden.referenceSolution.trim().split('\n')[1]?.trim() ?? '@@');
   });
 
   it('hybrid: a fast cloud miss gives layer 1 for that turn (never the device); two misses switch to the rules; the cloud comes back after 60 s', async () => {
-    const h = brainSession('hybrid');
+    const h = brainSession();
     // Wave 10, decision 3: with no device, a turn whose words could be said tries the cloud even
     // while it is off (layer 1 may not word the reply). Only a turn the brief keeps silent waits for
     // the retry time: the turn at 30 s is one.
@@ -82,7 +73,7 @@ describe('decision 1: the device brain is off by default (routing.deviceBrain fa
   });
 
   it('hybrid: a 429 switches to the rules at once; offline leaves no privacy row', async () => {
-    const quota = brainSession('hybrid');
+    const quota = brainSession();
     quota.ai.on('interviewerTurn', () => { throw new AiMissError('interviewerTurn', 'cloud', 'quota', '429'); });
     await quota.start();
     const t1 = await oneTurn(quota, 10, 'Is that okay');
@@ -90,23 +81,13 @@ describe('decision 1: the device brain is off by default (routing.deviceBrain fa
     expect(quota.view().interviewer).toMatchObject({ engine: 'rules', lastSwitch: { from: 'cloud', to: 'rules', reason: 'quota' } });
     expect(quota.ai.callsOf('interviewerTurn').map((c) => c.opts?.engines)).toEqual([['cloud']]);
 
-    const offline = brainSession('hybrid');
+    const offline = brainSession();
     offline.world.online = false;
     offline.ai.on('interviewerTurn', () => { throw new AiMissError('interviewerTurn', 'cloud', 'offline', 'no network'); });
     await offline.start();
     await oneTurn(offline, 10, 'Is that okay');
     expect(offline.view().interviewer).toMatchObject({ engine: 'rules', lastSwitch: { reason: 'offline' } });
     expect(offline.view().privacyLog.some((e) => e.what === 'Interviewer turn')).toBe(false);
-  });
-
-  it('with routing.deviceBrain true the device is still the private engine (the wave-3 behaviour)', async () => {
-    const h = setupV3('R', { interviewMode: 'private', routing: { deviceBrain: true } });
-    h.policy.briefPatch = { callBrain: true, mustReply: true };
-    h.ai.on('interviewerTurn', (input) => answered(verdict(input.turn.heard), { source: 'on_device' }));
-    await h.start();
-    expect(h.view().interviewer?.engine).toBe('device');
-    const t1 = await oneTurn(h, 10, 'Is that okay');
-    expect(t1?.brain?.engine).toBe('device');
   });
 });
 

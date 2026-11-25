@@ -1,7 +1,7 @@
 // v0.3, layer 3: one interviewerTurn call per closed turn, and which engine runs it. Gemini Nano
 // words replies only when routing.deviceBrain is true (wave 4, decision 1: it measured too slow and
-// too often wrong). With it false, private mode never calls the brain (layer 1 answers at once,
-// with no banner, no privacy row and no meter entry) and hybrid falls from the cloud to the rules.
+// too often wrong). With it false, the cloud is the only engine. (Until wave 11 a Private mode ran
+// the device engine or the rules only; that mode is gone.)
 // Hybrid: the cloud first; 2 misses in a row, a 429 or going offline move LATER turns to the device
 // (or to the rules), and the cloud is tried again after routing.brain.cloudRetryAfterMs. The device: 2
 // timeouts in a row (a wedged model) move later turns to the rules, and the device is tried again
@@ -51,12 +51,12 @@ export interface Brain {
     retry?: { say: string | null; why: string };
   }): Promise<BrainTurn | null>;
   /**
-   * Wave 10: a model engine can still be asked in this interview (hybrid, and the cloud is not gone
-   * or offline, or the device brain is usable). False in private mode. When false, layer 1 words replies.
+   * Wave 10: a model engine can still be asked in this interview (the cloud is not gone, offline
+   * included, or the device brain is usable). When false, layer 1 words replies.
    */
   modelAskable(): boolean;
   /**
-   * Wave 10 (lead): hybrid, the browser is offline and the device brain cannot answer. A turn then
+   * Wave 10 (lead): the browser is offline and the device brain cannot answer. A turn then
    * gets one attempt (it fails fast) and the offline system line.
    */
   offlineOnly(): boolean;
@@ -64,7 +64,7 @@ export interface Brain {
   readonly notes: BrainNotes;
   /**
    * May the on-device model run at all (prepareInterview at Start)? It also hears turns, so this
-   * stays true in private mode when the device brain is off; the AI layer then makes no brain base.
+   * stays true when the device brain is off; the AI layer then makes no brain base.
    */
   readonly deviceMayRun: boolean;
 }
@@ -97,12 +97,12 @@ function counts(brief: TurnBrief): boolean {
 
 export function createBrain(core: SessionCore, view: (patch: Partial<InterviewerView>) => void): Brain {
   const { deps, timers } = core;
-  const mode = deps.interviewMode ?? null;
   const modelHere = deps.onDevice === 'available' && deps.cloudMode !== true;
   // Read once at Start: the routing of an interview does not change under it mid-way.
   const deviceUsable = modelHere && deps.routing().deviceBrain === true;
   const gone = new Set<BrainEngine>();
-  let current: Engine = mode === 'hybrid' ? 'cloud' : deviceUsable ? 'device' : 'rules';
+  // The brain runs only on the v0.3 path (interviewMode 'hybrid'): it starts on the cloud.
+  let current: Engine = 'cloud';
   let cloudMisses = 0;
   /** When later turns left the cloud (for the retry); null while on the cloud or never switched. */
   let leftCloudAt: number | null = null;
@@ -117,9 +117,9 @@ export function createBrain(core: SessionCore, view: (patch: Partial<Interviewer
     return leftDeviceAt !== null && timers.now() - leftDeviceAt < deps.routing().brain.cloudRetryAfterMs;
   }
 
-  /** The engine after `engine` in this mode's order, skipping the ones that do not exist here. */
+  /** The engine after `engine` in the order cloud, device, rules, skipping the ones that do not exist here. */
   function after(engine: Engine): Engine {
-    const order: Engine[] = mode === 'hybrid' ? ['cloud', 'device', 'rules'] : ['device', 'rules'];
+    const order: Engine[] = ['cloud', 'device', 'rules'];
     for (const next of order.slice(order.indexOf(engine) + 1)) {
       if (next === 'rules') return 'rules';
       if (next === 'device' && (!deviceUsable || gone.has('device') || deviceResting())) continue;
@@ -148,21 +148,20 @@ export function createBrain(core: SessionCore, view: (patch: Partial<Interviewer
    */
   function choose(brief: TurnBrief, again = false): Engine {
     const retryMs = deps.routing().brain.cloudRetryAfterMs;
-    const cloudOff = mode === 'hybrid' && current !== 'cloud' && leftCloudAt !== null && !gone.has('cloud');
+    const cloudOff = current !== 'cloud' && leftCloudAt !== null && !gone.has('cloud');
     if (cloudOff && timers.now() - (leftCloudAt ?? 0) >= retryMs) return 'cloud';
     if (current === 'rules' && leftDeviceAt !== null && !gone.has('device') && timers.now() - leftDeviceAt >= retryMs) return 'device';
     if (cloudOff && current === 'rules' && (again || urgent(brief) || counts(brief))) return 'cloud';
     return current;
   }
 
-  /** False only in private mode or when every engine is gone for good (unavailable / refused); offline stays true (lead). */
+  /** False only when every engine is gone for good (unavailable / refused); offline stays true (lead). */
   function modelAskable(): boolean {
-    if (mode !== 'hybrid') return false;
     return !gone.has('cloud') || (deviceUsable && !gone.has('device'));
   }
 
   function offlineOnly(): boolean {
-    return mode === 'hybrid' && !deps.online() && !(deviceUsable && !gone.has('device'));
+    return !deps.online() && !(deviceUsable && !gone.has('device'));
   }
 
   /** The turn whose miss already counted toward a switch: its later attempts add none (lead, wave 10). */
@@ -273,6 +272,6 @@ export function createBrain(core: SessionCore, view: (patch: Partial<Interviewer
     modelAskable,
     offlineOnly,
     notes,
-    deviceMayRun: modelHere && (mode === 'private' || mode === 'hybrid'),
+    deviceMayRun: modelHere,
   };
 }

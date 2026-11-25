@@ -86,10 +86,7 @@ function ListenButtons({ text }: { text: string }) {
         services.updateSettings({ voiceMuted: false });
         speaker.setMuted(false);
       }
-      // Wave 4, decision 2: in private mode the browser's voice must run on the device (an online
-      // voice sends the text to a speech service); with none, nothing is read.
-      const privateMode = services.settings().interviewMode === 'private';
-      const spoken = await speaker.speak(text, { rate: mode === 'slow' ? 0.8 : 1, ...(privateMode ? { localOnly: true, deviceOnly: true } : {}) });
+      const spoken = await speaker.speak(text, { rate: mode === 'slow' ? 0.8 : 1 });
       if (current() && spoken.voice === 'none' && !spoken.interrupted) setSilent(turnOn ? 'no-voice' : 'maybe-off');
     } catch {
       if (current()) setSilent('failed');

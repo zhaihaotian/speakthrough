@@ -44,12 +44,15 @@ export interface ReplayOptions {
   doneButton?: boolean;
   /** Hold-key Chinese help at 112–127 (item 3). Default true. */
   zhHold?: boolean;
-  /** The mode chosen on Setup. Default 'hybrid' (the evidence session). */
-  interviewMode?: 'hybrid' | 'private';
+  /**
+   * No model engine can be asked: every `interviewerTurn` call misses as 'unavailable', so the
+   * engine is dropped for the interview and layer 1 words the replies (what the rule-only client
+   * does; until wave 11 the tests used Private mode for this). It wins over `brain`. Track R is
+   * always so. Default false.
+   */
+  noModel?: boolean;
   /** Routing overrides (merged over the track's). */
   routing?: Partial<RoutingPolicy>;
-  /** The browser has a voice that runs on the device (wave 4, decision 2). Default true. */
-  deviceVoice?: boolean;
   /**
    * Track S: replaces the brain's answer for a turn. Return a verdict (it still goes through the
    * session and the policy), an error to throw (a miss), or undefined to keep the fixture's.
@@ -111,7 +114,6 @@ export interface Playback {
   /** The text the speaker got (not the transcript's). */
   text: string;
   localOnly: boolean;
-  deviceOnly: boolean;
   /** false: the speaker played nothing (voice 'none': text only, or muted). */
   audible: boolean;
   from: number;
@@ -205,7 +207,7 @@ export async function replayEvidence(opts: ReplayOptions): Promise<Replay> {
     problem: COIN_CHANGE,
     style: EVIDENCE_STYLE,
     headphones: EVIDENCE_SETUP.headphones,
-    interviewMode: opts.interviewMode ?? 'hybrid',
+    interviewMode: 'hybrid',
     onDeviceAudio: track === 'S' ? 'available' : 'unavailable',
     onDevice: track === 'S' ? 'available' : 'unsupported',
     createPolicy: recording,
@@ -252,6 +254,7 @@ export async function replayEvidence(opts: ReplayOptions): Promise<Replay> {
       const engine = runOpts?.engines?.[0] ?? 'cloud';
       const lastSeg = lastSegOfDraft(input.turn.draft);
       const brain = lastSeg === null ? null : scriptedBrainTurn(lastSeg, { code: opts.code ?? 'parses', engine });
+      if (opts.noModel) throw new AiMissError('interviewerTurn', engine, 'unavailable', 'no model engine in this replay');
       const override = opts.brain?.({ lastSeg, engine, scripted: brain?.verdict ?? null, input });
       if (override instanceof Error) throw override;
       const verdict = override ?? brain?.verdict ?? (opts.unscripted === 'miss' ? undefined : await readings.verdict(input, clarify) ?? undefined);
@@ -288,14 +291,13 @@ export async function replayEvidence(opts: ReplayOptions): Promise<Replay> {
   // The voice plays each line for WORD_SEC per word on the fake clock. Each playback is recorded
   // from its real start to its real end (finished, cut off, or replaced), not the decision time.
   h.speaker.auto = false;
-  h.speaker.hasDeviceVoice = opts.deviceVoice ?? true;
   const speakNow = h.speaker.speak.bind(h.speaker);
   const playback: Playback[] = [];
   let playing = 0;
   h.speaker.speak = (text, speakOpts) => {
     const promise = speakNow(text, speakOpts);
     const rec: Playback = {
-      text, localOnly: speakOpts?.localOnly === true, deviceOnly: speakOpts?.deviceOnly === true, audible: true, from: clockSec(), to: null,
+      text, localOnly: speakOpts?.localOnly === true, audible: true, from: clockSec(), to: null,
     };
     playback.push(rec);
     void promise.then((info) => {

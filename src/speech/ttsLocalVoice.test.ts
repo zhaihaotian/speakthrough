@@ -1,4 +1,4 @@
-// Lead integration fix (fix wave, setup-ui request 1): a localOnly line (private mode) is read by a
+// Lead integration fix (fix wave, setup-ui request 1): a localOnly line is read by a
 // voice on this device when the browser has one, never by a network voice that sends the text out.
 
 import { beforeEach, describe, expect, it } from 'vitest';

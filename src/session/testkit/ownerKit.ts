@@ -1,7 +1,8 @@
 // The owner's-scenario kit (ported from the wave-5/6 verifier): the REAL controller + REAL policy +
 // REAL rule-only client, fakes for clock, mic, voice and runner. Track S: hearing returns what the scenario says was spoken in the clip's
 // range (or a scripted wordless answer); the brain is a scenario function or a miss. Track R: every
-// model call misses.
+// model call misses (the brain with 'unavailable': no model engine can be asked, so layer 1 words
+// the replies). Every interview runs in hybrid, the only mode since wave 11.
 import { AiMissError, DEFAULT_ROUTING } from '@/contracts';
 import type { AiClient, BrainVerdict, CreatePolicy, Policy, PolicyEvent, Decision, RunOpts, TaskIO, TaskName } from '@/contracts';
 import { TurnReadings } from '@/app/evidenceReplayBrain';
@@ -22,8 +23,12 @@ const TASKS: TaskName[] = [
 
 export interface Opts {
   track: 'S' | 'R';
-  mode: 'hybrid' | 'private';
-  deviceVoice?: boolean;
+  /**
+   * Wave 11 (track S): no model engine can be asked. Every interviewerTurn call misses with
+   * 'unavailable' from the start, so layer 1 words the replies while the device still hears each
+   * turn (what Private mode gave before wave 11). Track R always behaves so.
+   */
+  noModel?: boolean;
   headphones?: boolean;
   gate?: boolean;
   /** The model's verdict; null = no verdict (a miss, or `echo`'s); an Error = this turn's call fails with it. */
@@ -78,7 +83,7 @@ export function build(o: Opts) {
   };
   const h = setup({
     problem: COIN_CHANGE, style: EVIDENCE_STYLE, headphones: o.headphones ?? false,
-    interviewMode: o.mode,
+    interviewMode: 'hybrid',
     onDeviceAudio: o.track === 'S' ? 'available' : 'unavailable',
     onDevice: o.track === 'S' ? 'available' : 'unsupported',
     createPolicy: recording,
@@ -117,6 +122,7 @@ export function build(o: Opts) {
     h.ai.on('interviewerTurn', async (input, runOpts) => {
       calls.push({ task: 'interviewerTurn', at: sec() });
       const engine = runOpts?.engines?.[0] ?? 'cloud';
+      if (o.noModel) throw new AiMissError('interviewerTurn', engine, 'unavailable', 'no model engine here');
       const own = o.brain?.(input) ?? null;
       if (own instanceof Error) throw own;
       const v = own ?? (o.echo ? await readings.verdict(input, clarify) : null);
@@ -131,7 +137,6 @@ export function build(o: Opts) {
   if (o.gate) h.speech.startGate = defer() as never;
 
   h.speaker.auto = false;
-  h.speaker.hasDeviceVoice = o.deviceVoice ?? true;
   const speakNow = h.speaker.speak.bind(h.speaker);
   const plays: Play[] = [];
   let playing = 0;

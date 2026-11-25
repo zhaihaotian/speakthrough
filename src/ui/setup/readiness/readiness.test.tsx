@@ -50,7 +50,7 @@ describe('Get ready: speech, Chinese help, Python, cloud', () => {
     expect(row('Chinese help').textContent).toContain('Chinese help: ready (understood on this device)');
     expect(row('Chinese help').querySelector('button')).toBeNull();
     // A click anywhere on Setup starts no download here.
-    fireEvent.click(screen.getByRole('radio', { name: 'Hybrid' }));
+    fireEvent.click(screen.getByRole('heading', { name: 'How the interviewer runs' }));
     expect(controls.calls.zhWarmUp).toBe(0);
     expect(controls.calls.zhInstall).toBe(0);
   });
@@ -62,7 +62,7 @@ describe('Get ready: speech, Chinese help, Python, cloud', () => {
     expect(screen.queryByRole('button', { name: /Install Chinese help/ })).toBeNull();
     expect(row('Chinese help').textContent).not.toContain('optional');
 
-    fireEvent.click(screen.getByRole('radio', { name: 'Hybrid' }));
+    fireEvent.click(screen.getByRole('heading', { name: 'How the interviewer runs' }));
     fireEvent.click(screen.getByRole('radio', { name: /Practice/ }));
     expect(controls.calls.zhWarmUp).toBe(1);
 
@@ -86,7 +86,7 @@ describe('Get ready: speech, Chinese help, Python, cloud', () => {
     expect(controls.calls.download).toBe(1);
     expect(controls.calls.zhWarmUp).toBe(0);
     // Other clicks while the model downloads do not start it either.
-    fireEvent.click(screen.getByRole('radio', { name: 'Hybrid' }));
+    fireEvent.click(screen.getByRole('heading', { name: 'How the interviewer runs' }));
     expect(controls.calls.zhWarmUp).toBe(0);
 
     controls.handlers.onDeviceAudio = async () => 'available';
@@ -95,7 +95,7 @@ describe('Get ready: speech, Chinese help, Python, cloud', () => {
     await flush();
     await flush();
     expect(row('Chinese help').textContent).toContain('Chinese help: ready (understood on this device)');
-    fireEvent.click(screen.getByRole('radio', { name: 'Private' }));
+    fireEvent.click(screen.getByRole('heading', { name: 'How the interviewer runs' }));
     expect(controls.calls.zhWarmUp).toBe(0);
   });
 
@@ -106,7 +106,7 @@ describe('Get ready: speech, Chinese help, Python, cloud', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Download (about 4 GB, one time)' }));
     await flush();
     expect(controls.calls.zhWarmUp).toBe(0);
-    fireEvent.click(screen.getByRole('radio', { name: 'Hybrid' }));
+    fireEvent.click(screen.getByRole('heading', { name: 'How the interviewer runs' }));
     expect(controls.calls.zhWarmUp).toBe(1);
   });
 
@@ -126,7 +126,7 @@ describe('Get ready: speech, Chinese help, Python, cloud', () => {
       c.handlers.onDeviceAudio = async () => { throw new Error('boom'); };
     });
     expect(row('Chinese help').textContent).toContain('after your first click on this page');
-    fireEvent.click(screen.getByRole('radio', { name: 'Hybrid' }));
+    fireEvent.click(screen.getByRole('heading', { name: 'How the interviewer runs' }));
     expect(controls.calls.zhWarmUp).toBe(1);
   });
 
@@ -165,7 +165,7 @@ describe('Get ready: speech, Chinese help, Python, cloud', () => {
       const { controls } = await renderSetup({}, (c) => { c.handlers.onDeviceAudio = () => new Promise(() => {}); });
       expect(row('Chinese help').textContent).toContain('Checking Chinese help…');
       // No download while it is unknown whether one is needed at all.
-      fireEvent.click(screen.getByRole('radio', { name: 'Hybrid' }));
+      fireEvent.click(screen.getByRole('heading', { name: 'How the interviewer runs' }));
       expect(controls.calls.zhWarmUp).toBe(0);
       await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
       expect(row('Chinese help').textContent).toContain('after your first click on this page');
@@ -217,9 +217,10 @@ describe('Get ready: speech, Chinese help, Python, cloud', () => {
   });
 
   it('checks Firebase once, reports an outage, and retries on request', async () => {
-    const { controls } = await renderSetup({ cloud: false, settings: { interviewMode: 'private' } });
+    const { controls } = await renderSetup({ cloud: false });
     expect(controls.calls.cloud).toBe(1);
-    expect(row('Cloud').textContent).toContain('Firebase is not reachable right now. You can still practice');
+    // Wave 11: the interviewer's replies always need the cloud, so there is no "you can still practice".
+    expect(row('Cloud').textContent).toContain("Firebase is not reachable right now, and cloud Gemini writes the interviewer's replies. Check your connection, then retry.");
 
     controls.setCloud(true);
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -229,14 +230,11 @@ describe('Get ready: speech, Chinese help, Python, cloud', () => {
   });
 
   it('reports that Firebase is reachable without promising that the cloud model will answer', async () => {
-    await renderSetup({ settings: { interviewMode: 'private' } });
+    await renderSetup({ onDevice: 'available' });
     const text = row('Cloud').textContent ?? '';
     expect(text).toContain('Firebase is reachable');
     expect(text).toContain('does not test the model itself');
     expect(text).not.toMatch(/Gemini is reachable|Gemini is ready|will answer/);
-    // Every cloud use in this mode is named. Private mode never uses the natural voice (lead decision 1).
-    expect(text).toMatch(/code review.*final report.*new problems/);
-    expect(text).not.toContain('natural voice');
 
     cleanup();
     await renderSetup({ onDevice: 'unsupported' });
@@ -245,18 +243,19 @@ describe('Get ready: speech, Chinese help, Python, cloud', () => {
     expect(needed).toContain('the interviewer runs on cloud Gemini');
     expect(needed).not.toMatch(/Gemini is reachable|Gemini is ready|will answer/);
 
-    // Hybrid with the model: the cloud writes the replies, and the built-in replies take over without it.
+    // With the model: the cloud writes the replies. Offline, no built-in replies take over (wave 10, 11).
     cleanup();
-    const { controls } = await renderSetup({ onDevice: 'available', settings: { interviewMode: 'hybrid' } });
-    expect(row('Cloud').textContent).toContain("In Hybrid mode cloud Gemini writes the interviewer's replies");
+    const { controls } = await renderSetup({ onDevice: 'available' });
+    expect(row('Cloud').textContent).toContain("Cloud Gemini writes the interviewer's replies");
     act(() => controls.setOnline(false));
     await flush();
-    expect(row('Cloud').textContent).toContain('In Hybrid mode the interviewer goes on with its built-in replies');
+    expect(row('Cloud').textContent).toContain("You're offline. Cloud Gemini writes the interviewer's replies, so the interviewer may not answer until you're back online; the full report waits too.");
+    expect(row('Cloud').textContent).not.toMatch(/built-in|fixed rules/);
   });
 
   it('shows the offline message, makes no cloud call, and re-checks when the network returns', async () => {
-    const { controls } = await renderSetup({ online: false, settings: { interviewMode: 'private' } });
-    expect(row('Cloud').textContent).toContain("You're offline. You can still practice; the full report is generated when you're back online.");
+    const { controls } = await renderSetup({ online: false });
+    expect(row('Cloud').textContent).toContain("You're offline. Cloud Gemini writes the interviewer's replies, so the interviewer may not answer until you're back online; the full report waits too.");
     expect(controls.calls.cloud).toBe(0);
 
     act(() => controls.setOnline(true));
@@ -328,7 +327,7 @@ describe('Get ready: speech, Chinese help, Python, cloud', () => {
 
   it('does not promise offline practice when the interviewer itself needs the cloud', async () => {
     await renderSetup({ online: false, onDevice: 'unsupported' });
-    expect(row('Cloud').textContent).toContain('without an on-device model the interviewer needs the cloud');
-    expect(row('Cloud').textContent).not.toContain('You can still practice');
+    expect(row('Cloud').textContent).toContain("You're offline. Cloud Gemini writes the interviewer's replies, so the interviewer may not answer until you're back online; the full report waits too.");
+    expect(row('Cloud').textContent).not.toMatch(/You can still practice|fixed rules/);
   });
 });

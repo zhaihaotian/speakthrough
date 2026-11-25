@@ -133,20 +133,18 @@ export interface TestWorld {
   deps: AiDeps;
   meter: RecordingMeter;
   /** Mutable switches read by the deps. */
-  /** `cloudBrain`: Settings.interviewMode is 'hybrid' (AiDeps.cloudBrainAllowed). */
-  state: { online: boolean; cloudAllowed: boolean; cloudBrain: boolean; routing: RoutingPolicy; clock: number; getAiCalls: number };
+  state: { online: boolean; cloudAllowed: boolean; routing: RoutingPolicy; clock: number; getAiCalls: number };
 }
 
 export function testWorld(initial: Partial<TestWorld['state']> = {}): TestWorld {
   const meter = recordingMeter();
-  const state = { online: true, cloudAllowed: false, cloudBrain: false, routing: routingWith(), clock: 0, getAiCalls: 0, ...initial };
+  const state = { online: true, cloudAllowed: false, routing: routingWith(), clock: 0, getAiCalls: 0, ...initial };
   const deps: AiDeps = {
     getAi: () => { state.getAiCalls += 1; return {}; },
     routing: () => state.routing,
     meter,
     online: () => state.online,
     cloudAllowedForPrivate: () => state.cloudAllowed,
-    cloudBrainAllowed: () => state.cloudBrain,
     sessionClock: () => state.clock,
   };
   return { deps, meter, state };

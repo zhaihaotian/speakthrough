@@ -1,127 +1,103 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { renderSetup } from './renderSetup';
 
 afterEach(cleanup);
 
 const startButton = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Start interview' });
-const radio = (name: 'Hybrid' | 'Private') => screen.getByRole<HTMLInputElement>('radio', { name });
-const card = (name: 'Hybrid' | 'Private') => radio(name).closest('label')?.textContent ?? '';
-const chooser = () => screen.getByRole('group', { name: 'How the interviewer runs' });
+const block = () => screen.getByRole('region', { name: 'How the interviewer runs' });
+const consent = () => screen.queryByRole<HTMLInputElement>('checkbox', { name: /Cloud mode/ });
+const NO_MODEL_CONSENT = 'This browser has no on-device model. To run the interviewer, what I say and type will be sent to Gemini in the cloud.';
+const CLOUD_MISS = 'If the cloud does not answer in time, the interviewer says nothing and a note on the screen tells you.';
 
-describe('A23 (setup-ui part): the interviewer mode chooser', () => {
-  it('A23: Start disabled until a mode is chosen; no card is selected before', async () => {
-    const { onStart } = await renderSetup({ settings: { interviewMode: null, lastProblemId: 'two-sum' } });
-    expect(radio('Hybrid').checked).toBe(false);
-    expect(radio('Private').checked).toBe(false);
+describe('wave 11: "How the interviewer runs" (one way, no choice)', () => {
+  it('with a usable model: no radio, no agreement, and Start needs only a problem', async () => {
+    await renderSetup({ onDevice: 'available' });
+    expect(block()).toBeTruthy();
+    expect(screen.queryAllByRole('radio', { name: /Hybrid|Private/ })).toHaveLength(0);
+    expect(consent()).toBeNull();
     expect(startButton().disabled).toBe(true);
-    expect(screen.getByText('Choose how the interviewer runs.')).toBeTruthy();
-    fireEvent.click(startButton());
-    expect(onStart).not.toHaveBeenCalled();
+    expect(screen.getByText('To start: pick a problem.')).toBeTruthy();
+    cleanup();
 
-    fireEvent.click(radio('Private'));
+    const { onStart } = await renderSetup({ onDevice: 'available', settings: { lastProblemId: 'two-sum' } });
     expect(startButton().disabled).toBe(false);
     fireEvent.click(startButton());
     expect(onStart).toHaveBeenCalledTimes(1);
   });
 
-  it('A23: Hybrid comes first and is marked Recommended', async () => {
-    await renderSetup({ settings: { interviewMode: null } });
-    const radios = within(chooser()).getAllByRole('radio');
-    expect(radios.map((r) => r.getAttribute('value'))).toEqual(['hybrid', 'private']);
-    expect(card('Hybrid')).toContain('Recommended');
-    expect(card('Private')).not.toContain('Recommended');
-  });
-
-  it('A23: the choice persists through updateSettings', async () => {
-    const { controls, services } = await renderSetup({ settings: { interviewMode: null } });
-    fireEvent.click(radio('Hybrid'));
-    expect(controls.calls.updateSettings).toContainEqual({ interviewMode: 'hybrid' });
-    expect(services.settings().interviewMode).toBe('hybrid');
-    fireEvent.click(radio('Private'));
-    expect(controls.calls.updateSettings).toContainEqual({ interviewMode: 'private' });
-    expect(radio('Private').checked).toBe(true);
-    cleanup();
-
-    // A later visit shows the stored choice.
-    await renderSetup({ settings: { interviewMode: 'private', lastProblemId: 'two-sum' } });
-    expect(radio('Private').checked).toBe(true);
-    expect(startButton().disabled).toBe(false);
-  });
-
-  it('A23: Hybrid copy says the voice stays on the device, and never "never uploaded"', async () => {
-    await renderSetup({ settings: { interviewMode: null } });
-    const hybrid = card('Hybrid');
-    expect(hybrid).toContain("A larger Gemini model in the cloud writes the interviewer's replies.");
-    expect(hybrid).toContain('the text of it, your code and your test results are sent to Google');
-    expect(hybrid).toContain('Your voice is never sent: it is heard on this device.');
-    // Wave 4 decision 1: the built-in replies take over, not Gemini Nano.
-    expect(hybrid).toContain('If the cloud is slow or offline, the built-in replies take over.');
-    expect(hybrid).not.toMatch(/never uploaded|nothing leaves this device/i);
-    // The page as a whole makes neither claim while Hybrid is chosen.
-    fireEvent.click(radio('Hybrid'));
+  it('the block says what is sent, that the voice stays on the device, and never "never uploaded"', async () => {
+    await renderSetup({ onDevice: 'available' });
+    const text = block().textContent ?? '';
+    expect(text).toContain("A larger Gemini model in the cloud writes the interviewer's replies.");
+    expect(text).toContain('the text of it, your code and your test results are sent to Google');
+    expect(text).toContain('Your voice is never sent: it is heard on this device.');
+    expect(text).not.toMatch(/never uploaded|nothing leaves this device/i);
     expect(document.body.textContent).not.toMatch(/never uploaded|nothing leaves this device/i);
   });
 
-  it('A23: Private copy is honest about the two uploads', async () => {
-    await renderSetup({ settings: { interviewMode: null } });
-    const priv = card('Private');
-    // Wave 4 decisions 1 and 2: rules word the replies; the fake browser has a device voice.
-    // Wave 5 decision 7: the rules only until the pass; the upload sentences were reworded with it.
-    expect(priv).toContain("Until your code passes every hidden test, the interviewer's replies come from built-in rules that read your code and the test results");
-    // Wave 6 (wave-5 ui-review m2): what stays here names the two uploads; the voice sentence names the interviewer.
-    expect(priv).toContain('Apart from that check and the final report, what you say and type stays here.');
-    expect(priv).toContain('The interviewer speaks with a voice on this device.');
-    expect(priv).toContain('After that, your code is sent once to the cloud for a complexity check.');
-    expect(priv).toContain('The final report is sent only if you confirm.');
+  it('wave 11, decision 3: says what a cloud miss does since wave 10, never that built-in replies take over', async () => {
+    await renderSetup({ onDevice: 'available' });
+    expect(block().textContent).toContain(CLOUD_MISS);
+    expect(document.body.textContent).not.toMatch(/built-in replies take over|Private mode/);
   });
 
-  it('A23: does not claim the voice stays here while the browser may use its online speech service', async () => {
-    await renderSetup({ settings: { interviewMode: null }, speech: { supported: true, onDevice: 'unavailable' } });
-    expect(card('Hybrid')).not.toContain('Your voice is never sent');
-    expect(card('Hybrid')).toContain('online speech service');
-    expect(card('Private')).not.toContain('What you say and type stays here');
+  it('does not claim the voice stays here while the browser may use its online speech service', async () => {
+    await renderSetup({ onDevice: 'available', speech: { supported: true, onDevice: 'unavailable' } });
+    expect(block().textContent).not.toContain('Your voice is never sent');
+    expect(block().textContent).toContain('online speech service');
   });
 
-  it('A23: Private disabled, with the reason, without the model', async () => {
-    const { controls } = await renderSetup({ onDevice: 'downloadable', settings: { interviewMode: null } });
-    expect(radio('Private').disabled).toBe(true);
-    expect(card('Private')).toContain('Needs the on-device model: download it under “Get ready”.');
-    fireEvent.click(radio('Private'));
-    expect(controls.calls.updateSettings).not.toContainEqual({ interviewMode: 'private' });
-  });
-
-  it('A23: Private chosen earlier, but the model is not usable now: Start says what to do', async () => {
-    await renderSetup({ onDevice: 'not_responding', settings: { interviewMode: 'private', lastProblemId: 'two-sum' } });
-    expect(radio('Private').checked).toBe(false);
+  it('without a usable model: Start stays disabled until the cloud-mode agreement is ticked', async () => {
+    const { controls, services, onStart } = await renderSetup({ onDevice: 'unsupported', settings: { lastProblemId: 'two-sum' } });
+    const box = consent();
+    expect(box).not.toBeNull();
+    expect(box?.checked).toBe(false);
+    expect(block().textContent).toContain(NO_MODEL_CONSENT);
+    expect(block().textContent).toContain(CLOUD_MISS);
     expect(startButton().disabled).toBe(true);
-    expect(screen.getByText('To start: retry the on-device model, or choose Hybrid.')).toBeTruthy();
-  });
+    expect(screen.getByText('To start: agree to cloud mode under “How the interviewer runs”.')).toBeTruthy();
+    fireEvent.click(startButton());
+    expect(onStart).not.toHaveBeenCalled();
 
-  it('A23: no-model machines offer only Hybrid and choosing it sets cloudModeAccepted', async () => {
-    const { controls, services } = await renderSetup({ onDevice: 'unsupported', settings: { interviewMode: null, lastProblemId: 'two-sum' } });
-    expect(screen.queryByRole('radio', { name: 'Private' })).toBeNull();
-    expect(within(chooser()).getAllByRole('radio')).toHaveLength(1);
-    // The cloud-mode consent text is on the card, and the fallback names the built-in replies.
-    expect(card('Hybrid')).toContain('This browser has no on-device model. To run the interviewer, what I say and type will be sent to Gemini in the cloud.');
-    expect(card('Hybrid')).toContain('If the cloud is slow or offline, the built-in replies take over.');
-    expect(card('Hybrid')).not.toMatch(/never uploaded|nothing leaves this device/i);
-    expect(startButton().disabled).toBe(true);
-
-    fireEvent.click(radio('Hybrid'));
-    expect(controls.calls.updateSettings).toContainEqual({ interviewMode: 'hybrid', cloudModeAccepted: true });
-    expect(services.settings()).toMatchObject({ interviewMode: 'hybrid', cloudModeAccepted: true });
-    expect(radio('Hybrid').checked).toBe(true);
+    fireEvent.click(consent()!);
+    expect(controls.calls.updateSettings).toContainEqual({ cloudModeAccepted: true });
+    expect(services.settings().cloudModeAccepted).toBe(true);
+    expect(consent()?.checked).toBe(true);
     expect(startButton().disabled).toBe(false);
     expect(screen.getByRole('region', { name: 'Privacy in this mode' }).textContent).toContain('Cloud mode');
+    fireEvent.click(startButton());
+    expect(onStart).toHaveBeenCalledTimes(1);
   });
 
-  it('A23: with the model, choosing Hybrid is not a cloud-mode consent', async () => {
-    const { controls } = await renderSetup({ onDevice: 'available', settings: { interviewMode: null } });
-    fireEvent.click(radio('Hybrid'));
-    expect(controls.calls.updateSettings).toContainEqual({ interviewMode: 'hybrid' });
+  it('the agreement can be taken back, and Start is disabled again', async () => {
+    const { controls } = await renderSetup({ onDevice: 'downloadable', settings: { cloudModeAccepted: true, lastProblemId: 'two-sum' } });
+    expect(consent()?.checked).toBe(true);
+    expect(startButton().disabled).toBe(false);
+    fireEvent.click(consent()!);
+    expect(controls.calls.updateSettings).toContainEqual({ cloudModeAccepted: false });
+    expect(startButton().disabled).toBe(true);
+  });
+
+  it('without a problem and without the agreement, the blocker names both steps', async () => {
+    await renderSetup({ onDevice: 'unavailable' });
+    expect(screen.getByText('To start: pick a problem, and agree to cloud mode under “How the interviewer runs”.')).toBeTruthy();
+  });
+
+  it('while still checking for the model, no agreement is asked yet', async () => {
+    await renderSetup(
+      { lastKnownOnDevice: 'not_responding', onDevice: 'unavailable', settings: { lastProblemId: 'two-sum' } },
+      (controls) => { controls.handlers.refreshOnDevice = () => new Promise(() => {}); },
+    );
+    expect(consent()).toBeNull();
+    expect(startButton().disabled).toBe(true);
+  });
+
+  it('with the model, nothing ever sets cloudModeAccepted', async () => {
+    const { controls } = await renderSetup({ onDevice: 'available', settings: { lastProblemId: 'two-sum' } });
+    fireEvent.click(startButton());
     expect(controls.calls.updateSettings).not.toContainEqual(expect.objectContaining({ cloudModeAccepted: true }));
-    expect(card('Hybrid')).not.toContain('Cloud mode');
+    expect(block().textContent).not.toContain('Cloud mode');
   });
 });

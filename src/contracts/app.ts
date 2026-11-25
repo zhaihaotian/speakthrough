@@ -3,7 +3,7 @@
 
 import type { AiClient, OnDeviceState, Readiness } from './ai';
 import type { Backend, LocalArchive } from './backend';
-import type { InterviewMode, InterviewerStyle } from './interview';
+import type { InterviewerStyle } from './interview';
 import type { Problem } from './problem';
 import type { Report } from './report';
 import type { CodeRunner } from './runner';
@@ -13,14 +13,14 @@ import type { Meter } from './telemetry';
 
 export interface Settings {
   style: InterviewerStyle;
-  /** The user agreed that, without an on-device model, their words go to cloud Gemini. */
-  cloudModeAccepted: boolean;
   /**
-   * v0.3: where the interviewer's brain runs, chosen on Setup (two cards; Hybrid marked Recommended).
-   * null until the user picks: Start stays disabled. On a machine without an on-device model only
-   * 'hybrid' is offered, and choosing it is the cloud-mode consent (cloudModeAccepted is set too).
+   * The user agreed that, without an on-device model, their words go to cloud Gemini (cloud mode).
+   * Asked on Setup only on a machine whose on-device model is not usable; Start stays disabled there
+   * until it is given. With a usable model nothing is asked: there is one way the interview runs
+   * (InterviewMode), and Setup says what it sends. Wave 11 removed the `interviewMode` setting; a
+   * stored value from an earlier version is dropped when the settings load.
    */
-  interviewMode: InterviewMode | null;
+  cloudModeAccepted: boolean;
   /** Demo mode: show the hidden notes, the interviewer's checklist and hidden-test results. */
   debug: boolean;
   voiceMuted: boolean;
@@ -34,7 +34,6 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   style: { format: 'google', strictness: 'strict', allowRun: true },
   cloudModeAccepted: false,
-  interviewMode: null,
   debug: false,
   voiceMuted: false,
   voice: 'cloud',

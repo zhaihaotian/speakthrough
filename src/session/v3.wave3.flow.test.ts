@@ -187,9 +187,9 @@ describe('TT-m1: Ask in the hearing window', () => {
 });
 
 describe('TT-m4 / PRIV-m1 / PRIV-m2: the brain engines', () => {
-  function brainSession(mode: 'hybrid' | 'private' = 'hybrid') {
+  function brainSession() {
     // The device as a second engine is the routing.deviceBrain=true path (wave 4, decision 1).
-    const h = setupV3('R', { interviewMode: mode, routing: { deviceBrain: true } });
+    const h = setupV3('R', { interviewMode: 'hybrid', routing: { deviceBrain: true } });
     h.policy.briefPatch = { callBrain: true, mustReply: true };
     return h;
   }
@@ -217,27 +217,6 @@ describe('TT-m4 / PRIV-m1 / PRIV-m2: the brain engines', () => {
     const t2 = await oneTurn(h, 20, 'What do you mean');
     expect(t2?.brain).toBeNull();
     expect(h.ai.callsOf('interviewerTurn')).toHaveLength(3);
-  });
-
-  it('TT-m4: private mode: two device timeouts in a row move later turns to the rules; the device is tried again after 60 s', async () => {
-    const h = brainSession('private');
-    let wedged = true;
-    h.ai.on('interviewerTurn', (input, opts) => {
-      expect(opts?.engines).toEqual(['device']);
-      if (wedged) throw new AiMissError('interviewerTurn', 'device', 'timeout', 'deadline');
-      return answered(verdict(input.turn.heard), { source: 'on_device' });
-    });
-    await h.start();
-    await oneTurn(h, 10, 'Is that okay');
-    expect(h.view().interviewer?.engine).toBe('device');
-    await oneTurn(h, 20, 'What do you mean');
-    expect(h.view().interviewer).toMatchObject({ engine: 'rules', lastSwitch: { from: 'device', to: 'rules', reason: 'misses' } });
-    await oneTurn(h, 30, 'Can the amount be zero?');
-    expect(h.ai.callsOf('interviewerTurn')).toHaveLength(2);
-    wedged = false;
-    const back = await oneTurn(h, 90, 'Is that right?');
-    expect(back?.brain?.engine).toBe('device');
-    expect(h.view().interviewer).toMatchObject({ engine: 'device', lastSwitch: { from: 'rules', to: 'device', reason: 'back' } });
   });
 
   it('PRIV-m1 / PRIV-m2: offline, the refused cloud call leaves no cloud privacy row, and the same turn gets the device', async () => {

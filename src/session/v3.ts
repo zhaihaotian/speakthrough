@@ -1,6 +1,6 @@
 // v0.3 wiring: builds the turn path (assembler, hearing, brain, outbox, pipeline, Chinese help) for
 // one session and keeps the v0.3 parts of the view (interviewer, turnOpen, zh, audio) current.
-// The controller uses it when SessionDeps.interviewMode is 'hybrid' or 'private'.
+// The controller uses it when SessionDeps.interviewMode is 'hybrid'.
 
 import type { Decision, InterviewerView, PolicyEvent } from '@/contracts';
 import { createBrain } from './brain';
@@ -42,7 +42,7 @@ export interface V3 {
 }
 
 export function isV3(mode: unknown): boolean {
-  return mode === 'hybrid' || mode === 'private';
+  return mode === 'hybrid';
 }
 
 function safely(what: string, fn: () => void): void {

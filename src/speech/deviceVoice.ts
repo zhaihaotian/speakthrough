@@ -1,6 +1,5 @@
-// Does this browser have an English voice that runs on the device? Private mode may only use such
-// a voice (Chrome's online voices send the text to a speech service), and Setup and the room tell
-// the candidate when there is none. Chrome fills the voice list late, so the answer may have to wait.
+// Does this browser have an English voice that runs on the device? Chrome's online voices send the
+// text to a speech service; Setup uses the answer to say so (Speaker.deviceVoice()). Chrome fills the voice list late, so the answer may have to wait.
 
 import { pickDeviceVoice } from './browserVoice';
 import type { SynthLike, VoiceLike } from './browserVoice';

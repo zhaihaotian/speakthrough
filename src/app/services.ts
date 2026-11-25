@@ -34,11 +34,17 @@ function readSaved(key: string): Partial<Settings> {
 }
 
 function loadSettings(demo: boolean): Settings {
-  const saved = { ...readSaved(SETTINGS_KEY), ...(demo ? readSaved(DEMO_SETTINGS_KEY) : {}) };
+  const saved: Partial<Settings> & { interviewMode?: unknown } = {
+    ...readSaved(SETTINGS_KEY), ...(demo ? readSaved(DEMO_SETTINGS_KEY) : {}),
+  };
+  // Wave 11: Private mode is gone and the mode is no longer a setting. A value stored by an earlier
+  // version ('hybrid' or 'private') is dropped here, so it is not written back with the next save.
+  delete saved.interviewMode;
   const settings: Settings = { ...DEFAULT_SETTINGS, ...saved, style: { ...DEFAULT_SETTINGS.style, ...saved.style } };
   // The rule-only demo sends none of the interview anywhere (no model call, no synced summary) and
-  // has no model to choose: it runs the v0.3 path in hybrid mode (the brain misses at once and layer 1 answers) without asking for a mode or consent.
-  if (demo && settings.interviewMode === null) return { ...settings, interviewMode: 'hybrid', cloudModeAccepted: true };
+  // has no model: the brain misses at once and layer 1 answers. It never asks for the cloud-mode
+  // agreement, because there is nothing to agree to.
+  if (demo) return { ...settings, cloudModeAccepted: true };
   return settings;
 }
 
@@ -130,10 +136,6 @@ export function createServices(options: CreateServicesOptions = {}): Services {
   // Private data may reach the cloud only when this machine has no on-device model AND the user
   // agreed to cloud mode on Setup. With a working on-device model it never does.
   const cloudAllowedForPrivate = () => onDeviceState !== 'available' && settings.cloudModeAccepted;
-  // v0.3: the user chose hybrid on Setup → the brain (interviewerTurn only) may run in the cloud.
-  // Text, code and test facts; never audio (AUDIO_TASKS are refused whatever this says).
-  const cloudBrainAllowed = () => options.evals === true || settings.interviewMode === 'hybrid';
-
   const realAi: AiClient = options.fakeAi
     ? createFakeAiClient({ meter, sessionClock: () => sessionClock() })
     : createAiClient({
@@ -142,7 +144,6 @@ export function createServices(options: CreateServicesOptions = {}): Services {
       meter,
       online,
       cloudAllowedForPrivate,
-      cloudBrainAllowed,
       // The evals page measures the device leg whatever the routing says.
       deviceBrainAllowed: () => options.evals === true,
       sessionClock: () => sessionClock(),
@@ -255,10 +256,9 @@ export function createServices(options: CreateServicesOptions = {}): Services {
         // The rule-only client sends nothing anywhere, so it is never cloud mode.
         cloudMode: !options.fakeAi && cloudAllowedForPrivate(),
         voiceMuted: settings.voiceMuted,
-        // v0.3 always (the room never starts on the iteration-1 path). Setup disables Start until a
-        // mode is chosen; should a session start without one anyway, 'private' sends nothing new to
-        // the cloud. The rule-only client has no brain engine: the v0.3 path runs on layer 1.
-        interviewMode: settings.interviewMode ?? 'private',
+        // v0.3 always (the room never starts on the iteration-1 path), and one mode (wave 11). The
+        // rule-only client has no brain engine: the v0.3 path then runs on layer 1.
+        interviewMode: 'hybrid',
         onDeviceAudio: onDeviceAudioState,
       });
       sessionClock = () => session.getState().elapsedSec;

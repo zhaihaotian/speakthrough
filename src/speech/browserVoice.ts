@@ -113,8 +113,8 @@ export function pickVoice(voices: readonly VoiceLike[], online: boolean): VoiceL
 }
 
 /**
- * The voice for a line that must stay on this device (private mode): an English voice whose
- * `localService` is true, en-US first. Never an online voice: Chrome's online voices send the text
+ * A voice that runs on this device (`Speaker.deviceVoice()` asks whether there is one): an English
+ * voice whose `localService` is true, en-US first. Never an online voice: Chrome's online voices send the text
  * to a speech service. null when there is none (measured: Linux Chrome often has only online ones).
  */
 export function pickDeviceVoice(voices: readonly VoiceLike[]): VoiceLike | null {
@@ -144,17 +144,11 @@ export function speakWithBrowser(
   online: boolean,
   timers: Timers,
   hooks: BrowserVoiceHooks,
-  deviceOnly = false,
 ): BrowserPlayback {
   const sentences = splitSentences(text);
   let voices: VoiceLike[] = [];
   try { voices = synth.getVoices(); } catch { /* speak with the default voice */ }
-  const voice = deviceOnly ? pickDeviceVoice(voices) : pickVoice(voices, online);
-  if (deviceOnly && !voice) {
-    // The default voice may be an online one: a device-only line is then not spoken at all.
-    hooks.ended(false);
-    return { stop: () => {} };
-  }
+  const voice = pickVoice(voices, online);
   let index = 0;
   let stopped = false;
   let spoke = false;

@@ -191,8 +191,8 @@ export function sourceLabel(source: Report['source']): string {
 
 /**
  * The task table's labels, in its order for rows with the same number of calls. The v0.3 live
- * path comes first: the interviewer's replies (one call per turn, cloud in hybrid, device in
- * private) and hearing (device only). The older model tasks are its rule fallbacks and helpers.
+ * path comes first: the interviewer's replies (one call per turn, in the cloud; on the device only
+ * after a switch) and hearing (device only). The older model tasks are its rule fallbacks and helpers.
  */
 export const TASK_LABELS: Record<TaskName, string> = {
   interviewerTurn: "The interviewer's replies, one per turn",

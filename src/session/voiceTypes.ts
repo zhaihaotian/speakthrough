@@ -45,7 +45,7 @@ export interface Voice {
    * `localOnly`: this line must not be given to the cloud voice.
    * `protect`: the candidate cannot cut this line off by talking (the opening: they need to hear
    * the whole problem). What they say meanwhile is still heard and handled afterwards.
-   * A line that makes no sound (text-only private mode, a muted voice) resolves at once and
+   * A line that makes no sound (a muted voice) resolves at once and
    * touches neither the microphone nor the echo rules (wave 5, decision 3).
    */
   speak(text: string, opts?: SpeakOptions): Promise<SpeakOutcome>;
@@ -72,7 +72,7 @@ export interface Voice {
   prefetch(texts: string[]): void;
   /** Milliseconds since the last line with sound stopped playing (Infinity before the first). */
   msSinceLine(): number;
-  /** When the last line started, also one shown as text only (-Infinity before the first). */
+  /** When the last line started, also a muted one (-Infinity before the first). */
   lastLineStartMs(): number;
   /**
    * True when `text`, heard from audio that started at `atMs`, is the tail of the line that just
@@ -80,9 +80,4 @@ export interface Voice {
    * microphone was open (headphones): otherwise nothing could have reached it.
    */
   tailEcho(text: string, atMs: number): boolean;
-  /**
-   * Private mode: checks once whether the browser has a voice on this device; when it has none,
-   * one system line says the interviewer is text only. Nothing in the other modes.
-   */
-  noteDeviceVoice(): void;
 }

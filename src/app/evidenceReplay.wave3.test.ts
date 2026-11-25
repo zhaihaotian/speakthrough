@@ -3,9 +3,10 @@
 // - Turn-taking: no go-ahead without a time claim; the interviewer never talks over a turn.
 // - Content: the V1 crash question names no subscript it cannot know; a stale crash says so.
 // - ACC-m9: every replayed turn is a fixture turn; R's context differences are listed.
-// - The interviewer's voice (decisions 1 and 2): private mode keeps every line on the device
-//   voice, Replay included, and prefetches nothing; hybrid mode does not mark lines that quote
-//   code; the speaker never gets a backtick.
+// - The interviewer's voice (decisions 1 and 2): one voice for the interview (a line that quotes
+//   code is not marked localOnly); the speaker never gets a backtick, Replay and "repeat" included.
+// Wave 11: the runs that used Private mode to get layer 1's own wording now use a run with no model
+// engine (`noModel`), which says the same lines.
 
 import { beforeAll, describe, expect, it } from 'vitest';
 import { EVIDENCE_SEGMENTS, EVIDENCE_TURNS, layer1Info } from '@/session/fixtures/evidenceCoinChange';
@@ -27,15 +28,16 @@ const must = <T>(value: T | undefined | null, what: string): T => {
 };
 
 const hybrid: Partial<Record<Track, Replay>> = {};
-const priv: Partial<Record<Track, Replay>> = {};
+const rules: Partial<Record<Track, Replay>> = {};
 beforeAll(async () => {
   for (const track of TRACKS) {
     hybrid[track] = await replayEvidence({ track });
-    priv[track] = await replayEvidence({ track, interviewMode: 'private' });
+    rules[track] = await replayEvidence({ track, noModel: true });
   }
 }, 60_000);
 const replay = (track: Track): Replay => must(hybrid[track], `replay ${track}`);
-const privateReplay = (track: Track): Replay => must(priv[track], `private replay ${track}`);
+/** No model engine can be asked: layer 1 words every reply. */
+const rulesReplay = (track: Track): Replay => must(rules[track], `rules replay ${track}`);
 
 const turnOfSeg = (i: number): number => EVIDENCE_TURNS.findIndex((t) => t.includes(i));
 
@@ -89,10 +91,10 @@ describe.each(TRACKS)('track %s (fix wave)', (track) => {
     for (const l of crash) expect(l.text).toMatch(/which index|how long/i);
   });
 
-  it('ACC-M3 / decision 6: the answer at about 465 calls the line-10 crash the last run, before the edit (layer 1\'s wording: private mode; S hybrid: never said)', () => {
+  it('ACC-M3 / decision 6: the answer at about 465 calls the line-10 crash the last run, before the edit (layer 1\'s wording: no model engine; S hybrid: never said)', () => {
     // Wave 10: this checks layer 1's own wording of the stale crash, which hybrid mode no longer says
-    // as a reaction; private mode keeps it. (Track R is rule-only: the same line in both modes.)
-    for (const r of [privateReplay(track), ...(track === 'R' ? [replay(track)] : [])]) {
+    // as a reaction; a run with no model engine keeps it. (Track R is rule-only: the same line in both runs.)
+    for (const r of [rulesReplay(track), ...(track === 'R' ? [replay(track)] : [])]) {
       const line = must(interviewerLines(r).find((l) => l.t >= 464 && l.t < 470), 'the line at about 465');
       expect(line.text).toMatch(/line 11/i);
       if (/line 10/.test(line.text)) expect(line.text).toMatch(track === 'R' ? /in the last run, before your edit/ : /in the last run/);
@@ -138,8 +140,8 @@ describe.each(TRACKS)('track %s (fix wave)', (track) => {
     expect(r.h.ai.callsOf('polishEnglish').map((c) => c.input.utterance)).toContain(said);
   });
 
-  it('decision 1 (private): no line reaches the speaker without localOnly, Replay and "repeat" included; nothing is prefetched', async () => {
-    const r = await replayEvidence({ track, interviewMode: 'private' });
+  it('Replay and "repeat": the speaker never gets a backtick (layer 1\'s lines: no model engine)', async () => {
+    const r = await replayEvidence({ track, noModel: true });
     const { h } = r;
     const last = must(interviewerLines(r).at(-1), 'the last interviewer line');
     const quoting = must(interviewerLines(r).find((l) => l.text.includes('`')), 'a line that quotes code');
@@ -151,8 +153,6 @@ describe.each(TRACKS)('track %s (fix wave)', (track) => {
     await goTo(h, 625);
     const replays = r.playback.filter((p) => p.from >= 600);
     expect(replays.length).toBeGreaterThanOrEqual(3);
-    expect(r.playback.filter((p) => !p.localOnly).map((p) => p.text)).toEqual([]);
-    expect(h.speaker.prefetched).toEqual([]);
     expect(r.playback.filter((p) => p.text.includes('`'))).toEqual([]);
   });
 });

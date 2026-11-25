@@ -4,6 +4,22 @@ Read with: device-measurements.md (this folder). The session record, diagnoses, 
 The critique was written BEFORE device-measurements.md existed. Where they disagree, the measurements and this file win.
 Three layers are built together. Each lower layer is the fallback of the one above, so the app always answers.
 
+## 2026-11-25: what waves 10 and 11 replaced in this file
+The owner's first spoken retest of v0.3 changed two things. The entries below were written before
+that and are kept as the record; where they disagree with this section, this section wins.
+- **The model writes every reply to what the candidate said** (wave 10, `docs/briefs/iter2/wave10.md`).
+  Layer 1 is the state machine and the guard. It is no longer the fallback: when the cloud gives no
+  usable words, nothing is said, the cloud is asked again (2 attempts per turn, each hedged after
+  1.5 s), and after that one system line is shown and the turn is read with the next one. So these
+  statements below no longer hold: "each lower layer is the fallback of the one above", "Hybrid is
+  never quieter than Private", "a silent or refused verdict still leaves the turn to layer 1".
+  Layer 1 words a reply only where no model engine can be asked at all (the rule-only demo).
+- **Private mode is removed** (wave 11, `docs/briefs/iter2/wave11.md`). `InterviewMode` is `'hybrid'`
+  only and is not a setting; Setup has no mode choice. Gone with it: the device-only voice and the
+  text-only interviewer (W4 d2), the Private-mode copy (W4, W5 d7), and the lock that kept
+  `interviewerTurn` off the cloud. Cloud mode (no usable on-device model, after the user agrees)
+  stays. The microphone audio still never goes to the cloud.
+
 ## Why not the critique's "rules only" plan
 The owner's complaint is general ("formulaic", "does not look at my code", "does not talk to me"), not the ten moments of
 one session. More regex categories is how the present failures were made ("can I help" matched an approval pattern).
@@ -244,9 +260,8 @@ formulaic lines.
   ran on this code.
 
 ### The voice and the speech engine
-- **Private mode speaks only with a device voice** (W4 d2). Without one, the interviewer is text only, and
-  Setup and the room say so. No opt-in for an online voice in Private mode. In Hybrid the instant browser
-  voice may be an online voice, and Setup says when.
+- **The instant browser voice may be an online voice, and Setup says when.** (The device-only voice of
+  Private mode, W4 d2, went with that mode in wave 11.)
 - **Code read aloud** (W4 d6, W5, W6). The voice gets a spoken form of code (`src/session/spokenCode.ts`); the
   transcript keeps the code as written.
 - **Phrase boost 2** (W4 d3). Boost 5 turned Mandarin and background speech into "greedy".

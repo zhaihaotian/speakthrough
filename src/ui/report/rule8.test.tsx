@@ -35,7 +35,7 @@ const HYBRID_LOG: PrivacyEntry[] = [
 
 describe('ReportScreen consent: privacy rule 8', () => {
   it.each([
-    ['private', confirm()],
+    ['nothing sent yet', confirm()],
     ['hybrid', confirm({ privacyLog: HYBRID_LOG })],
     ['cloud mode', confirm({ cloudMode: true })],
   ])('says the upload has no audio and the app does not send microphone audio (%s)', (_mode, view) => {
@@ -66,7 +66,7 @@ describe('ReportScreen consent: privacy rule 8', () => {
     expect(before.textContent).not.toContain('voice');
   });
 
-  it('says nothing was sent in private mode when the log has only device entries', () => {
+  it('says nothing was sent when the log has only device entries', () => {
     const dialog = mount(confirm({ privacyLog: HYBRID_LOG.filter((e) => e.where === 'device') }));
     expect(dialog.querySelector('.rp-before')).toBeNull();
   });

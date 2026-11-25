@@ -1,12 +1,12 @@
-// The integration replay, part 6 (wave 6, docs/briefs/iter2/wave6.md), on both tracks and in both
-// modes. What "playing the owner" still found, checked on the whole evidence session:
+// The integration replay, part 6 (wave 6, docs/briefs/iter2/wave6.md), on both tracks, with the
+// model and with no model engine ('rules'). What "playing the owner" still found, checked on the whole evidence session:
 // - Decision 6: no interviewer line is word for word the line said just before it.
 // - Decision 2: a turn said to the interviewer that layer 1 has a spoken reply for is never left
 //   silent by a silent brain (track S: the fixture's verdicts, and every verdict forced silent with
 //   the kind of the lead's device case; track R: every model call misses). Wave 10 (hybrid: layer 1
 //   never words a reaction): in hybrid mode such a turn is not answered by layer 1 either: the model
 //   is asked again, then the turn is held over with one system line and read with the next turn.
-//   Private mode and track R (no model can be asked) keep layer 1's reply.
+//   A run with no model engine and track R (no model can be asked) keep layer 1's reply.
 // - Decision 4: a reply to an explanation starts no earlier than 3.5 s after the candidate's last
 //   voice, and no interviewer line starts while a candidate segment is being said.
 // - Decision 1: the session's turn assembler and the policy read "cut off" with the one shared
@@ -41,7 +41,8 @@ vi.mock('@/shared/cutOff', async (importOriginal) => {
 });
 
 const TRACKS: Track[] = ['S', 'R'];
-const MODES = ['hybrid', 'private'] as const;
+/** 'rules': no model engine can be asked (`noModel`), so layer 1 words the replies. */
+const MODES = ['hybrid', 'rules'] as const;
 /** Decision 2: the layer-1 categories that are said to the interviewer ('done' only without a judge). */
 const TO_INTERVIEWER: ReadonlySet<UtteranceCategory> = new Set<UtteranceCategory>([
   'question', 'codeQuestion', 'checkIdea', 'clarifyLast', 'willRun', 'repeat', 'slower', 'timeAsk', 'howToSay', 'done',
@@ -69,12 +70,12 @@ let replayCalls: typeof cutOffCalls = [];
 beforeAll(async () => {
   cutOffCalls.length = 0;
   for (const track of TRACKS) {
-    for (const interviewMode of MODES) runs[`${track}-${interviewMode}`] = await replayEvidence({ track, interviewMode });
+    for (const interviewMode of MODES) runs[`${track}-${interviewMode}`] = await replayEvidence({ track, noModel: interviewMode === 'rules' });
   }
   replayCalls = [...cutOffCalls];
   for (const interviewMode of MODES) {
     runs[`S-${interviewMode}-silent`] = await replayEvidence({
-      track: 'S', interviewMode, brain: ({ input }) => silentVerdict(input.turn.heard),
+      track: 'S', noModel: interviewMode === 'rules', brain: ({ input }) => silentVerdict(input.turn.heard),
     });
   }
 }, 240_000);
@@ -106,7 +107,7 @@ describe.each(TRACKS)('track %s (wave 6)', (track) => {
     const silentKeys = track === 'S' ? [...keys, ...MODES.map((m) => `S-${m}-silent`)] : keys;
     for (const key of silentKeys) {
       const r = run(key);
-      // Track R is rule-only: no model can be asked, so layer 1 answers there in both modes.
+      // Track R is rule-only: no model can be asked, so layer 1 answers there in both runs.
       const hybrid = track === 'S' && key.includes('hybrid');
       let checked = 0;
       for (const { id, attempts } of turnsById(r)) {
@@ -147,7 +148,7 @@ describe.each(TRACKS)('track %s (wave 6)', (track) => {
     for (const interviewMode of MODES) {
       // Without the Done button pressed at 377 s, which starts the tests and changes the reply.
       const r = await replayEvidence({
-        track, interviewMode, until: 400, doneButton: false, ...(track === 'S' ? { brain: ({ input }) => silentVerdict(input.turn.heard) } : {}),
+        track, noModel: interviewMode === 'rules', until: 400, doneButton: false, ...(track === 'S' ? { brain: ({ input }) => silentVerdict(input.turn.heard) } : {}),
       });
       const runFirst = must(turnSteps(r).find((s) => /let me run (it )?first/i.test(s.event.turn.text)), `${interviewMode}: the run-first turn`);
       expect(runFirst.event.brain?.verdict.say ?? null).toBeNull();

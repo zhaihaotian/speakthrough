@@ -97,14 +97,14 @@ const SCRIPTS: [string, (o: Opts) => Promise<string[]>][] = [
   ['f3-pend-cont', scriptPendCont],
 ];
 
-const NO_BRAIN: Opts = { track: 'S', mode: 'hybrid', brain: () => null };
+const NO_BRAIN: Opts = { track: 'S', brain: () => null };
 
 describe('B1: a reply that repeats the previous line is refused; the turn is layer 1\'s alone', () => {
   for (const [name, script] of SCRIPTS) {
     for (const kind of ['question', 'answer', 'approach'] as const) {
       it(`${name}, previous line labelled ${kind}: the lines of the same run with no brain`, async () => {
         const none = await script(NO_BRAIN);
-        const got = await script({ track: 'S', mode: 'hybrid', brain: previousLine(kind) });
+        const got = await script({ track: 'S', brain: previousLine(kind) });
         expect(got).toEqual(none);
       }, 60_000);
     }
@@ -116,7 +116,7 @@ describe('B1: a reply that repeats the previous line is refused; the turn is lay
     for (const [name, script] of SCRIPTS.filter(([n]) => n !== 'h spoken')) {
       it(`${name}, "${lead}" + previous line labelled approach: the lines of the same run with no brain`, async () => {
         const none = await script(NO_BRAIN);
-        const got = await script({ track: 'S', mode: 'hybrid', brain: (i) => verdict(i, {
+        const got = await script({ track: 'S', brain: (i) => verdict(i, {
           act: 'reply', say: `${lead}${i.brief.lastLine ?? ''}`, intent: 'ack', kind: 'approach', approach: { id: 'dp-table', quality: 'optimal' },
         }) });
         expect(got).toEqual(none);
@@ -129,7 +129,7 @@ describe('B1: a reply that repeats the previous line is refused; the turn is lay
   it('guard: the cell really reaches the brain and its words are the line the candidate heard last', async () => {
     const seen: (string | null)[] = [];
     const retries: (string | null | undefined)[] = [];
-    const k = build({ track: 'S', mode: 'hybrid', brain: (i) => {
+    const k = build({ track: 'S', brain: (i) => {
       seen.push(i.brief.lastLine); retries.push(i.retry?.say);
       return previousLine('question')(i);
     } });

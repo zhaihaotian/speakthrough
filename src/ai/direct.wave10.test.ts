@@ -12,7 +12,7 @@ import { BRAIN_IN, HEAR_IN, missOf, rig } from './testingDirect';
 
 describe('wave 10: the deadline miss message', () => {
   it('cloud: "no answer within 2800 ms", not "cancelled"', async () => {
-    const { port, client, timers } = rig({ cloudBrain: true });
+    const { port, client, timers } = rig();
     port.cloud = () => NEVER;
     const pending = missOf(client.run('interviewerTurn', BRAIN_IN, { engines: ['cloud'] }));
     await timers.advance(2800);
@@ -32,7 +32,7 @@ describe('wave 10: the deadline miss message', () => {
   });
 
   it('a caller deadline that is not a whole number of ms is printed rounded', async () => {
-    const { port, client, timers } = rig({ cloudBrain: true });
+    const { port, client, timers } = rig();
     port.cloud = () => NEVER;
     const pending = missOf(client.run('interviewerTurn', BRAIN_IN, { engines: ['cloud'], deadlineMs: 2799.9 }));
     await timers.advance(2800);
@@ -51,7 +51,7 @@ describe('wave 10: the deadline miss message', () => {
   });
 
   it('the caller stopping it is still an abort, not a miss', async () => {
-    const { port, client } = rig({ cloudBrain: true });
+    const { port, client } = rig();
     port.cloud = () => NEVER;
     const controller = new AbortController();
     const pending = client.run('interviewerTurn', BRAIN_IN, { engines: ['cloud'], signal: controller.signal });
@@ -76,7 +76,7 @@ describe('wave 10: the runner tells the guards which engine wrote the words', ()
   const say = 'Does a greedy pick always give the fewest coins?';
 
   it('cloud: a technique only the unseen safety-net line names is refused', async () => {
-    const { port, client } = rig({ cloudBrain: true });
+    const { port, client } = rig();
     port.cloud = () => json({ heard: m.input.turn.heard, kind: 'question', also: [], answersPending: false, approachId: 'none', approachQuality: 'unclear', time: '', space: '', edgeIds: [], answerValue: '', lineRefs: [], act: 'reply', say, intent: 'probe' });
     const result = await client.run('interviewerTurn', input, { engines: ['cloud'] });
     expect(result.value).toMatchObject({ say: null, guardNote: expect.stringMatching(/technique/) as unknown });

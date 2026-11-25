@@ -91,8 +91,8 @@ export function plainLine(move: Decision['move'], text: string): OutLine {
 
 /**
  * The decision's own line: the brain's words or the bank line, never reworded. No line is marked
- * for the device voice here: in private mode voice.ts keeps every line on the device, in hybrid and
- * cloud mode one voice reads the whole interview, quotes of the candidate's code included.
+ * for the device voice here: on the v0.3 path (hybrid, and cloud mode) one voice reads the whole
+ * interview, quotes of the candidate's code included.
  */
 export function decisionLine(step: Step, text: string, danglingMs = DEFAULT_ROUTING.floor.danglingMs): OutLine {
   const { decision, event } = step;

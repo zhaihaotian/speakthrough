@@ -2,8 +2,7 @@
 // caller names the engines (RunOpts.engines, default ['device']) and one deadline covers them all.
 // A miss rejects with AiMissError (the engine and why), so the session can fall to layer 1, keep
 // the draft, or switch engines. Privacy is checked here again on every call, behind the caller:
-// audio never goes to the cloud, and the brain goes to the cloud only when the user chose hybrid
-// (or cloud mode on a machine without Nano).
+// audio never goes to the cloud, in any state; the brain (HYBRID_TASKS) may always use it.
 
 import { AUDIO_TASKS, AiAbortedError, AiMissError, DEFAULT_ROUTING, HYBRID_TASKS } from '@/contracts';
 import type { AiDeps, AiResult, BrainEngine, BrainNotes, MissReason, RunOpts, TaskIO, TaskName } from '@/contracts';
@@ -111,10 +110,10 @@ export function createDirectRunner(d: DirectDeps): DirectRunner {
   let brainBaseAsked = false;
   const probes: Record<'text' | 'audio', { value: string; at: number } | null> = { text: null, audio: null };
 
-  /** The cloud may take this task now: never for audio; the brain only with the user's choice. */
+  /** The cloud may take this task now: never for audio (in any state); the brain always. */
   function cloudPermitted(task: TaskName): boolean {
     if (AUDIO_TASKS.includes(task)) return false;
-    if (HYBRID_TASKS.includes(task)) return Boolean(deps.cloudBrainAllowed?.()) || deps.cloudAllowedForPrivate();
+    if (HYBRID_TASKS.includes(task)) return true;
     return false;
   }
 

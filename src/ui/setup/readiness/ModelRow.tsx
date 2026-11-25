@@ -12,8 +12,9 @@ interface ModelRowProps {
 }
 
 /**
- * What the user agrees to by choosing Hybrid without a usable model (shown on the Hybrid card).
- * The wording is the consent itself, so it is spelled out per situation.
+ * The cloud-mode agreement: the label of the checkbox under "How the interviewer runs", shown when
+ * the on-device model is known not to be usable. The wording is the consent itself, so it is
+ * spelled out per situation.
  */
 export function cloudConsentLabel(state: OnDeviceState): string {
   if (state === 'unsupported') {
@@ -33,9 +34,9 @@ function describe(model: OnDeviceModel): { tone: StatusTone; text: string } {
   if (model.checking) return { tone: 'busy', text: 'Checking for the on-device model…' };
   switch (model.state) {
     case 'available':
-      return { tone: 'ok', text: 'The on-device model is ready on this laptop, so you can choose Private mode.' };
+      return { tone: 'ok', text: 'The on-device model is ready. It listens to each turn on this laptop when the laptop supports that, helps with Chinese and coaches your English.' };
     case 'downloadable':
-      return { tone: 'todo', text: 'This laptop can run Private mode. The model is a one-time download.' };
+      return { tone: 'todo', text: 'This laptop can run the on-device model, which can listen to each turn, help with Chinese and coach your English. It is a one-time download.' };
     case 'downloading':
       return { tone: 'busy', text: 'The browser is downloading the on-device model. This row updates when it is ready.' };
     case 'not_responding':

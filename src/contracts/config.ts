@@ -25,7 +25,8 @@ export interface RoutingPolicy {
    * v0.3: may Gemini Nano word the interviewer's replies (the device leg of `interviewerTurn`)?
    * Off by default: measured 2026-11-24, the free brain took 3.1 s on average and was right in about
    * 10 of 14 moments, and the narrow rewording job copied the prepared line (device-measurements.md,
-   * 13:30). When false: private mode and every cloud miss use layer 1's own line, at once.
+   * 13:30). When false the cloud is the only engine that words a reply: a miss is asked again
+   * (`brain.attempts`), and layer 1 words replies only when no engine can be asked at all.
    */
   deviceBrain: boolean;
   /** v0.3, layer 3: the brain (`interviewerTurn`). */
@@ -137,9 +138,9 @@ export const PRIVATE_TASKS: readonly TaskName[] = [
 ];
 
 /**
- * v0.3: private tasks the USER may send to the cloud by choosing hybrid on Setup
- * (Settings.interviewMode 'hybrid' → AiDeps.cloudBrainAllowed). Text, code and test facts only.
- * Without that choice they follow the PRIVATE_TASKS rule (cloud only in cloud mode).
+ * v0.3: tasks that may always use the cloud engine, on any machine: the interviewer's brain. The
+ * text of the turn, the code and test facts only; Setup says so before Start. (Until wave 11 this
+ * needed the user's choice of hybrid over Private mode; that mode is gone.)
  */
 export const HYBRID_TASKS: readonly TaskName[] = ['interviewerTurn'];
 

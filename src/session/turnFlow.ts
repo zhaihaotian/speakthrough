@@ -268,7 +268,7 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
       // which drops nothing: this turn keeps its brain then. Layer 1 words that reply (it is
       // dropped, and the typed turn owes it).
       const laterWaits = turn.byTyping === true || unbriefed.some((t) => t.typed);
-      /** Layer 1 words the reply: no model can be asked (private mode, every engine gone), or it is dropped anyway. */
+      /** Layer 1 words the reply: no model can be asked (every engine gone for good), or it is dropped anyway. */
       const rulesMay = () => laterWaits || !deps.brain.modelAskable();
       const asks = brief?.callBrain === true && !laterWaits;
       const tries = rulesMay() || !asks ? 1 : Math.max(1, core.deps.routing().brain.attempts);

@@ -15,7 +15,7 @@ interface StartBarProps {
 }
 
 const MODE_BADGE: Record<PrivacySummary['mode'], string> = {
-  private: 'badge local', hybrid: 'badge cloud', cloud: 'badge cloud', checking: 'badge plain', unchosen: 'badge plain', blocked: 'badge plain',
+  hybrid: 'badge cloud', cloud: 'badge cloud', checking: 'badge plain', unchosen: 'badge plain',
 };
 
 /** The bottom bar: where your words go in this mode, and the one primary button. */

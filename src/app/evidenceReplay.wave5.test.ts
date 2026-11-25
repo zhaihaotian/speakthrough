@@ -36,7 +36,7 @@ const run = (key: string): Replay => must(runs[key], `replay ${key}`);
 beforeAll(async () => {
   for (const track of TRACKS) {
     runs[`${track}-hybrid`] = await replayEvidence({ track });
-    runs[`${track}-private`] = await replayEvidence({ track, interviewMode: 'private' });
+    runs[`${track}-rules`] = await replayEvidence({ track, noModel: true });
   }
 }, 120_000);
 
@@ -49,7 +49,7 @@ const linesIn = (r: Replay, from: number, to: number): Playback[] =>
 
 describe.each(TRACKS)('track %s (wave 5)', (track) => {
   it('decision 1: every turn that answers the pending question or speaks to the interviewer gets a line within 6 s of its close', () => {
-    for (const key of [`${track}-hybrid`, `${track}-private`]) {
+    for (const key of [`${track}-hybrid`, `${track}-rules`]) {
       const r = run(key);
       const you = lines(r).filter((l) => l.who === 'you');
       let owedCount = 0;
@@ -73,8 +73,8 @@ describe.each(TRACKS)('track %s (wave 5)', (track) => {
     ['is cut off ("… which means you need")', 'so I would keep a dp array of size amount plus one which means you need'],
   ] as const) {
     it(`decision 1: an answer to the approach question that ${name} gets a line within 6 s of its close`, async () => {
-      for (const interviewMode of ['hybrid', 'private'] as const) {
-        const r = await replayEvidence({ track, until: 188, zhHold: false, interviewMode });
+      for (const interviewMode of ['hybrid', 'rules'] as const) {
+        const r = await replayEvidence({ track, until: 188, zhHold: false, noModel: interviewMode === 'rules' });
         expect(r.policy().view().pending, interviewMode).not.toBeNull();
         const words = answer.split(/\s+/).length;
         await speak(r.h, { startedAt: 192, endedAt: 192 + words * 0.4, draft: answer });
@@ -120,7 +120,7 @@ describe.each(TRACKS)('track %s (wave 5)', (track) => {
   });
 
   it('decision 6: no interviewer question is about a crash the editor\'s code no longer has', () => {
-    for (const key of [`${track}-hybrid`, `${track}-private`]) {
+    for (const key of [`${track}-hybrid`, `${track}-rules`]) {
       const r = run(key);
       const judged = r.steps.filter((s) => s.event.kind === 'judged');
       let staleLines = 0;
@@ -145,7 +145,7 @@ describe.each(TRACKS)('track %s (wave 5)', (track) => {
   });
 
   it('spoken code: the speaker never gets "[", "]", "==" or "^" from any line; the transcript keeps the code and the inputs', () => {
-    for (const key of [`${track}-hybrid`, `${track}-private`]) {
+    for (const key of [`${track}-hybrid`, `${track}-rules`]) {
       const r = run(key);
       expect(r.playback.length, key).toBeGreaterThan(10);
       for (const p of r.playback) expect(p.text, `${key}: ${p.text}`).not.toMatch(/[[\]^`]|==/);

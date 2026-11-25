@@ -110,9 +110,9 @@ describe('A28: speculative hearing', () => {
 });
 
 describe('A20: the brain\'s engines', () => {
-  function brainSession(mode: 'hybrid' | 'private' = 'hybrid') {
+  function brainSession() {
     // The device as a second engine is the routing.deviceBrain=true path (wave 4, decision 1).
-    const h = setupV3('R', { interviewMode: mode, routing: { deviceBrain: true } });
+    const h = setupV3('R', { interviewMode: 'hybrid', routing: { deviceBrain: true } });
     h.policy.briefPatch = { callBrain: true, mustReply: true };
     return h;
   }
@@ -180,18 +180,6 @@ describe('A20: the brain\'s engines', () => {
     expect(h.ai.callsOf('interviewerTurn')).toHaveLength(2);
     // Engines that do not exist leave no privacy row.
     expect(h.view().privacyLog.some((e) => e.what === 'Interviewer turn')).toBe(false);
-  });
-
-  it('private mode: the device engine only, prepared at Start; never the cloud', async () => {
-    const h = brainSession('private');
-    h.ai.on('interviewerTurn', (input) => answered(verdict(input.turn.heard), { source: 'on_device' }));
-    await h.start();
-    expect(h.ai.prepared).toHaveLength(1);
-    expect(h.ai.prepared[0]).not.toHaveProperty('referenceSolution');
-    expect(JSON.stringify(h.ai.prepared[0])).not.toContain(h.deps.problem.hidden.referenceSolution.trim().split('\n')[1]?.trim() ?? '@@');
-    const t1 = await oneTurn(h, 10, 'Is that okay');
-    expect(t1?.brain?.engine).toBe('device');
-    expect(h.ai.callsOf('interviewerTurn').every((c) => c.opts?.engines?.[0] === 'device')).toBe(true);
   });
 
   it('verdict.heard replaces a draft that hearing did not replace (not typed, English)', async () => {

@@ -68,7 +68,7 @@ describe('decision 6: scenario i with pauses of 4, 5 and 6 s', () => {
   for (const track of ['R', 'S'] as const) {
     for (const headphones of [false, true]) {
       it(`${track} headphones=${headphones}, after the offer: no line in or into a part, the complexity question heard once in full within 8 s`, async () => {
-        const { k, end } = await scenarioI({ track, mode: 'hybrid', headphones, echo: true }, true, [4, 5, 6]);
+        const { k, end } = await scenarioI({ track, headphones, echo: true }, true, [4, 5, 6]);
         expect(startsInsideAPart(k)).toEqual([]);
         expect(partsIntoALine(k)).toEqual([]);
         expect(k.plays.filter((p) => /complexity/i.test(p.text))).toHaveLength(1);
@@ -78,18 +78,11 @@ describe('decision 6: scenario i with pauses of 4, 5 and 6 s', () => {
 
     }
   }
-
-  it('private mode, after the offer: the same', async () => {
-    const { k, end } = await scenarioI({ track: 'R', mode: 'private' }, true, [4, 5, 6]);
-    expect(startsInsideAPart(k)).toEqual([]);
-    expect(partsIntoALine(k)).toEqual([]);
-    complexityHeardOnce(k, end);
-  }, 60000);
 });
 
 describe('decision 6: the waits themselves', () => {
   it('after the offer, a 4.6 s pause after the first part gets no line (5 s, not 3.5 s)', async () => {
-    const k = build({ track: 'R', mode: 'hybrid' });
+    const k = build({ track: 'R' });
     await k.h.start();
     let t = await k.waitQuiet(1.5, 60);
     await k.say(t, 'can I explain my approach');
@@ -101,7 +94,7 @@ describe('decision 6: the waits themselves', () => {
   }, 60000);
 
   it('unasked, no long pause: the first reply still comes 3.5 s after the part', async () => {
-    const k = build({ track: 'R', mode: 'hybrid' });
+    const k = build({ track: 'R' });
     await k.h.start();
     let t = await k.waitQuiet(1.5, 60);
     await k.say(t, 'can the amount be zero');
@@ -113,7 +106,7 @@ describe('decision 6: the waits themselves', () => {
   }, 60000);
 
   it('a cut-off part with a 3 s pause inside the turn: its reply waits 5 s', async () => {
-    const k = build({ track: 'R', mode: 'hybrid' });
+    const k = build({ track: 'R' });
     await k.h.start();
     let t = await k.waitQuiet(1.5, 60);
     await k.say(t, 'can the amount be zero');
@@ -126,7 +119,7 @@ describe('decision 6: the waits themselves', () => {
   }, 60000);
 
   it('after joins, the wait is the longest pause plus 1 s, at most 6.5 s', async () => {
-    const { k, end } = await scenarioI({ track: 'R', mode: 'hybrid' }, true, [4, 5, 6]);
+    const { k, end } = await scenarioI({ track: 'R' }, true, [4, 5, 6]);
     const first = k.plays.find((p) => p.from > end);
     expectAt(first?.from, end + 6.5);
   }, 60000);
@@ -134,7 +127,7 @@ describe('decision 6: the waits themselves', () => {
 
 describe('decision 6: the 2/3/4 s script stays as it is', () => {
   it('the complexity question 5 s after part 4, heard in full, nothing before it after the offer', async () => {
-    const { k, end } = await scenarioI({ track: 'R', mode: 'hybrid' }, true, [2, 3, 4]);
+    const { k, end } = await scenarioI({ track: 'R' }, true, [2, 3, 4]);
     const spoken = k.steps.map((s) => s.ev).filter((e): e is Extract<PolicyEvent, { kind: 'spoken' }> => e.kind === 'spoken' && e.at > end);
     expect(spoken.at(-1)?.outcome).toBe('played');
     const first = k.plays.find((p) => p.from > end);

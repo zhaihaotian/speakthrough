@@ -79,7 +79,7 @@ export function createController(deps: SessionDeps, options: ControllerOptions):
   });
   const store = createStore(initialView(deps, uid('session')));
   const timers = createTimers(deps);
-  // v0.3 (interviewMode chosen): the turn path. Otherwise the iteration-1 path, unchanged.
+  // v0.3 (interviewMode 'hybrid'): the turn path. Otherwise the iteration-1 path, unchanged.
   const v3on = isV3(deps.interviewMode);
   const core = createCore({ deps, store, timers, policy, precise: v3on });
   const { memory } = core;
@@ -192,7 +192,6 @@ export function createController(deps: SessionDeps, options: ControllerOptions):
         inBackground('load Python', () => deps.runner.preload());
         inBackground('warm up the on-device model', () => deps.ai.warmUp());
         if (v3) v3.start();
-        voice.noteDeviceVoice();
         core.refreshMic();
         // Everything above uses the click; nothing that needs it may move below this wait.
         const waitUntil = timers.now() + MIC_WAIT_MS;

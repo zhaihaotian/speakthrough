@@ -160,25 +160,18 @@ describe('wave 6 decision 7 (ui): useHeadset re-reads the list', () => {
   });
 });
 
-// Wave 6 review m1: in private mode with no device voice the interviewer only writes, so the hint's
-// "it stops to listen" would be untrue there (rule 9: true in every mode).
+// Wave 6 review m1: the hint's "it stops to listen" must be true (rule 9). Since wave 11 there is no
+// text-only interviewer, so a voice always speaks and the hint shows with or without a device voice.
 describe('wave 6 review m1 (ui): the headset hint is true in every mode', () => {
-  const show = (privateMode: boolean, deviceVoice: boolean | null) => render(
-    <InterviewerOptions settings={DEFAULT_SETTINGS} privateMode={privateMode} deviceVoice={deviceVoice} headset onChange={() => {}} />,
+  const show = (deviceVoice: boolean | null) => render(
+    <InterviewerOptions settings={DEFAULT_SETTINGS} deviceVoice={deviceVoice} headset onChange={() => {}} />,
   );
 
-  it('private mode, text only (no device voice): no hint', () => {
-    show(true, false);
-    expect(screen.queryByText(HEADSET_HINT, { exact: false })).toBeNull();
-  });
-
-  it('private mode with a device voice: the hint shows', () => {
-    show(true, true);
-    expect(screen.getByRole('note').textContent).toContain(HEADSET_HINT);
-  });
-
-  it('hybrid or cloud mode, even without a device voice (the online voice speaks): the hint shows', () => {
-    show(false, false);
-    expect(screen.getByRole('note').textContent).toContain(HEADSET_HINT);
+  it('hybrid or cloud mode, with or without a device voice (an online voice speaks): the hint shows', () => {
+    for (const deviceVoice of [true, false, null] as const) {
+      show(deviceVoice);
+      expect(screen.getByRole('note').textContent).toContain(HEADSET_HINT);
+      cleanup();
+    }
   });
 });

@@ -75,16 +75,17 @@ test('a full interview: abba is caught, fixed, followed up, and reported on the 
   await page.goto('/?fake=1');
   await page.getByLabel(/search problems/i).fill('longest');
   await page.getByText('Longest Substring Without Repeating Characters').first().click();
-  // v0.3: `?fake=1` needs no mode choice and no consent (the rule-only client sends nothing): Hybrid
-  // is pre-chosen for the demo, and Start is enabled at once.
-  await expect(page.getByRole('radio', { name: /Hybrid/i })).toBeChecked();
+  // `?fake=1` needs no agreement (the rule-only client sends nothing), and since wave 11 there is no
+  // mode to choose: Setup says how the interviewer runs, and Start is enabled at once.
+  await expect(page.getByText('How the interviewer runs')).toBeVisible();
+  await expect(page.getByRole('radio', { name: /Hybrid|Private/i })).toHaveCount(0);
   await page.getByRole('button', { name: 'Start interview' }).last().click();
 
   // The room: start from the overlay (audio and microphone need a click).
   await page.getByRole('button', { name: 'Start interview' }).click();
   await expect(interviewerLine(page, /Here's the problem/)).toBeVisible();
   // No engine exists in the demo: it is skipped silently, so no engine-switch banner ever shows.
-  const banner = /is slow right now|free quota is used up|back on the cloud model|so the interviewer (uses its built-in replies|runs on this device)/i;
+  const banner = /is slow right now|quota is used up|back on the cloud model|so the interviewer runs on this device|If no model answers in time/i;
   await expect(page.getByText(banner)).toHaveCount(0);
 
   await say(page, 'Can the string be empty? And is it case-sensitive?');

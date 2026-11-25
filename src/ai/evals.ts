@@ -261,8 +261,8 @@ export async function runEvals(client: AiClient, onProgress?: (message: string) 
     ['answerClarification', 'tuning', clarifyCases(CLARIFY_CASES)],
     ['polishEnglish', 'tuning', polishCases(POLISH_CASES)],
     ['howToSay', 'tuning', howToSayCases()],
-    // The brain: the same moments on both engines, two columns. The cloud column needs hybrid
-    // (AiDeps.cloudBrainAllowed); without it every case is a 'refused' miss.
+    // The brain: the same moments on both engines, two columns. The cloud column needs the network;
+    // the brain may always use the cloud (HYBRID_TASKS).
     ['interviewerTurn', 'tuning', brainCases(tuningMoments, 'device'), 'device'],
     ['interviewerTurn', 'tuning', brainCases(tuningMoments, 'cloud'), 'cloud'],
     ['classifyUtterance', 'heldOut', utteranceCases(HELD_OUT_UTTERANCE_CASES)],

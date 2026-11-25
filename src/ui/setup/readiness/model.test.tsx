@@ -43,6 +43,9 @@ describe('Get ready: on-device model', () => {
     await flush();
 
     expect(row('On-device model').textContent).toContain('The on-device model is ready');
+    // Wave 11, decision 4: what the model does now, and no Private mode.
+    expect(row('On-device model').textContent).toContain('It listens to each turn on this laptop when the laptop supports that, helps with Chinese and coaches your English.');
+    expect(row('On-device model').textContent).not.toContain('Private');
     expect(screen.queryByRole('progressbar', { name: 'On-device model download' })).toBeNull();
     expect(screen.queryByRole('checkbox', { name: /sent to Gemini in the cloud/ })).toBeNull();
     expect(controls.calls.warmUp).toBe(1);
@@ -140,18 +143,19 @@ describe('Get ready: on-device model', () => {
     await renderSetup({ lastKnownOnDevice: 'downloadable', onDevice: 'downloadable' }, (c) => {
       c.handlers.refreshOnDevice = () => probe.promise;
     });
-    // Wave 5 (ui-copy review m5): the model makes Private mode possible; it does not run the interviewer.
-    expect(row('On-device model').textContent).toContain('This laptop can run Private mode');
+    // Wave 11, decision 4: the row says what the model does now; it does not run the interviewer.
+    expect(row('On-device model').textContent).toContain('This laptop can run the on-device model, which can listen to each turn, help with Chinese and coach your English. It is a one-time download.');
+    expect(row('On-device model').textContent).not.toContain('Private');
     expect(screen.getByRole('button', { name: 'Download (about 4 GB, one time)' })).toBeTruthy();
-    // The cloud-mode consent now lives on the Hybrid card.
-    expect(screen.getByRole('radio', { name: 'Hybrid' }).closest('label')?.textContent).toMatch(/sent to Gemini in the cloud/);
+    // The cloud-mode consent is the checkbox under "How the interviewer runs".
+    expect(screen.getByRole('checkbox', { name: /Cloud mode/ }).closest('label')?.textContent).toMatch(/sent to Gemini in the cloud/);
   });
 
   it('lets the user check again when the browser says this device cannot run the model', async () => {
     // Chrome can answer "unavailable" for a moment right after it starts.
     const { controls } = await renderSetup({ onDevice: 'unavailable', settings: { lastProblemId: 'two-sum' } });
     expect(row('On-device model').textContent).toContain('This device cannot run the on-device model');
-    expect(screen.getByRole('radio', { name: 'Hybrid' }).closest('label')?.textContent).toMatch(/sent to Gemini in the cloud/);
+    expect(screen.getByRole('checkbox', { name: /Cloud mode/ }).closest('label')?.textContent).toMatch(/sent to Gemini in the cloud/);
 
     controls.setOnDevice('available');
     fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
@@ -185,7 +189,7 @@ describe('Get ready: on-device model', () => {
 
       await act(async () => { await vi.advanceTimersByTimeAsync(MODEL_CHECK_TIMEOUT_MS); });
       expect(row('On-device model').textContent).toContain('did not answer');
-      fireEvent.click(screen.getByRole('radio', { name: 'Hybrid' }));
+      fireEvent.click(screen.getByRole('checkbox', { name: /Cloud mode/ }));
       expect(startButton().disabled).toBe(false);
 
       // Retry hangs the same way: its spinner must not stay for good either.

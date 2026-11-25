@@ -141,8 +141,8 @@ export interface TurnResult {
  * Lead decision 1 (wave 8): a verdict that does not give usable words gives nothing. A silent
  * verdict, or words a guard refuses, leaves the turn exactly as layer 1 decides it alone (its own
  * reading, line or silence, state changes): the verdict's kind, approach, complexity and
- * `answersPending` are not used. Accepted words are used with their classification. So hybrid is
- * never quieter than private, and one wrong label on a silent verdict cannot move the interview.
+ * `answersPending` are not used. Accepted words are used with their classification. So a turn with
+ * a brain is never quieter than layer 1 alone, and one wrong label on a silent verdict cannot move the interview.
  * The guards judge the words against the state the turn leaves, so they are tried on a copy first.
  */
 export function onTurnEvent(s: State, t: Turn, ev: TurnEvent, memo: TurnMemo = { silent: [] }): TurnResult | null {
@@ -162,8 +162,9 @@ export function onTurnEvent(s: State, t: Turn, ev: TurnEvent, memo: TurnMemo = {
     const why = verdict === null ? NO_ANSWER : verdict.act === 'silent' ? SAID_NOTHING : aiNoteWhy(verdict.guardNote);
     return hybrid ? withoutWords(s, t, ev, verdict, memo, why) : decide(s, t, ev, null);
   }
-  // Wave 9, decision 1: the safety-net line word for word is no words of the brain's own. Private
-  // mode only (wave 10, decision 2): in hybrid the model no longer sees that line, so equal words
+  // Wave 9, decision 1: the safety-net line word for word is no words of the brain's own. Only when
+  // layer 1 may word the reply (`rulesMaySpeak` absent or true; until wave 11 that was Private mode;
+  // wave 10, decision 2): with `rulesMaySpeak` false the model no longer sees that line, so equal words
   // are its own and the guards judge them like any other.
   if (!hybrid) {
     const net = computeBrief(s, { at: t.at, heardAt: t.heard, turn: ev.turn, facts: ev.facts });
@@ -244,7 +245,7 @@ function decide(s: State, t: Turn, ev: TurnEvent, verdict: BrainVerdict | null):
   if (words === null) return { brief, mustReply, rejected: 'no words' };
 
   // Wave 8c: only the cloud is invited to answer a possible question; the device brain's words are
-  // judged as before, so private mode decides exactly as it did.
+  // judged as before (wave 8c), so a device turn decides exactly as it did.
   const guarded = invitedOnly === true && ev.brain?.engine !== 'cloud' ? { ...brief, maySpeak: false } : brief;
   const rejected = guardReason(s, guarded, verdict, words, {
     facts: ev.facts, text: ev.turn.text, encourageBefore: snap.lastEncourageAt, recent, unfinished: read.unfinished,

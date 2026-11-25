@@ -193,7 +193,7 @@ export function createSpeakerWith(deps: SpeakerDeps, overrides: Partial<TtsEnv> 
     line.resolve({ voice: line.spoke, interrupted });
   }
 
-  function startBrowser(line: Line, text: string, rate: number, localOnly = false, deviceOnly = false): void {
+  function startBrowser(line: Line, text: string, rate: number, localOnly = false): void {
     if (line.done) return;
     let synth: SynthLike | null = null;
     try {
@@ -207,7 +207,7 @@ export function createSpeakerWith(deps: SpeakerDeps, overrides: Partial<TtsEnv> 
       return;
     }
     // A localOnly line must not reach a speech service: Chrome's network voices send the text to
-    // one, so such a line picks a voice on this device first, as offline (private mode, rule 8).
+    // one, so such a line picks a voice on this device first, as offline (rule 8).
     const playback = speakWithBrowser(synth, text, rate, isOnline() && !localOnly, env, {
       started: () => {
         if (line.done) return;
@@ -216,7 +216,7 @@ export function createSpeakerWith(deps: SpeakerDeps, overrides: Partial<TtsEnv> 
         setState('speaking');
       },
       ended: () => { finish(line, false); },
-    }, deviceOnly);
+    });
     line.halt = () => { playback.stop(); };
     // A state listener may have stopped the line before `halt` existed.
     if (line.done) playback.stop();
@@ -309,30 +309,11 @@ export function createSpeakerWith(deps: SpeakerDeps, overrides: Partial<TtsEnv> 
     else unsubscribe = job.subscribe({ part: play, end: streamOver });
   }
 
-  /**
-   * A device-only line (private mode). The voice list may not have loaded yet when the first line
-   * comes: then it waits for the list (bounded), so a device voice is not missed and an online
-   * voice is never used in its place.
-   */
-  function startDeviceOnly(line: Line, text: string, rate: number): void {
-    if (deviceVoices.now() === true) {
-      startBrowser(line, text, rate, true, true);
-      return;
-    }
-    void deviceVoices.check().then((has) => {
-      if (line.done) return;
-      if (has) startBrowser(line, text, rate, true, true);
-      else finish(line, false);
-    });
-  }
-
   function speak(text: string, opts: SpeakOpts = {}): Promise<SpokenInfo> {
     // The previous line is cut off; the state goes straight to this line's, without an idle blip.
     if (current) finish(current, true, true);
     const clean = cleanLine(text);
-    const deviceOnly = opts.deviceOnly === true;
-    // No voice on this device: the line stays text, at once, with no audio and no network.
-    if (muted || !clean || (deviceOnly && deviceVoices.now() === false)) {
+    if (muted || !clean) {
       setState('idle');
       return Promise.resolve({ voice: 'none', interrupted: false });
     }
@@ -347,8 +328,7 @@ export function createSpeakerWith(deps: SpeakerDeps, overrides: Partial<TtsEnv> 
       if (line.done) return;
       try {
         // A line that is already in the cache needs no network: it keeps its voice offline too.
-        if (deviceOnly) startDeviceOnly(line, clean, rate);
-        else if (mode === 'cloud' && !opts.localOnly && (isOnline() || store.has(clean))) startCloud(line, clean, rate);
+        if (mode === 'cloud' && !opts.localOnly && (isOnline() || store.has(clean))) startCloud(line, clean, rate);
         else startBrowser(line, clean, rate, opts.localOnly === true);
       } catch (err) {
         // speak() never rejects: a voice that fails leaves the caption, which is always shown.

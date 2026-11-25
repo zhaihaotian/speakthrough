@@ -1,7 +1,7 @@
 // The integration replay, part 4 (wave 4, docs/briefs/iter2/wave4.md): the lead's decisions checked
 // on the whole replayed conversation, on both tracks.
-// - Decision 1: private mode makes no interviewerTurn call (layer 1 words every reply).
-// - Decision 2: private mode speaks every line deviceOnly; with no device voice it is text only.
+// (Decisions 1 and 2 were about Private mode, removed in wave 11: its tests are gone. The runs that
+// used that mode to get layer 1's own lines now use a run with no model engine, `noModel`.)
 // - Decision 4: typed text sent while a spoken draft is open is its own turn, answered as typed.
 // - Decision 6: the speaker gets the spoken form of code; the transcript keeps the code.
 // - Decision 7: the complexity question at most twice before the first judge, never parked after
@@ -12,7 +12,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { JudgeResult, TranscriptLine } from '@/contracts';
 import { CODE_V2, JUDGE_V2 } from '@/session/fixtures/evidenceCoinChange';
 import { goTo, speak } from '@/session/testkit/v3';
-import { spokenText, TEXT_ONLY_NOTE } from '@/session/voice';
+import { spokenText } from '@/session/voice';
 import { interviewerLines, lines, replayEvidence, replyToLine, spokenSteps, turnSteps } from './evidenceReplayDriver';
 import type { Replay, Track } from './evidenceReplayDriver';
 
@@ -40,40 +40,17 @@ const run = (key: string): Replay => must(runs[key], `replay ${key}`);
 beforeAll(async () => {
   for (const track of TRACKS) {
     runs[`${track}-hybrid`] = await replayEvidence({ track });
-    runs[`${track}-private`] = await replayEvidence({ track, interviewMode: 'private' });
-    runs[`${track}-textOnly`] = await replayEvidence({ track, interviewMode: 'private', deviceVoice: false });
+    runs[`${track}-rules`] = await replayEvidence({ track, noModel: true });
   }
 }, 120_000);
 
 describe.each(TRACKS)('track %s (wave 4)', (track) => {
-  it('decision 1: private mode makes no interviewerTurn call at all; every reply is layer 1\'s', () => {
-    const r = run(`${track}-private`);
-    expect(r.calls.filter((c) => c.task === 'interviewerTurn')).toEqual([]);
+  it('no model engine: every reply is layer 1\'s, and every turn still gets the reply it is owed', () => {
+    const r = run(`${track}-rules`);
     expect(r.h.view().interviewer?.engine).toBe('rules');
     expect(interviewerLines(r).filter((l) => l.words === 'brain')).toEqual([]);
     expect(turnSteps(r).every((s) => s.event.brain === null)).toBe(true);
-    // Every turn still gets the reply it is owed (the hybrid run answers the same turns).
     expect(interviewerLines(r).length).toBeGreaterThan(10);
-  });
-
-  it('decision 2: private mode speaks every line deviceOnly; hybrid mode never does', () => {
-    const p = run(`${track}-private`);
-    expect(p.playback.length).toBeGreaterThan(10);
-    expect(p.playback.filter((x) => !x.deviceOnly).map((x) => x.text)).toEqual([]);
-    expect(p.playback.every((x) => x.audible)).toBe(true);
-    expect(p.h.view().lines.filter((l) => l.who === 'system' && l.text === TEXT_ONLY_NOTE)).toEqual([]);
-    expect(run(`${track}-hybrid`).playback.filter((x) => x.deviceOnly)).toEqual([]);
-  });
-
-  it('decision 2: private mode without a device voice: one "text only" system line, every line shown, no audio', () => {
-    const r = run(`${track}-textOnly`);
-    expect(r.h.view().lines.filter((l) => l.who === 'system' && l.text === TEXT_ONLY_NOTE)).toHaveLength(1);
-    // Wave 5, decision 3 (and speech-review m1): a line that makes no sound is never handed to the
-    // speaker, so nothing waits on a voice list and nothing could reach an online voice.
-    expect(r.playback.map((x) => x.text)).toEqual([]);
-    expect(r.h.speaker.prefetched).toEqual([]);
-    // The transcript is the same conversation as with a voice: the candidate loses no line.
-    expect(interviewerLines(r).map((l) => l.text)).toEqual(interviewerLines(run(`${track}-private`)).map((l) => l.text));
   });
 
   it('decision 6: the speaker gets the spoken form of code (no brackets, no ==, no backtick); the transcript keeps the code', () => {
@@ -89,7 +66,7 @@ describe.each(TRACKS)('track %s (wave 4)', (track) => {
   });
 
   it('ACC-m5 / N10: no bank line has more than 2 sentences', () => {
-    for (const key of [`${track}-hybrid`, `${track}-private`]) {
+    for (const key of [`${track}-hybrid`, `${track}-rules`]) {
       const r = run(key);
       // The opening reads the problem; it is the problem statement, not a reply.
       const bank = interviewerLines(r).filter((l) => (l.words ?? 'bank') === 'bank').slice(1);
@@ -100,7 +77,7 @@ describe.each(TRACKS)('track %s (wave 4)', (track) => {
   });
 
   it('decision 7: the complexity question at most twice before the first judge', () => {
-    for (const key of [`${track}-hybrid`, `${track}-private`]) {
+    for (const key of [`${track}-hybrid`, `${track}-rules`]) {
       const r = run(key);
       const firstJudge = must(r.steps.find((s) => s.event.kind === 'judged'), 'first judge').at;
       const asks = spokenSteps(r).filter((s) => s.event.outcome !== 'dropped' && s.event.at < firstJudge && asksComplexity(s.event.line));

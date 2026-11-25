@@ -281,7 +281,7 @@ describe('ACC-M1 (second bullet): a pending complexity question closes at 2.5 s 
 describe('decisions 1 and 2: the interviewer\'s voice', () => {
   const CODE_LINE = 'How long is `dp` there, and which index on that line reaches past its end?';
 
-  async function session(mode: 'private' | 'hybrid', extra: { cloudMode?: boolean } = {}) {
+  async function session(mode: 'hybrid', extra: { cloudMode?: boolean } = {}) {
     const h = setupV3('R', { interviewMode: mode, ...extra });
     h.policy.on('start', { move: 'opening', say: 'Here is the problem. Return the fewest coins.' });
     h.policy.onText('repeat', { move: 'repeat', replayRate: 1 });
@@ -303,16 +303,6 @@ describe('decisions 1 and 2: the interviewer\'s voice', () => {
     return { h, line };
   }
 
-  it('decision 1: private mode: every line, Replay, Slower and "repeat that" included, is localOnly; nothing is prefetched', async () => {
-    const { h, line } = await session('private');
-    expect(line).toBeDefined();
-    const spoken = h.speaker.spoken;
-    // opening, bank line, brain line, repeat, Replay, Slower
-    expect(spoken.length).toBeGreaterThanOrEqual(6);
-    for (const s of spoken) expect(s.opts?.localOnly, s.text).toBe(true);
-    expect(h.speaker.prefetched).toEqual([]);
-  });
-
   it('decision 1: hybrid mode: a line that quotes code goes to the cloud voice like any other', async () => {
     const { h } = await session('hybrid');
     const spoken = h.speaker.spoken;
@@ -321,8 +311,8 @@ describe('decisions 1 and 2: the interviewer\'s voice', () => {
     expect(h.speaker.prefetched.length).toBeGreaterThan(0);
   });
 
-  it('decision 1: private mode in cloud mode (no on-device model, consent given) may use the cloud voice', async () => {
-    const { h } = await session('private', { cloudMode: true });
+  it('decision 1: cloud mode (no on-device model, consent given) may use the cloud voice', async () => {
+    const { h } = await session('hybrid', { cloudMode: true });
     expect(h.speaker.spoken.some((s) => s.opts?.localOnly !== true)).toBe(true);
   });
 

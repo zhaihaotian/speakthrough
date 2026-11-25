@@ -69,18 +69,17 @@ python3 scripts/verify_problems.py [id ...]   # problem bank check (reference so
    buttons, labels, `aria-live` for captions. Never render `problem.hidden` unless
    `view.debug.enabled` is true.
 8. **Privacy is hard-coded, not configurable** (SPEC section 7). The microphone audio never leaves
-   the device, in any mode. What the candidate says (as text), types and their code reach the cloud
-   only through: (a) `interviewerTurn` in hybrid mode, which the user chose on Setup; (b)
+   the device, in any state. What the candidate says (as text), types and their code reach the cloud
+   only through: (a) `interviewerTurn`, the interviewer's reply, which Setup states before Start; (b)
    `reviewCode` after every hidden test passes; (c) `finalReport` after the user confirms the exact
    payload; (d) cloud mode on a machine without an on-device model, after consent. The ⚡/☁ badges
    and the Hybrid meter show only what telemetry recorded (`response.inferenceSource`), never
    constants. The app never sends audio itself; only where Chrome has no on-device English speech
    pack (install() failed) does Chrome's own recogniser use its online service, as in iteration 1:
    Setup says so in that case and the privacy log records it ("Speech → text").
-   The interviewer's voice follows the same line: in private mode no interviewer line is given to
-   the cloud voice (the device voice reads the whole interview, Replay and prefetch included); in
-   hybrid mode and in cloud mode the cloud voice may read every line, also one that quotes the
-   candidate's code or words, and Setup says so.
+   The interviewer's voice follows the same line: the cloud voice may read every line, also one
+   that quotes the candidate's code or words, and Setup says so. (Wave 11, 2026-11-25: Private mode
+   and its device-only voice are removed; there is one way to run an interview.)
 9. **Honest copy.** Do not write UI text that is not true in every mode ("never uploaded" is false
    in cloud mode). Do not name third-party sites or trademarks.
 10. **The interviewer never** asks the candidate to code the brute force, never re-asks a covered

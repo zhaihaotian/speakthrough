@@ -100,7 +100,7 @@ describe('the device brain: one base session per interview, a clone per turn', (
 
 describe('the cloud brain (hybrid)', () => {
   it('ONLY_IN_CLOUD, the first model of the chain, the same system prompt, the closed schema; recorded as cloud', async () => {
-    const { port, client, world } = rig({ cloudBrain: true });
+    const { port, client, world } = rig();
     port.cloud = () => RUN_IT;
     const result = await client.run('interviewerTurn', BRAIN_IN, { engines: ['cloud'] });
     expect(result).toMatchObject({ source: 'cloud', model: 'gemini-3.5-flash-lite', value: { say: 'Sure, go ahead and run it.' } });
@@ -117,14 +117,14 @@ describe('the cloud brain (hybrid)', () => {
     ['network → offline', new ModelError('network', 'fetch failed'), 'offline'],
     ['blocked → badOutput', new ModelError('blocked', 'empty'), 'badOutput'],
   ] as const)('%s, one try only (no chain walk, no retry)', async (_name, error, reason) => {
-    const { port, client } = rig({ cloudBrain: true });
+    const { port, client } = rig();
     port.cloud = () => { throw error; };
     expect(await missOf(client.run('interviewerTurn', BRAIN_IN, { engines: ['cloud'] }))).toMatchObject({ engine: 'cloud', reason });
     expect(port.cloudAsked).toEqual(['gemini-3.5-flash-lite']);
   });
 
   it('timeout after routing.brain.cloudDeadlineMs (2.8 s since wave 4)', async () => {
-    const { port, client, timers, world } = rig({ cloudBrain: true });
+    const { port, client, timers, world } = rig();
     expect(world.state.routing.brain.cloudDeadlineMs).toBe(2800);
     port.cloud = () => NEVER;
     const pending = missOf(client.run('interviewerTurn', BRAIN_IN, { engines: ['cloud'] }));
@@ -138,23 +138,14 @@ describe('the cloud brain (hybrid)', () => {
   });
 
   it('offline: no request at all, reason offline', async () => {
-    const { port, client, world } = rig({ cloudBrain: true, online: false });
+    const { port, client, world } = rig({ online: false });
     expect(await missOf(client.run('interviewerTurn', BRAIN_IN, { engines: ['cloud'] }))).toMatchObject({ engine: 'cloud', reason: 'offline' });
     expect(port.calls).toEqual([]);
     expect(world.meter.records).toEqual([]);
   });
 
-  it('private mode: the cloud is refused, without a request; a listed device engine answers instead', async () => {
-    const { port, lm, client } = rig({ cloudBrain: false });
-    port.cloud = () => RUN_IT;
-    expect(await missOf(client.run('interviewerTurn', BRAIN_IN, { engines: ['cloud'] }))).toMatchObject({ engine: 'cloud', reason: 'refused' });
-    lm.answer = () => RUN_IT;
-    expect((await client.run('interviewerTurn', BRAIN_IN, { engines: ['cloud', 'device'] })).source).toBe('on_device');
-    expect(port.calls).toEqual([]);
-  });
-
   it('the caller aborting → AiAbortedError, not a miss', async () => {
-    const { port, client } = rig({ cloudBrain: true });
+    const { port, client } = rig();
     port.cloud = () => NEVER;
     const controller = new AbortController();
     const pending = client.run('interviewerTurn', BRAIN_IN, { engines: ['cloud'], signal: controller.signal });
@@ -163,7 +154,7 @@ describe('the cloud brain (hybrid)', () => {
   });
 
   it('the scripted cloud reply for "is that okay" comes back as the fixture verdict', async () => {
-    const { port, client } = rig({ cloudBrain: true });
+    const { port, client } = rig();
     const m = moment('is-that-okay');
     const v = SCRIPTED_BRAIN[26];
     port.cloud = () => json({ heard: v?.heard, kind: v?.kind, also: v?.also, answersPending: false, approachId: 'none', approachQuality: 'unclear', time: '', space: '', edgeIds: [], answerValue: '', lineRefs: [], act: 'reply', say: v?.say, intent: v?.intent });

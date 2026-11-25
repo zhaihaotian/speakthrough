@@ -167,6 +167,20 @@ describe('HistoryScreen: opening a session', () => {
     expect(screen.queryByRole('button', { name: 'Delete this session' })).toBeNull();
   });
 
+  it('wave 11: lists and opens a record saved before Private mode was removed (interviewMode "private")', async () => {
+    // Archived records keep whatever was saved: the type says 'hybrid' only, the stored data may not.
+    const old = { ...RECORD_B, interviewMode: 'private' } as unknown as SessionRecord;
+    await mount({ records: [old, RECORD_A] });
+    expect(rows()).toHaveLength(2);
+    fireEvent.click(openButton('session-b'));
+    expect(screen.getByRole('heading', { name: 'Interview report' })).toBeTruthy();
+    expect(screen.getByText(/Started with brute force, reached O\(n\) after one hint\./)).toBeTruthy();
+    expect(screen.getByText('Full transcript · 35 lines')).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/Private mode|could not be read/);
+    fireEvent.click(screen.getByRole('button', { name: '← All sessions' }));
+    expect(rows()).toHaveLength(2);
+  });
+
   it('shows the transcript of a session that was saved without a report', async () => {
     await mount({ records: [{ ...RECORD_A, report: null }] });
     expect(within(row('session-a')).getByText('No scores')).toBeTruthy();

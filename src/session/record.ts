@@ -8,7 +8,7 @@ export function buildRecord(args: {
   moves: { t: number; move: InterviewerMove }[];
   reportInput: ReportInput | null;
   report: Report | null;
-  /** v0.3: Settings.interviewMode; left out for the iteration-1 path. */
+  /** v0.3: SessionDeps.interviewMode ('hybrid'); left out for the iteration-1 path. */
   interviewMode?: InterviewMode | null;
 }): SessionRecord {
   const { facts, moves, reportInput, report } = args;

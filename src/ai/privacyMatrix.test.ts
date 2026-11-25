@@ -1,7 +1,8 @@
 // Acceptance item 18, CI part: the router/client privacy matrix of v0.3. Every task that carries
-// the candidate's words, code or voice × hybrid / private / cloud mode / offline × every engines
-// option. Audio never reaches the cloud; the brain reaches it only in hybrid (or cloud mode) and
-// only when the caller lists the cloud engine; every other private task routes as before.
+// the candidate's words, code or voice × hybrid / cloud mode / offline × every engines option.
+// Audio never reaches the cloud, in any state; the brain reaches it whenever online and the caller
+// lists the cloud engine; every other private task routes as before. (Wave 11 removed the
+// 'private' column with Private mode.)
 
 import { describe, expect, it } from 'vitest';
 import { AUDIO_TASKS, DIRECT_TASKS, HYBRID_TASKS, PRIVATE_TASKS } from '@/contracts';
@@ -11,8 +12,8 @@ import { moment } from './evidence/brainMoments';
 import { FakePort, MODEL_REPLIES, ManualTimers, PRIVATE_INPUTS, PRIVATE_TASK_NAMES, json, testWorld } from './testing';
 import { FakeLanguageModel, clip } from './testingDevice';
 
-type Mode = 'hybrid' | 'private' | 'cloudMode' | 'offline';
-const MODES: Mode[] = ['hybrid', 'private', 'cloudMode', 'offline'];
+type Mode = 'hybrid' | 'cloudMode' | 'offline';
+const MODES: Mode[] = ['hybrid', 'cloudMode', 'offline'];
 const ENGINES: (readonly BrainEngine[] | undefined)[] = [undefined, ['device'], ['cloud'], ['cloud', 'device'], ['device', 'cloud']];
 
 const BRAIN_REPLY = json({
@@ -53,7 +54,7 @@ describe('A18 (CI part): the v0.3 privacy matrix', () => {
       it(`A18 (ai part): ${task} in ${mode} mode, every engines option`, async () => {
         for (const engines of ENGINES) {
           const world = testWorld({
-            online: mode !== 'offline', cloudBrain: mode === 'hybrid' || mode === 'offline', cloudAllowed: mode === 'cloudMode',
+            online: mode !== 'offline', cloudAllowed: mode === 'cloudMode',
           });
           const port = new FakePort();
           const lm = new FakeLanguageModel();

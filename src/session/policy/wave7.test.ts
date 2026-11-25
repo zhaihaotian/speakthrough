@@ -113,7 +113,7 @@ describe('decision 1: thinking aloud is owed no line by layer 1\'s own reading e
     ]) expect(holdsFloor(text), text).toBe(false);
   });
 
-  it('decision 1 (private, no brain): "hmm let me think about it" after "Can you see why?" gets no line; the question stays open', () => {
+  it('decision 1 (no brain): "hmm let me think about it" after "Can you see why?" gets no line; the question stays open', () => {
     const e = early(380);
     e.wait(399);
     const { d } = e.talk(400, 'hmm let me think about it', 'thinking', {}, 2.5, JUDGED);

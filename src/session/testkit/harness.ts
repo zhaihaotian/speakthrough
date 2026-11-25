@@ -26,7 +26,7 @@ export interface HarnessOptions {
   routing?: Partial<RoutingPolicy>;
   /** A real policy instead of the scripted one (`policy` in the result is then unused). */
   createPolicy?: CreatePolicy;
-  /** v0.3: SessionDeps.interviewMode ('hybrid' / 'private' run the v0.3 turn path). */
+  /** v0.3: SessionDeps.interviewMode ('hybrid' runs the v0.3 turn path; absent or null the iteration-1 path). */
   interviewMode?: InterviewMode | null;
   /** v0.3: SessionDeps.onDeviceAudio. */
   onDeviceAudio?: OnDeviceState;

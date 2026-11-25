@@ -29,7 +29,7 @@ describe('decision 8: no "asked twice" lead on an answer given before', () => {
   });
 
   it('the verifier\'s h rows: three wordings of the reuse question, no "Once more." and no line said twice', async () => {
-    const k = build({ track: 'R', mode: 'private' });
+    const k = build({ track: 'R' });
     await k.h.start();
     let t = await k.waitQuiet(1.5, 60);
     for (const q of ['can I use the same coin more than once', 'can I reuse a coin', 'is there a limit on how many of each coin']) {

@@ -18,8 +18,8 @@ whether they matter.
    is not said again (the next content turn is read as its answer). **retest**
 6. Spoken questions the rule still misses (wave 8c raised the held-out score, these stay): "can
    I write it in python instead", "should I write test cases too", "er what what is the maximum
-   coin value", and comparatives such as "is amount bigger than zero". In hybrid the cloud may
-   answer them; in private mode they get layer 1's next line or silence.
+   coin value", and comparatives such as "is amount bigger than zero". The cloud may answer
+   them; with no model engine they get layer 1's next line or silence.
 7. A question said into the reply to an explanation ("and what about negative values of the
    coins") is joined with the explanation and gets the deflection; the question gets no fact.
 8. "Okay, I'll do it then" after "How would you use that in your code?" gets no line.
@@ -64,7 +64,7 @@ whether they matter.
 30. A cloud reply to a stated doubt ("I am not sure if the min … is right") is new content the
    guards cannot check against the code; layer 1 only asks for the steps.
 
-## Clarifier (private mode and cloud misses)
+## Clarifier (the rule-only clarifier: no model engine, and private tasks)
 31. Reuse questions on other problems: three-sum "same number twice", house-robber "same
     house", "is each coin only usable once", "do I have only one of each coin".
 32. A long spoken turn that opens with a question and answers it ("can coins repeat, yes they
@@ -97,8 +97,8 @@ whether they matter.
 44. `src/session/turnJoin.ts` reads `bareOffer` from `policy/cues.ts` and `GO_ON` from
     `policy/talkLines.ts`; move the offer reading to `src/shared/` (lead, wave 8).
 45. `src/session/policy/cues.ts` and `numbers.ts` import each other (safe today).
-46. `effects.ts` follow-up path speaks with no `localOnly` (the voice is device-only in private
-    mode anyway; hybrid and cloud may use the cloud voice).
+46. `effects.ts` follow-up path speaks with no `localOnly` (the cloud voice may read it; the
+    device-only voice went with Private mode in wave 11).
 47. The owner-kit fake VAD gives no voice length for a wordless clip outside a line, so a short
     wordless answer cannot be tested through `voiceOnly`.
 48. The evidence replay's default recogniser shows only a segment's first word until it ends, so

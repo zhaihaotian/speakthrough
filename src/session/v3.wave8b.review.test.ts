@@ -74,7 +74,7 @@ describe('M-1: the answer to the cloud\'s own question is not an attempt at the 
     it(`${name}: "${words}" answered at once gets a real line within ${REPLY_WITHIN_SEC} s`, async () => {
       // Wave 10: a silent verdict on the owed answer is no longer layer 1's turn; the other turns get a
       // model that agrees with layer 1 (echo), so a held attempt would still show as its "Go on.".
-      const k = build({ track: 'S', mode: 'hybrid', echo: true, brain: (i) => (
+      const k = build({ track: 'S', echo: true, brain: (i) => (
         (i.turn.heard || i.turn.draft) === first ? verdict(i, { act: 'reply', say: words, intent, kind: 'question' }) : null
       ) });
       const { h } = k;
@@ -101,7 +101,7 @@ describe('m-3: no yes-word in front of a fact that says no (hybrid, accepted clo
     // Wave 10: the refused words are not replaced by layer 1's line; the session asks again, and the
     // model's second answer (plain words) is the one said.
     let asked = 0;
-    const k = build({ track: 'S', mode: 'hybrid', echo: true, brain: (i) => {
+    const k = build({ track: 'S', echo: true, brain: (i) => {
       if (!/negative/.test(i.turn.heard || i.turn.draft)) return null;
       asked += 1;
       const say = asked === 1 ? 'Sure. Every coin value is a positive integer.' : 'No. Every coin value is a positive integer.';

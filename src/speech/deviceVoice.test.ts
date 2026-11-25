@@ -1,7 +1,6 @@
-// Wave 4, decision 2 (speaker side): in private mode a line is read only by a voice that runs on
-// this device. Chrome's online voices (localService false) send the text to a speech service, so
-// with only those the line is not spoken at all; deviceVoice() tells Setup and the room which case
-// this browser is in.
+// pickDeviceVoice and Speaker.deviceVoice(): does this browser have an English voice that runs on
+// this device? Chrome's online voices (localService false) send the text to a speech service; Setup
+// says so. (Wave 4 also tested a device-only speak() for Private mode; wave 11 removed that mode.)
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { pickDeviceVoice } from './browserVoice';
@@ -29,70 +28,7 @@ describe('pickDeviceVoice', () => {
   });
 });
 
-describe('speak with deviceOnly', () => {
-  it('reads the line with the voice on this device, never the cloud voice', async () => {
-    h.synth.voices = [VOICES.usNetwork, VOICES.gbLocal];
-    const line = h.say('Tell me about `dp`.', { deviceOnly: true });
-    await h.clock.advanceAsync(5000);
-    expect(h.voice.calls).toEqual([]);
-    expect(h.contextsCreated).toBe(0);
-    expect(h.synth.spoken.map((s) => s.voice)).toEqual([VOICES.gbLocal]);
-    expect(line.result()).toEqual({ voice: 'browser', interrupted: false });
-  });
-
-  it('with only online voices: resolves at once with voice none, no audio, no network', async () => {
-    h.synth.voices = [VOICES.usNetwork, VOICES.gbNetwork];
-    const line = h.say('Line 10 crashes.', { deviceOnly: true });
-    await flushMicrotasks();
-    expect(line.result()).toEqual({ voice: 'none', interrupted: false });
-    expect(h.synth.spoken).toEqual([]);
-    expect(h.voice.calls).toEqual([]);
-    expect(h.contextsCreated).toBe(0);
-    expect(h.speaker.state).toBe('idle');
-    expect(h.states).not.toContain('speaking');
-  });
-
-  it('wins over the cloud mode and over localOnly false', async () => {
-    h.synth.voices = [VOICES.usNetwork];
-    h.speaker.setVoice('cloud');
-    const line = h.say('Hello.', { deviceOnly: true, localOnly: false });
-    await h.clock.advanceAsync(3000);
-    expect(h.voice.calls).toEqual([]);
-    expect(h.synth.spoken).toEqual([]);
-    expect(line.result()).toEqual({ voice: 'none', interrupted: false });
-  });
-
-  it('waits for a voice list that loads late, then uses a device voice from it', async () => {
-    h.synth.voices = [];
-    const line = h.say('Hello.', { deviceOnly: true });
-    await h.clock.advanceAsync(300);
-    expect(line.result()).toBeNull();
-    h.synth.voices = [VOICES.usNetwork, VOICES.usLocal];
-    await h.clock.advanceAsync(3000);
-    expect(h.synth.spoken.map((s) => s.voice)).toEqual([VOICES.usLocal]);
-    expect(line.result()).toEqual({ voice: 'browser', interrupted: false });
-  });
-
-  it('never speaks with the default voice when the list stays empty', async () => {
-    h.synth.voices = [];
-    const line = h.say('Hello.', { deviceOnly: true });
-    await h.clock.advanceAsync(2500);
-    expect(h.synth.spoken).toEqual([]);
-    expect(line.result()).toEqual({ voice: 'none', interrupted: false });
-    expect(h.speaker.state).toBe('idle');
-  });
-
-  it('a line stopped while it waits for the voice list stays silent', async () => {
-    h.synth.voices = [];
-    const line = h.say('Hello.', { deviceOnly: true });
-    await h.clock.advanceAsync(100);
-    h.speaker.stop();
-    h.synth.voices = [VOICES.usLocal];
-    await h.clock.advanceAsync(3000);
-    expect(h.synth.spoken).toEqual([]);
-    expect(line.result()).toEqual({ voice: 'none', interrupted: true });
-  });
-
+describe('speak with localOnly', () => {
   it('localOnly keeps its meaning: not the cloud voice, an online browser voice is allowed', async () => {
     h.synth.voices = [VOICES.usNetwork];
     const line = h.say('Hello.', { localOnly: true });

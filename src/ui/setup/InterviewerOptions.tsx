@@ -28,8 +28,6 @@ export function offeredStyle(style: InterviewerStyle): InterviewerStyle {
 
 interface InterviewerOptionsProps {
   settings: Settings;
-  /** Private mode is chosen and usable: the session never gives a line to the cloud voice. */
-  privateMode: boolean;
   /** speaker.deviceVoice(); null while unknown. */
   deviceVoice?: boolean | null;
   /** The microphone or audio output in use looks like a headset (useHeadset). */
@@ -41,13 +39,11 @@ interface InterviewerOptionsProps {
 export const HEADSET_HINT = 'Your microphone or sound output looks like a headset. '
   + 'With the box ticked, you can talk over the interviewer and it stops to listen.';
 
-export function InterviewerOptions({ settings, privateMode, deviceVoice = null, headset = false, onChange }: InterviewerOptionsProps) {
+export function InterviewerOptions({ settings, deviceVoice = null, headset = false, onChange }: InterviewerOptionsProps) {
   const style = offeredStyle(settings.style);
   // Open from the start when demo mode is already on, so an active setting is never hidden.
   const [moreOpen] = useState(settings.debug);
   const setStyle = (patch: Partial<InterviewerStyle>) => onChange({ style: { ...style, ...patch } });
-  // Private mode without a device voice: no line is spoken, so "it stops to listen" would be untrue.
-  const textOnly = privateMode && deviceVoice === false;
 
   return (
     <div className="style-options">
@@ -69,14 +65,14 @@ export function InterviewerOptions({ settings, privateMode, deviceVoice = null, 
         checked={style.allowRun}
         onChange={(allowRun) => setStyle({ allowRun })}
       />
-      <VoiceChoice value={settings.voice} privateMode={privateMode} deviceVoice={deviceVoice} onChange={(voice) => onChange({ voice })} />
+      <VoiceChoice value={settings.voice} deviceVoice={deviceVoice} onChange={(voice) => onChange({ voice })} />
       <CheckField
         label="I'm wearing headphones"
         hint="Lets you talk over the interviewer. Without them the microphone waits while it speaks."
         checked={settings.headphones}
         onChange={(headphones) => onChange({ headphones })}
       />
-      {headset && !settings.headphones && !textOnly && (
+      {headset && !settings.headphones && (
         <p className="headset-hint" role="note">
           {HEADSET_HINT}{' '}
           <button type="button" className="btn small" onClick={() => onChange({ headphones: true })}>

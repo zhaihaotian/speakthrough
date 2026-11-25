@@ -45,7 +45,7 @@ describe('M1: the fake speech layer gates its VAD while a line plays without hea
  * the offer the reply waits 5 s of quiet (it was 3.5 s), so the helper looks for it until 8 s.
  */
 async function afterReply(voice: (k: Kit, replyFrom: number, replyTo: number) => Promise<void>) {
-  const k = build({ track: 'R', mode: 'hybrid', headphones: false });
+  const k = build({ track: 'R', headphones: false });
   await k.h.start();
   let t = await k.waitQuiet(1.5, 60);
   await k.say(t, 'can I explain my approach');

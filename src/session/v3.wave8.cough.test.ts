@@ -72,7 +72,7 @@ const full = (p: Play | null | undefined): boolean => !!p && p.to !== null && p.
 
 /** (b): the answer to a direct question; (a): the reply to an explanation (unasked, 3.5 s of quiet). */
 async function realLine(which: 'answer' | 'explain'): Promise<{ k: Kit; line: Play }> {
-  const k = build({ track: 'R', mode: 'hybrid', headphones: true });
+  const k = build({ track: 'R', headphones: true });
   await k.h.start();
   let t = await k.waitQuiet(1.5, 60);
   let end = await k.say(t, 'can the amount be zero');
@@ -105,7 +105,7 @@ describe('decision 5: a wordless voice 0.3 s into a line, headphones on', () => 
   }
 
   it('(c) the opening is not stopped by it: heard in full once, one \'played\' event, no note', async () => {
-    const k = build({ track: 'R', mode: 'hybrid', headphones: true });
+    const k = build({ track: 'R', headphones: true });
     await k.h.start();
     await cough(k.h, 0.3);
     await goTo(k.h, 25);

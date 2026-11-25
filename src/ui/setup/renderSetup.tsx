@@ -15,13 +15,9 @@ export async function flush(): Promise<void> {
   });
 }
 
-/**
- * `prepare` runs before the first render, to replace a handler the screen calls on mount. Unless the
- * test says otherwise the user has already chosen Hybrid (v0.3: Start needs a mode), so tests about
- * other parts of the screen do not each have to choose one.
- */
+/** `prepare` runs before the first render, to replace a handler the screen calls on mount. */
 export async function renderSetup(options: FakeOptions = {}, prepare?: (controls: FakeControls) => void) {
-  const fake = fakeServices({ ...options, settings: { interviewMode: 'hybrid', ...options.settings } });
+  const fake = fakeServices(options);
   prepare?.(fake.controls);
   const onStart = vi.fn<SetupScreenProps['onStart']>();
   const onHistory = vi.fn<SetupScreenProps['onHistory']>();

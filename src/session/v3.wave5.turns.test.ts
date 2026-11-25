@@ -1,25 +1,24 @@
 // Wave 5, session package, the voice and the turn assembler: silent lines (decision 3), the echo
-// tail only with an open microphone (decision 4), short-lived wordless turns (decision 2), one
-// voice-list question per interview (speech-review m1), the 45 s cap during a Chinese hold (N-m6)
+// tail only with an open microphone (decision 4), short-lived wordless turns (decision 2), the 45 s cap during a Chinese hold (N-m6)
 // and the late-final check (turns-review m2). Each test fails on the wave-5 baseline (e17c83f).
 
 import { describe, expect, it } from 'vitest';
 import type { PolicyEvent } from '@/contracts';
 import { answered } from './testkit/fakes';
 import { candidateLines, goTo, setupV3, speak } from './testkit/v3';
-import { TEXT_ONLY_NOTE } from './voice';
 
 type TurnEvent = Extract<PolicyEvent, { kind: 'turn' }>;
 const turnsOf = (events: PolicyEvent[]): TurnEvent[] => events.filter((e): e is TurnEvent => e.kind === 'turn');
 const QUESTION = 'Would you go top down or bottom up?';
 
 /**
- * The verifier's probe (wave 4, M1): private mode, no headphones; the interviewer asks a choice
- * question and the candidate says "bottom up" at once, which the restarting recogniser misses.
+ * The verifier's probe (wave 4, M1): no headphones; the interviewer asks a choice question and the
+ * candidate says "bottom up" at once, which the restarting recogniser misses. `muted`: the lines make
+ * no sound (wave 11: this probe ran in text-only Private mode before; a muted voice is the silent
+ * line left).
  */
-async function bottomUp(opts: { hasDeviceVoice: boolean; headphones?: boolean }) {
-  const h = setupV3('S', { interviewMode: 'private', ...(opts.headphones ? { headphones: true } : {}) });
-  h.speaker.hasDeviceVoice = opts.hasDeviceVoice;
+async function bottomUp(opts: { muted: boolean; headphones?: boolean }) {
+  const h = setupV3('S', { interviewMode: 'hybrid', ...(opts.muted ? { voiceMuted: true } : {}), ...(opts.headphones ? { headphones: true } : {}) });
   h.ai.on('hearTurn', () => answered({ text: 'bottom up', lang: 'en', original: null }, { source: 'on_device', latencyMs: 300 }));
   h.policy.on('start', { move: 'opening', say: 'Hi.' });
   let n = 0;
@@ -44,9 +43,8 @@ async function bottomUp(opts: { hasDeviceVoice: boolean; headphones?: boolean })
 }
 
 describe('M1 / decision 3: a line that makes no sound runs no playback machinery', () => {
-  it('M1: text-only private mode: "bottom up" right after the question is heard and answered; the microphone is never paused', async () => {
-    const { h, pausesBefore } = await bottomUp({ hasDeviceVoice: false });
-    expect(h.systemLines()).toContain(TEXT_ONLY_NOTE);
+  it('M1: a muted voice: "bottom up" right after the question is heard and answered; the microphone is never paused', async () => {
+    const { h, pausesBefore } = await bottomUp({ muted: true });
     expect(turnsOf(h.policy.events).map((e) => e.turn.text)).toEqual(['which way should I fill the table', 'bottom up']);
     expect(h.interviewerLines()).toContain('Okay, bottom up.');
     expect(pausesBefore).toBe(0);
@@ -54,8 +52,7 @@ describe('M1 / decision 3: a line that makes no sound runs no playback machinery
   });
 
   it('decision 3: voice right after a silent line opens a turn at once (no 300 ms loudspeaker wait)', async () => {
-    const h = setupV3('R', { interviewMode: 'private' });
-    h.speaker.hasDeviceVoice = false;
+    const h = setupV3('R', { interviewMode: 'hybrid', voiceMuted: true });
     h.policy.on('start', { move: 'opening', say: 'Hi.' });
     h.policy.onTurn({ move: 'answer', say: QUESTION });
     await h.start();
@@ -83,59 +80,22 @@ describe('M1 / decision 3: a line that makes no sound runs no playback machinery
 });
 
 describe('decision 4: a short answer is an echo only if the loudspeaker could be heard', () => {
-  it('decision 4: device voice, no headphones (microphone paused while it played): "bottom up" is the answer', async () => {
-    const { h } = await bottomUp({ hasDeviceVoice: true });
+  it('decision 4: a voice that plays, no headphones (microphone paused while it played): "bottom up" is the answer', async () => {
+    const { h } = await bottomUp({ muted: false });
     expect(h.speech.log).toContain('pause:tts');
     expect(turnsOf(h.policy.events).map((e) => e.turn.text)).toEqual(['which way should I fill the table', 'bottom up']);
     expect(h.interviewerLines()).toContain('Okay, bottom up.');
   });
 
-  it('decision 4: device voice with headphones (the line played into an open microphone): the same words are its tail', async () => {
-    const { h } = await bottomUp({ hasDeviceVoice: true, headphones: true });
+  it('decision 4: a voice that plays, with headphones (the line played into an open microphone): the same words are its tail', async () => {
+    const { h } = await bottomUp({ muted: false, headphones: true });
     expect(turnsOf(h.policy.events).map((e) => e.turn.text)).toEqual(['which way should I fill the table']);
-  });
-});
-
-describe('speech-review m1: the voice list is asked about once per interview', () => {
-  it('m1: private mode asks deviceVoice() once, and with none never hands a line to the speaker', async () => {
-    const h = setupV3('R', { interviewMode: 'private' });
-    h.speaker.hasDeviceVoice = false;
-    let asked = 0;
-    h.speaker.deviceVoice = () => { asked += 1; return Promise.resolve(false); };
-    h.policy.on('start', { move: 'opening', say: 'Hi.' });
-    h.policy.onTurn({ move: 'ack', say: 'Okay.' });
-    await h.start();
-    for (const at of [2, 4, 6]) {
-      await goTo(h, at);
-      h.actions.say(`question at ${at}`);
-    }
-    await goTo(h, 10);
-    expect(asked).toBe(1);
-    expect(h.interviewerLines().length).toBe(4);
-    expect(h.speaker.spoken).toEqual([]);
-  });
-
-  it('m1: a voice list that never answers costs one wait, not one per line', async () => {
-    const h = setupV3('R', { interviewMode: 'private' });
-    h.speaker.deviceVoice = () => new Promise<boolean>(() => {});
-    h.policy.on('start', { move: 'opening', say: 'Hi.' });
-    h.policy.onTurn({ move: 'ack', say: 'Okay.' });
-    await h.start();
-    await goTo(h, 5);
-    const spokenAt = () => h.policy.events.filter((e) => e.kind === 'spoken').map((e) => e.at);
-    expect(spokenAt()).toHaveLength(1);
-    h.actions.say('a question');
-    await h.settle();
-    await goTo(h, 5.1);
-    expect(spokenAt()).toHaveLength(2);
-    expect(spokenAt()[1]).toBeLessThan(5.2);
-    expect(h.systemLines()).toContain(TEXT_ONLY_NOTE);
   });
 });
 
 describe('m1 / decision 2: a wordless turn is short-lived', () => {
   it('m1: voice 10-40 s with no word is discarded; words at 40 s start a turn at about 39.5 s with no model call', async () => {
-    const h = setupV3('S', { interviewMode: 'private' });
+    const h = setupV3('S', { interviewMode: 'hybrid' });
     h.policy.onTurn({ move: 'ack', say: 'Okay.' });
     await h.start();
     await goTo(h, 10);

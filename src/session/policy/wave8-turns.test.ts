@@ -12,7 +12,7 @@ import { DP } from './wave7-kit';
 import { REFUSED, converse } from './wave8-kit';
 import type { Cell } from './wave8-kit';
 
-const MODES: [string, Cell | null][] = [['private (no brain)', null], ...REFUSED.map(([n, c]) => [`hybrid, ${n}`, c] as [string, Cell])];
+const MODES: [string, Cell | null][] = [['no brain', null], ...REFUSED.map(([n, c]) => [`hybrid, ${n}`, c] as [string, Cell])];
 const HINT_Q = /What can you say about the coins that are left\?$/;
 
 describe('decision 2: the answer to a hint\'s question gets a line (M3, the verifier\'s hint script)', () => {

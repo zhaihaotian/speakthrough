@@ -74,7 +74,7 @@ describe('hearTurn on the device', () => {
   });
 
   it('A18 (ai part): audio never goes to the cloud, whatever the engines and the mode say', async () => {
-    const { port, lm, client, world } = rig({ cloudBrain: true, cloudAllowed: true });
+    const { port, lm, client, world } = rig({ cloudAllowed: true });
     port.cloud = () => english;
     lm.audio = 'unavailable';
     for (const engines of [['cloud'], ['cloud', 'device'], ['device', 'cloud']] as const) {

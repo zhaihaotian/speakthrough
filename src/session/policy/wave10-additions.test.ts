@@ -58,7 +58,7 @@ describe('the lead\'s addition 3: a hold is never owed a reply, in any phase, a 
 });
 
 describe('wave 10: the go-ahead guard while coding (found by the hybrid random sessions)', () => {
-  it('words labelled goAhead while coding with no time claim are refused (private: layer 1 decides)', () => {
+  it('words labelled goAhead while coding with no time claim are refused (rulesMaySpeak absent: layer 1 decides)', () => {
     const c = session10({ hybrid: false });
     c.say({ text: 'I would use dynamic programming with a table of the fewest coins for each amount', cat: 'approach', info: DP_INFO });
     c.say({ text: "I'll just start coding it", cat: 'startCoding' });

@@ -2,7 +2,7 @@
 // `rulesMaySpeak: false` layer 1 never words a reaction; with no usable model words the decision is
 // `unanswered` and the state is exactly as before the event. Decision 5: the follow-up is closed by
 // the model's reading only when it answers it; `comesNext`; the passing-run line; and the review's
-// private-mode items (B1, B2, M2) that were cheap. Phrases are generic, not the retest's.
+// items about layer 1's own lines (B1, B2, M2; the review ran them in Private mode, removed in wave 11) that were cheap. Phrases are generic, not the retest's.
 
 import { describe, expect, it } from 'vitest';
 import type { Decision } from '@/contracts';
@@ -75,7 +75,7 @@ describe('decision 2: no usable model words in hybrid mode → unanswered, the s
     expect(hybrid.p.view()).toEqual(own.p.view());
   });
 
-  it('guard: private mode (rulesMaySpeak absent) still says layer 1\'s line', () => {
+  it('guard: with rulesMaySpeak absent (no model engine) it still says layer 1\'s line', () => {
     const c = coded10(false);
     c.wait(c.now() + 3);
     const r = c.say({ ...QUESTION, cells: [null] });
@@ -188,7 +188,7 @@ describe('decision 2: words equal to the safety-net line are the model\'s own in
     expect(r.d.words).toBe('brain');
   });
 
-  it('guard: in private mode it is still layer 1\'s line (words: bank)', () => {
+  it('guard: with rulesMaySpeak absent it is still layer 1\'s line (words: bank)', () => {
     const c = coded10(false);
     c.wait(c.now() + 3);
     const echo: Cell = (b) => replying(b.fallback.say, { kind: 'willRun', intent: 'ack' });
@@ -214,7 +214,7 @@ describe('decision 5: a flow question never runs the clarification effect', () =
     expect(r.d.effects).not.toContain('answerQuestion');
   });
 
-  it('private (review B2): "are we done?" while the tests run gets a line about the tests, never the clarifier', () => {
+  it('rulesMaySpeak absent (review B2): "are we done?" while the tests run gets a line about the tests, never the clarifier', () => {
     const c = coded10(false);
     c.say({ text: "I think I'm done", cat: 'done', gap: 1.2 });
     const r = c.say({ text: 'are we done?', cat: 'question', gap: 1.2 });
@@ -222,7 +222,7 @@ describe('decision 5: a flow question never runs the clarification effect', () =
     expect(r.d.say).toBe('Okay. The tests are still running.');
   });
 
-  it('private (review B2): more wordings while coding get the not-yet line', () => {
+  it('rulesMaySpeak absent (review B2): more wordings while coding get the not-yet line', () => {
     for (const text of ['is there another problem?', 'am I done?', 'can we go to the next one?', 'so what is the next step?']) {
       const c = coded10(false);
       const r = c.say({ text, cat: 'question', gap: 1.2 });
@@ -231,7 +231,7 @@ describe('decision 5: a flow question never runs the clarification effect', () =
     }
   });
 
-  it('private (review M2): "do I need to handle anything else?" is a question about the problem', () => {
+  it('rulesMaySpeak absent (review M2): "do I need to handle anything else?" is a question about the problem', () => {
     const c = coded10(false);
     const r = c.say({ text: 'do I need to handle anything else?', cat: 'question', gap: 1.2 });
     expect(r.d.say).not.toBe(NOT_YET);
@@ -319,7 +319,7 @@ describe('review M3: the passing-run line is not said after another line or over
   });
 });
 
-describe('review B1 in private mode: hint requests and holds on the open follow-up', () => {
+describe('review B1 with rulesMaySpeak absent: hint requests and holds on the open follow-up', () => {
   it.each([
     ["I don't know, can you give me a hint?", 'stuck'],
     ['Can you give me a clue?', 'question'],

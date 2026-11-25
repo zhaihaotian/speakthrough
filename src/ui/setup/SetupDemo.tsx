@@ -1,13 +1,12 @@
 import { useMemo, useState } from 'react';
 import { ServicesProvider } from '@/app/context';
 import { PROBLEMS } from '@/content';
-import type { InterviewMode, OnDeviceState, RunnerStatus, SpeechAvailability } from '@/contracts';
+import type { OnDeviceState, RunnerStatus, SpeechAvailability } from '@/contracts';
 import { fakeServices, makeProblem } from './fakeServices';
 import type { FakeOptions } from './fakeServices';
 import { SetupScreen } from './index';
 
 const MODEL_STATES: readonly OnDeviceState[] = ['available', 'downloadable', 'downloading', 'not_responding', 'unavailable', 'unsupported'];
-const MODES: readonly InterviewMode[] = ['hybrid', 'private'];
 const RUNNER_STATES: readonly RunnerStatus[] = ['ready', 'loading', 'error'];
 const SPEECH: Record<string, SpeechAvailability> = {
   ready: { supported: true, onDevice: 'available' },
@@ -23,7 +22,7 @@ function oneOf<T extends string, F extends T | null>(value: string | null, allow
 /**
  * Scene from the address bar, so each state of the screen can be opened (and screenshot) directly:
  * `model` (an OnDeviceState), `python` (ready | loading | error), `speech` (ready | installable |
- * online | none), `mode` (hybrid | private), `audio` (an OnDeviceState: can Nano take audio), and the
+ * online | none), `audio` (an OnDeviceState: can Nano take audio), and the
  * flags `offline`, `clouddown`, `consent`, `own`, `picked`, `demo`.
  */
 function sceneFromUrl(): FakeOptions {
@@ -44,7 +43,6 @@ function sceneFromUrl(): FakeOptions {
       : [],
     settings: {
       cloudModeAccepted: params.has('consent'),
-      interviewMode: oneOf(params.get('mode'), MODES, null),
       debug: params.has('demo'),
       lastProblemId: params.has('picked') ? bank[0]?.id ?? null : null,
     },

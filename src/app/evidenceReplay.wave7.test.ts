@@ -137,7 +137,7 @@ const run = (key: string): Replay => must(runs[key], `replay ${key}`);
 
 beforeAll(async () => {
   for (const track of ['S', 'R'] as const) {
-    for (const interviewMode of ['hybrid', 'private'] as const) runs[`${track}-${interviewMode}`] = await replayEvidence({ track, interviewMode });
+    for (const interviewMode of ['hybrid', 'rules'] as const) runs[`${track}-${interviewMode}`] = await replayEvidence({ track, noModel: interviewMode === 'rules' });
   }
   for (const cell of CELLS) runs[`S-hybrid ${cell.name}`] = await replayEvidence({ track: 'S', brain: ({ input }) => cell.verdict(input) });
 }, 240_000);
@@ -204,7 +204,7 @@ describe('decision 1 / 1b (B1): a bad verdict never takes away the reply layer 1
 });
 
 describe.each(['S', 'R'] as const)('track %s (wave 7)', (track) => {
-  const keys = (): string[] => [`${track}-hybrid`, `${track}-private`, ...(track === 'S' ? CELLS.map((c) => `S-hybrid ${c.name}`) : [])];
+  const keys = (): string[] => [`${track}-hybrid`, `${track}-rules`, ...(track === 'S' ? CELLS.map((c) => `S-hybrid ${c.name}`) : [])];
 
   it('decision 3: no "Go on." starts while the candidate starts again within 1 s of it', () => {
     for (const key of keys()) {

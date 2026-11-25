@@ -135,13 +135,6 @@ export interface SpeakOpts {
   rate?: number;
   /** Use the browser voice even when the cloud voice is available (offline, or to be instant). */
   localOnly?: boolean;
-  /**
-   * v0.3, private mode: only a voice that runs on this device may read the line (never the cloud
-   * voice, never a browser voice whose `localService` is false: Chrome's online voices send the text
-   * to a speech service). When this browser has no such English voice the line is not spoken:
-   * speak() resolves at once with voice 'none' and the line stays as text.
-   */
-  deviceOnly?: boolean;
 }
 
 export interface SpokenInfo {
@@ -169,7 +162,8 @@ export interface Speaker {
   /**
    * v0.3: does this browser have an English voice that runs on the device (`localService` true)?
    * Waits for the voice list (it loads late in Chrome), at most about 2 s. Linux Chrome often has
-   * none: only online voices. Setup and the room use it for honest copy in private mode.
+   * none: only online voices. Setup uses it for honest copy about the instant browser voice (with
+   * no device voice it is an online one, and the text of each line goes to a speech service).
    */
   deviceVoice(): Promise<boolean>;
   on(event: 'state', cb: (state: SpeakerState) => void): Unsubscribe;

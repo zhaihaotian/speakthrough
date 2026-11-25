@@ -31,13 +31,13 @@ const isAnswer = (i: In): boolean => (i.turn.heard || i.turn.draft) === ANSWER;
 // interviewer's own open question stays owed (policy third pass), ends with the "no answer to that
 // yet" line. Neither is ever held as an attempt (no "Go on.").
 const MODES: [string, Opts][] = [
-  ['private', { track: 'R', mode: 'private' }],
-  ['hybrid, a model that agrees with layer 1', { track: 'S', mode: 'hybrid', echo: true }],
+  ['no model (layer 1 words the replies)', { track: 'R' }],
+  ['hybrid, a model that agrees with layer 1', { track: 'S', echo: true }],
 ];
 const HELD_OVER: [string, Opts, string][] = [
-  ['hybrid, no brain', { track: 'S', mode: 'hybrid', echo: true, brain: (i) => (
+  ['hybrid, no brain', { track: 'S', echo: true, brain: (i) => (
     isAnswer(i) ? new AiMissError('interviewerTurn', 'cloud', 'timeout', 'deadline') : null) }, GIVE_UP_LINE],
-  ['hybrid, a silent brain', { track: 'S', mode: 'hybrid', echo: true, brain: (i) => (isAnswer(i) ? silentVerdict(i) : null) }, NO_ANSWER_LINE],
+  ['hybrid, a silent brain', { track: 'S', echo: true, brain: (i) => (isAnswer(i) ? silentVerdict(i) : null) }, NO_ANSWER_LINE],
 ];
 
 /** The normal reply time after an answer: the 2.5 s close plus a little (base: +3.5 s). */

@@ -1,11 +1,10 @@
 // @vitest-environment happy-dom
 // Wave 5 (docs/briefs/iter2/wave5.md, package ui, room and report part):
-// - m4: the MicBar does not show the interviewer's voice as on in text-only private mode.
+// - m4: (the MicBar's text-only private toggle, removed in wave 11 with Private mode; the toggle works.)
 // - m5: cloud mode covers a model that is only not ready (downloadable, downloading, not
 //   responding), so the room and the report say "without a ready on-device model", never
 //   "this computer has no on-device model".
-// - NM2, lead decision 7, where the room repeats it: in private mode one sentence of the cloud's
-//   code check can start the follow-up question.
+// - (NM2, decision 7, private mode only, removed in wave 11 with Private mode.)
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { InterviewerView, SessionView } from '@/contracts';
@@ -15,7 +14,7 @@ import { Provide, fakeServices, fakeSession } from '@/ui/report/testing';
 import { privacyLine } from './format';
 import { fixture } from './fixtures';
 import { RoomView } from './RoomView';
-import { spyActions, visibleText } from './testkit';
+import { spyActions } from './testkit';
 
 vi.mock('@uiw/react-codemirror', async () => (await import('./codeMirrorMock')).codeMirrorMock());
 
@@ -28,35 +27,25 @@ function withMode(view: SessionView, mode: InterviewerView['mode']): SessionView
   return { ...view, interviewer: { ...base, mode } };
 }
 
-function room(view: SessionView, deviceVoice: boolean | null) {
+function room(view: SessionView) {
   const actions = spyActions();
-  render(<RoomView view={view} actions={actions} onLeave={() => {}} permissions={null} deviceVoice={deviceVoice} />);
+  render(<RoomView view={view} actions={actions} onLeave={() => {}} permissions={null} />);
   return actions;
 }
 
 const voiceButton = () => screen.getByRole<HTMLButtonElement>('button', { name: /^Interviewer voice/ });
 
-describe('wave 5 m4 (ui): the voice toggle in text-only private mode', () => {
+describe('wave 5 m4 (ui): the voice toggle', () => {
   const live = fixture('thinkingAloud');
 
-  it('private mode, no device voice: the toggle is off, disabled and says text only', () => {
-    const actions = room(withMode({ ...live, voiceMuted: false }, 'private'), false);
-    const button = voiceButton();
-    expect(button.disabled).toBe(true);
-    expect(button.getAttribute('aria-label')).toBe('Interviewer voice off: text only');
-    expect(button.textContent).not.toContain('On');
-    expect(button.textContent).toContain('Off');
-    expect(button.title).toBe('Text only: this browser has no voice on this device, and Private mode uses no online voice.');
-    button.click();
-    expect(actions.setVoiceMuted).not.toHaveBeenCalled();
-  });
-
-  it('hybrid mode without a device voice, or private mode with one or unknown: the toggle works as before', () => {
-    const cases: [InterviewerView['mode'], boolean | null][] = [['hybrid', false], ['private', true], ['private', null], [null, false]];
-    for (const [mode, deviceVoice] of cases) {
-      room(withMode({ ...live, voiceMuted: false }, mode), deviceVoice);
+  it('hybrid mode (cloud mode too) and the iteration-1 path: the toggle works and mutes the voice', () => {
+    const cases: [InterviewerView['mode'], boolean][] = [['hybrid', false], ['hybrid', true], [null, false]];
+    for (const [mode, cloudMode] of cases) {
+      const actions = room(withMode({ ...live, voiceMuted: false, cloudMode }, mode));
       expect(voiceButton().disabled).toBe(false);
       expect(voiceButton().getAttribute('aria-label')).toBe('Interviewer voice on');
+      voiceButton().click();
+      expect(actions.setVoiceMuted).toHaveBeenCalledWith(true);
       cleanup();
     }
   });
@@ -65,7 +54,7 @@ describe('wave 5 m4 (ui): the voice toggle in text-only private mode', () => {
 describe('wave 5 m5 (ui): cloud mode never says the computer has no model', () => {
   it('privacyLine in cloud mode says "without a ready on-device model"', () => {
     for (const speechLocal of [true, false]) {
-      const line = privacyLine(true, speechLocal, 'hybrid', null);
+      const line = privacyLine(true, speechLocal, 'hybrid');
       expect(line).not.toMatch(NO_MODEL_CLAIM);
       expect(line).toContain('Cloud mode: without a ready on-device model, what you say, what you type and your code are sent to Gemini in the cloud');
     }
@@ -73,7 +62,7 @@ describe('wave 5 m5 (ui): cloud mode never says the computer has no model', () =
 
   it('the app bar tag in cloud mode', () => {
     const view = { ...fixture('cloudMode'), onDevice: 'downloadable' as const };
-    room(view, null);
+    room(view);
     const tag = screen.getByText('Cloud mode', { selector: '.modetag' });
     expect(tag.title).not.toMatch(NO_MODEL_CLAIM);
     expect(tag.title).toBe('Without a ready on-device model, what you say and type goes to Gemini in the cloud, as you agreed on the setup screen.');
@@ -89,18 +78,5 @@ describe('wave 5 m5 (ui): cloud mode never says the computer has no model', () =
     const text = screen.getByRole('dialog').textContent ?? '';
     expect(text).not.toMatch(NO_MODEL_CLAIM);
     expect(text).toContain('Without a ready on-device model, what you said during the interview was already processed by Gemini in the cloud.');
-  });
-});
-
-describe('wave 5 NM2 (ui, room): the private start note names the follow-up sentence', () => {
-  it('private mode: one sentence of the code check can start the follow-up question', () => {
-    for (const dv of [true, false, null] as const) {
-      expect(privacyLine(false, true, 'private', dv)).toContain('One sentence from that check can start the follow-up question.');
-    }
-  });
-
-  it('the overlay shows it in private mode', () => {
-    room(withMode(fixture('start'), 'private'), true);
-    expect(visibleText(document.body)).toContain('One sentence from that check can start the follow-up question.');
   });
 });

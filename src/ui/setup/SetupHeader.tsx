@@ -94,19 +94,14 @@ function Account({ backend }: { backend: AuthBackend }) {
 interface SetupHeaderProps {
   backend: AuthBackend;
   onHistory(): void;
-  /**
-   * False once it is known that this browser or device cannot run the on-device model. The product
-   * line then drops "lives on your laptop": here the interviewer runs in the cloud.
-   */
-  onLaptop: boolean;
 }
 
-export function SetupHeader({ backend, onHistory, onLaptop }: SetupHeaderProps) {
+export function SetupHeader({ backend, onHistory }: SetupHeaderProps) {
   return (
     <header className="appbar setup-header">
       <h1 className="logo">Speak<span>through</span></h1>
       <p className="setup-tagline muted">
-        Practice coding interviews out loud, in English, with an AI interviewer{onLaptop ? ' that lives on your laptop' : ''}.
+        Practice coding interviews out loud, in English, with an AI interviewer.
       </p>
       <span className="spacer" />
       <button type="button" className="btn small ghost" onClick={onHistory}>History</button>

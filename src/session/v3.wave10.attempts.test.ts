@@ -57,19 +57,13 @@ const interviewerLines = (h: Harness) => h.view().lines.filter((l) => l.who === 
 const systemLines = (h: Harness) => h.view().lines.filter((l) => l.who === 'system').map((l) => l.text);
 
 describe('wave 10, decision 3: rulesMaySpeak on every turn event', () => {
-  it('hybrid with the cloud: false; private mode: true', async () => {
+  it('hybrid with the cloud: false', async () => {
     const hybrid = session();
     hybrid.h.ai.on('interviewerTurn', (input) => answered(verdict(input.turn.heard), { source: 'cloud' }));
     await hybrid.h.start();
     await speak(hybrid.h, { startedAt: 10, endedAt: 11, draft: QUESTION });
     await goTo(hybrid.h, 18);
     expect(turnsOf(hybrid.h).map((t) => t.rulesMaySpeak)).toEqual([false]);
-
-    const priv = session({ interviewMode: 'private' });
-    await priv.h.start();
-    await speak(priv.h, { startedAt: 10, endedAt: 11, draft: QUESTION });
-    await goTo(priv.h, 18);
-    expect(turnsOf(priv.h).map((t) => t.rulesMaySpeak)).toEqual([true]);
   });
 
   it('hybrid with every engine gone (the cloud refuses, no device): true, from the turn that found it gone', async () => {

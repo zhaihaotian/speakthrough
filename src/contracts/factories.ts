@@ -23,12 +23,6 @@ export interface AiDeps {
    */
   cloudAllowedForPrivate: () => boolean;
   /**
-   * v0.3: may HYBRID_TASKS (interviewerTurn) use the cloud engine? True when Settings.interviewMode
-   * is 'hybrid'. Checked again on every call (a second lock behind RunOpts.engines). AUDIO_TASKS
-   * never use the cloud whatever this says. Absent = false.
-   */
-  cloudBrainAllowed?: () => boolean;
-  /**
    * v0.3: true lets the device leg of `interviewerTurn` run even when `routing.deviceBrain` is
    * false (the `?evals` page measures it). Absent = follow the routing.
    */

@@ -294,18 +294,20 @@ describe('A20 (room-ui part): the engine switch banner', () => {
     expect(container.querySelector('.enginebanner')).toBe(box);
   });
 
-  it('A20 (room-ui part): a 429 and going offline each get their own sentence; to rules ends with built-in replies', () => {
+  it('A20 (room-ui part): a 429 and going offline each get their own sentence; to rules never claims built-in replies', () => {
     const view = fixture('v03Growing');
     const { container, show } = renderRoom(quiet(view));
     show(withInterviewer(view, { lastSwitch: { at: 1, from: 'cloud', to: 'device', reason: 'quota' } }));
-    expect(banner(container)).toContain("The cloud model's free quota is used up for now, so the interviewer runs on this device.");
+    expect(banner(container)).toContain("The cloud model's quota is used up for now, so the interviewer runs on this device.");
     show(withInterviewer(view, { lastSwitch: { at: 2, from: 'cloud', to: 'rules', reason: 'offline' } }));
-    expect(banner(container)).toContain("You're offline, so the interviewer uses its built-in replies.");
+    // Wave 11, decision 3: since wave 10 the built-in replies do not take over when the cloud is gone.
+    expect(banner(container)).toContain("You're offline, so the interviewer may not answer until you're back online.");
+    expect(banner(container)).not.toContain('built-in');
   });
 
   it('A20 (room-ui part): no switch entry (no engine here, e.g. ?fake=1) means no banner', () => {
     const view = fixture('v03Growing');
-    const { container } = renderRoom(withInterviewer(view, { lastSwitch: null, engine: 'rules', mode: 'private' }));
+    const { container } = renderRoom(withInterviewer(view, { lastSwitch: null, engine: 'rules', mode: 'hybrid' }));
     expect(banner(container)).toBe('');
     expect(container.querySelector('.enginebanner.show')).toBeNull();
   });

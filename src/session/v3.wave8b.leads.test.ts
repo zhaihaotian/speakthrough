@@ -11,16 +11,17 @@ import { goTo } from './testkit/v3';
 
 // Wave 10: in hybrid mode a silent verdict no longer gets layer 1's fact (it is unanswered, asked
 // again, then held over), and a fact said again is worded by the model, not led by sayAgain. The
-// lead wording is layer 1's, so M2 runs in private mode on both tracks (the old hybrid row was track S).
+// lead wording is layer 1's, so M2 runs with no model engine on both tracks (wave 11: these rows
+// were Private mode; layer 1 words the replies the same way when no engine can be asked).
 const MODES: [string, Opts][] = [
-  ['private', { track: 'R', mode: 'private' }],
-  ['private, track S', { track: 'S', mode: 'private' }],
+  ['no model', { track: 'R' }],
+  ['no model, track S', { track: 'S', noModel: true }],
 ];
 // A replay is still layer 1's in hybrid mode: the fact is said by a model that agrees with layer 1
 // (ownerKit `echo`, the rule-only clarifier's answer), and "repeat that" replays it.
 const REPLAY_MODES: [string, Opts][] = [
-  ['private', { track: 'R', mode: 'private' }],
-  ['hybrid, a model that agrees with layer 1', { track: 'S', mode: 'hybrid', echo: true }],
+  ['no model', { track: 'R' }],
+  ['hybrid, a model that agrees with layer 1', { track: 'S', echo: true }],
 ];
 
 /** A lead a listener takes for "yes", or for doubt. */

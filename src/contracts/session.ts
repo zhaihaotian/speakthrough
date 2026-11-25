@@ -221,7 +221,11 @@ export interface SessionRecord {
   versions: SolutionVersion[];
   checklist: Checklist;
   moves: { t: number; move: InterviewerMove }[];
-  /** v0.3: the mode the interview ran in; absent for older records. */
+  /**
+   * v0.3: the mode the interview ran in; absent for older records. A record saved before wave 11
+   * can hold the string 'private' here: nothing reads this field to decide anything, and a screen
+   * that shows it must not fail on that value.
+   */
   interviewMode?: InterviewMode | null;
   /** Kept so a deferred report can be generated later. */
   reportInput: ReportInput | null;
@@ -259,8 +263,8 @@ export interface SessionDeps {
   /** Initial state of the voice toggle. Default false. */
   voiceMuted?: boolean;
   /**
-   * v0.3: Settings.interviewMode. 'hybrid' / 'private' run the v0.3 turn path (assembler, hearing,
-   * brain). Absent or null = the iteration-1 path, unchanged (old tests, and Setup before a choice).
+   * v0.3: 'hybrid' runs the v0.3 turn path (assembler, hearing, brain); the app always passes it.
+   * Absent or null = the iteration-1 path, unchanged (old tests only).
    */
   interviewMode?: InterviewMode | null;
   /**

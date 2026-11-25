@@ -54,7 +54,7 @@ describe('M2 (decision 3): scenario i, pauses of 2, 3 and 4 s', () => {
     for (const headphones of [false, true]) {
       for (const asked of [true, false]) {
         it(`${track} headphones=${headphones} ${asked ? 'after the offer' : 'unasked'}: no line inside a part, the complexity question heard in full after part 4`, async () => {
-          const { k, end } = await scenarioI({ track, mode: 'hybrid', headphones, echo: true, brain: answers(ZERO_Q, ZERO_FACT) }, asked, [2, 3, 4]);
+          const { k, end } = await scenarioI({ track, headphones, echo: true, brain: answers(ZERO_Q, ZERO_FACT) }, asked, [2, 3, 4]);
           expect(startsInsideAPart(k)).toEqual([]);
           // No line plays while the candidate starts a part either (talked into).
           const into = k.voiced.filter((v) => k.plays.some((p) => p.audible && v.from > p.from && v.from < (p.to ?? Infinity)));
@@ -77,7 +77,7 @@ describe('M2 (decision 3): scenario i, pauses of 2, 3 and 4 s', () => {
  * quiet, so with a 5.4 s pause it starts 0.4 s before the candidate goes on.
  */
 async function talkedInto(headphones: boolean, gap: number) {
-  const k = build({ track: 'R', mode: 'hybrid', headphones });
+  const k = build({ track: 'R', headphones });
   await k.h.start();
   let t = await k.waitQuiet(1.5, 60);
   await k.say(t, 'can I explain my approach');
@@ -116,7 +116,7 @@ describe('M2 (decision 3): a joined explanation waits 5 s; a reply talked into w
  * here (no offer), where the 3.5 s wait and the 1.5 s rule still apply.
  */
 async function intoFirstReply(headphones: boolean, gap: number, first: string) {
-  const k = build({ track: 'R', mode: 'hybrid', headphones });
+  const k = build({ track: 'R', headphones });
   await k.h.start();
   let t = await k.waitQuiet(1.5, 60);
   await k.say(t, 'can the amount be zero');
@@ -140,7 +140,7 @@ describe('M2 (decision 3): the 1.5 s rule on its own', () => {
   }
 
   it('guard: the answer to a direct question that the candidate talks into is still "interrupted" (headphones)', async () => {
-    const k = build({ track: 'R', mode: 'hybrid', headphones: true });
+    const k = build({ track: 'R', headphones: true });
     await k.h.start();
     const t = await k.waitQuiet(1.5, 60);
     const end = await k.say(t, 'can the amount be zero');
@@ -152,7 +152,7 @@ describe('M2 (decision 3): the 1.5 s rule on its own', () => {
 
 describe('m1 (decision 3): the "Go on." for a cut-off turn', () => {
   async function cutOffThen(noise: boolean) {
-    const k = build({ track: 'R', mode: 'hybrid' });
+    const k = build({ track: 'R' });
     await k.h.start();
     let t = await k.waitQuiet(1.5, 60);
     await k.say(t, 'can I explain my approach');
@@ -180,7 +180,7 @@ describe('m1 (decision 3): the "Go on." for a cut-off turn', () => {
 
 describe('m1 (decision 3): the replay\'s R 205 "Go on."', () => {
   it('no line plays when the candidate resumes at 206.2', async () => {
-    const r = await replayEvidence({ track: 'R', interviewMode: 'hybrid', until: 260 });
+    const r = await replayEvidence({ track: 'R', until: 260 });
     const over = r.playback.filter((p) => p.audible && p.from < 206.2 && (p.to ?? Infinity) > 206.2);
     expect(over.map((p) => p.text)).toEqual([]);
     expect(r.playback.filter((p) => p.from > 201 && p.from < 206.2).map((p) => p.text)).toEqual([]);

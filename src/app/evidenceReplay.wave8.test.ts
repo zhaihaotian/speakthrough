@@ -1,7 +1,7 @@
 // The integration replay, part 8 (wave 8, docs/briefs/iter2/wave8.md), on the whole evidence session.
 // - Decision 1: a verdict that gives no usable words gives nothing. On track S hybrid, with each
 //   silent or refused cell of the wave-7 matrix on every turn, the interviewer says exactly what it
-//   says with no brain at all, line for line and at the same times; and that is what private mode says.
+//   says with no brain at all, line for line and at the same times.
 //   Wave 10 (hybrid: layer 1 never words a reaction) retires "what it says with no brain" for hybrid:
 //   with no engine left (no brain) layer 1 still speaks, but a silent or refused verdict now gives an
 //   unanswered turn. What stays: the label of a verdict without usable words does not count, so
@@ -16,7 +16,6 @@
 //   candidate's recorded speech is stopped by their words, as on a device.
 
 import { beforeAll, describe, expect, it } from 'vitest';
-import { AiMissError } from '@/contracts';
 import type { BrainVerdict, TaskIO } from '@/contracts';
 import { EVIDENCE_SEGMENTS } from '@/session/fixtures/evidenceCoinChange';
 import { WORD_SEC, interviewerLines, replayEvidence, spokenSteps, turnSteps } from './evidenceReplayDriver';
@@ -152,9 +151,8 @@ const run = (key: string): Replay => must(runs[key], `replay ${key}`);
 const coughsOf: Partial<Record<Track, number[]>> = {};
 
 beforeAll(async () => {
-  // No brain at all: the cloud is not there, so every turn is layer 1's alone (as in private mode).
-  runs['S no brain'] = await replayEvidence({ track: 'S', brain: () => new AiMissError('interviewerTurn', 'cloud', 'unavailable', 'no brain') });
-  runs['S private'] = await replayEvidence({ track: 'S', interviewMode: 'private' });
+  // No brain at all: the cloud is not there, so every turn is layer 1's alone.
+  runs['S no brain'] = await replayEvidence({ track: 'S', noModel: true });
   for (const cell of CELLS) runs[`S ${cell.name}`] = await replayEvidence({ track: 'S', brain: ({ input }) => cell.verdict(input) });
   // Wave 10 references: a silent verdict and a reply with no words, both with a label no cell uses.
   runs['S silent smallTalk'] = await replayEvidence({ track: 'S', brain: ({ input }) => base(input, { kind: 'smallTalk' }) });
@@ -168,9 +166,14 @@ beforeAll(async () => {
 }, 240_000);
 
 describe('decision 1: a verdict without usable words gives nothing (track S hybrid)', () => {
-  it('no brain says what private mode says, line for line', () => {
-    expect(run('S no brain').calls.filter((c) => c.task === 'interviewerTurn').length).toBeGreaterThan(0);
-    expect(said(run('S no brain'))).toEqual(said(run('S private')));
+  // Until wave 11 this run was compared, line for line, with Private mode (which never called the
+  // brain). That mode is gone; what stays is the run itself: the engine is asked, is not there, and
+  // layer 1 words every reply.
+  it('no brain: the engine is asked and is not there; every line is layer 1\'s', () => {
+    const r = run('S no brain');
+    expect(r.calls.filter((c) => c.task === 'interviewerTurn').length).toBeGreaterThan(0);
+    expect(said(r).length).toBeGreaterThan(10);
+    expect(interviewerLines(r).filter((l) => l.words === 'brain')).toEqual([]);
   });
 
   it.each(CELLS.map((c) => c.name))('"%s" on every turn: the interviewer says what it says with any other verdict without usable words, line for line; no layer-1 reaction (wave 10)', (name) => {

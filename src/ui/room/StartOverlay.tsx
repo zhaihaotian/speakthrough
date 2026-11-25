@@ -10,8 +10,6 @@ export interface StartOverlayProps {
   permission: MicPermission;
   /** `actions.start`. Called straight from the click: the microphone and audio need that gesture. */
   onStart(): Promise<void>;
-  /** speaker.deviceVoice(); null = not known. */
-  deviceVoice?: boolean | null;
 }
 
 function pythonLine(runner: SessionView['runner']): string {
@@ -24,7 +22,7 @@ function pythonLine(runner: SessionView['runner']): string {
  * Shown over the room until the interview is live. One click starts the microphone, the audio and
  * the clock. Leaving is the app bar's job (the overlay does not cover it), so there is one button here.
  */
-export function StartOverlay({ view, permission, onStart, deviceVoice = null }: StartOverlayProps) {
+export function StartOverlay({ view, permission, onStart }: StartOverlayProps) {
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const mounted = useRef(true);
@@ -79,7 +77,7 @@ export function StartOverlay({ view, permission, onStart, deviceVoice = null }: 
           <p className="starterror" role="alert">Could not start: {error}. You can try again.</p>
         )}
         <p className="startnote"><b>Headphones:</b> {headphonesLine(view.headphones)}</p>
-        <p className="startnote"><b>Privacy:</b> {privacyLine(view.cloudMode, view.speechLocal, view.interviewer?.mode ?? null, deviceVoice)}</p>
+        <p className="startnote"><b>Privacy:</b> {privacyLine(view.cloudMode, view.speechLocal, view.interviewer?.mode ?? null)}</p>
       </div>
     </section>
   );

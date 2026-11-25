@@ -73,11 +73,11 @@ describe('wave 8c item 3: a possible question the rule missed may be answered by
     expect(JSON.stringify(quiet.rows)).toBe(JSON.stringify(none.rows));
   });
 
-  it('private mode is unchanged: no brain decides as before, and the device brain is not invited', () => {
+  it('no brain decides as before, and the device brain is not invited', () => {
     const none = converse(null);
     const { d } = none.say({ text: DEVICE_TURN, cat: 'thinking' });
     expect(d.say).toBeNull();
-    // The on-device brain (private mode) gets the same words refused: the turn stays layer 1's.
+    // The on-device brain (hybrid after a switch, routing.deviceBrain) gets the same words refused: the turn stays layer 1's.
     const device = converse((brief) => {
       const turn = replying(FACT, { kind: 'thinking', intent: 'answer' });
       return brief.maySpeak ? { ...turn, engine: 'device' } : null;

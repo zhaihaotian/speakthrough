@@ -198,11 +198,9 @@ export function modelLine(onDevice: OnDeviceState, cloudMode: boolean): string {
 /**
  * The privacy sentence on the start overlay. It must be true for the mode the session is in:
  * cloud mode sends the candidate's words out, and speech recognition is only local when the
- * recogniser says so.
+ * recogniser says so. `mode` null is the iteration-1 path (old tests and fixtures).
  */
-export function privacyLine(
-  cloudMode: boolean, speechLocal: boolean, mode: InterviewMode | null = null, deviceVoice: boolean | null = null,
-): string {
+export function privacyLine(cloudMode: boolean, speechLocal: boolean, mode: InterviewMode | null = null): string {
   if (cloudMode) {
     const speech = speechLocal
       ? 'Speech recognition itself runs on this device.'
@@ -216,45 +214,42 @@ export function privacyLine(
     ? 'What you say and type is handled on this device, including speech recognition.'
     : "What you type is handled on this device. Speech recognition may use your browser's online speech "
       + 'service; the text it produces stays on this device.';
-  // Private mode gives no line to the cloud voice (CLAUDE.md rule 8); the iteration-1 path still may.
-  const voice = mode === 'private'
-    ? privateVoiceSentence(deviceVoice)
-    : "The interviewer's own lines may be sent to a cloud voice to be read aloud.";
-  // Lead decision 7 (wave 5): in private mode the check's one sentence may open the follow-up.
-  const followUp = mode === 'private' ? ' One sentence from that check can start the follow-up question.' : '';
   return `${words} Your code goes to the cloud for a complexity check, only after it passes every hidden `
-    + `test, and nothing is uploaded for the report unless you approve it.${followUp} ${voice}`;
+    + "test, and nothing is uploaded for the report unless you approve it. The interviewer's own lines may be "
+    + 'sent to a cloud voice to be read aloud.';
 }
 
-/**
- * Lead decision 2 (wave 4): private mode speaks only with a voice that runs on the device, or not at
- * all. `deviceVoice` is speaker.deviceVoice(); null = not known yet, so no claim either way.
- */
-function privateVoiceSentence(deviceVoice: boolean | null): string {
-  if (deviceVoice === true) return 'The interviewer speaks with a voice on this device, never an online voice.';
-  if (deviceVoice === false) {
-    return 'This browser has no voice on this device, so the interviewer is text only: its lines are shown, not read aloud.';
-  }
-  return 'The interviewer speaks only with a voice on this device; if this browser has none, its lines are shown as text.';
-}
+/** Wave 11: since wave 10 a cloud miss is asked again, and with no answer the interviewer says nothing. */
+export const CLOUD_MISS_LINE = 'If the cloud does not answer in time, the interviewer says nothing and a note on the screen tells you.';
 
 /**
- * Hybrid mode (chosen on Setup): the interviewer's replies are written in the cloud, so the text of
- * the conversation and the code leave the device on every turn. The audio never does.
+ * Hybrid mode (the one way an interview runs since wave 11): the interviewer's replies are written
+ * in the cloud, so the text of the conversation and the code leave the device on every turn. The
+ * audio never does.
  */
 function hybridPrivacyLine(speechLocal: boolean): string {
   const speech = speechLocal
     ? 'Your voice stays on this device: speech recognition runs here.'
     : "Speech recognition may use your browser's online speech service.";
-  return `Hybrid mode, as you chose on the setup screen: on each turn, the text of what you say and type, your code `
-    + 'and its test results are sent to Gemini in the cloud so the interviewer can reply. When the cloud is slow or '
-    + `out of reach, the interviewer carries on without it. ${speech} Nothing is uploaded for the report `
-    + "unless you approve it. The interviewer's own lines may be sent to a cloud voice to be read aloud, "
+  return 'Hybrid mode: on each turn, the text of what you say and type, your code and its test results are sent '
+    + `to Gemini in the cloud so the interviewer can reply. ${CLOUD_MISS_LINE} ${speech} Nothing is uploaded for `
+    + "the report unless you approve it. The interviewer's own lines may be sent to a cloud voice to be read aloud, "
     + 'and they can quote your code.';
 }
 
-/** `engine` is `view.interviewer.engine`: on 'rules' no model words the replies, so none is named. */
-export function offlineLine(cloudMode: boolean, engine?: InterviewerView['engine']): string {
+/**
+ * `engine` is `view.interviewer.engine`, `mode` is `view.interviewer.mode` (null = the iteration-1
+ * path). In a v0.3 interview (cloud mode included) going offline does not hand the replies to the
+ * built-in rules (wave 10): with no model to ask the interviewer stays silent and says so. Layer 1
+ * words replies only when every engine is gone for good, so the sentence says "may".
+ */
+export function offlineLine(cloudMode: boolean, engine?: InterviewerView['engine'], mode: InterviewMode | null = null): string {
+  if (mode === 'hybrid') {
+    if (engine === 'device') {
+      return "You're offline. The interview continues on this device; your report will be generated when you're back online.";
+    }
+    return "You're offline, so the interviewer may not answer until you're back online; your report will be generated then.";
+  }
   if (cloudMode) {
     return "You're offline. Without an on-device model the interviewer falls back to simple built-in rules until "
       + "you're back online; your report will be generated then.";
@@ -294,23 +289,23 @@ export const ENGINE_BANNER_MS = 8000;
 
 /**
  * One true sentence per switch (docs/briefs/iter2/room-ui.md). `engine` is where the next reply is
- * worded now: a switch to the device can be followed by layer 1 without a new entry (wave 4: the
- * device does not word replies by default), and then "runs on this device" would be false.
+ * worded now: a switch to the device can be followed by no engine without a new entry (wave 4: the
+ * device does not word replies by default), and then "runs on this device" would be false. With no
+ * engine the built-in rules do not take over (wave 10): a turn that owes a reply asks a model again,
+ * and with no answer the interviewer says nothing and one system line in the transcript says so.
  */
 export function engineSwitchText(change: EngineSwitch, engine?: InterviewerView['engine']): string {
   if (change.reason === 'back' || change.to === 'cloud') return 'The interviewer is back on the cloud model.';
-  const ending = change.to === 'rules' || engine === 'rules'
-    ? 'so the interviewer uses its built-in replies.'
-    : 'so the interviewer runs on this device.';
-  switch (change.reason) {
-    case 'misses':
-      // In private mode it is the on-device model that keeps missing: never blame the cloud for that.
-      return `${change.from === 'device' ? 'The on-device model' : 'The cloud model'} is slow right now, ${ending}`;
-    case 'quota':
-      return `The cloud model's free quota is used up for now, ${ending}`;
-    case 'offline':
-      return `You're offline, ${ending}`;
+  const noEngine = change.to === 'rules' || engine === 'rules';
+  if (change.reason === 'offline') {
+    return noEngine ? "You're offline, so the interviewer may not answer until you're back online." : "You're offline, so the interviewer runs on this device.";
   }
+  const cause = change.reason === 'quota'
+    ? "The cloud model's quota is used up for now"
+    : `${change.from === 'device' ? 'The on-device model' : 'The cloud model'} is slow right now`;
+  return noEngine
+    ? `${cause}. If no model answers in time, the interviewer says nothing and a note on the screen tells you.`
+    : `${cause}, so the interviewer runs on this device.`;
 }
 
 /** Identity of a switch, so the same entry seen in two views does not raise the banner twice. */

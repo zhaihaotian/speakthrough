@@ -203,9 +203,6 @@ export class FakeSpeaker implements Speaker {
   speak(text: string, opts?: SpeakOpts): Promise<SpokenInfo> {
     this.spoken.push({ text, opts });
     if (this.muted) return Promise.resolve({ voice: 'none', interrupted: false });
-    // The real speaker's contract (wave 4, decision 2): deviceOnly with no device voice plays
-    // nothing and resolves at once.
-    if (opts?.deviceOnly === true && !this.hasDeviceVoice) return Promise.resolve({ voice: 'none', interrupted: false });
     if (this.auto) return Promise.resolve({ voice: this.voice, interrupted: false });
     this.settle(true);
     this.state = 'speaking';
@@ -243,7 +240,7 @@ export class FakeSpeaker implements Speaker {
 
   setVoice(): void {}
 
-  /** Does this browser have a voice that runs on the device? Tests set it to false for Linux-like Chrome. */
+  /** Does this browser have a voice that runs on the device? (Speaker.deviceVoice(): Setup's copy.) */
   hasDeviceVoice = true;
 
   deviceVoice(): Promise<boolean> {

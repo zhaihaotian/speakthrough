@@ -23,8 +23,8 @@ interface Rig {
   client: AiClient;
 }
 
-function rig(opts: { deviceBrain?: boolean; allowed?: boolean; cloudBrain?: boolean } = {}): Rig {
-  const world = testWorld({ routing: routingWith({ deviceBrain: opts.deviceBrain ?? false }), cloudBrain: opts.cloudBrain ?? false });
+function rig(opts: { deviceBrain?: boolean; allowed?: boolean } = {}): Rig {
+  const world = testWorld({ routing: routingWith({ deviceBrain: opts.deviceBrain ?? false }) });
   if (opts.allowed !== undefined) world.deps.deviceBrainAllowed = () => opts.allowed === true;
   const lm = new FakeLanguageModel();
   lm.answer = () => RUN_IT;
@@ -62,7 +62,7 @@ describe('decision 1: the device leg of interviewerTurn follows routing.deviceBr
   });
 
   it('a cloud miss before the skipped device leg keeps its own reason (the session counts misses by it)', async () => {
-    const { client, port, lm } = rig({ cloudBrain: true });
+    const { client, port, lm } = rig();
     port.cloud = () => { throw new Error('boom'); };
     const miss = await missOf(client.run('interviewerTurn', BRAIN_IN, { engines: ['cloud', 'device'] }));
     expect(miss).toMatchObject({ engine: 'cloud', reason: 'error' });

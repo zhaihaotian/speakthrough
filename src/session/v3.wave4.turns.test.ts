@@ -1,4 +1,4 @@
-// Wave 4, the turn side: typed text as its own turn, the private-mode voice, code read aloud, and
+// Wave 4, the turn side: typed text as its own turn, the voice on a browser without a device voice, code read aloud, and
 // what the wave-3 re-check left open (TT-M3, TT-M6, TT-m6 / review m1, N-m5). Each test names the
 // decision or finding it covers and fails on the wave-4 baseline (9110345).
 
@@ -7,7 +7,6 @@ import type { PolicyEvent } from '@/contracts';
 import { answered } from './testkit/fakes';
 import { candidateLines, goTo, setupV3, speak } from './testkit/v3';
 import { WORDLESS_CLOSE_MS, WORDLESS_HEAR_WAIT_MS } from './turns';
-import { TEXT_ONLY_NOTE } from './voice';
 
 type TurnEvent = Extract<PolicyEvent, { kind: 'turn' }>;
 const turnsOf = (events: PolicyEvent[]): TurnEvent[] => events.filter((e): e is TurnEvent => e.kind === 'turn');
@@ -51,10 +50,10 @@ describe('decision 4: typed text is its own turn', () => {
   });
 });
 
-describe('decision 2: private mode speaks only with a voice on the device', () => {
-  async function session(mode: 'private' | 'hybrid', hasDeviceVoice: boolean) {
-    const h = setupV3('R', { interviewMode: mode });
-    h.speaker.hasDeviceVoice = hasDeviceVoice;
+describe('decision 2 (wave 11: Private mode and its device-only voice are gone)', () => {
+  it('hybrid on a browser without a device voice: every line, Replay and "repeat that" included, is handed to the speaker', async () => {
+    const h = setupV3('R', { interviewMode: 'hybrid' });
+    h.speaker.hasDeviceVoice = false;
     h.policy.on('start', { move: 'opening', say: 'Here is the problem. Return the fewest coins.' });
     h.policy.onText('repeat', { move: 'repeat', replayRate: 1 });
     h.policy.onTurn({ move: 'ack', say: 'Line 11 is `return dp[amount]`.' });
@@ -66,39 +65,9 @@ describe('decision 2: private mode speaks only with a voice on the device', () =
     const line = h.view().lines.find((l) => l.who === 'interviewer');
     if (line) h.actions.replay(line.id, 0.75);
     await goTo(h, 15);
-    return h;
-  }
-
-  it('decision 2: private mode: every line, Replay and "repeat that" included, goes out deviceOnly (and localOnly)', async () => {
-    const h = await session('private', true);
     expect(h.speaker.spoken.length).toBeGreaterThanOrEqual(4);
-    for (const s of h.speaker.spoken) expect(s.opts, s.text).toMatchObject({ deviceOnly: true, localOnly: true });
-    expect(h.systemLines()).not.toContain(TEXT_ONLY_NOTE);
-  });
-
-  it('decision 2: private mode on a browser without a device voice: one system line says the interviewer is text only', async () => {
-    const h = await session('private', false);
-    expect(h.systemLines().filter((t) => t === TEXT_ONLY_NOTE)).toHaveLength(1);
-    // Wave 5 (speech-review m1): the session asked once and knows there is no device voice, so the
-    // speaker is not given the lines at all (it would wait for the voice list on each one).
-    expect(h.speaker.spoken).toEqual([]);
-    expect(h.interviewerLines().length).toBeGreaterThanOrEqual(3);
-  });
-
-  it('decision 2: hybrid mode: no line is deviceOnly, and no text-only line', async () => {
-    const h = await session('hybrid', false);
-    for (const s of h.speaker.spoken) expect(s.opts?.deviceOnly, s.text).not.toBe(true);
-    expect(h.systemLines()).not.toContain(TEXT_ONLY_NOTE);
-  });
-
-  it('decision 2: private mode in cloud mode (no on-device model, consent given) is not held to a device voice', async () => {
-    const h = setupV3('R', { interviewMode: 'private', cloudMode: true });
-    h.speaker.hasDeviceVoice = false;
-    h.policy.on('start', { move: 'opening', say: 'Here is the problem.' });
-    await h.start();
-    await goTo(h, 3);
-    expect(h.speaker.spoken[0]?.opts?.deviceOnly).not.toBe(true);
-    expect(h.systemLines()).not.toContain(TEXT_ONLY_NOTE);
+    for (const s of h.speaker.spoken) expect(s.opts?.localOnly, s.text).not.toBe(true);
+    expect(h.systemLines()).toEqual([]);
   });
 });
 

@@ -180,13 +180,7 @@ describe('copy that depends on the mode', () => {
   });
 
   // Fix wave decision 1 (lead, setup-ui review minor 2): the room agrees with Setup.
-  it('private mode: no cloud voice; hybrid mode: the cloud voice, which can quote the code', () => {
-    const priv = privacyLine(false, true, 'private');
-    expect(priv).not.toMatch(/sent to a cloud voice/);
-    // Wave 4 decision 2: a voice on this device or text only, never "the browser's own voice"
-    // (on Linux Chrome that is an online voice).
-    expect(priv).toContain('only with a voice on this device');
-    expect(privacyLine(false, false, 'private')).not.toMatch(/sent to a cloud voice/);
+  it('hybrid mode: the cloud voice, which can quote the code', () => {
     expect(privacyLine(false, true, 'hybrid')).toMatch(/cloud voice to be read aloud, and they can quote your code/);
   });
 
@@ -231,15 +225,21 @@ describe('v0.3 copy', () => {
     expect(engineSwitchText({ at, from: 'cloud', to: 'device', reason: 'misses' }))
       .toBe('The cloud model is slow right now, so the interviewer runs on this device.');
     expect(engineSwitchText({ at, from: 'cloud', to: 'device', reason: 'quota' }))
-      .toBe("The cloud model's free quota is used up for now, so the interviewer runs on this device.");
+      .toBe("The cloud model's quota is used up for now, so the interviewer runs on this device.");
     expect(engineSwitchText({ at, from: 'cloud', to: 'device', reason: 'offline' }))
       .toBe("You're offline, so the interviewer runs on this device.");
+    // Wave 11, decision 3: with no engine the built-in replies no longer take over (wave 10).
+    const SILENT = 'If no model answers in time, the interviewer says nothing and a note on the screen tells you.';
     expect(engineSwitchText({ at, from: 'cloud', to: 'rules', reason: 'quota' }))
-      .toBe("The cloud model's free quota is used up for now, so the interviewer uses its built-in replies.");
+      .toBe(`The cloud model's quota is used up for now. ${SILENT}`);
+    expect(engineSwitchText({ at, from: 'cloud', to: 'rules', reason: 'misses' }))
+      .toBe(`The cloud model is slow right now. ${SILENT}`);
+    expect(engineSwitchText({ at, from: 'cloud', to: 'rules', reason: 'offline' }))
+      .toBe("You're offline, so the interviewer may not answer until you're back online.");
     expect(engineSwitchText({ at, from: 'device', to: 'cloud', reason: 'back' })).toBe('The interviewer is back on the cloud model.');
-    // Private mode: the device is what missed, so the cloud is not blamed.
+    // Hybrid after a switch to the device (routing.deviceBrain): the device is what missed, so the cloud is not blamed.
     expect(engineSwitchText({ at, from: 'device', to: 'rules', reason: 'misses' }))
-      .toBe('The on-device model is slow right now, so the interviewer uses its built-in replies.');
+      .toBe(`The on-device model is slow right now. ${SILENT}`);
   });
 
   it('lists the v0.3 tasks first in the meter table', () => {
@@ -262,11 +262,11 @@ describe('v0.3 copy', () => {
     expect(line).toContain('Your voice stays on this device');
     expect(line).not.toMatch(/handled on this device|only after it passes/);
     expect(privacyLine(false, false, 'hybrid')).toContain("browser's online speech service");
-    // Private mode keeps the on-device sentence; only its voice sentence differs (fix wave decision 1),
-    // and, since wave 5 decision 7, its sentence about the follow-up.
-    const voiceless = (t: string): string => t.replace(/ The interviewer[^.]*\.$/, '');
-    const FOLLOW_UP = ' One sentence from that check can start the follow-up question.';
-    expect(privacyLine(false, true, 'private')).toContain(FOLLOW_UP);
-    expect(voiceless(privacyLine(false, true, 'private')).replace(FOLLOW_UP, '')).toBe(voiceless(privacyLine(false, true)));
+  });
+
+  it('wave 11: the hybrid line says what a cloud miss does now, and that the mode was not chosen', () => {
+    const line = privacyLine(false, true, 'hybrid');
+    expect(line).toContain('If the cloud does not answer in time, the interviewer says nothing and a note on the screen tells you.');
+    expect(line).not.toMatch(/carries on without it|built-in|as you chose/);
   });
 });

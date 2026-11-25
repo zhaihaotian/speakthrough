@@ -332,11 +332,10 @@ export interface RunOpts {
    */
   ruleOnly?: boolean;
   /**
-   * v0.3, DIRECT_TASKS only: the engines to try, in this order, within one deadline. hybrid:
-   * ['cloud'] (a miss = layer 1 THIS turn, never the device too: the deadline is spent); private or
-   * after a switch: ['device']. 'cloud' is refused (AiMissError 'refused') for AUDIO_TASKS always,
-   * and for HYBRID_TASKS unless AiDeps.cloudBrainAllowed() or cloudAllowedForPrivate() is true.
-   * Default ['device'].
+   * v0.3, DIRECT_TASKS only: the engines to try, in this order, within one deadline. Normally
+   * ['cloud'] (a miss is the session's to ask again, never the device too: the deadline is spent);
+   * after a switch with `routing.deviceBrain` true: ['device']. 'cloud' is refused (AiMissError
+   * 'refused') for AUDIO_TASKS always; HYBRID_TASKS may always use it. Default ['device'].
    */
   engines?: readonly BrainEngine[];
   /**

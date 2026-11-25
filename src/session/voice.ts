@@ -3,7 +3,7 @@
 // the candidate has stopped talking.
 
 import type { SessionCore } from './core';
-import { TEXT_ONLY_NOTE, createDeviceVoice } from './voiceDevice';
+import { createVoicePrefetch } from './voiceDevice';
 import { spokenText } from './spokenCode';
 import { ECHO_RUN_WORDS, isTailOf, repeatsLine, wordsInSharedRuns, wordsOf } from './voiceEcho';
 import type { SpeakOptions, SpeakOutcome, Voice, VoiceOptions } from './voiceTypes';
@@ -12,7 +12,7 @@ import type { OnsetLine } from './voiceOnset';
 
 export type { SpeakOutcome, Voice, VoiceOptions };
 
-export { spokenText, wordsInSharedRuns, TEXT_ONLY_NOTE, VOICE_BARGE_MIN_MS, VOICE_BARGE_WINDOW_MS };
+export { spokenText, wordsInSharedRuns, VOICE_BARGE_MIN_MS, VOICE_BARGE_WINDOW_MS };
 
 /** Longest time a line may wait for the candidate to go quiet before it is said anyway. */
 const QUIET_CAP_MS = 12_000;
@@ -58,11 +58,9 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
   const { deps, timers } = core;
   const echoTailMs = options.echoTailMs ?? ECHO_TAIL_MS;
   // The privacy rule for the interviewer's voice lives here and only here (CLAUDE.md rule 8,
-  // fixwave decision 1). Private mode: every line, replays and prefetch included, stays on the
-  // device. The other v0.3 modes: one cloud voice for the whole interview, whatever a line quotes.
-  // The iteration-1 path keeps its per-line flag.
-  const v3 = deps.interviewMode === 'hybrid' || deps.interviewMode === 'private';
-  const deviceOnly = deps.interviewMode === 'private' && deps.cloudMode !== true;
+  // fixwave decision 1). The v0.3 path (hybrid, and cloud mode): one cloud voice for the whole
+  // interview, whatever a line quotes. The iteration-1 path keeps its per-line flag.
+  const v3 = deps.interviewMode === 'hybrid';
   // A replay can start while a line is still playing, so playback is counted, not flagged.
   let active = 0;
   let heldForTts = false;
@@ -76,9 +74,9 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
   let playing: Playing | null = null;
   /** The line that ended last, for words the recogniser delivers late. */
   let justPlayed: { text: string; words: string[]; endedAt: number; intoOpenMic: boolean } | null = null;
-  /** When the last line started, spoken or shown as text only. */
+  /** When the last line started, with sound or muted. */
   let lastLineStartMs = Number.NEGATIVE_INFINITY;
-  const device = createDeviceVoice(core, deviceOnly);
+  const device = createVoicePrefetch(core);
   /** When playback last stopped, for whatever reason. */
   let lastEndAt = Number.NEGATIVE_INFINITY;
   /**
@@ -177,18 +175,16 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
   }
 
   /**
-   * Will this line make no sound? Text-only private mode and a muted voice. Such a line pauses no
-   * microphone and arms no echo rule (wave 5, decision 3): nobody can hear it, so nothing can echo.
+   * Will this line make no sound? A muted voice. Such a line pauses no microphone and arms no echo
+   * rule (wave 5, decision 3): nobody can hear it, so nothing can echo.
    */
-  function silent(): boolean | null {
-    if (core.store.get().voiceMuted === true) return true;
-    if (!deviceOnly) return false;
-    return device.textOnly();
+  function silent(): boolean {
+    return core.store.get().voiceMuted === true;
   }
 
   /** May this line go to the cloud voice? Decided here for every line, replays included. */
   function localOnlyFor(requestedLocal: boolean | undefined): boolean {
-    if (deviceOnly || !deps.online()) return true;
+    if (!deps.online()) return true;
     return v3 ? false : requestedLocal === true;
   }
 
@@ -199,10 +195,7 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
     const text = spokenText(raw);
     device.requested(text);
     lastLineStartMs = timers.now();
-    // Synchronous once the answer is known, so that playback starts in the same tick as before.
-    const quiet = silent() ?? !(await device.ask());
-    if (quiet) return { interrupted: false };
-    if (!core.alive()) return { interrupted: true };
+    if (silent()) return { interrupted: false };
     begin();
     const mine: Playing = {
       text, words: wordsOf(text), protect: opts.protect === true, wordsOnly: opts.wordsOnly === true, yields: opts.yields === true,
@@ -216,8 +209,6 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
       const playback = Promise.resolve().then(() => deps.speaker.speak(text, {
         ...(rate !== 1 ? { rate } : {}),
         ...(localOnlyFor(opts.localOnly) ? { localOnly: true } : {}),
-        // Wave 4, decision 2: in private mode even the browser's voice must run on the device.
-        ...(deviceOnly ? { deviceOnly: true } : {}),
       }));
       const result = await timers.withTimeout(playback, capMs);
       // Cut off by barge-in or stop(): the line was not heard to its end.
@@ -325,7 +316,6 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
       if (!justPlayed || !justPlayed.intoOpenMic || atMs - justPlayed.endedAt > TAIL_ECHO_MS) return false;
       return isTailOf(wordsOf(text), justPlayed.words);
     },
-    noteDeviceVoice: device.note,
     heard(kind, text = '') {
       if (kind === 'final') {
         interimOpen = false;

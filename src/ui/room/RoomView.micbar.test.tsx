@@ -264,7 +264,7 @@ describe('RoomScreen', () => {
   it('renders the session and follows its changes', () => {
     const store = createDemoStore(fixture('thinkingAloud'));
     const onLeave = vi.fn();
-    // Wave 4: RoomScreen reads speaker.deviceVoice() from the services, as the app provides them.
+    // Inside the services, as the app renders it (since wave 11 the room itself reads none of them).
     const { container } = render(
       <ServicesProvider services={fakeServices().services}><RoomScreen session={store} onLeave={onLeave} /></ServicesProvider>,
     );
