@@ -17,6 +17,7 @@ import { onTurnRules } from './turnRules';
 import { newTurn } from './turn';
 import type { Turn } from './turn';
 import { has } from './utterance';
+import { MAY_BE_ASKING, mightAsk } from './possibleQuestion';
 
 /** Moves whose meaning is fixed when a turn triggers them: the brain may only word them. */
 const FIXED: readonly InterviewerMove[] = [
@@ -111,6 +112,8 @@ function neutral(s: State, strictness: TurnBrief['strictness']): TurnBrief {
 export interface BriefResult {
   brief: TurnBrief;
   read: TurnReading | null;
+  /** maySpeak is true only because the turn might be a question layer 1 did not read as one (wave 8c). */
+  invitedOnly?: boolean;
 }
 
 /**
@@ -139,7 +142,15 @@ export function computeBrief(
   const statesIdea = read.effective === 'approach' || has(read.info, 'approach') || read.info.time !== null || read.info.space !== null;
   // Beyond the brief's definition (mustReply, or an idea stated while discussing): whenever layer 1
   // itself speaks (an encouragement, the go-ahead on "let me start coding"), the brain may word it.
-  const maySpeak = !read.filler && (mustReply || (s.phase === 'discussing' && statesIdea) || t.out.move !== 'silent');
+  const layer1May = !read.filler && (mustReply || (s.phase === 'discussing' && statesIdea) || t.out.move !== 'silent');
+  // Wave 8c: a turn that might be a question the rule missed ("are negative coin values allowed"
+  // read as thinking) may be answered by the cloud, and the brief says why in one line.
+  // Only a turn layer 1's own reading did not take as addressed: a verdict with a wrong kind on a
+  // question layer 1 answers itself ("how many coins will it have") is still refused, as before.
+  const ownAddressed = verdict === null ? read.addressed : readTurn(s, request.turn, request.turn.info, heard).addressed;
+  const invited = !read.filler && !read.addressed && !ownAddressed && mightAsk(request.turn.text);
+  const maySpeak = layer1May || invited;
+  const goal = read.filler ? null : nextGoal(copy);
   const covered = CHECK_ITEMS.filter((item: CheckItem) => copy.checklist[item] !== undefined);
   // The ladder ran for real on the copy: a hint is allowed exactly when layer 1 gives one now.
   const hintNow = t.out.move === 'hint' && t.out.hintLevel !== null && t.out.say !== null
@@ -164,7 +175,7 @@ export function computeBrief(
     maySpeak,
     covered,
     missing: CHECK_ITEMS.filter((item) => !covered.includes(item)),
-    nextGoal: read.filler ? null : nextGoal(copy),
+    nextGoal: invited ? `${MAY_BE_ASKING}${goal === null ? '' : ` ${goal}`}` : goal,
     hint: hintNow ? { level: hintNow.level, rung: hintNow.text } : null,
     facts: factSentences(s, request.facts),
     fallback: { move: t.out.move, say: t.out.say },
@@ -173,7 +184,7 @@ export function computeBrief(
       ? { input: s.judge.failInput ?? fail.input, expected: fail.expected, crashed: isCrash(fail) }
       : null,
   };
-  return { brief, read };
+  return { brief, read, invitedOnly: invited && !layer1May };
 }
 
 /** A crash, or (old summaries without `crash`) the old wording for "it returned nothing". */

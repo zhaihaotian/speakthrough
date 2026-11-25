@@ -5,7 +5,7 @@
 import type { UtteranceCategory } from '@/contracts';
 import { extractComplexity } from '../complexity';
 import { flat, words } from '../text';
-import { opensWithInvertedSubject } from './spokenQuestion';
+import { dropsSubject, opensWithInvertedSubject } from './spokenQuestion';
 
 const LEAD_IN = String.raw`(?:(?:ok(?:ay)?|alright|all right|so|yeah|yes|yep|and|well|cool|great|good|now|then|sorry|excuse me|um|uh|hey|hi|please|wait|actually) )*`;
 
@@ -114,10 +114,18 @@ const ADDRESSING = /\b(?:can|could|should|shall|may|do|would|will) (?:i|we|you)\
 const EMBEDDED = /\b(?:see|know|figure out|find out|decide|think about|understand|work out) (?:how|what|which|where|why|whether|if) (?:can|could|should|shall|may|must|do|does|did|is|are|will|would) (?:i|we|you|it|the|this|that|there|they)\b/g;
 
 export function questionCue(utterance: string): QuestionCue {
-  const lower = utterance.toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim().replace(EMBEDDED, ' ').replace(PSEUDO_CLEFT, ' ');
-  const f = flat(utterance).replace(EMBEDDED, ' ').replace(PSEUDO_CLEFT, ' ');
+  let lower = utterance.toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim().replace(EMBEDDED, ' ').replace(PSEUDO_CLEFT, ' ');
+  let f = flat(utterance).replace(EMBEDDED, ' ').replace(PSEUDO_CLEFT, ' ');
   const marked = lower.includes('?');
-  const inverted = MODAL_INVERSION.test(f) || AUX_QUESTION.test(lower) || WH_QUESTION.test(lower) || LIKE_QUESTION.test(f) || invertedAtStart(utterance);
+  // A statement that lost its subject (wave 8c, M4): its opening auxiliary asks nothing, but a
+  // question later in the turn still counts.
+  const dropped = droppedSubjectAux(utterance);
+  if (dropped !== null) {
+    const at = lower.search(new RegExp(`\\b${dropped}(?![a-z'])`));
+    if (at >= 0) lower = lower.slice(at + dropped.length);
+    f = flat(lower);
+  }
+  const inverted = MODAL_INVERSION.test(f) || AUX_QUESTION.test(lower) || WH_QUESTION.test(lower) || LIKE_QUESTION.test(f) || (dropped === null && invertedAtStart(utterance));
   // Speech recognition often drops the question mark, so "what if" and "I wonder" count on their own.
   const musing = MUSING.test(f);
   if (!marked && !inverted && !musing) return 'none';
@@ -154,6 +162,18 @@ function invertedAtStart(utterance: string): boolean {
   return stated.time === null && stated.space === null;
 }
 
+/**
+ * The opening auxiliary of an unmarked turn whose first sentence is a statement with its subject
+ * dropped ("do the outer loop over the amounts first", "does not matter which order"); else null.
+ */
+function droppedSubjectAux(utterance: string): string | null {
+  if (utterance.includes('?')) return null;
+  const opening = flat(firstSentence(utterance)).replace(LEAD_IN_AT_START, '');
+  return dropsSubject(opening) ? opening.split(' ')[0] ?? null : null;
+}
+
+const firstSentence = (utterance: string): string => utterance.split(/[.!?]+/).map((part) => part.trim()).find(Boolean) ?? '';
+
 // "What is wrong here" is said to the screen, and "how long would the brute force take" to themself.
 const ABOUT_OWN_CODE = /\b(?:wrong|going on|happening|failing|broken|the bug|my (?:code|solution|approach|idea)|not working|brute force|would (?:this|that|it) take)\b/;
 
@@ -165,6 +185,7 @@ export function opensAsQuestion(utterance: string): boolean {
   const first = utterance.split(/[.!?]+/).map((part) => part.trim()).find(Boolean) ?? '';
   const f = flat(first);
   if (!OPENS_AS_QUESTION.test(f) && !invertedAtStart(utterance)) return false;
+  if (droppedSubjectAux(utterance) !== null) return false;
   return !MUSING.test(f) && !SELF_TALK.test(f) && !ABOUT_OWN_CODE.test(f) && !new RegExp(PSEUDO_CLEFT.source).test(f);
 }
 

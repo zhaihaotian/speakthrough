@@ -282,7 +282,7 @@ export function onTurnEvent(s: State, t: Turn, ev: TurnEvent): TurnResult | null
 function decide(s: State, t: Turn, ev: TurnEvent, verdict: BrainVerdict | null): TurnResult | null {
   const request = { at: t.at, heardAt: t.heard, turn: ev.turn, facts: ev.facts };
   const info = verdict ? infoFrom(verdict, ev.turn) : ev.turn.info;
-  const { brief, read } = computeBrief(s, request, info, verdict, brainAnswers);
+  const { brief, read, invitedOnly } = computeBrief(s, request, info, verdict, brainAnswers);
   if (!read || read.filler) return null;
   // One rule: the brief recomputed for this event, with the brain's classification, says whether a reply is owed.
   const mustReply = brief.mustReply;
@@ -308,7 +308,10 @@ function decide(s: State, t: Turn, ev: TurnEvent, verdict: BrainVerdict | null):
   const words = verdict.say;
   if (words === null) return { brief, mustReply, rejected: 'no words' };
 
-  const rejected = guardReason(s, brief, verdict, words, {
+  // Wave 8c: only the cloud is invited to answer a possible question; the device brain's words are
+  // judged as before, so private mode decides exactly as it did.
+  const guarded = invitedOnly === true && ev.brain?.engine !== 'cloud' ? { ...brief, maySpeak: false } : brief;
+  const rejected = guardReason(s, guarded, verdict, words, {
     facts: ev.facts, text: ev.turn.text, encourageBefore: snap.lastEncourageAt, recent, unfinished: read.unfinished,
   });
   if (rejected) return { brief, mustReply, rejected };

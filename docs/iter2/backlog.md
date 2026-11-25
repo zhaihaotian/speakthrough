@@ -1,6 +1,6 @@
-# Iteration 2 backlog (after wave 8b, 2026-11-24)
+# Iteration 2 backlog (after wave 8c, 2026-11-24)
 
-Open items that waves 3 to 8b found and did not fix. Each line says what the candidate sees. The
+Open items that waves 3 to 8c found and did not fix. Each line says what the candidate sees. The
 order inside a group is the order to take them in. Items marked **retest** block nothing but
 should be looked at with the owner's spoken retest in hand, because only a real voice shows
 whether they matter.
@@ -16,8 +16,10 @@ whether they matter.
 5. Without headphones, a line that played to its end is counted as not said when voice starts
    within 0.3 s of its end. A line that was really not heard and is followed by a hold on its own
    is not said again (the next content turn is read as its answer). **retest**
-6. Spoken questions the rule still misses get no reply: "are duplicate coin values allowed", "is
-   zero coins a valid answer", "is coin order important" (typed with "?" they are answered).
+6. Spoken questions the rule still misses (wave 8c raised the held-out score, these stay): "can
+   I write it in python instead", "should I write test cases too", "er what what is the maximum
+   coin value", and comparatives such as "is amount bigger than zero". In hybrid the cloud may
+   answer them; in private mode they get layer 1's next line or silence.
 7. A question said into the reply to an explanation ("and what about negative values of the
    coins") is joined with the explanation and gets the deflection; the question gets no fact.
 8. "Okay, I'll do it then" after "How would you use that in your code?" gets no line.
@@ -75,38 +77,43 @@ whether they matter.
 37. Statements with a dropped subject are read as questions and get the deflection: "do the outer
    loop over the amounts first", "is a bottom up table so it is fine", "does not matter which
    order we fill it".
+38. Self-questions while coding are read as questions since wave 8c ("is dp of i valid", "are dp
+   values all positive"); in hybrid the cloud may also speak into a few narration lines of the
+   shape "is / are + participle" ("are stored in the dp array from zero to amount"). **retest**
 
 ## Spoken code
-38. "Check dp = [0] first." reads "Check dp is 0 first.".
+39. "Check dp = [0] first." reads "Check dp is 0 first.".
 
 ## Start and setup
-39. The start dialog's button pressed within about half a second of the page load does nothing
+40. The start dialog's button pressed within about half a second of the page load does nothing
     (seen with a scripted click on the dev server; a second click works).
-40. `pickVoice` can prefer an online voice in hybrid mode; a Remote Config flip of
+41. `pickVoice` can prefer an online voice in hybrid mode; a Remote Config flip of
     `routing.deviceBrain` would make Setup's copy false.
-41. Headset labels on real machines (the hint on Setup) are untested beyond the owner's headset.
+42. Headset labels on real machines (the hint on Setup) are untested beyond the owner's headset.
 
 ## Code health
-42. Near the 400-line limit: `src/session/turnFlow.ts` 374, `turns.ts` 359, `voice.ts` 363,
+43. Near the 400-line limit: `src/session/turnFlow.ts` 374, `turns.ts` 359, `voice.ts` 363,
     `policy/talkLines.ts` 391; over it: `policy/state.ts` 412, `src/app/evidenceReplay.test.ts` 404.
-43. `src/session/turnJoin.ts` reads `bareOffer` from `policy/cues.ts` and `GO_ON` from
+44. `src/session/turnJoin.ts` reads `bareOffer` from `policy/cues.ts` and `GO_ON` from
     `policy/talkLines.ts`; move the offer reading to `src/shared/` (lead, wave 8).
-44. `src/session/policy/cues.ts` and `numbers.ts` import each other (safe today).
-45. `effects.ts` follow-up path speaks with no `localOnly` (the voice is device-only in private
+45. `src/session/policy/cues.ts` and `numbers.ts` import each other (safe today).
+46. `effects.ts` follow-up path speaks with no `localOnly` (the voice is device-only in private
     mode anyway; hybrid and cloud may use the cloud voice).
-46. The owner-kit fake VAD gives no voice length for a wordless clip outside a line, so a short
+47. The owner-kit fake VAD gives no voice length for a wordless clip outside a line, so a short
     wordless answer cannot be tested through `voiceOnly`.
-47. The evidence replay's default recogniser shows only a segment's first word until it ends, so
+48. The evidence replay's default recogniser shows only a segment's first word until it ends, so
     words never stop a line there; only `liveWords` replays (wave 8) show the headphone barge-in.
-48. The brain eval moment `chinese-this-line` lacks the "code changed since the run" fact.
-49. The iteration-1 session path is still in the tree.
+49. The brain eval moment `chinese-this-line` lacks the "code changed since the run" fact.
+50. The iteration-1 session path is still in the tree.
+51. One unit test failed once while other probes loaded the CPU and passed on a clean run (name
+   not captured): a timing-sensitive test; find it by running the suite under load.
 
 ## Only a device or a real voice can tell
-50. The owner's voice and accent through the on-device recogniser and Gemini Nano hearing.
-51. The cue tone before each interviewer line (the microphone now opens once per interview).
-52. Headphones: a voice onset stopping a line; the 300 ms window after the microphone reopens.
-53. A cough, keyboard or breath: the 2.5 s wait and the second playing (wave 8 decision 5); a
+52. The owner's voice and accent through the on-device recogniser and Gemini Nano hearing.
+53. The cue tone before each interviewer line (the microphone now opens once per interview).
+54. Headphones: a voice onset stopping a line; the 300 ms window after the microphone reopens.
+55. A cough, keyboard or breath: the 2.5 s wait and the second playing (wave 8 decision 5); a
     long cough whose voice starts again after the line stopped could open a turn. On a
     loudspeaker an onset never stops a line, so decision 5 does nothing there.
-54. Free-tier cloud minutes (half the calls over the deadline) until the contest quota arrives.
-55. Whether the cloud model follows the stale-crash line of its prompt (eval cases exist).
+56. Free-tier cloud minutes (half the calls over the deadline) until the contest quota arrives.
+57. Whether the cloud model follows the stale-crash line of its prompt (eval cases exist).
