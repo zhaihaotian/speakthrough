@@ -129,3 +129,131 @@ After the build and the first device run (`device-measurements.md`, addendum 13:
 4. **Free-tier cloud calls come in good and bad minutes**: 0.9-1.6 s per turn in a good minute, half of the calls over the 3.5 s deadline in a
    bad one. The app's call path was compared with a direct SDK call and is not the cause. Hybrid mode then runs on layer 1 for those turns.
    The quota account (or billing) removes this.
+
+## Waves 4 to 8c (2026-11-24, afternoon and evening)
+
+What is in force at commit `f6a6e44`, grouped by topic. Each line names the wave that set it (W4 =
+`docs/briefs/iter2/wave4.md`, and so on; W8b and W8c are the commits of those names). Where a later
+wave changed an earlier one, only the later rule is listed. The earlier sections of this file stay
+as they were written; where they disagree with this section, this section wins. Why these waves
+happened: a real 9-minute spoken session by the owner, and the device runs and scripted checks
+after it, kept finding turns that ended in silence, lines that talked over the candidate, and
+formulaic lines.
+
+### Engines and modes
+- **Gemini Nano does not word replies** (W4 d1). `routing.deviceBrain` is false. Private mode makes
+  no brain call: layer 1 decides alone, with no model to wait for, no banner, no privacy row and no
+  meter entry. The lean device leg stays in the code and in `?evals`.
+- **Hybrid deadline and switch** (W4). The cloud brain has 2.8 s per turn (was 3.5 s). A miss: layer 1
+  answers that turn. Two misses in a row, a 429 or no network: later turns use layer 1 with the
+  "built-in replies" banner, and the cloud is tried again after 60 s.
+- **Private-mode copy** (W4 ui-copy, W5 d7). Until the code passes every hidden test, replies come from
+  built-in rules and no AI model writes them. After that, the code is sent once for the complexity
+  review, and its one sentence can open the follow-up, which Gemini Nano can help pick from the
+  problem's list. Setup and the room keep every sentence true in every mode (CLAUDE.md rule 9).
+
+### The one rule for model verdicts
+- **A verdict without usable words gives nothing** (W8 d1; replaces the special cases of W6 d2 and
+  W7 d1/1b). A silent verdict, bad output, or words a guard refuses: the turn is decided exactly as
+  layer 1 decides it alone (its reading, its line or silence, its state changes). Accepted words are
+  used with their classification. Hybrid is never quieter than Private on the same turn.
+- **A cloud reply that repeats a recent line is refused** (W8b), with or without a lead word ("Got
+  it.", "Yes,"), so layer 1 decides alone and nothing rewrites accepted words into "Okay, go on.".
+- **In Hybrid the cloud may answer a possible question** (W8c). When layer 1 did not read a turn as
+  addressed but it may be a question, the brief lets the cloud speak and says so in one line. A silent
+  or refused verdict still leaves the turn to layer 1. Private mode decides as before.
+- **Two guards on the model's words** (W4 ai): a `say` that swallowed JSON is bad output; when the
+  safety-net move is an answer to a fact question, a question after the answer is cut off.
+- **The cloud prompt knows the stale-crash rule** (W6 ai): after an edit since the last run, it does not
+  ask about that run's crash and offers a new run.
+- **Neutral leads before a fact** (W8b): "Got it.", "Okay.", "I see."; never "Sure.", "Of course." or
+  "Hmm."; a cloud answer that starts "Sure." before a fact that says no is refused.
+
+### When a reply is owed
+- **Reply-always beats the half-sentence rule** (W5 d1). A turn read as cut off that is not followed
+  by a new turn within 5 s of its close is decided again as finished, and the reply is said.
+- **A line that ends in a question is owed its answer's reply** (W6 d3, widened by W8 d2). After any
+  interviewer line that ends in a question and leaves nothing pending (the cloud's question, a hint's
+  question, "Which part are you unsure about?"), the next non-filler turn within about 20 s gets a
+  line: a short acknowledgement and the next useful step, never the same hint again.
+- **Answers to a question-ended line are not held** (W8b). A turn counts as an attempt in progress only
+  when the last question the candidate heard was the approach question.
+- **A stated fix gets a go-ahead** (W7 item 4). "I'll change the size to amount plus one" while the
+  failing-input question is pending gets "Okay, go ahead and change it." and leaves nothing pending.
+- **Thinking aloud holds the floor** (W7, in both modes). "Hmm, let me think" gets no line.
+- **A hold is not the rest of an explanation** (W8 d3). When the part after a dropped reply is only a
+  hold, the turn is the earlier part alone, and its reply is said after the quiet. Never "Okay, go on."
+  into the thinking.
+
+### Turn ends and the one cut-off rule
+- **One cut-off detector** (W6 d1): `src/shared/cutOff.ts`, used by the turn assembler, the outbox and
+  the policy. "where" and "when" at the end are cut off; a stranded preposition is finished. A
+  continuation that starts within 5 s is read with the cut-off part.
+- **Narrow cut-offs** (W5 d1): only clear ones (a conjunction, an article, "which means", "you need",
+  "to" plus nothing); "that" and "then" at the end are finished.
+- **Set phrases** (W7 d2): "and so on", "etc", "or something", "nothing to worry about" and the like are
+  finished; "… and then", "… should be", "basically" at the very end are cut off.
+- **Typed text is its own turn** (W4 d4), **answered at once** (W5 d5), and **never read as cut off**
+  (W7). An open spoken turn that typing closes keeps its draft, with no hearing and no brain.
+- **A wordless turn is short-lived** (W5 d2). Voice with no word for 6 s is dropped. Only while a question
+  is pending, and with 0.3 to 3 s of voice, is it heard by Nano first. A late first word starts the turn
+  there.
+- **Start never waits for the microphone question** (W4 d5). After about 6 s the interview starts in typed
+  mode.
+
+### When a line plays, and when it is stopped
+- **Replies to explanations wait for real quiet** (W6 d4, W7 d3, W8 d6). 3.5 s of quiet after the
+  candidate's last voice; 5 s after the offer to explain or once a pause of 2.5 s or more was seen;
+  after a join, the longest pause plus 1 s, from 5 to 6.5 s. Direct questions and short answers keep the
+  1.2 s close. The lead kept 3.5 s for the first reply to an unasked explanation (W8, 18:25).
+- **"Go on." waits too** (W7 d3). It starts after the dangling wait plus 1.5 s of quiet and is dropped
+  when voice resumes.
+- **A reply the candidate talks into was not said** (W7 d3). A yielding line stopped or talked into
+  within 1.5 s of its start counts as dropped: its question is not asked, and the next part joins the
+  explanation.
+- **Barge-in by voice** (W6 d4). With headphones, a voice onset of 300 ms or more within 1.5 s of a line's
+  start stops the line.
+- **A line stopped by a noise is said again** (W8 d5). With headphones, when no recognised word follows a
+  stop within 2.5 s, the line is said again from its start, once; on that second playing only words can
+  stop it. The policy hears one outcome. The stop note shows only when words followed.
+- **No sound, no playback machinery** (W5 d3); **a short answer is an echo only when the loudspeaker could
+  be heard** (W5 d4).
+- **Outbox order** (W4 flow). A reply plays before an unprompted line decided during that turn; nothing
+  starts after the closing line.
+
+### What layer 1 says
+- **The complexity question after coding** (W4 d7). Parked only before the code passes; after the pass it
+  is asked at most twice; if the code never passes, the wrap-up asks it once.
+- **A stale crash is not quizzed** (W5 d6). After an edit, a reply may name the last run's crash and offer
+  a new run, but asks nothing about it.
+- **"Can I explain how I would solve it?" is an offer** (W6 d5): "Sure, go ahead.", the approach question
+  stays pending. The deflection is never prefixed with "Sure.".
+- **Never the same line twice in a row** (W6 d6), compared without openers such as "Okay." (W8 d4).
+- **No third re-ask into a halting explanation** (W8 d4). A turn of ten or more words that sets up data or
+  steps while the approach question is pending is an attempt in progress.
+- **Questions without a question mark** (W8 d7, W8c). An auxiliary plus a noun phrase at the start, or an
+  auxiliary that opens a turn ending in a predicate word ("does coin order matter"), is a question; a
+  statement that lost its subject ("do the outer loop first") is not. Typed and spoken text classify the
+  same.
+- **Reuse questions** (W7 d4). "Can I use the same coin twice" is answered from the statement; without such
+  a sentence the deflection stays.
+- **Clarifier facts** (W5 ai, W6 ai). "Largest", "can it be zero or negative" and "what if it is impossible"
+  are answered from the notes and the statement.
+- **"Once more." is for a request to repeat** (W8 d8).
+- **Lines are at most 2 sentences** (W4 policy); "go ahead and run it" is not said when the tests already
+  ran on this code.
+
+### The voice and the speech engine
+- **Private mode speaks only with a device voice** (W4 d2). Without one, the interviewer is text only, and
+  Setup and the room say so. No opt-in for an online voice in Private mode. In Hybrid the instant browser
+  voice may be an online voice, and Setup says when.
+- **Code read aloud** (W4 d6, W5, W6). The voice gets a spoken form of code (`src/session/spokenCode.ts`); the
+  transcript keeps the code as written.
+- **Phrase boost 2** (W4 d3). Boost 5 turned Mandarin and background speech into "greedy".
+- **Headset hint** (W6 d7). Setup shows a one-line hint with a button when a device label looks like a
+  headset and "headphones" is not ticked. No auto-tick.
+
+### Still open
+Everything the waves found and did not fix is in `backlog.md`. Only the owner's spoken retest can tell
+the recognition of their real voice, echo and barge-in with real audio, the cue tone, and the feel of
+the waits.

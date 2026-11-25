@@ -1,139 +1,207 @@
 # Speakthrough
 
-**Practice coding interviews out loud, in English, with an AI interviewer. Your voice is heard on your own laptop.**
+**Practice coding interviews out loud, in English, with an AI interviewer. The app never sends your microphone audio anywhere.**
 
-You solve a Python problem while thinking aloud. The interviewer listens to each whole turn,
-answers your questions, looks at your code and your test results, stays quiet while you think,
-and asks the next question a real interviewer would ask. A side panel quietly coaches your
-English. Afterwards you get a scored report.
+You solve a Python problem while you think aloud. The interviewer waits until you finish a turn,
+answers your questions, reads your code and your test results, stays quiet while you think, and
+asks the next question a real interviewer would ask. A side panel coaches your English. At the end
+you get a scored report.
 
 Built for the Google Firebase **#BuildHybridAI 2026** hackathon (Web / Chrome track).
+Version: v0.3 (branch `feat/v0.3-conversation`).
 
 ## Why
 
-Most people who fail coding interviews can solve the problem. They fail to explain it under
-pressure, and doing that in a second language is harder still. Human mock interviews cost
-$179–$339 each. Interview tools do not teach English, and English tools do not understand code.
+Many people who fail coding interviews can solve the problem. They fail to explain it under
+pressure. Doing that in a second language is harder. A human mock interview costs $179 to $339.
+Interview tools do not teach English, and English tools do not understand code.
 
-Speakthrough is free and open source. Your microphone audio never leaves your computer, in any
-mode. You choose on the Setup screen whether the interviewer's reasoning may use the cloud.
+Speakthrough is free and open source. The app never sends your microphone audio anywhere, in any
+mode. On the Setup screen you choose whether a cloud model may write the interviewer's replies.
 
-## How it works (v0.3): three layers
+## How it works: three layers
 
-Each layer is the fallback of the one above it, so the interviewer always answers.
+Each layer is the fallback of the one above it. So the interviewer always has a reply.
 
-| Layer | What it does | Runs on |
+| Layer | What it does | Where it runs |
 |---|---|---|
-| 1. Rules | Closes a whole spoken turn (not recogniser fragments), keeps the interview checklist, reads facts from the hidden tests (for example the exact crash line), checks the Python syntax, and always replies to an answer to its own question | deterministic code in the browser |
-| 2. Ears | The app owns the microphone. Chrome's on-device recogniser writes draft captions. When a turn ends, Gemini Nano hears that turn's audio (Prompt API, audio input) and writes the text the interviewer reads. It also gives the English meaning of Mandarin speech | ⚡ device only |
-| 3. Brain | One `interviewerTurn` call per closed turn, with the problem notes, a brief from the rules, your numbered code, the test facts and the conversation. The rules check its reply with guards and answer themselves when it is late | ☁ cloud Gemini through Firebase AI Logic, in Hybrid mode |
+| 1. Rules | Decides when your turn has ended. Keeps the interview checklist. Reads facts from the hidden tests (for example the exact line that crashed). Checks the Python syntax. Decides every turn on its own, before any model is asked: a line, or silence. | Plain code in the browser |
+| 2. Ears | The app opens the microphone once. Chrome's on-device recogniser writes draft captions. A small voice detector says when you are quiet. When a turn ends, Gemini Nano hears that turn's audio and writes the text the interviewer reads. It also gives the English meaning of Mandarin speech. | On the device only |
+| 3. Brain | One `interviewerTurn` call per finished turn. It gets the problem notes, a brief from the rules, your code with line numbers, the test facts and the recent conversation. The rules check its reply before it is said. | Cloud Gemini (`gemini-3.5-flash-lite`) through Firebase AI Logic, in Hybrid mode only |
 
-### The two modes (you choose on Setup)
+One rule joins layer 1 and layer 3. If the cloud reply has words that pass every guard, the
+interviewer says them. In every other case (no reply in time, a silent reply, words a guard
+refuses) the turn is decided exactly as in Private mode. So Hybrid mode is never quieter than
+Private mode.
 
-- **Hybrid** (recommended): the brain is cloud `gemini-3.5-flash-lite`. What leaves the device per
-  turn: the text of the conversation, your code and the test facts. Never audio. If the cloud is
-  late (3.5 s) the rules answer that turn; after 2 misses in a row, a 429 or no network, the rules
-  answer and the room shows a banner; the cloud is tried again after 60 s.
-- **Private**: no cloud brain. The interviewer's reply is the rules' own line, at once.
+## The two modes, and what leaves the device
 
-Gemini Nano does **not** word the interviewer's replies. We measured it: as a free brain it took
-3.1 s on average (up to 5.1 s) and was right in about 10 of 14 moments; as a rewording step it
-added 1.3 s and copied the prepared line. So Nano does what it measured well on: hearing each
-turn (a 20–30 s clip in about 1 s), the meaning of Mandarin speech, and English coaching.
+You pick one on Setup. Start stays disabled until you pick.
 
-### Who does what
+**Hybrid** (marked Recommended)
+- Cloud Gemini writes each reply. For each turn the app sends the text of what you said, your code
+  and your test results. It never sends audio.
+- If the cloud has not answered in 2.8 s, the rules answer that turn. After 2 misses in a row, a
+  429 (quota) or no network, the rules answer later turns too and the room shows a banner. The
+  cloud is tried again after 60 s.
+- On a laptop where Gemini Nano is not ready (missing, not downloaded yet, or not answering),
+  Hybrid is the only choice. Choosing it there is your consent to "cloud mode": the English tips
+  and the hint and follow-up choice also run in the cloud, and the captions come from Chrome's
+  recogniser alone. "How do I say this?" never goes to the cloud.
+
+**Private** (needs Gemini Nano on this laptop)
+- Until your code passes every hidden test, the replies come from built-in rules, and no AI model
+  writes them. They do not wait for a model. After the pass, one sentence from the cloud's code
+  review can start the follow-up question.
+- Two things can still reach the cloud, and Setup says so: one code review after your code passes
+  every hidden test, and the final report, only after you confirm the exact payload.
+
+**In every mode** (CLAUDE.md rule 8, hard-coded, Remote Config cannot change it)
+- The app never sends your microphone audio. Where Gemini Nano can hear audio, hearing and the
+  Mandarin meaning run on it, on this laptop. Without it there is no hearing step, and Chrome's
+  on-device Translator gives the meaning of Chinese.
+- Your words (as text), your typing and your code reach the cloud only through: (a) `interviewerTurn`
+  in Hybrid mode; (b) `reviewCode` after every hidden test passes; (c) `finalReport` after you
+  confirm the payload; (d) cloud mode on a laptop without an on-device model, after you agree.
+- One exception for speech: when Chrome's on-device English speech pack is not ready (not
+  installed yet, still installing, failed to install, or its state is unknown), Chrome's own
+  recogniser uses its online service. Setup says so, and the privacy log records it.
+- The interviewer's voice: in Private mode only a voice that runs on this device reads the lines.
+  If the browser has none, the interviewer is text only, and Setup and the room say so. In Hybrid
+  and cloud mode the cloud voice (Gemini TTS) may read every line, also a line that quotes your
+  code or your words. The "instant browser voice" choice may be an online voice; Setup says when.
+- The ⚡ and ☁ badges and the Hybrid meter show only what telemetry recorded
+  (`response.inferenceSource`). A reply that no model wrote carries a plain "bank" badge (a
+  prewritten line), and the meter counts rule-only steps as "by fixed rules, no model".
+- Your code runs in your browser (Pyodide). Firestore stores scores and metadata only. Transcripts
+  and code stay in IndexedDB on your device.
+
+## Who does what
 
 | Task | Runs on |
 |---|---|
 | Draft captions | ⚡ Chrome on-device speech recognition |
-| `hearTurn`: the text of each turn from its audio, Mandarin meaning | ⚡ Gemini Nano, Prompt API directly (audio input) |
-| `interviewerTurn`: the interviewer's reply | ☁ Gemini in Hybrid mode; the rules in Private mode and on a cloud miss |
-| Turn taking, checklist, crash facts, syntax check, guards | rules, no AI |
-| English phrasing tips, hint and follow-up choice, "How do I say this?" | ⚡ Gemini Nano through Firebase AI Logic hybrid inference |
+| `hearTurn`: the text of each turn from its audio; Mandarin meaning | ⚡ Gemini Nano, Chrome Prompt API directly (audio input) |
+| `interviewerTurn`: the interviewer's reply | ☁ Gemini in Hybrid mode; the rules in Private mode and on every cloud miss |
+| Turn ends, checklist, crash facts, syntax check, guards | Rules, no AI |
+| English tips, hint and follow-up choice | ⚡ Gemini Nano through Firebase AI Logic hybrid inference (☁ only in cloud mode) |
+| "How do I say this?" | ⚡ Gemini Nano only, in every mode |
 | Running your code and the hidden tests | ⚡ Pyodide in a web worker |
 | Complexity and code-quality review, once all hidden tests pass | ☁ Gemini |
-| Final report, after you approve the exact payload | ☁ Gemini |
-| Interviewer voice | Private: the browser's own voice for every line. Hybrid and cloud mode: Gemini TTS for every line (the browser voice takes over when it is not available) |
+| Final report, after you approve the payload | ☁ Gemini |
 
-The audio call goes to Chrome's Prompt API directly, because Firebase AI Logic's hybrid adapter
-cannot carry audio to the on-device model (under `PREFER_ON_DEVICE` it would send it to the
-cloud). The on-device text tasks still go through Firebase AI Logic's `InferenceMode`. On a
-machine without an on-device model they fall back to cloud Gemini, only after you agree on Setup
-("cloud mode"); the brain then runs in the cloud and captions come from the recogniser alone.
+Why Gemini Nano does not write the replies: we measured it with the real prompt. As the brain it
+took 3.1 s on average (up to 5.1 s) and was right in about 10 of 14 moments. As a rewording step it
+took 1.3 s and copied the prepared line word for word. The rules' own line costs 0 ms and says the
+same. So Nano does the jobs it measured well on: hearing each turn (a 20 to 30 s clip of clean
+synthetic speech in about 1 s), the meaning of Mandarin speech, and English coaching. Details: `docs/ARCHITECTURE.md`
+section 10.
 
-Every AI reply carries a ⚡ or ☁ badge taken from `response.inferenceSource`, and the Hybrid meter
-counts real calls. Routing values (models, deadlines, turn timing) live in Firebase Remote Config
-(`routing_policy`). Where private data may go is hard-coded and cannot be changed remotely.
+## The interviewer follows a checklist, not a script
 
-## The interviewer is not a script
+We studied 20 recorded interviews ([research notes](docs/interview-research.md), in Chinese). Real
+interviewers follow a checklist, and candidates cover it in any order. So the interviewer keeps a
+seven-item checklist and a table of triggers:
 
-We studied 20 recorded interviews ([research notes](docs/interview-research.md)). Real interviewers
-follow a checklist, not a sequence: candidates clarify, propose, code, test and analyse in any
-order. So the interviewer keeps a seven-item checklist and a table of triggers:
-
-- Go straight to the optimal approach and it lets you code. Nobody asks for a brute force first.
-- Start with a brute force and it asks "Can you do better?", naming the wasted work.
-- Say you are done and it runs hidden tests in your browser. If one crashes it names the line and
-  asks a question about it. It never says "wrong".
-- Anything you already covered is never asked again. Hints go up one rung at a time. It watches
-  the clock.
-
-The rules decide what must happen next; in Hybrid mode the cloud model words the reply inside
-those rules.
-
-## Privacy, in every mode
-
-- The microphone audio never leaves the device, in any mode. Hearing and Mandarin meaning run on
-  Gemini Nano.
-- What you say (as text), what you type and your code reach the cloud only through:
-  1. `interviewerTurn` in Hybrid mode, which you chose on Setup;
-  2. `reviewCode`, after every hidden test passes;
-  3. `finalReport`, after you confirm the exact payload (you can decline and get a shorter
-     on-device report);
-  4. cloud mode, on a machine without an on-device model, after you agree.
-- The interviewer's voice: in Private mode no line goes to the cloud voice. In Hybrid and cloud
-  mode the cloud voice may read every line, also a line that quotes your code or your words. Setup
-  says so.
-- Only where Chrome has no on-device English speech pack does Chrome's own recogniser use its
-  online service. Setup says so, and the privacy log records it.
-- Your code runs in your browser. Firestore stores scores and metadata only. Transcripts and code
-  stay in IndexedDB on your device.
+- Go straight to the best approach and it lets you code. It never asks you to code a brute force.
+- Start with a brute force and it asks whether you can do better.
+- Say you are done and it runs the hidden tests in your browser. If one crashes, it names the line
+  and asks a question about it. It never says "wrong".
+- It does not ask again about something you already covered. Hints go up one step at a time. It
+  watches the clock.
 
 ## Run it locally
 
-Requirements: Node 20.19+, Python 3.10+ (only for the problem-bank check), and a recent desktop
-Chrome (developed and tested on Chrome 158). On-device inference needs Chrome's built-in Gemini
-Nano; without it the app can run in cloud mode after you agree.
+You need Node 20.19 or newer, Python 3.10 or newer (only for the problem-bank check) and a recent
+desktop Chrome (developed on Chrome 158). On-device inference needs Chrome's built-in Gemini Nano.
+Without it, the app runs in cloud mode after you agree.
 
 ```bash
-npm install          # also copies the Pyodide runtime into public/pyodide
-npm run dev          # http://127.0.0.1:5173
-npm test             # unit tests
-npm run verify:problems   # every problem: reference solution vs hidden tests
-npm run build
-npx vite --config vite.evals.config.ts   # evals server on port 5175, no hot reload (also: npm run dev:evals)
+npm install               # also copies the Pyodide runtime into public/pyodide
+npm run dev               # http://127.0.0.1:5173
+npm run dev:evals         # a second dev server on port 5175, no hot reload (for long evals runs)
+npm run typecheck         # tsc --noEmit
+npm test                  # unit tests (Vitest)
+npm run e2e               # end-to-end tests (Playwright, system Chrome, starts its own server on port 5199)
+npm run verify:problems   # every problem: reference solution against its hidden tests
+npm run build             # typecheck, build, and check that dist/ has no App Check debug token
+npm run preview           # serve the build on port 4173
 ```
 
 URL switches:
 
 | Switch | What it does |
 |---|---|
-| `?fake=1` | Rule-only AI client, no model calls. Layer 1 is the whole interviewer. The end-to-end tests use it. |
-| `?cloud=1` | Simulates a machine without an on-device model (cloud mode). |
-| `?evals` | The prompt evals page: runs task cases on the real models (for example `?evals&task=interviewerTurn`). Best on the 5175 server, so edits do not reload a long run. |
+| `?fake=1` | A rule-only AI client. No model is called. Layer 1 is the whole interviewer. The end-to-end tests use it. |
+| `?cloud=1` | Acts as if this laptop had no on-device model (cloud mode). |
+| `?evals` | The prompt evals page. It runs labelled cases on the real models. Options: `&task=interviewerTurn` (or another task, comma-separated), `&set=tuning` or `&set=heldout`, `&engine=cloud` or `&engine=device`. Best on the port-5175 server, so edits do not reload a long run. |
+| `?demo=setup`, `?demo=room`, `?demo=report` | One screen with fixed fake data, no services. `?demo=room&scene=<id>` opens one scene. `?demo=setup` reads more switches from the URL (`model`, `speech`, `mode`, `audio`, `offline`, …; see `src/ui/setup/SetupDemo.tsx`). |
+
+In a dev build, `window.__speakthroughTrace.entries()` lists what each model call was asked and
+what it answered (`src/app/devTrace.ts`). The list stays in this browser tab.
 
 The app talks to the Firebase project in `firebase-web-config.json`. To use your own project:
-create a Firebase project, enable AI Logic (Gemini Developer API), App Check, Authentication
-(anonymous), Firestore and Remote Config, replace the web config, register an App Check debug token
-and put it in `.env.development.local` as `VITE_APPCHECK_DEBUG_TOKEN=...` (this file is gitignored).
-For hosting, register a reCAPTCHA Enterprise key and set `VITE_RECAPTCHA_ENTERPRISE_KEY`.
+create a Firebase project; enable AI Logic (Gemini Developer API), App Check, Authentication
+(anonymous), Firestore and Remote Config; replace the web config; register an App Check debug
+token and put it in `.env.development.local` as `VITE_APPCHECK_DEBUG_TOKEN=...` (git ignores this
+file). For hosting, register a reCAPTCHA Enterprise key and set `VITE_RECAPTCHA_ENTERPRISE_KEY`.
+
+## Tests
+
+- `npm test` runs 4,544 unit tests (Vitest, at commit `f6a6e44`). They use fake clocks and fake
+  models, and no network. They include replays of a real spoken session (`src/app/evidenceReplay*.test.ts`,
+  fixture in `src/session/fixtures/`): one checks that Hybrid mode with a silent or refused cloud
+  reply on every turn says the same lines as no brain at all.
+- `npm run e2e` runs 3 end-to-end tests in Chrome with `?fake=1`: a full typed interview (a bug is
+  caught by the hidden tests, fixed, followed up, and reported), Setup never shows hidden notes,
+  and Start works when the microphone question is never answered.
+- `?evals` measures the prompts on the real models. It needs Chrome with Gemini Nano and a network.
+
+## Project layout
+
+```
+src/contracts/   every cross-module type and the routing defaults (start here)
+src/session/     the interview: turn assembler, hearing, brain engine, voice, outbox
+src/session/policy/  layer 1: checklist, triggers, brief, guards (pure, no timers)
+src/shared/      helpers shared by session and policy (cutOff.ts: the one cut-off rule)
+src/ai/          model calls: Firebase AI Logic, the Prompt API (direct.ts), prompts and guards in tasks/
+src/speech/      microphone capture, voice detector, recogniser, voices, Chinese help
+src/runner/      Pyodide worker: Run, hidden tests, syntax check
+src/ui/          Setup, interview room, report, history
+src/firebase/    App Check, Remote Config, Auth, Firestore
+src/content/problems/  the problem bank (JSON)
+e2e/             Playwright tests
+docs/            spec, architecture, decisions, measurements, briefs
+```
+
+## State of the project (2026-11-24, commit `f6a6e44`)
+
+What works, checked on the owner's laptop (Chrome 158, Linux):
+- A full typed interview in Hybrid mode: 12 cloud replies of 12, each in 1.0 to 1.7 s
+  (`gemini-3.5-flash-lite`, free tier, in a good minute).
+- Private mode: the rules reply in about 0.3 s, with exactly one disclosed cloud call (the code
+  review after every hidden test passes).
+- The brain evals on the cloud: 16 of 16 moments (one run, free tier).
+- 4,544 unit tests and 3 end-to-end tests pass.
+
+What is not verified yet:
+- The owner's real voice and accent on v0.3. A real 9-minute spoken session drove this iteration,
+  but the spoken retest of the v0.3 build has not happened yet. The hearing numbers come from clean
+  synthetic speech.
+- Echo and barge-in with real audio (with and without headphones).
+- Whether a headset still plays a cue tone before each interviewer line (the microphone now opens
+  once per interview).
+- Free-tier cloud reliability over a whole day. Calls come in good and bad minutes.
+
+Open items: [`docs/iter2/backlog.md`](docs/iter2/backlog.md).
 
 ## Docs
 
-- [Product spec](docs/SPEC.md) (Chinese)
-- [Architecture](docs/ARCHITECTURE.md): section 9 is the v0.3 conversation, section 10 the device measurements
-- [Interaction walkthrough](docs/walkthrough.html): open in Chrome and step through it
-- [How real coding interviews flow](docs/interview-research.md) (Chinese)
+- [Architecture](docs/ARCHITECTURE.md): sections 9 and 10 describe v0.3 and its measurements
+- [Decisions of iteration 2](docs/iter2/decisions.md) and [device measurements](docs/iter2/device-measurements.md)
+- [Product spec](docs/SPEC.md) (in Chinese)
+- [Interaction walkthrough](docs/walkthrough.html): open it in Chrome and step through it
+- [How real coding interviews flow](docs/interview-research.md) (in Chinese)
 
 ## License
 
