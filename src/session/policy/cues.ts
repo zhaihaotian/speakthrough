@@ -21,11 +21,15 @@ export function normalise(text: string): string {
   return words(text).join(' ');
 }
 
-const OPENER = /^\s*(?:(?:okay|ok|so|right|sure|alright|all right|mm-?hm)\b[\s,.!]*)+/i;
+// Short words that open a line; the acknowledgements count only with a stop or comma after them
+// ("Got it. …", "Yes, …"), so "I see a bug on line 10" keeps its words (wave 8b review, B-1).
+const OPENER = new RegExp(String.raw`^\s*(?:(?:okay|ok|so|right|sure|alright|all right|mm-?hm|uh-?huh)\b[\s,.!]*`
+  + String.raw`|(?:got it|i see|good question|of course|as i said|yes|yeah|yep|great|good|well|hmm+|thanks|thank you|cool|nice|perfect|fine)\s*[,.!]+\s*)+`, 'i');
 
 /**
  * The same line to a listener once its opener is set aside (wave 8, decision 4): "How would you
- * solve it, step by step?" repeats "Okay. How would you solve it, step by step?".
+ * solve it, step by step?" repeats "Okay. How would you solve it, step by step?", and "Got it. …"
+ * or "Yes. …" in front of the last line repeats it too (wave 8b review, B-1).
  */
 export function sameLine(a: string, b: string): boolean {
   const x = normalise(a.replace(OPENER, ''));

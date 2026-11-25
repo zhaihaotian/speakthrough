@@ -36,6 +36,13 @@ const CELLS: { name: string; verdict: (input: Input) => BrainVerdict }[] = [
   { name: 'reply, say null', verdict: (input) => base(input, { act: 'reply', intent: 'ack' }) },
   { name: 'reply, the previous line', verdict: (input) => base(input, { act: 'reply', say: input.brief.lastLine, intent: 'ack' }) },
   { name: 'reply, 60 words', verdict: (input) => base(input, { act: 'reply', say: LONG, intent: 'ack' }) },
+  // Wave 8b (verify B1): words that repeat the last line are refused, so their label does not count either.
+  {
+    name: 'reply, the previous line labelled approach',
+    verdict: (input) => base(input, {
+      act: 'reply', say: input.brief.lastLine, intent: 'ack', kind: 'approach', approach: { id: 'dp-table', quality: 'optimal' },
+    }),
+  },
 ];
 
 /** What the candidate hears and what the transcript shows, with times: the replay "line for line". */

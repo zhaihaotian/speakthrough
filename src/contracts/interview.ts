@@ -276,6 +276,14 @@ export type PolicyEvent =
    * words the candidate finished before it never answer it. A dropped line was never said: its
    * question was never asked, and a dropped reply to a mustReply turn is still owed (the next turn's
    * brief has mustReply true). `line` is the text actually spoken (the brain's words or the bank line).
+   *
+   * Since waves 7 and 8 of iteration 2, 'dropped' also covers a line the candidate talked into: a
+   * reply to an explanation or a "Go on." whose first 1.5 s met the candidate's voice (with
+   * headphones it was stopped there; without them it played on a paused microphone and the voice
+   * was found when the microphone reopened). Part of such a line, or all of it, may have sounded;
+   * it still counts as not said, and the candidate's next part is read with the turn before it.
+   * A line stopped by a sound with no recognised word after it is said again from its start, once;
+   * the policy gets ONE 'spoken' event for that line, with the outcome of the second playing.
    */
   | { kind: 'spoken'; at: number; move: InterviewerMove; line: string; outcome: 'played' | 'interrupted' | 'dropped' }
   /**

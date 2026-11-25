@@ -54,17 +54,24 @@ export function interviewerWords(problem: Problem): string {
 
 
 /**
- * Short neutral lead-ins for an answer given before; plain words, each one different. None says the
- * candidate asked twice ("Once more.", "again"): the question came in other words, and "Once more."
- * is for a request to repeat, which replays the line instead (wave 8, decision 8).
+ * Short plain lead-ins for an answer given before; each one different. None says the candidate
+ * asked twice ("Once more.", "again": that is for a request to repeat, which replays the line, wave
+ * 8 decision 8). None sounds like "yes" ("Sure.", "Of course.", "Right."): a non-native listener
+ * hears "Sure. Every coin value is a positive integer." as "yes, negative coins are allowed", and
+ * these lines do not know the question, so they never answer it yes (wave 8b, verify M2); "Got it."
+ * comes first, as "Okay." can be heard as "okay, allowed" too (review m-1). None sounds doubtful
+ * ("Hmm.", verify m8).
  */
-const AGAIN_LEADS = ['Sure.', 'Of course.', 'Okay.', 'Right.'];
-/** Lead-ins that do not sound like "yes": a deflection answers nothing (wave 6, decision 5). */
-const NEUTRAL_LEADS = ['Okay.', 'Hmm.', 'Well.'];
+const AGAIN_LEADS = ['Got it.', 'Okay.', 'I see.', 'Good question.'];
+/**
+ * Lead-ins for a deflection said again: neither yes nor doubt (wave 6, decision 5; verify m8).
+ * "Good question." comes last: before "What do you think?" it sounds like a set phrase (review m-2).
+ */
+const NEUTRAL_LEADS = ['Okay.', 'Got it.', 'I see.', 'Good question.'];
 
 /**
  * An answer the interviewer already gave, said again: never the exact same line twice. A lead-in
- * that changes each time ("Sure. …", "Of course. …"); after the single ones, two of them.
+ * that changes each time ("Okay. …", "Got it. …"); after the single ones, two of them.
  */
 export function sayAgain(text: string, said: readonly string[], neutral = false): string {
   const before = new Set(said.map(oneLine));

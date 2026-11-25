@@ -47,6 +47,7 @@ export function onSpoken(s: State, at: number, move: string, line: string, outco
     // Something was said since: a dropped reply is no longer the thing to say next.
     s.v3.droppedReply = null;
     if (typeof line === 'string' && line.trim() !== '') s.v3.lastSpokenLine = line;
+    if (typeof line === 'string' && /\?\s*$/.test(line)) s.v3.heardOtherQuestion = !asksPending(s, entry);
     s.lastLineAt = Math.max(s.lastLineAt, at);
     // A line decided before the first v0.3 event has no entry: its words still identify the question.
     const asked = entry
@@ -64,6 +65,12 @@ export function onSpoken(s: State, at: number, move: string, line: string, outco
   }
   if (outcome !== 'dropped' || !entry) return;
   undoDropped(s, entry);
+}
+
+/** The played line asked the pending question: it set it, or said it again on purpose. */
+function asksPending(s: State, e: SaidEntry | undefined): boolean {
+  if (!e || e.pendingSeq === null || e.pendingSeq !== s.v3.pendingSeq || s.pending === null) return false;
+  return e.setsPending === true || e.move === 'repeat' || e.move === 'rephraseLast';
 }
 
 function undoDropped(s: State, e: SaidEntry): void {
@@ -174,6 +181,20 @@ export function before(s: State): Before {
   };
 }
 
+/**
+ * The brain's own question, said while an older question stays open (wave 8b review, M-1): "What
+ * would you store for each amount?" carries the approach question but does not ask it, so its
+ * answer is not an attempt at the approach. The brain asks the open question only by rewording it
+ * (rephraseLast), a confirm that asks for the plan or a checklist ask, or when its question is a new one.
+ */
+function asksOwnQuestion(d: Decision, b: Before, s: State): boolean {
+  if (d.words !== 'brain' || b.pending === null || b.pending !== s.pending) return false;
+  return !ASKS_OPEN.has(d.intent ?? 'ack');
+}
+
+/** Brain intents whose question is the open one (its rewording, a plan confirm, the checklist asks). */
+const ASKS_OPEN: ReadonlySet<string> = new Set(['rephraseLast', 'confirm', 'askComplexity', 'askWalkthrough', 'askEdgeCases']);
+
 /** After every v0.3 decision that speaks: remember it until the controller says what became of it. */
 export function remember(s: State, event: PolicyEvent, d: Decision, b: Before, owedReply: boolean): void {
   // A turn handed to the judge or ending the interview has had its reply: nothing is owed any more.
@@ -191,6 +212,7 @@ export function remember(s: State, event: PolicyEvent, d: Decision, b: Before, o
     move: d.move,
     pendingSeq,
     askedAgain: pendingSeq !== null && !setNow && s.v3.pendingPlayedAt !== null,
+    setsPending: pendingSeq !== null && setNow && !asksOwnQuestion(d, b, s),
     heardBefore: pendingSeq !== null && setNow && b.pending !== null && b.pending === s.pending && b.pendingPlayedAt !== null
       ? { at: b.pendingAt, playedAt: b.pendingPlayedAt, line: b.pendingLine }
       : undefined,

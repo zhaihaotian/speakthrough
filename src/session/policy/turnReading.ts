@@ -71,7 +71,7 @@ export function readTurn(s: State, turn: CandidateTurn, raw: UtteranceInfo, hear
   const unfinished = !filler && !addressed && !turn.typed && dangling(turn.text) && !finishedAnyway(s, turn.text, info, answerable);
   // "Hmm, let me think" asks for time: it is not the answer yet (wave 7, decision 1).
   const holding = !addressed && holdsFloor(turn.text);
-  const attempt = answerable === 'approach' && !addressed && !holding && !unfinished && info.approach === null
+  const attempt = answerable === 'approach' && approachHeardLast(s) && !addressed && !holding && !unfinished && info.approach === null
     && info.time === null && info.space === null && !ATTEMPT_ENDS.includes(effective)
     && !describesSteps(turn.text) && describesData(turn.text);
   return {
@@ -86,6 +86,16 @@ export function readTurn(s: State, turn: CandidateTurn, raw: UtteranceInfo, hear
     answersBrain: !filler && !unfinished && !holding && answersBrainQuestion(s, heard),
     attempt,
   };
+}
+
+/**
+ * Decision 4 reads an attempt only into the approach question (wave 8b, verify M1): the last line
+ * the candidate heard that ends in a question asked it (or asked it again). After any other
+ * question ("Which part are you unsure about?") the turn answers that question and is owed its
+ * reply (decision 2), never held as an attempt. A go-on or a fact asks nothing and changes nothing.
+ */
+function approachHeardLast(s: State): boolean {
+  return s.v3.heardOtherQuestion !== true;
 }
 
 /** How long after a brain question's playback the next turn still answers it (wave 6, decision 3). */

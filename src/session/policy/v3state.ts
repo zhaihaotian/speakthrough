@@ -17,6 +17,8 @@ export interface SaidEntry {
    * still heard once and stays open (wave 7, decision 3). Absent on entries of older states.
    */
   askedAgain?: boolean;
+  /** It set the pending question (bumped `pendingSeq`), rather than ending in a question of its own. */
+  setsPending?: boolean;
   /** It set the same question anew while the earlier wording had been played: if dropped, that one stands. */
   heardBefore?: { at: number; playedAt: number; line: string | null };
   /** It was the reply to a turn that required one: if dropped, the reply is still owed. */
@@ -153,6 +155,12 @@ export interface V3State {
   droppedReply?: DroppedReply | null;
   /** The last lines dropped (newest last): a re-ask must not be one of them again (wave 8, decision 4). */
   dropped?: string[];
+  /**
+   * The last line heard that ends in a question asked something other than the pending question
+   * ("Which part are you unsure about?" while the approach question is open): the next turn answers
+   * that line, so it is never held as an attempt at the approach (wave 8b, verify M1).
+   */
+  heardOtherQuestion?: boolean;
 }
 
 export function createV3(): V3State {

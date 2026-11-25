@@ -103,11 +103,21 @@ function quizzesStaleCrash(s: State, facts: CodeFacts, words: string): boolean {
   return aboutLine || asked.includes(crash.type) || /\b(?:that|the last) run\b/i.test(asked);
 }
 
+/**
+ * "Sure. Every coin value is a positive integer." to "are negative coins allowed": a yes-word in
+ * front of a fact that says no or only (wave 8 decision 8, wave 8b review m-3). Layer 1 says it plainly.
+ */
+function yesBeforeNo(words: string): boolean {
+  return /^\s*(?:sure|of course|yes|yeah|yep|right|correct|absolutely|certainly)\s*[,.!]/i.test(words)
+    && /\b(?:not|never|positive|only|cannot|can't|isn't|aren't|won't|doesn't|don't)\b/i.test(words);
+}
+
 /** Why the brain's words cannot be used, or null when they can. Exported for the guard tests. */
 export function guardReason(
   s: State, brief: TurnBrief, v: BrainVerdict, words: string,
   ctx: { facts: CodeFacts; text: string; encourageBefore: number | null; recent: string[]; unfinished?: boolean },
 ): string | null {
+  // `ctx.recent` is the one repeat set (`repeatSet`): the engine's own repeat rule looks at the same lines.
   if (!brief.maySpeak && !brief.addressed) return 'may not speak';
   // Cut off mid-sentence (ACC-M1): no reaction to half a thought and no next question. Layer 1's
   // reading decides, so a finished answer that only looks cut off is not refused (review M1).
@@ -144,8 +154,9 @@ export function guardReason(
   if (v.intent === 'goAhead' && asksAboutComplexity(words)) return 'go-ahead that asks the complexity';
   if (v.intent === 'askWalkthrough' && s.verifiedSinceEdit) return 'walkthrough covered';
   if (v.intent === 'askEdgeCases' && s.checklist.edgeCases !== undefined) return 'edge cases covered';
-  if (ctx.recent.slice(-3).some((line) => sameLine(line, words))) return 'repeats a recent line';
-  if (ctx.recent.slice(-3).some((line) => sameQuestion(line, words))) return 'repeats a recent question';
+  if (v.kind === 'question' && yesBeforeNo(words)) return 'yes before a no';
+  if (ctx.recent.some((line) => sameLine(line, words))) return 'repeats a recent line';
+  if (ctx.recent.some((line) => sameQuestion(line, words))) return 'repeats a recent question';
   if (v.intent === 'encourage' && ctx.encourageBefore !== null && s.now - ctx.encourageBefore < ENCOURAGE_COOLDOWN_SEC) {
     return 'encourage cooldown';
   }
@@ -155,6 +166,17 @@ export function guardReason(
   }
   if (sentenceCount(words) > MAX_SENTENCES || wordCount(words) > MAX_WORDS) return 'too long';
   return null;
+}
+
+/**
+ * The lines the brain's words may not repeat (wave 8b, B1), taken before layer 1 decides the turn:
+ * the last three decided lines, the last line said (also one the session wrote as an answer or the
+ * resume path said again), the last one played, and the brief's last line. The engine's own repeat
+ * rule (`saysAgain`) looks at the last two, so words it would rewrite are refused here instead, and
+ * the turn is layer 1's alone (decision 1).
+ */
+function repeatSet(s: State, brief: TurnBrief): string[] {
+  return [...s.v3.recent.slice(-3), s.lastSay, s.v3.lastSpokenLine, brief.lastLine].filter((l): l is string => l !== null);
 }
 
 /**
@@ -265,7 +287,7 @@ function decide(s: State, t: Turn, ev: TurnEvent, verdict: BrainVerdict | null):
   // One rule: the brief recomputed for this event, with the brain's classification, says whether a reply is owed.
   const mustReply = brief.mustReply;
   const snap = askingSnapshot(s);
-  const recent = [...s.v3.recent];
+  const recent = repeatSet(s, brief);
   const pre = s.pending;
   const answered = brief.answersPending;
   const preSeq = s.v3.pendingSeq;
