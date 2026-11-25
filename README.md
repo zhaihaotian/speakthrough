@@ -192,8 +192,8 @@ What is not verified yet:
   but the spoken retest of the v0.3 build has not happened yet. The hearing numbers come from clean
   synthetic speech.
 - Echo and barge-in with real audio (with and without headphones).
-- Whether a headset still plays a cue tone before each interviewer line (the microphone now opens
-  once per interview).
+- By ear, that nothing is said before an interviewer line any more. The cloud voice used to read
+  its own direction ("Say calmly:") aloud; the request is now the line alone.
 - Free-tier cloud reliability over a whole day. Calls come in good and bad minutes.
 
 Open items: [`docs/iter2/backlog.md`](docs/iter2/backlog.md).

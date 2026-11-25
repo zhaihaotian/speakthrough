@@ -110,7 +110,9 @@ whether they matter.
 
 ## Only a device or a real voice can tell
 52. The owner's voice and accent through the on-device recogniser and Gemini Nano hearing.
-53. The cue tone before each interviewer line (the microphone now opens once per interview).
+53. The sound before each interviewer line was the cloud voice reading its own direction ("Say
+    calmly: …"); since `b97038f` only the line is sent, measured by transcribing the audio. The
+    owner confirms by ear that nothing is said before a line any more.
 54. Headphones: a voice onset stopping a line; the 300 ms window after the microphone reopens.
 55. A cough, keyboard or breath: the 2.5 s wait and the second playing (wave 8 decision 5); a
     long cough whose voice starts again after the line stopped could open a turn. On a

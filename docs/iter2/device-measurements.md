@@ -132,6 +132,12 @@ microphone on one USB card). Measured with `pactl subscribe` while the built app
    app's AudioContext stays open for the whole interview; no stream opens or closes around the interviewer's lines. Iteration 1 stopped
    and restarted the recogniser (and with it the microphone) around every line when headphones were not ticked: a headset that plays its
    own tone when its microphone line opens or closes would do so before every line. Not heard by us: the owner checks it in the retest.
+   **Correction (2026-11-25): this was not the cause.** In the retest the owner heard the words "say commonly" before each line. The
+   request to the cloud voice was "Say calmly: <line>", and Gemini 3.8 TTS reads its input word for word (its documentation: the text is
+   "strictly a verbatim transcript"; inline directions "may be spoken aloud"). Measured by synthesising a line and transcribing the
+   audio with Gemini Nano: "Say calmly: Sure, go ahead and run it." is heard as "Say calmly, 'Sure, go ahead and run it.'"; a line sent
+   alone is heard as the line (an opening line of 7.7 s, and a question, which is read and not answered). Since `b97038f` the request is
+   the line alone (`src/ai/voice.ts`).
 2. **Phrase boosting.** In that run the on-device recogniser, fed with the problem's phrases at boost 5, wrote background speech as
    "greedy bottom up bottom up bottom up infinity …" and the session took it for a candidate turn. Probe with clips through `start(track)`:
    a Mandarin sentence gave nothing at no boost and at boost 2, and "greedy" at boost 5; synthetic noise bursts gave nothing at any boost;

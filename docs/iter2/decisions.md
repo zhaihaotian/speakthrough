@@ -255,5 +255,6 @@ formulaic lines.
 
 ### Still open
 Everything the waves found and did not fix is in `backlog.md`. Only the owner's spoken retest can tell
-the recognition of their real voice, echo and barge-in with real audio, the cue tone, and the feel of
+the recognition of their real voice, echo and barge-in with real audio, that the cloud voice no longer
+says anything before a line (it read its direction "Say calmly:" aloud until `b97038f`), and the feel of
 the waits.

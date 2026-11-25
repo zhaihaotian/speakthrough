@@ -763,5 +763,6 @@ Measured by the lead on the owner's laptop; not yet in `device-measurements.md`.
 - The suite at `f6a6e44`: 4,544 unit tests and 3 end-to-end tests pass.
 
 **Not measured yet:** the owner's real voice and accent through the recogniser and Nano hearing on
-v0.3; echo and barge-in with real audio (with and without headphones); whether a headset still plays a
-cue tone before each line now that the microphone opens once; free-tier reliability over a whole day.
+v0.3; echo and barge-in with real audio (with and without headphones); by ear, that nothing is said
+before an interviewer line any more (the cloud voice used to read its direction "Say calmly:" aloud;
+fixed in `b97038f`); free-tier reliability over a whole day.
