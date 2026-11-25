@@ -27,6 +27,9 @@ export interface OpenTurn {
   deadlineMs: number | null;
   /** hooks.opened ran: the turn has had words (a VAD open waits for them). */
   announced: boolean;
+  /** The silence as of the last poll since the turn has words, and the longest one that ended (wave 8, decision 6). */
+  pauseNowMs: number;
+  longestPauseMs: number;
 }
 
 export const draftOf = (o: OpenTurn): string => joinText([...o.segments, o.interim]);

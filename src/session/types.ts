@@ -17,11 +17,20 @@ export interface Origin {
    * decision 3). Absent = false.
    */
   joined?: boolean;
+  /** The longest pause the candidate took inside the turn as read (wave 8, decision 6). Absent = 0. */
+  pauseMs?: number;
+  /** The turn follows the candidate's offer to explain (wave 8, decision 6). Absent = false. */
+  afterOffer?: boolean;
 }
 
 /** The candidate just finished saying (or typing) this: reply as soon as they are not mid-sentence. */
-export function prompted(lineId: string, text: string, joined = false): Origin {
-  return joined ? { lineId, text, quietMs: 0, joined: true } : { lineId, text, quietMs: 0 };
+export function prompted(lineId: string, text: string, joined = false, explain: { pauseMs?: number; afterOffer?: boolean } = {}): Origin {
+  return {
+    lineId, text, quietMs: 0,
+    ...(joined ? { joined: true } : {}),
+    ...(explain.pauseMs !== undefined && explain.pauseMs > 0 ? { pauseMs: explain.pauseMs } : {}),
+    ...(explain.afterOffer === true ? { afterOffer: true } : {}),
+  };
 }
 
 /** Clock, editor, runner, cloud review: nobody is waiting for a reply, so do not talk over them. */

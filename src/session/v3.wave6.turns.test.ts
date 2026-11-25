@@ -182,6 +182,10 @@ describe('decision 4: with headphones, voice at the start of a line stops it', (
     h.speech.voiceOn();
     await goTo(h, startAt + 0.9);
     expect(h.speaker.stops).toBe(stops + 1);
+    // Wave 8, decision 5: the note waits for words (a cough gets the line said again instead).
+    expect(h.systemLines()).not.toContain(BARGE_IN_NOTE);
+    h.speech.interim('so the');
+    await goTo(h, startAt + 1.1);
     expect(h.systemLines()).toContain(BARGE_IN_NOTE);
     h.speech.voiceOff();
   });

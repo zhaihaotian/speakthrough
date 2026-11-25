@@ -14,7 +14,7 @@ import type { State } from './state';
 import { onTurnEvent } from './supervise';
 import { cutOffTick } from './cutOff';
 import { onTick, syncClock } from './tick';
-import { normalise } from './cues';
+import { sameLine } from './cues';
 import { GO_ON, REASK, rephraseFor } from './talkLines';
 import { newTurn, say } from './turn';
 import { variant } from './v3state';
@@ -120,7 +120,8 @@ const SAYS_AGAIN_ON_PURPOSE: ReadonlySet<InterviewerMove> = new Set<InterviewerM
 function saysAgain(s: State, t: Turn, lastSaid: string | null): boolean {
   const line = t.out.say;
   if (line === null || t.out.replayRate !== null || SAYS_AGAIN_ON_PURPOSE.has(t.out.move)) return false;
-  return [lastSaid, s.v3.lastSpokenLine].some((l) => l !== null && normalise(l) === normalise(line));
+  // The opener set aside: "How would you solve it?" repeats "Okay. How would you solve it?" (wave 8, decision 4).
+  return [lastSaid, s.v3.lastSpokenLine].some((l) => l !== null && sameLine(l, line));
 }
 
 /**
@@ -130,8 +131,8 @@ function saysAgain(s: State, t: Turn, lastSaid: string | null): boolean {
  */
 export function sayOtherwise(s: State, t: Turn, lastSaid: string | null): void {
   const old = t.out.say ?? '';
-  const last = [lastSaid, s.v3.lastSpokenLine].filter((l): l is string => l !== null).map(normalise);
-  const fresh = (line: string | null | undefined): line is string => !!line && line !== old && !last.includes(normalise(line));
+  const last = [lastSaid, s.v3.lastSpokenLine].filter((l): l is string => l !== null);
+  const fresh = (line: string | null | undefined): line is string => !!line && line !== old && !last.some((l) => sameLine(l, line));
   const rest = old.slice(old.search(/[.!](?:\s|$)/) + 1).trim();
   const asks = s.pending !== null && s.v3.pendingLine === old ? s.pending : null;
   const reworded = asks === null ? undefined
@@ -143,6 +144,19 @@ export function sayOtherwise(s: State, t: Turn, lastSaid: string | null): void {
   if (s.lastSay === old) s.lastSay = line;
   t.out.say = line;
   if (same === null) t.out.move = 'ack';
+}
+
+/**
+ * A line that ends in a question and leaves nothing pending (a hint's question, "Which part are you
+ * unsure about?", the brain's own question) is owed its answer's reply, whoever wrote it (wave 6
+ * decision 3, wave 8 decision 2). A replay or a rewording only says an older line again, and the
+ * reply to an open question opens no new one (one level, no chain).
+ */
+function noteOpenQuestion(s: State, t: Turn): void {
+  const line = t.out.say;
+  if (line === null || s.pending !== null || t.out.replayRate !== null || SAYS_AGAIN_ON_PURPOSE.has(t.out.move)) return;
+  if (t.answersOpen === true) return;
+  if (/\?\s*$/.test(line)) s.v3.brainAsked = { line, at: t.at, playedAt: null, move: t.out.move };
 }
 
 function isV3(event: PolicyEvent): boolean {
@@ -183,6 +197,7 @@ export function createEngine(init: PolicyInit, hooks: EngineHooks = {}): Policy 
         t.out.hintLevel = null;
       }
       if (s.v3.on) {
+        noteOpenQuestion(s, t);
         // Every v0.3 decision says where its words come from and whether it waits for the floor.
         t.out.rephrase = 'none';
         t.out.words ??= 'bank';

@@ -71,7 +71,8 @@ describe('M2: a brain silence leaves the open question open, exactly as it was',
     const p = complexityAsked();
     const thinking = turnOf('hmm so let me think', 'thinking');
     const d = turnAt(p, 32, 30, thinking, brainOf(thinking, { answersPending: false, act: 'silent' }));
-    expect(d).toMatchObject({ move: 'silent', words: 'brain' });
+    // Wave 8, decision 1: the silent verdict is decided as layer 1 alone ('bank', was 'brain').
+    expect(d).toMatchObject({ move: 'silent', words: 'bank' });
     expect(p.view().pending).toBe('complexity');
     const answer = turnOf('it is O(n) time and O(k) space', 'complexity', { time: 'O(n)', space: 'O(k)' });
     const b = p.brief({ at: 40, heardAt: 39, turn: answer, facts: NO_FACTS });

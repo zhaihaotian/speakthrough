@@ -8,6 +8,12 @@ export interface SpeakOutcome {
    * not, the candidate did not take it in, so it counts as not said. Absent = false.
    */
   talkedInto?: boolean;
+  /**
+   * Wave 8, decision 5: a line spoken with `retryOnset` that a bare voice onset stopped (no words
+   * yet) ends with the clock time of that stop and no note: the caller decides whether words follow
+   * and the line is said again. Absent when anything else ended it.
+   */
+  onsetStopAt?: number;
 }
 
 export interface SpeakOptions {
@@ -18,6 +24,11 @@ export interface SpeakOptions {
   wordsOnly?: boolean;
   /** A reply to an explanation or a "Go on.": voice that starts just after it began means it was not heard. */
   yields?: boolean;
+  /**
+   * Stopped by a bare voice onset, the line reports `onsetStopAt` and shows no note (decision 5):
+   * the outbox says it again when no words follow. Absent: the note shows at the stop.
+   */
+  retryOnset?: boolean;
 }
 
 export interface VoiceOptions {

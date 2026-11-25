@@ -6,7 +6,7 @@
 
 import { getProblem } from '@/content';
 import type {
-  BrainTurn, CandidateTurn, CodeFacts, Decision, InterviewerConfig, InterviewerStyle, Policy, PolicyEvent, PolicyInit, TurnBrief,
+  BrainTurn, CandidateTurn, CodeFacts, Decision, InterviewerConfig, InterviewerStyle, Policy, PolicyEvent, PolicyInit, PolicyView, TurnBrief,
 } from '@/contracts';
 import {
   CODE_AT_464_NO_COLON, CODE_AT_464_PARSES, CODE_V1, CODE_V2, EVIDENCE_DONE_BUTTON_AT, EVIDENCE_PROBLEM_ID,
@@ -66,6 +66,8 @@ export interface Step {
   brief?: TurnBrief;
   lastSeg?: number;
   floorOpen: boolean;
+  /** The policy's view after the event (only with `trace`): pending ask, phase, checklist. */
+  view?: Pick<PolicyView, 'pending' | 'phase' | 'checklist'>;
 }
 
 export interface Spoken {
@@ -87,7 +89,9 @@ export interface ReplayOptions {
   /** Code events to leave out (by time). */
   skipCode?: readonly number[];
   /** Replaces the track's brain for a turn (by last segment); return undefined to keep the track's. */
-  brain?: (lastSeg: number) => BrainTurn | null | undefined;
+  brain?: (lastSeg: number, brief: TurnBrief) => BrainTurn | null | undefined;
+  /** Record the policy's view after every event (Step.view). */
+  trace?: boolean;
 }
 
 export interface Replay {
@@ -128,7 +132,9 @@ export function replayEvidence(opts: ReplayOptions): Replay {
 
   const dispatch = (event: PolicyEvent, extra: Partial<Step> = {}): Decision => {
     const decision = policy.dispatch(event);
-    steps.push({ at: event.at, event, decision, floorOpen, ...extra });
+    const view = opts.trace ? policy.view() : null;
+    const traced = view ? { view: { pending: view.pending, phase: view.phase, checklist: view.checklist } } : {};
+    steps.push({ at: event.at, event, decision, floorOpen, ...extra, ...traced });
     const speaks = decision.say !== null || decision.move === 'answer' || decision.move === 'repeat';
     if (speaks && decision.move !== 'silent') {
       const line = decision.say ?? (decision.move === 'repeat' ? lastLine : `(answer ${event.at})`);
@@ -198,7 +204,7 @@ export function replayEvidence(opts: ReplayOptions): Replay {
       const request = { at: close, heardAt: last.endedAt, turn, facts };
       const brief = policy.brief(request);
       const scripted = opts.track === 'S' && brief.callBrain ? scriptedBrainTurn(lastSeg, { code: opts.code ?? 'parses' }) : null;
-      const override = opts.brain?.(lastSeg);
+      const override = opts.brain?.(lastSeg, brief);
       const brain = override === undefined ? scripted : override;
       dispatch({ kind: 'turn', ...request, brain }, { brief, lastSeg });
       floorOpen = false;

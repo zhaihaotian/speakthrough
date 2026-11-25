@@ -16,6 +16,8 @@ export interface Turn {
    */
   heard: number;
   out: Decision;
+  /** The line answers an open question: it does not open another owed window (wave 8 review M2). */
+  answersOpen?: boolean;
 }
 
 export function emptyDecision(): Decision {

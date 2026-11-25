@@ -105,12 +105,16 @@ describe('M2 (decision 3): a joined explanation waits 5 s; a reply talked into w
   }
 });
 
-/** One explanation part, then the next after `gap` s: the reply waits 3.5 s, so 3.9 s talks 0.4 s into it. */
+/**
+ * One explanation part, then the next after `gap` s: the reply waits 3.5 s, so 3.9 s talks 0.4 s into
+ * it. Wave 8, decision 6: after the offer the reply waits 5 s, so the part follows a plain question
+ * here (no offer), where the 3.5 s wait and the 1.5 s rule still apply.
+ */
 async function intoFirstReply(headphones: boolean, gap: number, first: string) {
   const k = build({ track: 'R', mode: 'hybrid', headphones });
   await k.h.start();
   let t = await k.waitQuiet(1.5, 60);
-  await k.say(t, 'can I explain my approach');
+  await k.say(t, 'can the amount be zero');
   t = await k.waitQuiet(1.5, k.sec() + 30);
   const end = await k.say(t, first);
   await k.say(end + gap, I_PARTS[3] ?? '');

@@ -3,7 +3,9 @@
 // flat() text: lowercase, no punctuation, apostrophes kept.
 
 import type { UtteranceCategory } from '@/contracts';
+import { extractComplexity } from '../complexity';
 import { flat, words } from '../text';
+import { opensWithInvertedSubject } from './spokenQuestion';
 
 const LEAD_IN = String.raw`(?:(?:ok(?:ay)?|alright|all right|so|yeah|yes|yep|and|well|cool|great|good|now|then|sorry|excuse me|um|uh|hey|hi|please|wait|actually) )*`;
 
@@ -85,7 +87,8 @@ export const asksHowToSay = (utterance: string): boolean => any(HOW_TO_SAY, flat
 export type QuestionCue = 'direct' | 'self' | 'none';
 
 const MODAL_INVERSION = /\b(?:can|could|should|shall|may|must) (?:i|we|you|it|the|this|that|there|they|a|an|my|our|each|every|any|all)\b/;
-const AUX_START = String.raw`(?:do|does|did|is|are|was|were|will|would|am|have|has) (?:i|we|you|it|the|this|that|there|they|these|those|a|an|my|our|any|all)\b`;
+// "do it for every coin" tells what to do; a question would be "does it" or "do I".
+const AUX_START = String.raw`(?!do it\b)(?:do|does|did|is|are|was|were|will|would|am|have|has) (?:i|we|you|it|the|this|that|there|they|these|those|a|an|my|our|any|all)\b`;
 const WH_START = String.raw`(?:what (?:is|are|about|should|do|does|did|happens (?:if|when|with|to|for)|will happen (?:if|when|with|to|for)|would|will (?:it|the|this|that|i|we|you|they|be)\b|kind|type|size|range|exactly|can|counts)|what's|how (?:many|much|long|large|big|should|do|does|would|is|are|about|can)|which (?:one|should|of)|why (?:is|does|do|not|can't)|where (?:is|does|do|should)|who\b)`;
 // A clause start: the beginning, after sentence punctuation or a comma, or after a short lead-in.
 // "like" is NOT a clause start: in speech it mostly fills in front of an explanation ("dp of i is
@@ -114,7 +117,7 @@ export function questionCue(utterance: string): QuestionCue {
   const lower = utterance.toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim().replace(EMBEDDED, ' ').replace(PSEUDO_CLEFT, ' ');
   const f = flat(utterance).replace(EMBEDDED, ' ').replace(PSEUDO_CLEFT, ' ');
   const marked = lower.includes('?');
-  const inverted = MODAL_INVERSION.test(f) || AUX_QUESTION.test(lower) || WH_QUESTION.test(lower) || LIKE_QUESTION.test(f);
+  const inverted = MODAL_INVERSION.test(f) || AUX_QUESTION.test(lower) || WH_QUESTION.test(lower) || LIKE_QUESTION.test(f) || invertedAtStart(utterance);
   // Speech recognition often drops the question mark, so "what if" and "I wonder" count on their own.
   const musing = MUSING.test(f);
   if (!marked && !inverted && !musing) return 'none';
@@ -131,7 +134,7 @@ const OPENS_AS_QUESTION = new RegExp(`^${OPENER_LEAD_IN}(?:${[
   String.raw`does (?:it|the|this|that|a|an|each|every|case|order|[a-z]+ (?:mean|matter|count|have|need|include|contain))\b`,
   String.raw`did you\b`,
   String.raw`am i\b`,
-  String.raw`(?:is|are|was|were) (?:the|this|that|it|there|these|those|a|an|my|our|any|all|each|every|uppercase|lowercase|[a-z]+ (?:allowed|possible|valid|guaranteed|considered|different|the same|ok(?:ay)?|fine|enough)\b)\b`,
+  String.raw`(?:is|are|was|were) (?:the|this|that|it|there|these|those|a|an|my|our|any|all|each|every|uppercase|lowercase|(?!(?:basically|just|really|probably|actually|pretty|also|still|not|kind|exactly|almost|totally)\b)[a-z]+ (?:allowed|possible|valid|guaranteed|considered|different|the same|ok(?:ay)?|fine|enough)\b)\b`,
   String.raw`(?:will|would) (?:the|there|it|this|that|you|a|an)\b`,
   String.raw`(?:can|could) (?:the|there|it|this|that|a|an|you|they|we assume)\b`,
   String.raw`what (?:is|are|should|happens|kind|type|will|would you|do you|does)\b`,
@@ -139,6 +142,18 @@ const OPENS_AS_QUESTION = new RegExp(`^${OPENER_LEAD_IN}(?:${[
   String.raw`how (?:many|much|long|large|big|should (?:i|we)|do you|does the|would you)\b`,
   String.raw`which\b`,
 ].join('|')})`);
+const LEAD_IN_AT_START = new RegExp(`^${OPENER_LEAD_IN}`);
+
+/** "can coins repeat", "is zero allowed": the first sentence opens with an auxiliary and its subject (decision 7). */
+function invertedAtStart(utterance: string): boolean {
+  const first = utterance.split(/[.!?]+/).map((part) => part.trim()).find(Boolean) ?? '';
+  if (!opensWithInvertedSubject(flat(first).replace(LEAD_IN_AT_START, ''))) return false;
+  // "is n squared" with no "?" is a complexity answer that lost its "it", not a question.
+  if (utterance.includes('?')) return true;
+  const stated = extractComplexity(first);
+  return stated.time === null && stated.space === null;
+}
+
 // "What is wrong here" is said to the screen, and "how long would the brute force take" to themself.
 const ABOUT_OWN_CODE = /\b(?:wrong|going on|happening|failing|broken|the bug|my (?:code|solution|approach|idea)|not working|brute force|would (?:this|that|it) take)\b/;
 
@@ -149,7 +164,7 @@ const ABOUT_OWN_CODE = /\b(?:wrong|going on|happening|failing|broken|the bug|my 
 export function opensAsQuestion(utterance: string): boolean {
   const first = utterance.split(/[.!?]+/).map((part) => part.trim()).find(Boolean) ?? '';
   const f = flat(first);
-  if (!OPENS_AS_QUESTION.test(f)) return false;
+  if (!OPENS_AS_QUESTION.test(f) && !invertedAtStart(utterance)) return false;
   return !MUSING.test(f) && !SELF_TALK.test(f) && !ABOUT_OWN_CODE.test(f) && !new RegExp(PSEUDO_CLEFT.source).test(f);
 }
 

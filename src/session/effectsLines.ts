@@ -15,9 +15,15 @@ import type { Step } from './types';
 export const EXPLAIN_QUIET_MS = 3500;
 /**
  * The same once the explanation has gone on after a pause (wave 7, decision 3): this speaker takes
- * long breaths, and a 4 s one was talked over at 3.5 s.
+ * long breaths, and a 4 s one was talked over at 3.5 s. Wave 8, decision 6: also the wait after the
+ * offer to explain, and after a pause of LONG_PAUSE_MS seen inside the explanation; after a join
+ * the longest pause seen plus PAUSE_MARGIN_MS, from this up to EXPLAIN_MAX_QUIET_MS.
  */
 export const EXPLAIN_JOINED_QUIET_MS = 5000;
+export const LONG_PAUSE_MS = 2500;
+export const PAUSE_MARGIN_MS = 1000;
+/** The reply still starts well within 8 s of the end of the explanation. */
+export const EXPLAIN_MAX_QUIET_MS = 6500;
 /**
  * Quiet before the "Go on." for a cut-off turn: the assembler already waited the dangling time to
  * close the turn; the prompt comes 1.5 s after that, so a candidate who goes on after a 5 s breath
@@ -65,7 +71,14 @@ function timing(step: Step, danglingMs: number): Pick<OutLine, 'quietMs' | 'yiel
   // The live dangling wait (Remote Config may change it), not the default.
   if (goOnForCutOff(step)) return { quietMs: danglingMs + GO_ON_MARGIN_MS, yields: true, goOn: true };
   if (!explains(step)) return {};
-  return { quietMs: step.origin.joined === true ? EXPLAIN_JOINED_QUIET_MS : EXPLAIN_QUIET_MS, yields: true };
+  return { quietMs: explainQuietMs(step.origin), yields: true };
+}
+
+/** How long a reply to an explanation waits for quiet (wave 8, decision 6). */
+export function explainQuietMs(origin: Step['origin']): number {
+  const pauseMs = origin.pauseMs ?? 0;
+  if (origin.joined === true) return Math.min(EXPLAIN_MAX_QUIET_MS, Math.max(EXPLAIN_JOINED_QUIET_MS, pauseMs + PAUSE_MARGIN_MS));
+  return origin.afterOffer === true || pauseMs >= LONG_PAUSE_MS ? EXPLAIN_JOINED_QUIET_MS : EXPLAIN_QUIET_MS;
 }
 
 /** A bank line with nothing special about it (the opening cannot be cut off). */

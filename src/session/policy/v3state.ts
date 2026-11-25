@@ -3,7 +3,7 @@
 // it stays untouched on the iteration-1 path (no turn, spoken or floor event): `on` is false there.
 
 import type { CandidateTurn, CodeFacts, InterviewerMove, JudgeSummary, PendingAsk, UtteranceInfo } from '@/contracts';
-import { normalise, sameQuestion } from './cues';
+import { sameLine, sameQuestion } from './cues';
 
 /** A decision whose line the controller may still report as played, interrupted or dropped. */
 export interface SaidEntry {
@@ -33,6 +33,15 @@ export interface SaidEntry {
   reask: { move: InterviewerMove; pending: PendingAsk } | null;
   /** What the line started (a check-in, a hint rung, a time checkpoint): undone if it is dropped. */
   started?: MarkChange[];
+  /** The text of the turn this line replied to; absent for a line no turn asked for. */
+  turnText?: string;
+}
+
+/** The reply to a turn, dropped because the candidate went on talking (wave 8, decision 3). */
+export interface DroppedReply {
+  entry: SaidEntry;
+  /** The question it asked, as it stood when it was dropped. */
+  pending: PendingAsk | null;
 }
 
 /** The once-only marks a line can set: a dropped line never said them, so they are undone. */
@@ -70,6 +79,8 @@ export interface CutOffTurn {
   heard: number;
   /** `pendingSeq` after the turn: a newer question makes the half sentence old news. */
   pendingSeq: number;
+  /** An attempt at the steps (wave 8, decision 4): nothing followed, so at most a "Go on.". */
+  attempt?: boolean;
 }
 
 export interface V3State {
@@ -132,10 +143,16 @@ export interface V3State {
   /** The last turn, when it was read as cut off and nothing has followed it yet. */
   cutOff: CutOffTurn | null;
   /**
-   * An accepted brain line that ended in a question while nothing else was pending (wave 6,
-   * decision 3): the next non-filler turn soon after it is owed a reply.
+   * An interviewer line, the brain's or layer 1's, that ended in a question while nothing else was
+   * pending (wave 6 decision 3, wave 8 decision 2: a hint's question, "Which part are you unsure
+   * about?"): the next non-filler turn soon after it is owed a reply. `move` is the line's move
+   * (absent on older states), so the reply after a hint can ask how they would use it.
    */
-  brainAsked: { line: string; at: number; playedAt: number | null } | null;
+  brainAsked: { line: string; at: number; playedAt: number | null; move?: InterviewerMove } | null;
+  /** The last turn's reply when it was dropped and nothing was said since: a hold that follows gets it back. */
+  droppedReply?: DroppedReply | null;
+  /** The last lines dropped (newest last): a re-ask must not be one of them again (wave 8, decision 4). */
+  dropped?: string[];
 }
 
 export function createV3(): V3State {
@@ -145,7 +162,7 @@ export function createV3(): V3State {
     approachFirstDue: false, lastEncourageAt: null, owedReply: false, uses: {}, failAnswers: 0, reask: null, told: [],
     complexityAsks: 0, complexityParked: false, complexityGoOn: false, parkOwed: false, lastCodeLine: null,
     complexityAsksAfter: 0, complexityLetGo: null, wrapComplexity: null, wrapComplexityAsked: false, complexityDeferred: false,
-    cutOff: null, brainAsked: null,
+    cutOff: null, brainAsked: null, droppedReply: null, dropped: [],
   };
 }
 
@@ -157,9 +174,10 @@ export function variant(
   v.uses[kind] = n + 1;
   // First a line that neither repeats a recent line or its question nor is banned; then a recent
   // one rather than a banned one.
-  const recentAvoid = avoid.slice(-3);
+  // A line dropped lately may have been heard in part: it counts as said (wave 8, decision 4).
+  const recentAvoid = [...avoid.slice(-3), ...(v.dropped ?? [])];
   const repeats = (line: string): boolean =>
-    avoid.includes(line) || recentAvoid.some((old) => normalise(old) === normalise(line) || sameQuestion(old, line));
+    avoid.includes(line) || recentAvoid.some((old) => sameLine(old, line) || sameQuestion(old, line));
   for (const skip of [(line: string) => repeats(line) || ban.includes(line), (line: string) => ban.includes(line)]) {
     for (let k = 0; k < options.length; k += 1) {
       const line = options[(n + k) % options.length] ?? '';

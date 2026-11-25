@@ -107,6 +107,26 @@ class instead of the case.
   script with 4/5/6 s pauses; spoken "can coins repeat". It says for hybrid and for private
   whether the build is fit for the spoken retest, and lists what only a real voice can tell.
 
+Lead decisions on the package requests (added at 18:25, after the fix reports; the integrator
+applies them):
+- Policy request 1 / session request 2 (`evidenceReplay.wave6.test.ts` "the brain gets the joined
+  text once" fails because a "Go on." now sits between the two parts): fix it in the session.
+  `withoutJoinedParts` skips an interviewer "Go on." between the parts, so the brain still sees
+  the joined text once. The test keeps its meaning.
+- Policy request 2 (without headphones, a yielding line that played to its end is reported
+  `dropped` when voice starts within 300 ms of its end): keep it for now. The microphone was
+  gated, so a quick answer and a candidate who talked through the line look the same; the
+  owner's retest uses headphones, where this path is not taken. Backlog, device check.
+- Policy request 3 (the re-said reply after a hold relies on the session's wait): confirmed.
+- Session request 1 / refix M1 (the first reply to an unasked explanation): keep 3.5 s. The
+  owner's first complaint is silence after an answer; five seconds of quiet after every long
+  answer would feel like it. With headphones a reply that meets the candidate's next part stops
+  and is asked again. The 5 s to 6.5 s waits of decision 6 stay limited to the offer and to an
+  explanation that already showed a long pause.
+- Session refix m3 (`turnJoin.ts` imports `bareOffer` from the policy's `cues.ts`): accepted for
+  this wave; backlog: move it to `src/shared/`.
+- Session request 3 (the contract comment for `dropped`): the lead updates it after the wave.
+
 ## Rules
 - Every change with a test that fails before it. Do not weaken or delete tests; when a test
   encodes behaviour a decision above retires, change it and list it.

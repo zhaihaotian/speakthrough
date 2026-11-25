@@ -3,6 +3,7 @@
 // the candidate has stopped talking.
 
 import type { SessionCore } from './core';
+import { TEXT_ONLY_NOTE, createDeviceVoice } from './voiceDevice';
 import { spokenText } from './spokenCode';
 import { ECHO_RUN_WORDS, isTailOf, repeatsLine, wordsInSharedRuns, wordsOf } from './voiceEcho';
 import type { SpeakOptions, SpeakOutcome, Voice, VoiceOptions } from './voiceTypes';
@@ -11,7 +12,7 @@ import type { OnsetLine } from './voiceOnset';
 
 export type { SpeakOutcome, Voice, VoiceOptions };
 
-export { spokenText, wordsInSharedRuns, VOICE_BARGE_MIN_MS, VOICE_BARGE_WINDOW_MS };
+export { spokenText, wordsInSharedRuns, TEXT_ONLY_NOTE, VOICE_BARGE_MIN_MS, VOICE_BARGE_WINDOW_MS };
 
 /** Longest time a line may wait for the candidate to go quiet before it is said anyway. */
 const QUIET_CAP_MS = 12_000;
@@ -44,15 +45,14 @@ const ECHO_PROMOTE_MS = 1500;
  * (no headphones: the microphone is open again right after the line).
  */
 const TAIL_ECHO_MS = 2000;
-/** Longest wait for the speaker's "is there a voice on this device?" (its own probe stops at 2 s). */
-const DEVICE_VOICE_WAIT_MS = 3000;
 /** Lines whose echo was heard before the session stops trusting "I'm wearing headphones". */
 const ECHO_LINES_BEFORE_FALLBACK = 2;
 
 export const BARGE_IN_NOTE = 'You started talking, so the interviewer stopped. Press ↻ Replay to hear that line again.';
 export const ECHO_NOTE = "The microphone is hearing the interviewer's voice, so from now on it waits while the interviewer speaks. With headphones on it can stay open.";
-/** Private mode on a browser whose only voices send the text to a speech service (wave 4, decision 2). */
-export const TEXT_ONLY_NOTE = "This browser has no voice that runs on this device. In private mode, the interviewer's lines are shown as text only.";
+
+/** The line being spoken, as the barge-in rules read and mark it. */
+type Playing = { text: string; words: string[]; retryOnset: boolean; onsetStopAt: number | null } & OnsetLine;
 
 export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voice {
   const { deps, timers } = core;
@@ -73,17 +73,12 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
   /** "I'm wearing headphones", until the microphone proves otherwise (see noteEcho). */
   let headphones = deps.headphones === true;
   /** The line being spoken now. */
-  let playing: ({ text: string; words: string[] } & OnsetLine) | null = null;
+  let playing: Playing | null = null;
   /** The line that ended last, for words the recogniser delivers late. */
   let justPlayed: { text: string; words: string[]; endedAt: number; intoOpenMic: boolean } | null = null;
   /** When the last line started, spoken or shown as text only. */
   let lastLineStartMs = Number.NEGATIVE_INFINITY;
-  /**
-   * Private mode: the speaker's answer to "is there a voice on this device?", asked once per
-   * interview (the speaker can wait up to 2 s for the voice list on every line: speech-review m1).
-   */
-  let deviceVoiceCheck: Promise<boolean> | null = null;
-  let textOnly: boolean | null = null;
+  const device = createDeviceVoice(core, deviceOnly);
   /** When playback last stopped, for whatever reason. */
   let lastEndAt = Number.NEGATIVE_INFINITY;
   /**
@@ -92,8 +87,6 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
    */
   let echoInterim: string[] | null = null;
   const echoedLines = new Set<string>();
-  /** Lines already handed to the voice, prefetched or spoken: not worth asking for again. */
-  const requested = new Set<string>();
 
   function release(): void {
     if (!heldForTts) return;
@@ -183,23 +176,6 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
     core.addLine({ who: 'system', text: ECHO_NOTE });
   }
 
-  function askDeviceVoice(): Promise<boolean> {
-    if (deviceVoiceCheck) return deviceVoiceCheck;
-    let check: Promise<boolean>;
-    try {
-      check = Promise.resolve(deps.speaker.deviceVoice());
-    } catch (err) {
-      check = Promise.reject(err);
-    }
-    // An answer that never comes is no voice: the lines are shown, and the interview goes on.
-    deviceVoiceCheck = timers.withTimeout(check, DEVICE_VOICE_WAIT_MS).then((r) => {
-      if (!r.ok && r.reason === 'error') console.warn('[session] could not list the voices', r.error);
-      textOnly = !(r.ok && r.value === true);
-      return !textOnly;
-    });
-    return deviceVoiceCheck;
-  }
-
   /**
    * Will this line make no sound? Text-only private mode and a muted voice. Such a line pauses no
    * microphone and arms no echo rule (wave 5, decision 3): nobody can hear it, so nothing can echo.
@@ -207,7 +183,7 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
   function silent(): boolean | null {
     if (core.store.get().voiceMuted === true) return true;
     if (!deviceOnly) return false;
-    return textOnly;
+    return device.textOnly();
   }
 
   /** May this line go to the cloud voice? Decided here for every line, replays included. */
@@ -221,16 +197,16 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
     let interrupted = false;
     const rate = opts.rate ?? 1;
     const text = spokenText(raw);
-    requested.add(text.trim());
+    device.requested(text);
     lastLineStartMs = timers.now();
     // Synchronous once the answer is known, so that playback starts in the same tick as before.
-    const quiet = silent() ?? !(await askDeviceVoice());
+    const quiet = silent() ?? !(await device.ask());
     if (quiet) return { interrupted: false };
     if (!core.alive()) return { interrupted: true };
     begin();
-    const mine = {
+    const mine: Playing = {
       text, words: wordsOf(text), protect: opts.protect === true, wordsOnly: opts.wordsOnly === true, yields: opts.yields === true,
-      talkedInto: false,
+      talkedInto: false, retryOnset: opts.retryOnset === true, onsetStopAt: null,
     };
     let audible = true;
     let gatedEnd = false;
@@ -275,7 +251,11 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
       await timers.sleep(GATE_ONSET_MS);
       if (gateOnset(onsetAt, endedAt, speechVoicedAt(), timers.now())) mine.talkedInto = true;
     }
-    return mine.talkedInto ? { interrupted, talkedInto: true } : { interrupted };
+    return {
+      interrupted,
+      ...(mine.talkedInto ? { talkedInto: true } : {}),
+      ...(mine.onsetStopAt !== null ? { onsetStopAt: mine.onsetStopAt } : {}),
+    };
   }
 
   function speechVoicedAt(): number {
@@ -286,10 +266,21 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
     }
   }
 
-  function bargeIn(): void {
+  /**
+   * Stops the playing line. The note says why, except for a line that counts as not said (talked
+   * into: wave 8, m6) and for a bare onset on a line whose caller waits to see if words follow
+   * (decision 5: a cough is not the candidate taking the floor).
+   */
+  function bargeIn(by: 'onset' | 'words'): void {
+    const line = playing;
     playing = null;
     stop();
-    core.addLine({ who: 'system', text: BARGE_IN_NOTE });
+    if (!line) return;
+    if (by === 'onset' && line.retryOnset) {
+      line.onsetStopAt = timers.now();
+      return;
+    }
+    if (!line.talkedInto) core.addLine({ who: 'system', text: BARGE_IN_NOTE });
   }
 
   const onsetDeps = {
@@ -299,7 +290,7 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
     headphones: () => headphones,
     live: () => core.live(),
     voicedAt: speechVoicedAt,
-    bargeIn,
+    bargeIn: () => bargeIn('onset'),
   };
 
   function isQuiet(minQuietMs: number): boolean {
@@ -315,30 +306,10 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
     }
   }
 
-  function prefetch(texts: string[]): void {
-    const status = core.store.get().status;
-    if (!core.alive() || (status !== 'preparing' && status !== 'live')) return;
-    // Muted or offline there is no cloud voice to fetch from; in private mode there is none at all.
-    if (deviceOnly || core.store.get().voiceMuted || !deps.online()) return;
-    const fresh: string[] = [];
-    for (const raw of texts) {
-      const text = spokenText(raw).trim();
-      if (text === '' || requested.has(text)) continue;
-      requested.add(text);
-      fresh.push(text);
-    }
-    if (fresh.length === 0) return;
-    try {
-      deps.speaker.prefetch(fresh);
-    } catch (err) {
-      console.warn('[session] could not prefetch the voice', err);
-    }
-  }
-
   return {
     speak,
     stop,
-    prefetch,
+    prefetch: device.prefetch,
     get speaking() {
       return active > 0;
     },
@@ -354,12 +325,7 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
       if (!justPlayed || !justPlayed.intoOpenMic || atMs - justPlayed.endedAt > TAIL_ECHO_MS) return false;
       return isTailOf(wordsOf(text), justPlayed.words);
     },
-    noteDeviceVoice() {
-      if (!deviceOnly) return;
-      void askDeviceVoice().then((has) => {
-        if (!has && core.alive()) core.addLine({ who: 'system', text: TEXT_ONLY_NOTE });
-      });
-    },
+    noteDeviceVoice: device.note,
     heard(kind, text = '') {
       if (kind === 'final') {
         interimOpen = false;
@@ -380,7 +346,7 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
         // talking has the floor. A word or two is not that, and the opening is never cut.
         if (headphones && playing && !playing.protect && wordsOf(text).length >= BARGE_IN_MIN_WORDS) {
           if (playing.yields && withinWindow(onsetDeps)) playing.talkedInto = true;
-          bargeIn();
+          bargeIn('words');
         }
       }
       if (kind === 'start') {

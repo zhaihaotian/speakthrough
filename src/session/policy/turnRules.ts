@@ -122,6 +122,8 @@ export function onTurnRules(
   }
   // "Hmm, let me think": they asked for time. No line, and the open question stays open (decision 1, wave 7).
   if (!read.addressed && holdsFloor(turn.text)) return;
+  // Data or a step set up while the approach question is open: the attempt goes on (wave 8, decision 4).
+  if (read.attempt) return;
   if (s.phase === 'wrapUp') {
     if (s.v3.wrapComplexity !== null && isComplexityAsk(pending)) {
       // The wrap-up's one complexity question (decision 7): any answer, "I don't know" too, is taken.

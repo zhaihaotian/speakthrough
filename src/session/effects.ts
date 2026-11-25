@@ -1,12 +1,12 @@
 // Carrying out a policy decision: the checklist, the tag on the candidate's line, the system
 // note, the interviewer's line (reworded on-device on the iteration-1 path; v0.3: through the outbox) and the effects the policy asked for.
 
-import type { AiSource, Checklist, Decision, TranscriptLine, UtteranceCategory } from '@/contracts';
+import type { AiSource, Decision } from '@/contracts';
 import { DEFLECTION, addsTechnique, avoidTerms, clarificationFacts, guardTerms, safeAnswer } from './clarify';
 import type { CodeWork } from './codeWork';
 import type { SessionCore } from './core';
 import { quotesCandidate } from './echo';
-import { endingLines } from './prefetch';
+import { createRecord } from './effectsRecord';
 import { acceptableRewording, interviewerWords, quotesProgramError, sayAgain } from './effectsText';
 import { followOn, str } from './types';
 import type { Origin, Ports, Step } from './types';
@@ -23,16 +23,6 @@ const FALLBACK_ANSWER_V3 = "I'd take the simplest reading. What would you assume
 /** A line that answers nothing: "Sure." before it would sound like a yes (wave 6, decision 5). */
 const deflects = (text: string): boolean => text === FALLBACK_ANSWER_V3 || text === DEFLECTION || /\bwhat would you assume\?$/i.test(text);
 const VERBAL_ONLY = 'No need to code it, just talk me through it.';
-
-/** Used only if the policy sends no tag for an utterance. */
-const CATEGORY_TAGS: Record<UtteranceCategory, string> = {
-  question: 'question', approach: 'approach', complexity: 'complexity', edgeCase: 'edge case',
-  tracing: 'tracing', startCoding: 'starting to code', thinking: 'thinking aloud', done: 'done coding',
-  stuck: 'stuck', repeat: 'repeat request', slower: 'repeat request', timeAsk: 'question',
-  howToSay: 'English help', answer: 'answer', smallTalk: 'small talk', unsure: 'not sure it was a question',
-  // v0.3 layer-1 categories (the policy normally sends its own tags).
-  codeQuestion: 'question about the code', checkIdea: 'checking an idea', clarifyLast: 'asked what I meant', willRun: 'about to run it',
-};
 
 interface Worded {
   text: string;
@@ -63,13 +53,10 @@ export interface EffectsDeps {
 
 export { acceptableRewording, quotesProgramError } from './effectsText';
 
-function sameChecklist(a: Checklist, b: Checklist): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
-}
-
 export function createEffects(core: SessionCore, deps: EffectsDeps): Effects {
   const { memory, problem, store, policy } = core;
   const { voice, code, ports, outbox } = deps;
+  const record = createRecord(core, { voice, silenceTip: deps.silenceTip });
   const facts = clarificationFacts(problem);
   const avoid = avoidTerms(problem);
   /** What no interviewer line may name unless its prewritten version does. */
@@ -87,65 +74,6 @@ export function createEffects(core: SessionCore, deps: EffectsDeps): Effects {
     const view = store.get();
     const said = view.lines.filter((l) => l.who === 'you').map((l) => l.text);
     return quotesCandidate(text, { said, code: view.code, known: `${canonical}\n${ownWords}` });
-  }
-
-  function record({ decision, event, origin, before }: Step): void {
-    const checklist: Checklist = { ...memory.checklist, ...policy.view().checklist };
-    for (const check of decision.checks) checklist[check.item] = check.state;
-    const changed = !sameChecklist(checklist, memory.checklist);
-    if (changed) memory.checklist = checklist;
-    if (decision.move !== 'silent') memory.moves.push({ t: core.nowSec(), move: decision.move });
-
-    // A silent tick or keystroke must not wipe the last interesting move from the demo panel.
-    const background = event.kind === 'tick' || event.kind === 'codeChanged';
-    const lastMove = decision.move === 'silent' && background ? store.get().debug.lastMove : decision.move;
-    // From the self-assessment onwards the interview is wrapping up, and it never goes back.
-    const phase = policy.view().phase;
-    const wrapping = phase === 'wrapUp' || phase === 'ended' || decision.move === 'selfAssess' || decision.move === 'wrapUp';
-    store.update((view) => {
-      const hintsSame = view.hints.used === memory.checklist.hintsUsed;
-      const wrapUp = view.wrapUp || wrapping;
-      if (!changed && hintsSame && view.debug.lastMove === lastMove && view.wrapUp === wrapUp) return view;
-      return {
-        ...view,
-        wrapUp,
-        hints: hintsSame ? view.hints : { ...view.hints, used: memory.checklist.hintsUsed },
-        debug: { ...view.debug, checklist: memory.checklist, lastMove },
-      };
-    });
-
-    // Once the end is in sight, have the cloud voice fetch the ending lines. (Not when this very
-    // decision ends the interview: its own line is spoken right now.)
-    const passedAll = event.kind === 'judged' && event.result?.allPassed === true;
-    if ((wrapping || passedAll) && phase !== 'ended' && !decision.effects.includes('finish')) {
-      voice.prefetch(endingLines(wrapping));
-    }
-
-    if (origin.lineId !== null) {
-      const patch: Partial<TranscriptLine> = { askChip: decision.askChip };
-      if (decision.tag !== null) patch.tag = decision.tag;
-      else if (event.kind === 'utterance') patch.tag = CATEGORY_TAGS[event.info.category];
-      else if (event.kind === 'turn') patch.tag = CATEGORY_TAGS[event.turn.info.category];
-      else if (event.kind === 'ask') patch.tag = CATEGORY_TAGS.question;
-      core.patchLine(origin.lineId, patch);
-    }
-
-    // The policy's tag says what the utterance was taken as; what was pending is only the fallback
-    // (a "could you repeat that?" while the question is pending is not the self-assessment).
-    const selfAssessed = decision.tag === 'self-assessment' || (decision.tag === null && before.pending === 'selfAssess');
-    const saidText = event.kind === 'utterance' ? event.info.text : event.kind === 'turn' ? event.turn.text : null;
-    if (saidText !== null && selfAssessed) {
-      memory.selfAssessment = memory.selfAssessment === null ? saidText : `${memory.selfAssessment} ${saidText}`;
-    }
-
-    const silentCheckIn = decision.move === 'checkIn' && event.kind === 'tick';
-    const stuckAfterSec = core.deps.routing().interviewer.stuckAfterSec;
-    if (decision.note !== null && decision.note.trim() !== '') {
-      core.addLine({ who: 'system', text: decision.note });
-    } else if (silentCheckIn) {
-      core.addLine({ who: 'system', text: `No talking or typing for ${stuckAfterSec} seconds` });
-    }
-    if (silentCheckIn) deps.silenceTip(stuckAfterSec);
   }
 
   async function reword(decision: Decision, canonical: string): Promise<Worded> {
@@ -393,7 +321,9 @@ export function createEffects(core: SessionCore, deps: EffectsDeps): Effects {
     if (!line || !core.live()) return;
     // A rate that is not a sensible number plays at normal speed.
     const safeRate = Number.isFinite(rate) && rate > 0 ? Math.min(2, Math.max(0.5, rate)) : 1;
-    void voice.speak(line.text, { rate: safeRate, localOnly: localVoiceOnly.has(line.id) });
+    // The candidate asked for it: a cough or a breath must not stop it (wave 8, decision 5, review
+    // m1). Their words still do.
+    void voice.speak(line.text, { rate: safeRate, localOnly: localVoiceOnly.has(line.id), wordsOnly: true });
   }
 
   return { carryOut, replay };

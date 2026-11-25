@@ -53,14 +53,18 @@ export function interviewerWords(problem: Problem): string {
 }
 
 
-/** Short neutral lead-ins for an answer given before; plain words, each one different. */
-const AGAIN_LEADS = ['Sure.', 'Once more.', 'Of course.', 'Yes, again.', 'Okay.', 'Right.'];
+/**
+ * Short neutral lead-ins for an answer given before; plain words, each one different. None says the
+ * candidate asked twice ("Once more.", "again"): the question came in other words, and "Once more."
+ * is for a request to repeat, which replays the line instead (wave 8, decision 8).
+ */
+const AGAIN_LEADS = ['Sure.', 'Of course.', 'Okay.', 'Right.'];
 /** Lead-ins that do not sound like "yes": a deflection answers nothing (wave 6, decision 5). */
-const NEUTRAL_LEADS = ['Once more.', 'Okay.'];
+const NEUTRAL_LEADS = ['Okay.', 'Hmm.', 'Well.'];
 
 /**
  * An answer the interviewer already gave, said again: never the exact same line twice. A lead-in
- * that changes each time ("Sure. …", "Once more. …"); after the single ones, two of them.
+ * that changes each time ("Sure. …", "Of course. …"); after the single ones, two of them.
  */
 export function sayAgain(text: string, said: readonly string[], neutral = false): string {
   const before = new Set(said.map(oneLine));

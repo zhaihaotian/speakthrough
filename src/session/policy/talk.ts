@@ -6,11 +6,12 @@ import type { CodeFacts, UtteranceCategory } from '@/contracts';
 import { speakable } from '../lines';
 import { agrees, normalise, questionSentence, sameQuestion, wordCount, wrapsUp } from './cues';
 import { isSolid } from './utterance';
+import { complexityBlocked } from './parking';
 import { isComplexityAsk, owe, setPending } from './state';
 import type { Dim, State } from './state';
 import { statedValue as parseValue, sameValue } from './numbers';
 import {
-  ASK_COMPLEXITY_REACT, ASK_STEPS, BY_HAND, DIAGNOSED, GO_AHEAD_FIX, GO_AHEAD_REACT, GO_ON, KEEP_GOING, PARK_LINES, REASK, SYNTAX_TAIL, WHICH_PART,
+  ASK_COMPLEXITY_REACT, ASK_STEPS, BY_HAND, DIAGNOSED, GO_AHEAD_FIX, GO_AHEAD_REACT, GO_ON, HINT_USE_CODE, HINT_USE_PLAN, KEEP_GOING, PARK_LINES, REASK, SYNTAX_TAIL, WHICH_PART,
   THAT_INPUT, WHICH_PART_AGAIN, complexityShort, crashElsewhere, failReplyForms, lastCrashLine, lineIsLine, missingLine, rephraseFor,
   staleCrashLine, syntaxLine,
 } from './talkLines';
@@ -282,11 +283,23 @@ export function valueOf(text: string, fromBrain: string | null | undefined): str
 }
 
 /**
- * The answer to a question the brain asked (decision 3, wave 6), when no brain words are used: a
- * short acknowledgement and the question of the next goal, or a short go-on when none is due.
+ * The answer to an open question (wave 6 decision 3, wave 8 decision 2), when no brain words are
+ * used: after a hint, how they would use it. With code in the editor or the complexity question
+ * parked, they are at work: a short go-ahead, never the plan question or the parking line again
+ * (review M2). Else a short acknowledgement and the next goal's question, or a go-on. This reply
+ * opens no new owed window (`t.answersOpen`): one level, no chain of questions.
  */
 function ackAndNext(s: State, t: Turn): void {
+  t.answersOpen = true;
   const working = s.phase === 'discussing' || s.phase === 'coding';
+  if (s.v3.brainAsked?.move === 'hint') {
+    say(s, t, 'react', s.everEdited ? HINT_USE_CODE : HINT_USE_PLAN, 'none');
+    return;
+  }
+  if (working && (s.everEdited || complexityBlocked(s))) {
+    say(s, t, 'ack', variant(s.v3, 'goAheadFix', GO_AHEAD_FIX, s.v3.recent), 'none');
+    return;
+  }
   if (s.phase === 'discussing' && !s.checklist.approach && s.approach === null) {
     ask(s, t, 'react', variant(s.v3, 'reaskApproach', REASK.approach ?? [], s.v3.recent), 'approach', 'none');
     return;

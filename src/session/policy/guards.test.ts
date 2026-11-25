@@ -108,10 +108,11 @@ describe('A21 (policy part): brain replies that break a rule never reach the can
 });
 
 describe('accepted brain words', () => {
+  // Wave 8, decision 1: a silent verdict is decided as layer 1 alone, so the words are layer 1's ('bank', was 'brain').
   it('a deliberate silence stands when no reply is owed: nothing is asked, the approach is still ticked', () => {
     const r = replayEvidence({ track: 'S', until: 205 });
     const step = r.turnStep(22);
-    expect(step.decision).toMatchObject({ move: 'silent', say: null, words: 'brain' });
+    expect(step.decision).toMatchObject({ move: 'silent', say: null, words: 'bank' });
     // The brain said the turn does not answer the open question: it stays open, exactly as it was.
     expect(step.brief?.pending?.ask).toBe('approach');
     expect(r.policy.view().pending).toBe('approach');

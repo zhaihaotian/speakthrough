@@ -226,7 +226,8 @@ describe('N-m5: a one-word answer equal to the last word of the previous turn', 
     h.policy.onTurn({ move: 'ack', say: 'So the window only moves right?' }, { once: true });
     await h.start();
     await speak(h, { startedAt: 5, endedAt: 7, draft: 'then I move the pointer right' });
-    await goTo(h, 10.5);
+    // The reply starts once the quiet is more than 3.5 s (wave 8: not equal to it), at the next look.
+    await goTo(h, 10.6);
     expect(h.interviewerLines()).toContain('So the window only moves right?');
     h.policy.onTurn({ move: 'ack', say: 'Okay.' });
     await speak(h, { startedAt: 11, endedAt: 11.4, draft: 'right' });
@@ -238,7 +239,8 @@ describe('N-m5: a one-word answer equal to the last word of the previous turn', 
     const h = setupV3('R');
     await h.start();
     await speak(h, { startedAt: 5, endedAt: 7, draft: 'then I move the pointer right' });
-    await goTo(h, 10.5);
+    // The reply starts once the quiet is more than 3.5 s (wave 8: not equal to it), at the next look.
+    await goTo(h, 10.6);
     h.speech.segment('right');
     await goTo(h, 16);
     expect(turnsOf(h.policy.events).map((e) => e.turn.text)).toEqual(['then I move the pointer right']);

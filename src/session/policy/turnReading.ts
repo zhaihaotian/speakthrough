@@ -2,7 +2,7 @@
 // speaks to, what pending question it can answer, and whether it stopped mid-sentence.
 
 import type { CandidateTurn, PendingAsk, UtteranceCategory, UtteranceInfo } from '@/contracts';
-import { claimClosesTurn, dangling, dontKnow, holdsFloor, isFillerOnly, trailingIntent } from './cues';
+import { claimClosesTurn, dangling, describesData, describesSteps, dontKnow, holdsFloor, isFillerOnly, trailingIntent } from './cues';
 import { MIN_REPLY_SEC } from './state';
 import type { State } from './state';
 import { META, cleanInfo, effectiveCategory } from './utterance';
@@ -14,6 +14,9 @@ export const ADDRESSED: readonly UtteranceCategory[] = [
 
 /** Requests about the conversation or the code: never an answer to the interviewer's question. */
 export const NOT_ANSWERS: readonly UtteranceCategory[] = [...META, 'codeQuestion', 'checkIdea', 'clarifyLast', 'willRun'];
+
+/** Categories that end or leave the approach talk: they are read as they are, never as an attempt. */
+const ATTEMPT_ENDS: readonly UtteranceCategory[] = ['approach', 'complexity', 'done', 'startCoding', 'stuck', 'unsure'];
 
 /** A line never reported as played or dropped counts as said this long after it was decided. */
 export const LOST_PLAYBACK_SEC = 30;
@@ -31,6 +34,11 @@ export interface TurnReading {
   unfinished: boolean;
   /** It follows a question the brain asked with nothing else pending (wave 6, decision 3): a reply is owed. */
   answersBrain: boolean;
+  /**
+   * An attempt at the steps in progress while the approach question is open (wave 8, decision 4):
+   * data or a step set up, no plan or complexity yet. It is not asked again; it waits for the rest.
+   */
+  attempt: boolean;
 }
 
 /**
@@ -63,16 +71,20 @@ export function readTurn(s: State, turn: CandidateTurn, raw: UtteranceInfo, hear
   const unfinished = !filler && !addressed && !turn.typed && dangling(turn.text) && !finishedAnyway(s, turn.text, info, answerable);
   // "Hmm, let me think" asks for time: it is not the answer yet (wave 7, decision 1).
   const holding = !addressed && holdsFloor(turn.text);
+  const attempt = answerable === 'approach' && !addressed && !holding && !unfinished && info.approach === null
+    && info.time === null && info.space === null && !ATTEMPT_ENDS.includes(effective)
+    && !describesSteps(turn.text) && describesData(turn.text);
   return {
     filler,
     info,
     effective,
     answerable,
     // Half a sentence answers nothing yet: the rest of it is still to come.
-    answersPending: answerable !== null && !NOT_ANSWERS.includes(effective) && !unfinished && !holding,
+    answersPending: answerable !== null && !NOT_ANSWERS.includes(effective) && !unfinished && !holding && !attempt,
     addressed,
     unfinished,
     answersBrain: !filler && !unfinished && !holding && answersBrainQuestion(s, heard),
+    attempt,
   };
 }
 
@@ -92,7 +104,7 @@ export function asFinished(read: TurnReading): TurnReading {
   return {
     ...read,
     unfinished: false,
-    answersPending: read.answerable !== null && !NOT_ANSWERS.includes(read.effective),
+    answersPending: read.answerable !== null && !NOT_ANSWERS.includes(read.effective) && !read.attempt,
   };
 }
 

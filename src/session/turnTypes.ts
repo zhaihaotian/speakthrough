@@ -24,6 +24,8 @@ export interface ClosedTurn {
    * hearing and no brain, and it must not delay the typed turn behind it.
    */
   byTyping?: true;
+  /** The longest pause inside the turn, once it had words (wave 8, decision 6). Absent = 0. */
+  longestPauseMs?: number;
 }
 
 export interface TurnHooks {

@@ -115,10 +115,9 @@ describe('decision 1 / 1b (B1): a bad verdict never takes away the reply layer 1
   // The wave-6 check named the approach explanation (189-247 s, after "Before you code, can you walk
   // me through your approach?"; closed at 233 and 249 there), "…I forgot to return negative one…"
   // (401), "Yeah, we definitely return -1." (536) and "Oh no, this is so frustrating." (548).
-  // Not with kind `approach` on every turn: that verdict on the halting turn at 128 s tells layer 1
-  // the plan was already given, so by its own reading nothing is pending at 247 s (backlog, wave 7).
-  const NAMED_CELLS = CELLS.map((c) => c.name).filter((n) => n !== 'silent approach');
-  it.each(NAMED_CELLS)('"%s" on every turn: the turns the wave-6 check found silent are owed and get a line within 8 s', (name) => {
+  // Every cell, `silent approach` included: since wave 8 (decision 1) a silent verdict's kind is not
+  // used, so it can no longer tell layer 1 the plan was given at 128 s.
+  it.each(CELLS.map((c) => c.name))('"%s" on every turn: the turns the wave-6 check found silent are owed and get a line within 8 s', (name) => {
     const key = `S-hybrid ${name}`;
     const r = run(key);
     for (const end of [247, 399, 535, 547]) {

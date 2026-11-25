@@ -21,6 +21,20 @@ export function normalise(text: string): string {
   return words(text).join(' ');
 }
 
+const OPENER = /^\s*(?:(?:okay|ok|so|right|sure|alright|all right|mm-?hm)\b[\s,.!]*)+/i;
+
+/**
+ * The same line to a listener once its opener is set aside (wave 8, decision 4): "How would you
+ * solve it, step by step?" repeats "Okay. How would you solve it, step by step?".
+ */
+export function sameLine(a: string, b: string): boolean {
+  const x = normalise(a.replace(OPENER, ''));
+  const y = normalise(b.replace(OPENER, ''));
+  // A line that is only an opener ("Okay.") is compared whole (review m2).
+  if (x === '' || y === '') return normalise(a) !== '' && normalise(a) === normalise(b);
+  return x === y;
+}
+
 const FRUSTRATION = [
   /\bso frustrat/i, /\bthis is (so )?(frustrating|annoying|stupid|hard)\b/i, /\bi give up\b/i, /\bi hate (this|it)\b/i,
   /\bugh+\b/i, /\bf+u+c+k/i, /\bsh[i1]t\b/i, /\bdamn\b/i, /\bcrap\b/i,
@@ -52,6 +66,17 @@ const STEP_VERBS = [
   /\bstor(?:e|ing)\b|\bkeep(?:ing)? track\b/i, /\bsubtract/i, /\bcomput(?:e|ing)\b/i, /\bupdat(?:e|ing)\b/i,
   /\bbuild(?:ing)?\b/i, /\bgo(?:ing)? (?:through|over)\b/i,
 ];
+
+// Data or a step being set up: "assume we have an array …", "dp[0] is 0 because …", "the initial value".
+const DATA_WORDS = /\b(?:assume|suppose|array|list|table|dp|index|initial|base case|equal to|we have|up to the|for each|loop|iterate|store|fill)\b/i;
+
+/**
+ * An attempt at the steps in progress (wave 8, decision 4): ten words or more that set up data or
+ * a step. While the approach question is open, it is answered by waiting, not by asking again.
+ */
+export function describesData(text: string): boolean {
+  return wordCount(text) >= 10 && DATA_WORDS.test(text);
+}
 
 /**
  * The turn tells a plan as steps (wave-5 check m3): six words, a step verb and one more step word.

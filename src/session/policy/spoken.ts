@@ -14,6 +14,7 @@ function isParkLine(line: string): boolean {
 
 const KEEP_SAID = 12;
 const KEEP_RECENT = 10;
+const KEEP_DROPPED = 3;
 
 export function onFloor(s: State, at: number, open: boolean): void {
   s.v3.floorOpen = open === true;
@@ -43,6 +44,8 @@ export function onSpoken(s: State, at: number, move: string, line: string, outco
     s.v3.brainAsked = said ? { ...brainAsked, playedAt: at } : outcome === 'dropped' ? null : brainAsked;
   }
   if (said) {
+    // Something was said since: a dropped reply is no longer the thing to say next.
+    s.v3.droppedReply = null;
     if (typeof line === 'string' && line.trim() !== '') s.v3.lastSpokenLine = line;
     s.lastLineAt = Math.max(s.lastLineAt, at);
     // A line decided before the first v0.3 event has no entry: its words still identify the question.
@@ -65,6 +68,9 @@ export function onSpoken(s: State, at: number, move: string, line: string, outco
 
 function undoDropped(s: State, e: SaidEntry): void {
   if (e.line !== null && isParkLine(e.line)) s.v3.parkOwed = true;
+  if (e.line !== null) s.v3.dropped = [...(s.v3.dropped ?? []), e.line].slice(-KEEP_DROPPED);
+  const asked = e.pendingSeq !== null && e.pendingSeq === s.v3.pendingSeq ? s.pending : null;
+  s.v3.droppedReply = e.turnText !== undefined && e.line !== null ? { entry: e, pending: asked } : null;
   // A dropped re-ask leaves the question as it was: the candidate heard it once already.
   if (e.pendingSeq !== null && e.pendingSeq === s.v3.pendingSeq && s.pending !== null && e.heardBefore) {
     // A re-ask worded as a new question of the same kind: the earlier wording was heard, so the
@@ -116,7 +122,7 @@ export function marks(s: State): Marks {
   };
 }
 
-function setMark(s: State, key: keyof Marks, value: number | boolean): void {
+export function setMark(s: State, key: keyof Marks, value: number | boolean): void {
   const n = Number(value);
   const b = value === true;
   switch (key) {
@@ -198,6 +204,7 @@ export function remember(s: State, event: PolicyEvent, d: Decision, b: Before, o
       ? { move: d.move, pending: 'failingInput' }
       : wrap && s.pending !== null ? { move: d.move, pending: s.pending } : null,
     started: started(b.marks, marks(s)),
+    ...(event.kind === 'turn' && typeof event.turn?.text === 'string' ? { turnText: event.turn.text } : {}),
   };
   s.v3.said = [...s.v3.said, entry].slice(-KEEP_SAID);
   if (d.say !== null && d.replayRate === null) s.v3.recent = [...s.v3.recent, d.say].slice(-KEEP_RECENT);

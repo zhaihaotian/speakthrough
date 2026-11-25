@@ -1,17 +1,18 @@
 // The 'turn' event (v0.3): layer 1 decides first (the fallback), then the brain's words, if any,
 // pass the policy guards (mustReply, maySpeak, hint cap, covered items, repeats, cooldowns,
-// mandatory moves, syntax, agreement, length). Accepted words replace the fallback's line; the
-// checklist ticks from the classification stay either way.
+// mandatory moves, syntax, agreement, length). Accepted words replace the fallback's line, and the
+// verdict's classification counts with them; a verdict without accepted words counts for nothing
+// (wave 8, decision 1).
 
 import { BRAIN_INTENTS, UTTERANCE_CATEGORIES } from '@/contracts';
 import type {
-  BrainIntent, BrainTurn, BrainVerdict, BriefRequest, CandidateTurn, CodeFacts, InterviewerMove, PendingAsk, TurnBrief,
-  UtteranceCategory, UtteranceInfo,
+  BrainIntent, BrainTurn, BrainVerdict, CandidateTurn, CodeFacts, InterviewerMove, PendingAsk, TurnBrief, UtteranceInfo,
 } from '@/contracts';
-import { agrees, dangling, normalise, questionSentence, roleConfusion, sameQuestion, sentenceCount, statesFix, wordCount } from './cues';
+import { agrees, dangling, questionSentence, roleConfusion, sameLine, sameQuestion, sentenceCount, statesFix, wordCount } from './cues';
 import { GO_ON_SHORT, syntaxHead } from './talkLines';
 import { computeBrief, runLayer1 } from './brief';
 import { noteTurn } from './cutOff';
+import { heldAfterDrop, takeDroppedBack } from './resume';
 import { asksAboutComplexity, complexityBlocked } from './parking';
 import { sameValue } from './numbers';
 import { isComplexityAsk, owe, setPending } from './state';
@@ -143,8 +144,7 @@ export function guardReason(
   if (v.intent === 'goAhead' && asksAboutComplexity(words)) return 'go-ahead that asks the complexity';
   if (v.intent === 'askWalkthrough' && s.verifiedSinceEdit) return 'walkthrough covered';
   if (v.intent === 'askEdgeCases' && s.checklist.edgeCases !== undefined) return 'edge cases covered';
-  const norm = normalise(words);
-  if (ctx.recent.slice(-3).some((line) => normalise(line) === norm)) return 'repeats a recent line';
+  if (ctx.recent.slice(-3).some((line) => sameLine(line, words))) return 'repeats a recent line';
   if (ctx.recent.slice(-3).some((line) => sameQuestion(line, words))) return 'repeats a recent question';
   if (v.intent === 'encourage' && ctx.encourageBefore !== null && s.now - ctx.encourageBefore < ENCOURAGE_COOLDOWN_SEC) {
     return 'encourage cooldown';
@@ -168,24 +168,6 @@ export function brainAnswers(v: BrainVerdict, pending: PendingAsk | null): boole
   if (isComplexityAsk(pending) || pending === 'confirmComplexity') return v.time !== null || v.space !== null;
   if (pending === 'failingInput') return v.answerValue !== null;
   return false;
-}
-
-/** The open question as it stood before the turn: an accepted silence leaves it exactly so. */
-function pendingSnapshot(s: State) {
-  return {
-    pending: s.pending, pendingAt: s.pendingAt, pendingFor: s.pendingFor, seq: s.v3.pendingSeq,
-    playedAt: s.v3.pendingPlayedAt, line: s.v3.pendingLine, failAnswers: s.v3.failAnswers,
-  };
-}
-
-function restorePending(s: State, p: ReturnType<typeof pendingSnapshot>): void {
-  s.pending = p.pending;
-  s.pendingAt = p.pendingAt;
-  s.pendingFor = p.pendingFor;
-  s.v3.pendingSeq = p.seq;
-  s.v3.pendingPlayedAt = p.playedAt;
-  s.v3.pendingLine = p.line;
-  s.v3.failAnswers = p.failAnswers;
 }
 
 /** What the fallback's line set in motion, put back when that line is not said after all. */
@@ -246,38 +228,33 @@ export interface TurnResult {
   rejected: string | null;
 }
 
-/** Layer-1 categories of a turn said to the interviewer (wave 6, decision 2). */
-const TO_INTERVIEWER: readonly UtteranceCategory[] = [
-  'question', 'codeQuestion', 'checkIdea', 'clarifyLast', 'willRun', 'repeat', 'slower', 'timeAsk', 'howToSay', 'done',
-];
-
 /**
- * By layer 1's own reading (the rule classification, not the brain's), a reply is owed and layer 1
- * has a line for it. A model's silence must not take that reply away: "…let me run it first" read
- * as `startCoding` got no reply on the device (wave 6, decision 2), and an answer to "Can you see
- * why?" with `answersPending: false` got 90 s of silence (wave 7, decision 1, B1). A cut-off turn, a
- * filler and thinking aloud are not owed a reply by layer 1's reading, so their silence stands.
- */
-function layer1Owes(s: State, request: BriefRequest): boolean {
-  const { brief, read } = computeBrief(s, request);
-  if (!read || read.filler || brief.fallback.move === 'silent') return false;
-  return brief.mustReply || TO_INTERVIEWER.includes(read.effective);
-}
-
-/**
- * Wave 7, decision 1b: whatever the verdict is (silent, words a guard rejects, a mislabelled kind),
- * a turn layer 1's own reading must reply to ends with a line: the verdict's accepted words, or
- * else layer 1's line from its own reading. Whether the words are accepted is tried on a copy.
+ * Lead decision 1 (wave 8): a verdict that does not give usable words gives nothing. A silent
+ * verdict, or words a guard refuses, leaves the turn exactly as layer 1 decides it alone (its own
+ * reading, line or silence, state changes): the verdict's kind, approach, complexity and
+ * `answersPending` are not used. Accepted words are used with their classification. So hybrid is
+ * never quieter than private, and one wrong label on a silent verdict cannot move the interview.
+ * The guards judge the words against the state the turn leaves, so they are tried on a copy first.
  */
 export function onTurnEvent(s: State, t: Turn, ev: TurnEvent): TurnResult | null {
-  const request = { at: t.at, heardAt: t.heard, turn: ev.turn, facts: ev.facts };
+  // Decision 3: the dropped reply's turn plus a hold is that turn alone; its reply is said now.
+  // A hold alone keeps the floor quiet, with the question open again (review M1).
+  const held = heldAfterDrop(s, ev.turn);
+  s.v3.droppedReply = null;
+  if (held !== null) {
+    const { brief } = computeBrief(s, { at: t.at, heardAt: t.heard, turn: ev.turn, facts: ev.facts });
+    takeDroppedBack(s, t, held);
+    return { brief, mustReply: held.joined, rejected: ev.brain ? 'dropped reply taken back' : null };
+  }
   const verdict = cleanVerdict(ev.brain);
-  if (!verdict || !layer1Owes(s, request)) return decide(s, t, ev, verdict);
-  if (verdict.act !== 'reply' || verdict.say === null) return decide(s, t, ev, null);
+  if (!verdict || verdict.act !== 'reply' || verdict.say === null) return decide(s, t, ev, null);
   const trial = structuredClone(t);
   const tried = decide(structuredClone(s), trial, ev, verdict);
-  const spoken = tried !== null && tried.rejected === null && trial.out.words === 'brain' && trial.out.say !== null;
-  return decide(s, t, ev, spoken ? verdict : null);
+  if (tried !== null && tried.rejected === null && trial.out.words === 'brain' && trial.out.say !== null) {
+    return decide(s, t, ev, verdict);
+  }
+  const alone = decide(s, t, ev, null);
+  return alone && { ...alone, rejected: tried?.rejected ?? 'not used' };
 }
 
 function decide(s: State, t: Turn, ev: TurnEvent, verdict: BrainVerdict | null): TurnResult | null {
@@ -288,12 +265,10 @@ function decide(s: State, t: Turn, ev: TurnEvent, verdict: BrainVerdict | null):
   // One rule: the brief recomputed for this event, with the brain's classification, says whether a reply is owed.
   const mustReply = brief.mustReply;
   const snap = askingSnapshot(s);
-  const prePending = pendingSnapshot(s);
   const recent = [...s.v3.recent];
   const pre = s.pending;
   const answered = brief.answersPending;
   const preSeq = s.v3.pendingSeq;
-  const preSay = { say: s.lastSay, move: s.lastMove };
   const value = valueOf(ev.turn.text, verdict?.answerValue);
   s.handlingHeard = t.heard;
   try {
@@ -307,23 +282,10 @@ function decide(s: State, t: Turn, ev: TurnEvent, verdict: BrainVerdict | null):
   if (!verdict) return { brief, mustReply, rejected: null };
   const fallback = { ...t.out, effects: [...t.out.effects] };
   const fixedEffect = fallback.effects.includes('judge');
-  const words = verdict.act === 'reply' ? verdict.say : null;
   if (fixedEffect) return { brief, mustReply, rejected: 'judge' };
+  const words = verdict.say;
+  if (words === null) return { brief, mustReply, rejected: 'no words' };
 
-  if (words === null) {
-    // A deliberate silence stands when no reply is owed and no fixed move is due.
-    if (verdict.guardNote !== null || mustReply || brief.mandatory) return { brief, mustReply, rejected: verdict.guardNote ?? 'silent' };
-    restoreAsking(s, snap);
-    // No reply is owed, so the turn did not answer the open question: it stays open as it was.
-    restorePending(s, prePending);
-    s.lastSay = preSay.say;
-    s.lastMove = preSay.move;
-    Object.assign(t.out, {
-      move: 'silent', say: null, effects: fallback.effects.filter((e) => e !== 'answerQuestion'), hintLevel: null,
-      replayRate: null, askChip: false, words: 'brain', intent: null,
-    });
-    return { brief, mustReply, rejected: null };
-  }
   const rejected = guardReason(s, brief, verdict, words, {
     facts: ev.facts, text: ev.turn.text, encourageBefore: snap.lastEncourageAt, recent, unfinished: read.unfinished,
   });
@@ -360,8 +322,6 @@ function decide(s: State, t: Turn, ev: TurnEvent, verdict: BrainVerdict | null):
   s.lastLineAt = t.at;
   if (s.v3.pendingSeq !== preSeq && s.pending !== null) s.v3.pendingLine = words;
   if (intent === 'answer') s.v3.told = [...s.v3.told, words].slice(-8);
-  // Decision 3 (wave 6): a question of the brain's own, with nothing else pending, is owed an answer's reply.
-  if (/\?\s*$/.test(words) && s.pending === null) s.v3.brainAsked = { line: words, at: t.at, playedAt: null };
   t.out.words = 'brain';
   t.out.intent = intent;
   return { brief, mustReply, rejected: null };

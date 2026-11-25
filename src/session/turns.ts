@@ -76,7 +76,7 @@ export function createTurns(core: SessionCore, voice: Voice, hearing: Hearing, h
       lineId: line.id, segments: [], interim: '', openedMs: now,
       startMs: Math.max(byWords ? now - RECOGNISER_LAG_MS : voiceAt ?? now, lastHoldEndMs),
       lastTextMs: now, anchorMs: now, attempt: null, attemptDraft: '', attemptHeard: undefined, lastSpecStartMs: null,
-      holds: [], deadlineMs: null, announced: false,
+      holds: [], deadlineMs: null, announced: false, pauseNowMs: 0, longestPauseMs: 0,
     };
     open = o;
     setOpenView(true);
@@ -122,6 +122,7 @@ export function createTurns(core: SessionCore, voice: Voice, hearing: Hearing, h
     hooks.closed({
       lineId: o.lineId, draft, typed: false, closedBy: by, startMs: o.startMs, lastVoiceMs, closedMs: now,
       attempt, lastSpecStartMs: o.lastSpecStartMs, noAudio: false, ...(byTyping ? { byTyping: true } : {}),
+      longestPauseMs: o.longestPauseMs,
     });
   }
 
@@ -148,6 +149,10 @@ export function createTurns(core: SessionCore, voice: Voice, hearing: Hearing, h
       wordless.poll(o, silence, voiced);
       return;
     }
+    // A silence that ended inside the turn is a pause the candidate takes (decision 6): the reply
+    // to their explanation waits longer. The silence that closes the turn is not one.
+    if (silence < o.pauseNowMs) o.longestPauseMs = Math.max(o.longestPauseMs, o.pauseNowMs);
+    o.pauseNowMs = silence;
     const pending = safePending(text);
     const lastUnit = o.interim !== '' ? o.interim : o.segments[o.segments.length - 1] ?? '';
     if (silence >= closeAfterMs(endingOf(text, { pending, lastUnit }), routing.floor)) {

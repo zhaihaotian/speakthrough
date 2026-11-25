@@ -283,7 +283,8 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
       if (!core.live()) return;
       // A reply the candidate talked into (wave 7, decision 3) was not said either.
       const yielded = deps.outbox.takeYielded();
-      const { text: read, joined } = join.read(turn, text, dropped.length > 0 || yielded, deps.outbox.goOnEndedMs());
+      const reading = join.read(turn, text, dropped.length > 0 || yielded, deps.outbox.goOnEndedMs());
+      const { text: read, joined } = reading;
       const info = dropped.length > 0 || yielded || read !== text ? await layer1(turn.lineId, read) : first;
       if (!core.live()) return;
 
@@ -312,12 +313,12 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
       const line = lineOf(turn.lineId);
       if (line && liveTipAllowed(line)) deps.considerTip(line, info);
       const at = core.eventAt();
-      join.decided(turn, read);
+      join.decided(turn, reading);
       inPipeline -= 1;
       counted = false;
       deciding += 1;
       try {
-        await deps.dispatch({ kind: 'turn', at, heardAt: Math.min(heardAt, at), turn: candidate, facts, brain }, prompted(turn.lineId, read, joined));
+        await deps.dispatch({ kind: 'turn', at, heardAt: Math.min(heardAt, at), turn: candidate, facts, brain }, prompted(turn.lineId, read, joined, { pauseMs: reading.pauseMs, afterOffer: reading.afterOffer }));
       } finally {
         deciding -= 1;
       }

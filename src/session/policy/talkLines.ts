@@ -114,6 +114,9 @@ export function complexityShort(pending: PendingAsk): string {
  */
 export const FIX_GO_AHEAD = 'Okay, go ahead and change it.';
 
+/** After the answer to a hint's question (wave 8, decision 2): the next step, never the same hint again. */
+export const HINT_USE_CODE = 'Okay. How would you use that in your code?';
+export const HINT_USE_PLAN = 'Okay. How would you use that in your solution?';
 /** To "yes" after the check-in, with no code written yet (m4): no verdict, a question about their thinking. */
 export const CHECK_IN_WHAT = 'Okay. What are you thinking about right now?';
 /** Another bare "yes" to that, still no code (review m1): something concrete, then a go-ahead with nothing pending. */

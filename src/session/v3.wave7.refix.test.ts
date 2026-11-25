@@ -40,7 +40,10 @@ describe('M1: the fake speech layer gates its VAD while a line plays without hea
   });
 });
 
-/** Explain, then a reply (3.5 s of quiet) that ends while the candidate's voice is on or off. */
+/**
+ * Explain, then a reply that ends while the candidate's voice is on or off. Wave 8, decision 6: after
+ * the offer the reply waits 5 s of quiet (it was 3.5 s), so the helper looks for it until 8 s.
+ */
 async function afterReply(voice: (k: Kit, replyFrom: number, replyTo: number) => Promise<void>) {
   const k = build({ track: 'R', mode: 'hybrid', headphones: false });
   await k.h.start();
@@ -48,7 +51,7 @@ async function afterReply(voice: (k: Kit, replyFrom: number, replyTo: number) =>
   await k.say(t, 'can I explain my approach');
   t = await k.waitQuiet(1.5, k.sec() + 30);
   const end = await k.say(t, 'so I would use dynamic programming with a table for every amount from zero up to the target');
-  await goTo(k.h, end + 3.6);
+  while (k.sec() < end + 8 && !k.plays.some((p) => p.from > end)) await goTo(k.h, k.sec() + 0.1);
   const reply = k.plays.find((p) => p.from > end);
   if (!reply) throw new Error('no reply');
   while (reply.to === null) await goTo(k.h, k.sec() + 0.1);
