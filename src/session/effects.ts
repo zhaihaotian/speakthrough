@@ -49,6 +49,8 @@ export interface EffectsDeps {
    * inside the queue job; no rewording models; the judge runs in the background.
    */
   outbox?: Outbox;
+  /** Lead mode, effect 'act': ask the model interviewer about decision.act (it dispatches 'acted'). */
+  act?(step: Step): void;
 }
 
 export { acceptableRewording, quotesProgramError } from './effectsText';
@@ -291,6 +293,7 @@ export function createEffects(core: SessionCore, deps: EffectsDeps): Effects {
       if (effect === 'judge') void code.judge(origin);
       else if (effect === 'answerQuestion') await answer(step);
       else if (effect === 'pickFollowUp') await followUp(decision, origin);
+      else if (effect === 'act') deps.act?.(step);
     }
     if (effects.includes('finish') && core.live()) {
       // Never awaited inside the queue job: a turn that opens before the line plays would hold the

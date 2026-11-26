@@ -8,10 +8,12 @@ import { coachTurns } from './coachTurns';
 import { finalReport } from './finalReport';
 import { generateProblem } from './generateProblem';
 import { howToSay } from './howToSay';
+import { interviewerAct } from './interviewerAct';
 import { interviewerReply } from './interviewerReply';
 import { pickFollowUp } from './pickFollowUp';
 import { pickHint } from './pickHint';
 import { polishEnglish } from './polishEnglish';
+import { refineTurn } from './refineTurn';
 import { reviewCode } from './reviewCode';
 import type { TaskSpec, TextTaskName } from './types';
 
@@ -28,6 +30,8 @@ export const TASKS: { readonly [K in TextTaskName]: TaskSpec<K> } = {
   finalReport,
   generateProblem,
   coachTurns,
+  interviewerAct,
+  refineTurn,
 };
 
 export const TEXT_TASK_NAMES = Object.keys(TASKS) as TextTaskName[];

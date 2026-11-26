@@ -91,6 +91,8 @@ export const TASK_LABELS: Record<TaskName, string> = {
   generateProblem: 'Writing a problem',
   speak: 'Interviewer voice',
   coachTurns: 'English coaching',
+  interviewerAct: 'Interviewer',
+  refineTurn: 'Clean up your words',
 };
 
 /**
@@ -98,7 +100,7 @@ export const TASK_LABELS: Record<TaskName, string> = {
  * brain) first, then the other on-device tasks, then the cloud-only ones. `speak` is left out on purpose: the voice has its own line under the table.
  */
 export const TASK_ORDER: readonly TaskName[] = [
-  'hearTurn', 'interviewerTurn', 'classifyUtterance', 'classifyApproach', 'answerClarification', 'interviewerReply', 'pickHint',
+  'hearTurn', 'interviewerTurn', 'refineTurn', 'interviewerAct', 'classifyUtterance', 'classifyApproach', 'answerClarification', 'interviewerReply', 'pickHint',
   'polishEnglish', 'howToSay', 'pickFollowUp', 'coachTurns', 'reviewCode', 'finalReport', 'generateProblem',
 ];
 

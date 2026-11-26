@@ -30,6 +30,8 @@ export interface HarnessOptions {
   interviewMode?: InterviewMode | null;
   /** v0.3: SessionDeps.onDeviceAudio. */
   onDeviceAudio?: OnDeviceState;
+  /** SessionDeps.interviewer ('lead': the model interviewer). */
+  interviewer?: 'lead' | null;
 }
 
 export const STARTED_AT = 1_800_000_000_000;
@@ -66,6 +68,7 @@ export function setup(options: HarnessOptions = {}) {
     ...(options.voiceMuted === undefined ? {} : { voiceMuted: options.voiceMuted }),
     ...(options.interviewMode === undefined ? {} : { interviewMode: options.interviewMode }),
     ...(options.onDeviceAudio === undefined ? {} : { onDeviceAudio: options.onDeviceAudio }),
+    ...(options.interviewer === undefined ? {} : { interviewer: options.interviewer }),
   };
 
   const session: SessionStore = createController(deps, {

@@ -142,7 +142,8 @@ describe('generate: option structure', () => {
     fake.respond = () => ({ response: { inferenceSource: 'in_cloud', text: () => 'hello' } });
     const result = await port(fake).generate(request({ mode: 'ONLY_IN_CLOUD', cloudModel: 'gemini-3.8-flash', schema: null, system: '' }));
     expect(result).toEqual({ text: 'hello', source: 'cloud', model: 'gemini-3.8-flash' });
-    expect(fake.models[0]).toEqual({ mode: 'only_in_cloud', inCloudParams: { model: 'gemini-3.8-flash' } });
+    // 3.8 flash runs with no thinking budget (lead mode's interviewer latency, 2026-11-26).
+    expect(fake.models[0]).toEqual({ mode: 'only_in_cloud', inCloudParams: { model: 'gemini-3.8-flash', generationConfig: { thinkingConfig: { thinkingBudget: 0 } } } });
   });
 
   it('a free-text on-device prompt sends no response constraint', async () => {

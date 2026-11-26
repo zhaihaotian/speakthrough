@@ -47,7 +47,9 @@ export function createReportFlow(core: SessionCore, hooks: { stopLive(): void })
   function facts(): ReportFacts {
     const view = store.get();
     const followUps: string[] = [];
-    for (const index of memory.followUpsAsked) {
+    // Lead mode: the model asks follow-ups in its own words; the policy keeps which ones.
+    const asked = memory.followUpsAsked.length > 0 ? memory.followUpsAsked : core.policy.view().followUpsAsked;
+    for (const index of asked) {
       const ask = problem.hidden.followUps[index]?.ask;
       if (ask !== undefined) followUps.push(ask);
     }

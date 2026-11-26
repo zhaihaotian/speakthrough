@@ -6,6 +6,7 @@ import type { Decision, InterviewerView, PolicyEvent } from '@/contracts';
 import { createBrain } from './brain';
 import type { Brain } from './brain';
 import type { Coach } from './coach';
+import type { LeadActor } from './lead/actor';
 import { buildVocabulary } from './codeFacts';
 import type { SessionCore } from './core';
 import { createHearing } from './hearing';
@@ -59,6 +60,8 @@ export function createV3(core: SessionCore, parts: {
   queue: SerialQueue;
   classifier: Classifier;
   dispatch(event: PolicyEvent, origin: Origin): Promise<Decision | null | void>;
+  /** Lead mode: the model interviewer's brain replaces the rule-supervised one. */
+  lead?: LeadActor | null;
 }): V3 {
   const { deps, store, timers } = core;
   const unsubs: (() => void)[] = [];
@@ -74,7 +77,7 @@ export function createV3(core: SessionCore, parts: {
   }
 
   const hearing = createHearing(core, { vocabulary: () => vocabulary });
-  const rawBrain = createBrain(core, setInterviewer);
+  const rawBrain = parts.lead?.brain ?? createBrain(core, setInterviewer);
   // "The interviewer is thinking" while the brain works on a closed turn, and through the attempts
   // for a turn the policy left unanswered (wave 10): one count, so it never flickers off between.
   let thinkingHolds = 0;
@@ -147,6 +150,7 @@ export function createV3(core: SessionCore, parts: {
     judgedCode: () => core.memory.judgedCodeSeen,
     holdThinking,
     talking: () => turns.isOpen && turns.hasWords,
+    ...(parts.lead ? { lead: true } : {}),
   });
   flowRef = flow;
   // Ask / Ctrl+Enter just after a turn closed by silence (its hearing window) asks for a reply to

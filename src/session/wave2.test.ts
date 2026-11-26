@@ -67,7 +67,8 @@ describe('wave 2: what the app declares', () => {
     await h.settle();
 
     const asked = new Set(h.ai.tasks());
-    for (const task of PRIVATE_TASKS) expect(asked.has(task), task).toBe(true);
+    // refineTurn runs only in lead mode (src/session/lead/lead.test.ts); this is the rule policy.
+    for (const task of PRIVATE_TASKS.filter((t) => t !== 'refineTurn')) expect(asked.has(task), task).toBe(true);
     for (const call of h.ai.calls) {
       // Wave 12: howToSay is cloud-first (SPOKEN_TEXT_TASKS, not private); coachTurns leaves only
       // with the report upload approved (RunOpts.consented), as here.

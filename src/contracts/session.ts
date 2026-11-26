@@ -276,6 +276,11 @@ export interface SessionDeps {
    */
   interviewMode?: InterviewMode | null;
   /**
+   * Which interviewer runs on the v0.3 path: 'lead' = the model interviewer (src/session/lead: one
+   * cloud call decides each turn, code only executes its actions). Absent or null = the rule policy.
+   */
+  interviewer?: 'lead' | null;
+  /**
    * v0.3: Readiness.onDeviceAudio() as last probed. 'available' = hearTurn and the Chinese hold go to
    * Gemini Nano; anything else = the draft stands and the Chinese hold uses the Translator. Absent = 'unavailable'.
    */

@@ -2,7 +2,7 @@
 // (Gemini Nano through Firebase AI Logic hybrid inference) or to cloud Gemini.
 
 import type {
-  ApproachMatch, BrainEngine, BrainVerdict, CodeReview, InterviewerMove, InterviewerStyle, PendingAsk,
+  ApproachMatch, ApproachQuality, BrainEngine, BrainVerdict, CodeReview, InterviewerMove, InterviewerStyle, PendingAsk,
   UtteranceCategory, CheckItem, CheckState, TurnBrief, TurnLang,
 } from './interview';
 import type { Difficulty, Problem } from './problem';
@@ -14,7 +14,44 @@ export type TaskName =
   | 'pickHint' | 'polishEnglish' | 'howToSay' | 'pickFollowUp'           // on-device by default
   | 'interviewerTurn' | 'hearTurn'                                         // v0.3: direct device session (+ cloud brain in hybrid)
   | 'reviewCode' | 'finalReport' | 'generateProblem' | 'speak'           // cloud only
-  | 'coachTurns';                                                         // wave 12: the report's per-turn English coaching
+  | 'coachTurns'                                                          // wave 12: the report's per-turn English coaching
+  | 'interviewerAct' | 'refineTurn';                                     // lead mode: the model interviewer + Nano's text clean-up
+
+/** Lead mode: what the interviewer model may ask the session to do with its reply. */
+export type LeadAction = 'none' | 'run_hidden_tests' | 'give_hint' | 'ask_follow_up' | 'wrap_up' | 'end';
+export const LEAD_ACTIONS: readonly LeadAction[] = ['none', 'run_hidden_tests', 'give_hint', 'ask_follow_up', 'wrap_up', 'end'];
+/** Lead mode: the checklist items the model may mark as shown by the candidate. */
+export const LEAD_COVERABLE: readonly CheckItem[] = ['clarify', 'approach', 'complexity', 'edgeCases', 'verify'];
+
+/** Lead mode: the interviewer's notes for one interview (static; the prompt's cached prefix). */
+export interface LeadNotes {
+  title: string;
+  statement: string;
+  examples: string[];
+  entry: string;
+  constraints: string[];
+  approaches: { id: string; name: string; tier: string; time: string; space: string; summary: string }[];
+  /** The hint ladder, in order (level 1 first). */
+  hints: string[];
+  /** Follow-ups; id 'f1', 'f2', … is index + 1. */
+  followUps: { id: string; kind: string; ask: string; goodAnswer: string }[];
+  edgeCases: string[];
+}
+
+/** Lead mode: the interviewer model's decision for one moment (schema-enforced). */
+export interface InterviewerAct {
+  /** '' = stay silent. */
+  reply: string;
+  addressed: boolean;
+  action: LeadAction;
+  hintLevel: number | null;
+  followUpId: string | null;
+  covered: CheckItem[];
+  approachId: string | null;
+  approachQuality: ApproachQuality;
+  time: string | null;
+  space: string | null;
+}
 
 /**
  * Text tasks that run on the device by default through Firebase AI Logic hybrid inference. In v0.3
@@ -219,6 +256,34 @@ export interface TaskIO {
   speak: {
     in: { text: string; rate?: number };
     out: { audio: ArrayBuffer; mimeType: string };
+  };
+
+  /**
+   * Lead mode: the model interviewer. One cloud call per closed candidate turn (`turn`), or per
+   * session moment (`note`: the hidden tests finished, a long silence). No rule, no device leg.
+   */
+  interviewerAct: {
+    in: {
+      notes: LeadNotes;
+      /** Facts computed by code: time left, last Run, hidden tests, hints, follow-ups, wrap-up. */
+      facts: string[];
+      /** The editor text now, raw (the task numbers the lines). */
+      code: string;
+      /** The last lines verbatim, oldest first, and how many earlier lines were left out. */
+      transcript: Turn[];
+      earlier: number;
+      /** The candidate's new turn as heard (may hold mishearings); null for a session moment. */
+      turn: string | null;
+      /** A session moment or a retry note; null when none. */
+      note: string | null;
+    };
+    out: InterviewerAct;
+  };
+
+  /** Lead mode, on the device: the turn as heard with obvious recognition errors fixed, nothing else changed. */
+  refineTurn: {
+    in: { text: string; vocabulary: string[] };
+    out: { text: string };
   };
 
   /**

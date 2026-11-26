@@ -98,12 +98,14 @@ export function decisionLine(step: Step, text: string, danglingMs = DEFAULT_ROUT
   const { decision, event } = step;
   const words = decision.words ?? 'bank';
   const brain = event.kind === 'turn' && words === 'brain' ? event.brain : null;
-  const source = brain ? (brain.engine === 'cloud' ? 'cloud' : 'on_device') : 'bank';
+  // Lead mode: a session moment's words come from the cloud interviewer model.
+  const acted = event.kind === 'acted' && words === 'brain' && event.act !== null ? event : null;
+  const source = brain ? (brain.engine === 'cloud' ? 'cloud' : 'on_device') : acted ? 'cloud' : 'bank';
   return {
     ...plainLine(decision.move, text),
-    words: brain ? 'brain' : 'bank',
+    words: brain || acted ? 'brain' : 'bank',
     source,
-    latencyMs: brain ? brain.latencyMs : null,
+    latencyMs: brain ? brain.latencyMs : acted ? acted.latencyMs : null,
     hintLevel: decision.move === 'hint' ? decision.hintLevel : null,
     unprompted: decision.unprompted === true,
     ...timing(step, danglingMs),

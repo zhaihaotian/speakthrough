@@ -15,12 +15,14 @@ import { createReportFlow } from './reportFlow';
 import { createStore, initialView } from './store';
 import { createTimers } from './timers';
 import { UNPROMPTED } from './types';
-import type { Origin, Ports } from './types';
+import type { Origin, Ports, Step } from './types';
 import { createClassifier, createPipeline } from './utterances';
 import type { Pipeline } from './utterances';
 import { createV3, isV3 } from './v3';
 import type { V3 } from './v3';
 import { createVoice } from './voice';
+import { createLeadActor } from './lead/actor';
+import type { LeadActor } from './lead/actor';
 import { isMostlyChinese } from './coach';
 
 const TICK_MS = 1000;
@@ -87,8 +89,12 @@ export function createController(deps: SessionDeps, options: ControllerOptions):
   // v0.3: the echo filter drops words only while a line is actually playing.
   const voice = createVoice(core, v3on ? { echoTailMs: 0 } : {});
   const coach = createCoach(core, voice);
+  // Lead mode (SessionDeps.interviewer 'lead', v0.3 path only): the model interviewer.
+  const lead: LeadActor | null = v3on && deps.interviewer === 'lead'
+    ? createLeadActor(core, (make, origin) => ports.enqueue(make, origin))
+    : null;
   const v3: V3 | null = v3on
-    ? createV3(core, { voice, coach, queue, classifier: createClassifier(core), dispatch: (event, origin) => pipeline.dispatch(event, origin) })
+    ? createV3(core, { voice, coach, queue, classifier: createClassifier(core), dispatch: (event, origin) => pipeline.dispatch(event, origin), lead })
     : null;
 
   // The pipeline and the effects need each other: effects feed results back as new events.
@@ -101,6 +107,7 @@ export function createController(deps: SessionDeps, options: ControllerOptions):
   const code = createCodeWork(core, ports, { background: v3on });
   const effects = createEffects(core, {
     voice, code, ports, finish: flow.finish, silenceTip: coach.silenceTip, ...(v3 ? { outbox: v3.outbox } : {}),
+    ...(lead ? { act: (step: Step) => lead.act(step) } : {}),
   });
   const pipeline: Pipeline = createPipeline({ core, queue, coach, effects: () => effects });
 

@@ -49,7 +49,7 @@ describe('schema hygiene, every task', () => {
     // The v0.3 direct tasks have their own specs (interviewerTurn.ts, hearTurn.ts) and engines (direct.ts).
     expect([...TEXT_TASK_NAMES].sort()).toEqual([
       'answerClarification', 'classifyApproach', 'classifyUtterance', 'finalReport', 'generateProblem', 'howToSay',
-      'interviewerReply', 'pickFollowUp', 'pickHint', 'polishEnglish', 'reviewCode', 'coachTurns',
+      'interviewerReply', 'pickFollowUp', 'pickHint', 'polishEnglish', 'reviewCode', 'coachTurns', 'interviewerAct', 'refineTurn',
     ].sort());
     // Wave 12: coachTurns is in no default-route list (private, on the device unless the call is consented).
     expect([...TEXT_TASK_NAMES, ...DIRECT_TASKS, 'speak'].sort()).toEqual([...new Set([...ON_DEVICE_TASKS, ...DIRECT_TASKS, ...CLOUD_ONLY_TASKS, ...PRIVATE_TASKS, ...SPOKEN_TEXT_TASKS])].sort());

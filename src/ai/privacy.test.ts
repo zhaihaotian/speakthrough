@@ -71,7 +71,7 @@ describe('privacy clamp', () => {
         }
       }
     }
-    expect(runs).toBe(8 * 4 * 5 * 4 * 2);
+    expect(runs).toBe(PRIVATE_TASKS.length * 4 * 5 * 4 * 2);
   });
 
   it('the on-device request carries no cloud model at all', async () => {

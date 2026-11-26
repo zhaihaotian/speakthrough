@@ -296,3 +296,13 @@ build asked its follow-ups in another order, so from there their turns answer ot
     to the owner: a model-led interviewer (the cloud model decides the reply and the next action;
     code runs the tests, keeps the facts and four hard checks), behind a switch, compared with this
     one on the same replays by an LLM judge. Waiting for the owner's decision.
+91. Done (2026-11-26, the owner's decision): the model-led interviewer (`src/session/lead/**`,
+    tasks `interviewerAct` and `refineTurn`) is the default in the browser. One cloud call per turn
+    decides the reply and the action (run hidden tests, hint, follow-up, wrap-up, end); code only
+    executes actions and keeps facts; the reply gets mechanical checks only (code, markdown, the
+    reference solution, length). The model sees no solution steps and only the next hint. Model:
+    gemini-3.8-flash with no thinking budget (~2.5-3 s a turn; flash-lite was ~1.1 s but misjudged
+    code and gave the solution away on replays). Gemini Nano cleans the recognised text of a spoken
+    turn on the device, in parallel. The rule interviewer stays only for `?fake=1` (the e2e tests'
+    rule-only AI) and `?interviewer=rules`. Setup still asks for cloud-mode consent when Nano is not
+    available (wave 11 gate), which the model interviewer does not need.

@@ -156,7 +156,7 @@ export const json = (value: unknown): string => JSON.stringify(value);
 // ---- ready-made inputs --------------------------------------------------------------------------
 
 // Wave 12: howToSay left PRIVATE_TASKS (it is a SPOKEN_TEXT_TASKS task: below) and coachTurns joined it.
-type PrivateTask = 'classifyUtterance' | 'classifyApproach' | 'answerClarification' | 'interviewerReply' | 'pickHint' | 'polishEnglish' | 'pickFollowUp' | 'coachTurns';
+type PrivateTask = 'classifyUtterance' | 'classifyApproach' | 'answerClarification' | 'interviewerReply' | 'pickHint' | 'polishEnglish' | 'pickFollowUp' | 'coachTurns' | 'refineTurn';
 
 /** One valid input per on-device task that no prefilter answers, so a model is really needed. */
 export const PRIVATE_INPUTS: { [K in PrivateTask]: TaskIO[K]['in'] } = {
@@ -174,6 +174,7 @@ export const PRIVATE_INPUTS: { [K in PrivateTask]: TaskIO[K]['in'] } = {
       { id: 't2', text: 'okay', before: 'Sounds good. Go ahead and code it.' },
     ],
   },
+  refineTurn: { text: 'I will use a hash mat for the window', vocabulary: ['hash map', 'sliding window'] },
 };
 
 /** A well-formed model answer for each of those inputs. */
@@ -186,6 +187,7 @@ export const MODEL_REPLIES: Record<PrivateTask, string> = {
   polishEnglish: json({ improve: true, said: 'the chars I already see', better: "the characters I've already seen", why: 'verb tense' }),
   pickFollowUp: json({ index: 1 }),
   coachTurns: json({ items: [{ id: 't1', meant: 'I will keep the characters I have already seen in a set.', better: "I'll use a set to remember the characters I've already seen.", why: 'verb tense' }] }),
+  refineTurn: json({ text: 'I will use a hash map for the window' }),
 };
 
 export const PRIVATE_TASK_NAMES = Object.keys(PRIVATE_INPUTS) as PrivateTask[];

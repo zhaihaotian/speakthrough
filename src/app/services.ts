@@ -71,6 +71,23 @@ export function toSummary(report: Report): SessionSummary {
   };
 }
 
+/**
+ * The model interviewer is the default in the browser (the owner, 2026-11-26). The rule interviewer
+ * is kept only for the rule-only fake AI of the end-to-end tests (`?fake=1`, no cloud model) and
+ * behind `?interviewer=rules`.
+ */
+function leadFromUrl(): 'lead' | null {
+  try {
+    const search = globalThis.location?.search;
+    if (typeof search !== 'string') return null;
+    const params = new URLSearchParams(search);
+    if (params.get('interviewer') === 'rules' || params.has('fake')) return null;
+    return 'lead';
+  } catch {
+    return null;
+  }
+}
+
 export interface CreateServicesOptions {
   /** Rule-only AI client: no model calls at all. For demos without a network and for E2E tests. */
   fakeAi?: boolean;
@@ -84,9 +101,15 @@ export interface CreateServicesOptions {
    * only the labelled cases, never the user's words).
    */
   evals?: boolean;
+  /**
+   * 'lead' = the model interviewer (src/session/lead). Default: the page's `?interviewer=lead`;
+   * without it the rule policy runs, as before.
+   */
+  interviewer?: 'lead' | null;
 }
 
 export function createServices(options: CreateServicesOptions = {}): Services {
+  const interviewer = options.interviewer !== undefined ? options.interviewer : leadFromUrl();
   // ---- settings ---------------------------------------------------------------------------
   const demo = options.fakeAi === true;
   let settings = loadSettings(demo);
@@ -265,6 +288,7 @@ export function createServices(options: CreateServicesOptions = {}): Services {
         // v0.3 always (the room never starts on the iteration-1 path), and one mode (wave 11). The
         // rule-only client has no brain engine: the v0.3 path then runs on layer 1.
         interviewMode: 'hybrid',
+        interviewer,
         // Hearing works when either on-device engine can hear: the local server or Gemini Nano.
         onDeviceAudio: speechServerUp ? 'available' : onDeviceAudioState,
       });

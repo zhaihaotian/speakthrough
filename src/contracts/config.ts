@@ -101,6 +101,10 @@ export const DEFAULT_ROUTING: RoutingPolicy = {
     speak: { mode: 'ONLY_IN_CLOUD' },
     // Wave 12: private by default (on the device); the cloud only with RunOpts.consented.
     coachTurns: { mode: 'PREFER_ON_DEVICE' },
+    // Lead mode (the owner, 2026-11-26): the model interviewer is cloud only, no device leg. Nano
+    // only cleans the recognised text of a turn, on the device, in parallel with that call.
+    interviewerAct: { mode: 'ONLY_IN_CLOUD' },
+    refineTurn: { mode: 'ONLY_ON_DEVICE' },
   },
   cloudModelChain: ['gemini-3.5-flash-lite', 'gemini-3.8-flash'],
   // Measured 2026-11-23 on the free tier: gemini-4-hydrogen timed out at 45 s or answered 500
@@ -129,7 +133,7 @@ export const ALLOWED_MODELS: readonly string[] = [
 ];
 
 /** Tasks that must stay cloud-only whatever Remote Config says (too hard or too long for the on-device model). */
-export const CLOUD_ONLY_TASKS: readonly TaskName[] = ['reviewCode', 'finalReport', 'generateProblem', 'speak'];
+export const CLOUD_ONLY_TASKS: readonly TaskName[] = ['reviewCode', 'finalReport', 'generateProblem', 'speak', 'interviewerAct'];
 
 /**
  * Tasks whose input contains the candidate's own words or code. They reach the cloud only when
@@ -137,7 +141,7 @@ export const CLOUD_ONLY_TASKS: readonly TaskName[] = ['reviewCode', 'finalReport
  */
 export const PRIVATE_TASKS: readonly TaskName[] = [
   'classifyUtterance', 'classifyApproach', 'answerClarification', 'interviewerReply',
-  'pickHint', 'polishEnglish', 'pickFollowUp', 'coachTurns',
+  'pickHint', 'polishEnglish', 'pickFollowUp', 'coachTurns', 'refineTurn',
 ];
 
 /**

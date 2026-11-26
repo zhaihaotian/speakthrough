@@ -4,6 +4,7 @@
 import type { CreatePolicy, CreateSession, SessionDeps, SessionStore } from '@/contracts';
 import { createController } from './controller';
 import type { ControllerOptions } from './controller';
+import { createLeadPolicy } from './lead/policy';
 import { createPolicy } from './policy';
 
 export interface SessionOverrides extends Omit<ControllerOptions, 'createPolicy'> {
@@ -12,7 +13,8 @@ export interface SessionOverrides extends Omit<ControllerOptions, 'createPolicy'
 }
 
 export function createSessionWith(deps: SessionDeps, overrides: SessionOverrides = {}): SessionStore {
-  return createController(deps, { ...overrides, createPolicy: overrides.createPolicy ?? createPolicy });
+  const standard = deps.interviewer === 'lead' ? createLeadPolicy : createPolicy;
+  return createController(deps, { ...overrides, createPolicy: overrides.createPolicy ?? standard });
 }
 
 export const createSession: CreateSession = (deps) => createSessionWith(deps);

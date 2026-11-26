@@ -7,6 +7,7 @@ import type { RoutingPolicy, RunOpts, TaskName } from '@/contracts';
 
 /** Tasks the user is not waiting on turn by turn: they get the strong models and a long timeout. */
 export const STRONG_TASKS: readonly TaskName[] = ['finalReport', 'generateProblem'];
+export const INTERVIEWER_MODEL_CHAIN: readonly string[] = ['gemini-3.8-flash', 'gemini-3.5-flash-lite'];
 
 /**
  * Wave 12: private tasks whose cloud leg needs RunOpts.consented (the user approved this very
@@ -59,7 +60,12 @@ export function resolveRoute(task: TaskName, policy: RoutingPolicy, facts: Route
   const cloudTimeoutMs = strong || LONG_ANSWER_TASKS.includes(task)
     ? positive(policy.strongTimeoutMs, DEFAULT_ROUTING.strongTimeoutMs)
     : positive(policy.cloudTimeoutMs, DEFAULT_ROUTING.cloudTimeoutMs);
-  const models = task === 'speak' ? chain([policy.ttsModel]) : chain(strong ? policy.strongModelChain : policy.cloudModelChain);
+  // The model interviewer (lead mode) uses the stronger flash model: on replays of the owner's
+  // interview flash-lite answered in ~1.1 s but misjudged code and gave the solution away; 3.8 flash
+  // with no thinking budget answered in ~2.5 s and judged correctly (2026-11-26).
+  const models = task === 'speak' ? chain([policy.ttsModel])
+    : task === 'interviewerAct' ? chain(INTERVIEWER_MODEL_CHAIN)
+      : chain(strong ? policy.strongModelChain : policy.cloudModelChain);
 
   if (CLOUD_ONLY_TASKS.includes(task)) {
     // Too hard or too long for the on-device model, whatever Remote Config says.

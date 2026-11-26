@@ -210,6 +210,8 @@ export const TASK_LABELS: Record<TaskName, string> = {
   generateProblem: 'Writing the problem notes',
   speak: 'Interviewer voice',
   coachTurns: 'English coaching',
+  interviewerAct: 'Interviewer',
+  refineTurn: 'Clean up your words',
 };
 
 export interface TaskRow {

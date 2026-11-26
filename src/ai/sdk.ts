@@ -107,6 +107,8 @@ function inCloudParams(req: GenerateRequest, model: string): NonNullable<HybridP
   const config: GenerationConfig = {
     ...(req.schema ? { responseMimeType: 'application/json', responseSchema: toCloudSchema(req.schema) } : {}),
     ...(req.temperature !== undefined ? { temperature: req.temperature } : {}),
+    // 3.8 flash thinks by default (3-8 s a turn); with no thinking budget it answers in ~2.5 s.
+    ...(model.startsWith('gemini-3.8-flash') && !model.endsWith('-tts') ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
   };
   const generationConfig: GenerationConfig | undefined = Object.keys(config).length > 0 ? config : undefined;
   return {

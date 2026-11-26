@@ -5,6 +5,7 @@
 //   layer 3: the brain (`interviewerTurn`) — writes the words; this policy SUPERVISES it:
 //            it writes the brief before the call and accepts, trims or replaces the words after it.
 
+import type { InterviewerAct } from './ai';
 import type { Problem } from './problem';
 import type { SyntaxCheck } from './runner';
 
@@ -331,7 +332,15 @@ export type PolicyEvent =
    * re-evaluated on later ticks. A 'turn' event is never blocked by the floor: its reply is not
    * unprompted. Repeated events with the same `open` are harmless.
    */
-  | { kind: 'floor'; at: number; open: boolean };
+  | { kind: 'floor'; at: number; open: boolean }
+  /**
+   * Lead mode: the answer to a Decision.act request (effect 'act'). `askedAt` is the `at` of the
+   * event that asked; `act` is null when the model did not answer (after one retry).
+   */
+  | { kind: 'acted'; at: number; askedAt: number; reason: LeadActReason; act: InterviewerAct | null; latencyMs: number | null };
+
+/** Lead mode: why the interviewer model is asked outside a candidate turn. */
+export type LeadActReason = 'judged' | 'silence';
 
 /**
  * Work the controller must do for a decision:
@@ -341,7 +350,9 @@ export type PolicyEvent =
  * - pickFollowUp: choose among decision.followUp.candidates, speak it, then dispatch 'followUpAsked'.
  * - finish: end the session and build the report.
  */
-export type PolicyEffect = 'judge' | 'review' | 'answerQuestion' | 'pickFollowUp' | 'finish';
+export type PolicyEffect = 'judge' | 'review' | 'answerQuestion' | 'pickFollowUp' | 'finish'
+  /** Lead mode: ask the interviewer model about `Decision.act`, then dispatch 'acted'. */
+  | 'act';
 
 export interface Decision {
   move: InterviewerMove;
@@ -391,6 +402,8 @@ export interface Decision {
   followUp: { candidates: number[]; verbalOnly: boolean } | null;
   /** Set on move 'repeat': playback rate for replaying the last interviewer line. */
   replayRate: number | null;
+  /** Lead mode, with effect 'act': what the model is told instead of a candidate turn. */
+  act?: { reason: LeadActReason; note: string } | null;
 }
 
 export interface PolicyView {
@@ -652,4 +665,6 @@ export interface BrainTurn {
   verdict: BrainVerdict;
   engine: BrainEngine;
   latencyMs: number;
+  /** Lead mode: the interviewer model's decision (the verdict is then only a shell). */
+  act?: InterviewerAct;
 }

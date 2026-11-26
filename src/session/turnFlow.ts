@@ -69,6 +69,8 @@ export interface TurnFlowDeps {
   holdThinking?(): () => void;
   /** A turn with words is open: the candidate is talking (wave 10: the attempts stop for it). */
   talking?(): boolean;
+  /** Lead mode: the model reads the turn; the layer-1 rule classifiers are not run on it. */
+  lead?: boolean;
 }
 
 export interface TurnFlow {
@@ -217,6 +219,7 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
 
   /** Layer 1 (rule-only): the category, and the approach when the turn talks about one. */
   async function layer1(lineId: string, text: string): Promise<UtteranceInfo> {
+    if (deps.lead === true) return { text, category: 'thinking', also: [], approach: null, time: null, space: null, edgeIds: [] };
     const cls = await deps.classifier.classify(lineId, text, { ruleOnly: true });
     const info: UtteranceInfo = {
       text, category: cls.category, also: cls.also, approach: null, time: cls.time, space: cls.space, edgeIds: cls.edgeIds,

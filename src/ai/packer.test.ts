@@ -105,6 +105,7 @@ describe('prompt budgets, every on-device task', () => {
     polishEnglish: { utterance: HUGE },
     pickFollowUp: { followUps: Array.from({ length: 200 }, (_, i) => ({ ...FOLLOW_UPS[0]!, index: i, ask: HUGE })), secLeft: 30, summary: HUGE },
     // Wave 12: the device leg gets one batch of COACH_DEVICE_BATCH turns (the cloud leg, the whole list, has the cloud cap).
+    refineTurn: { text: HUGE, vocabulary: Array.from({ length: 500 }, () => HUGE) },
     coachTurns: { problemTitle: HUGE, turns: Array.from({ length: COACH_DEVICE_BATCH }, (_, i) => ({ id: `t${i}`, text: HUGE, before: HUGE })) },
   };
 
