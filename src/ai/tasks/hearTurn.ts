@@ -72,6 +72,40 @@ export function hearingProblem(text: string, durationMs: number): string | null 
   return null;
 }
 
+/** Wave 12b: the local Whisper server's prompt (its initial_prompt) starts with this sentence. */
+export const WHISPER_PROMPT_LEAD = 'A Python coding interview.';
+export const WHISPER_PROMPT_MAX_CHARS = 500;
+export const WHISPER_PROMPT_MAX_WORDS = 40;
+
+/**
+ * The local Whisper server's prompt: the lead sentence, the problem title and up to 40 vocabulary
+ * words, at most 500 characters (cut at a comma, never inside a word).
+ */
+export function whisperPrompt(title: string | null, vocabulary: readonly string[]): string {
+  const terms = [...new Set(vocabulary.map((v) => v.replace(/\s+/g, ' ').trim()).filter(Boolean))].slice(0, WHISPER_PROMPT_MAX_WORDS);
+  const name = title?.replace(/\s+/g, ' ').trim().replace(/[.!?]+$/, '') ?? '';
+  let prompt = name ? `${WHISPER_PROMPT_LEAD} ${name}.` : WHISPER_PROMPT_LEAD;
+  if (prompt.length > WHISPER_PROMPT_MAX_CHARS) return prompt.slice(0, WHISPER_PROMPT_MAX_CHARS).trim();
+  const kept: string[] = [];
+  for (const term of terms) {
+    const next = ` ${[...kept, term].join(', ')}.`;
+    if (prompt.length + next.length > WHISPER_PROMPT_MAX_CHARS) break;
+    kept.push(term);
+  }
+  if (kept.length > 0) prompt += ` ${kept.join(', ')}.`;
+  return prompt;
+}
+
+/** What Whisper writes for silence or noise (subtitle credits), never what a candidate says to an interviewer. */
+const WHISPER_NOISE = /^(?:you|thank you|thanks for watching|thank you for watching|bye|\.+)[.!]?$/i;
+
+/** Why a Whisper transcript cannot be used (silence filler, the prompt read back), or null. */
+export function whisperProblem(text: string): string | null {
+  if (WHISPER_NOISE.test(text.trim())) return 'silence filler';
+  if (text.toLowerCase().includes(WHISPER_PROMPT_LEAD.toLowerCase().replace(/\.$/, ''))) return 'the prompt read back';
+  return null;
+}
+
 /** For 'zhHold' the speech is Mandarin by definition, even when the transcript has no Han. */
 export function langFor(purpose: In['purpose'], transcript: string): TurnLang {
   const lang = detectLang(transcript);

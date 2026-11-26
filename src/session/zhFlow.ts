@@ -2,7 +2,9 @@
 // takes audio; elsewhere, or when that misses, the Translator path. Mandarin spoken inside a turn
 // gets the same how-to-say card (turnFlow). Rules: the card shows at once with what is known and
 // is filled in when the English arrives; the Chinese is never dropped; no "English help is not
-// available" line; the interviewer never gets held speech.
+// available" line; the interviewer never gets held speech. Wave 12 (S4): howToSay may use the
+// cloud (the Chinese text only, never audio), is given the recogniser's Chinese, the problem title
+// and the vocabulary, and the Chinese it understood (`meant`) replaces the card's Chinese.
 
 import type { AiSource, CoachTip } from '@/contracts';
 import type { Coach } from './coach';
@@ -27,7 +29,9 @@ export interface ZhFlow {
   dispose(): void;
 }
 
-export function createZhFlow(core: SessionCore, parts: { coach: Coach; hearing: Hearing; turns: Turns }): ZhFlow {
+export function createZhFlow(
+  core: SessionCore, parts: { coach: Coach; hearing: Hearing; turns: Turns; vocabulary?: () => string[] },
+): ZhFlow {
   const { deps, memory, store } = core;
   const { coach, hearing, turns } = parts;
   let seq = 0;
@@ -53,19 +57,38 @@ export function createZhFlow(core: SessionCore, parts: { coach: Coach; hearing: 
     }
   }
 
-  /** The natural spoken way to say it (on-device howToSay, never the cloud); the card keeps the raw English otherwise. */
-  async function refine(id: string, english: string): Promise<void> {
+  /** The Chinese howToSay is given: the recogniser's text, or null. */
+  function chineseOf(id: string, zh: string | null | undefined): string | null {
+    const given = (zh ?? memory.tips.find((t) => t.id === id)?.zh ?? '').trim();
+    return hasHan(given) ? given : null;
+  }
+
+  /**
+   * The natural spoken way to say it; the card keeps the raw English otherwise. Wave 12, S4:
+   * howToSay may use the cloud (SPOKEN_TEXT_TASKS, PREFER_IN_CLOUD); it is given the recogniser's
+   * Chinese (which may hold sound-alike errors), the problem's title and its vocabulary, and its
+   * `meant` (the Chinese as understood) replaces the card's Chinese.
+   */
+  async function refine(id: string, english: string, zhText?: string | null): Promise<void> {
     // The latest English for a card wins, whichever howToSay answer comes back last.
     const mine = (refining.get(id) ?? 0) + 1;
     refining.set(id, mine);
-    patchTip(id, { better: english });
-    const result = await core.ask('howToSay', { english, recent: core.recent() }, { deviceOnly: true });
+    // Wave 12b: no English yet (the local server wrote only the Chinese): the card keeps waiting.
+    if (english.trim() !== '') patchTip(id, { better: english });
+    const zh = chineseOf(id, zhText);
+    const vocabulary = parts.vocabulary?.() ?? [];
+    const result = await core.ask('howToSay', {
+      english, recent: core.recent(), problemTitle: deps.problem.title,
+      ...(vocabulary.length > 0 ? { vocabulary } : {}), ...(zh !== null ? { zh } : {}),
+    });
+    if (result?.source === 'cloud' && core.alive()) core.privacy('cloud', 'Chinese help', 'the text of what you said in Chinese, and the problem title');
     const say = str(result?.value?.say);
     if (!result || say === '' || !core.alive() || refining.get(id) !== mine) return;
     const given: unknown = result.value.alts;
     const alts = (Array.isArray(given) ? given : []).map(str)
       .filter((a, i, list) => a !== '' && a !== say && list.indexOf(a) === i).slice(0, MAX_ALTS);
-    patchTip(id, { better: say, alts, source: result.source });
+    const meant = zh !== null ? str(result.value.meant) : '';
+    patchTip(id, { better: say, alts, source: result.source, ...(meant !== '' ? { zh: meant } : {}) });
   }
 
   /** The Translator was not ready: fill the card when it is. */
@@ -125,12 +148,19 @@ export function createZhFlow(core: SessionCore, parts: { coach: Coach; hearing: 
     const heard = hold.clip ? await hearing.hold(hold.clip, hold.durationMs) : null;
     if (!core.alive()) return;
     if (heard) {
-      if (id) {
-        patchTip(id, { zh: heard.original ?? (zh || null) });
-        void refine(id, heard.text);
-      } else {
-        card(heard.original ?? '', heard.text);
+      // Wave 12b (H4): the local server's Chinese is the best text of what was said: howToSay gets it
+      // as `zh`. Gemini Nano's transcript keeps today's order (the recogniser's text first).
+      const chinese = heard.engine === 'whisper' && heard.original ? heard.original : (zh || heard.original);
+      // The server wrote only the Chinese and no model gave its English meaning: the Translator, then howToSay.
+      const english = hasHan(heard.text) ? null : heard.text;
+      if (id) patchTip(id, { zh: heard.original ?? (zh || null) });
+      if (english) {
+        if (id) void refine(id, english, chinese);
+        else card(heard.original ?? '', english);
+        return;
       }
+      const target = id ?? card(heard.original ?? '', null, new Promise<string | null>(() => {}));
+      void translate(chinese ?? '').then((en) => { if (core.alive()) void refine(target, en ?? '', chinese); });
       return;
     }
     // A miss: the hold's own Chinese, with its English or the Translator's when it resolves.
@@ -138,8 +168,8 @@ export function createZhFlow(core: SessionCore, parts: { coach: Coach; hearing: 
       if (core.live()) core.addLine({ who: 'system', text: NOT_CAUGHT });
       return;
     }
-    if (hold.en) void refine(id, hold.en);
-    else void translate(zh).then((en) => { if (en) void refine(id, en); else whenReady(id, zh); });
+    if (hold.en) void refine(id, hold.en, zh);
+    else void translate(zh).then((en) => { if (en) void refine(id, en, zh); else whenReady(id, zh); });
   }
 
   return {

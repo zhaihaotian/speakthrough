@@ -49,6 +49,8 @@ export interface Brain {
     brief: TurnBrief; turn: CandidateTurn; code: string; recent: Turn[]; again?: boolean; signal?: AbortSignal;
     /** Wave 10b: on a later attempt, the last attempt's words and why they were not used (sent to the model). */
     retry?: { say: string | null; why: string };
+    /** Wave 12, S1: the last attempt for this turn (`interviewerTurn.in.final`): the guards keep soft findings as notes. */
+    final?: boolean;
   }): Promise<BrainTurn | null>;
   /**
    * Wave 10: a model engine can still be asked in this interview (the cloud is not gone, offline

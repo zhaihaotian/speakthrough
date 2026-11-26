@@ -296,7 +296,9 @@ describe('review fixes: the coach gate and late finals', () => {
     h.ai.on('polishEnglish', () => ({ said: 'x', better: 'y', why: null }));
     h.ai.on('hearTurn', () => answered({ text: LONG, lang: 'zh', original: '我会用一个数组记录每个金额的最少硬币数' }, { source: 'on_device' }));
     await h.start();
-    await speak(h, { startedAt: 10, endedAt: 14, draft: 'wo hui yong yi ge shu zu ji lu mei ge jin e' });
+    // Wave 12, S4: a Chinese turn needs a draft of fewer than three Latin words (the en-US recogniser
+    // wrote Han here); a long romanised draft would now stand as English.
+    await speak(h, { startedAt: 10, endedAt: 14, draft: '我会 用 数组' });
     await goTo(h, 20);
     expect(candidateLines(h)[0]).toMatchObject({ text: LONG, lang: 'zh' });
     expect(h.ai.callsOf('polishEnglish')).toHaveLength(0);

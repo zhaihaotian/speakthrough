@@ -87,6 +87,11 @@ export interface FakeOptions {
   zh?: ZhHelpAvailability;
   /** v0.3: can Gemini Nano take audio here. Default 'available'. */
   onDeviceAudio?: OnDeviceState;
+  /**
+   * Wave 12b: what readiness.speechServer() answers (the local speech server's /health). Absent =
+   * the readiness has no such probe, as the fake client.
+   */
+  speechServer?: { model: string; device: string | null } | null;
   /** v0.3: the Translator path's readiness. Default idle. */
   zhReadiness?: ZhReadiness;
   runnerStatus?: RunnerStatus;
@@ -286,6 +291,7 @@ export function fakeServices(options: FakeOptions = {}): { services: Services; c
       downloadOnDevice: (onProgress) => { calls.download += 1; return handlers.download(onProgress); },
       cloud: () => { calls.cloud += 1; return handlers.cloud(); },
       onDeviceAudio: () => handlers.onDeviceAudio(),
+      ...(options.speechServer !== undefined ? { speechServer: async () => options.speechServer ?? null } : {}),
     },
     speech: {
       state: 'off',

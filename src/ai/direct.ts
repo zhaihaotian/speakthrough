@@ -3,6 +3,7 @@
 // A miss rejects with AiMissError (the engine and why), so the session can fall to layer 1, keep
 // the draft, or switch engines. Privacy is checked here again on every call, behind the caller:
 // audio never goes to the cloud, in any state; the brain (HYBRID_TASKS) may always use it.
+// Wave 12b: hearTurn goes to the local speech server first while it is up (directHear.ts).
 
 import { AUDIO_TASKS, AiAbortedError, AiMissError, DEFAULT_ROUTING, HYBRID_TASKS } from '@/contracts';
 import type { AiDeps, AiResult, BrainEngine, BrainNotes, MissReason, RunOpts, TaskIO, TaskName } from '@/contracts';
@@ -13,9 +14,10 @@ import { BadOutputError } from './json';
 import { CLOUD_TOKEN_CAP, fitPrompt } from './packer';
 import { ModelError, toModelError } from './port';
 import type { ModelPort, Timers } from './port';
-import {
-  MEANING_INSTRUCTION, TRANSCRIBE_INSTRUCTION, cleanTranscript, detectLang, hearingProblem, hearingSystem, langFor, problemLine,
-} from './tasks/hearTurn';
+import { createHearer } from './directHear';
+import type { Reached } from './directHear';
+import type { SpeechServer } from './speechServer';
+import { hearingSystem, problemLine } from './tasks/hearTurn';
 import { interviewerTurn } from './tasks/interviewerTurn';
 
 export type DirectTask = 'interviewerTurn' | 'hearTurn';
@@ -38,6 +40,11 @@ export interface DirectDeps {
   queue: DeviceQueue;
   timers: Timers;
   record(call: DirectRecord): void;
+  /**
+   * Wave 12b: the local speech server (Whisper on this computer's GPU). hearTurn goes to it first
+   * while it is known to be up; null or absent = Gemini Nano only, as before.
+   */
+  speechServer?: SpeechServer | null;
 }
 
 export interface DirectRunner {
@@ -98,10 +105,6 @@ function notesVocabulary(notes: BrainNotes): string[] {
   return [...(fn ? [fn] : []), ...params];
 }
 
-/** Set once a model was really asked (the queue started the job, or the cloud request went out). */
-interface Reached {
-  model: boolean;
-}
 
 export function createDirectRunner(d: DirectDeps): DirectRunner {
   const { deps, port, device, queue, timers } = d;
@@ -140,6 +143,8 @@ export function createDirectRunner(d: DirectDeps): DirectRunner {
     probes[kind] = { value, at: timers.now() };
     return value === 'available';
   }
+
+  const hearer = createHearer({ device, queue, timers, speechServer: d.speechServer ?? null, deviceReady, notes: () => notes });
 
   function deadlineFor(task: DirectTask, engines: readonly BrainEngine[], opts: RunOpts): number {
     const routing = deps.routing();
@@ -197,27 +202,6 @@ export function createDirectRunner(d: DirectDeps): DirectRunner {
     return { text: result.text, model: result.model ?? model };
   }
 
-  async function hearOnDevice(input: TaskIO['hearTurn']['in'], signal: AbortSignal, speculative: boolean, reached: Reached): Promise<TaskIO['hearTurn']['out']> {
-    if (!(await deviceReady('audio', signal))) throw new ModelError('unavailable', 'the on-device model cannot take audio here');
-    const system = hearingSystem(notes ? problemLine(notes.title, notes.statement) : null, input.vocabulary);
-    const listen = async (instruction: string, slot: AbortSignal): Promise<string> => {
-      const text = cleanTranscript(await device.promptHearing(system, input.audio, instruction, slot));
-      const problem = hearingProblem(text, input.durationMs);
-      if (problem) throw new ModelError('bad_output', `hearing: ${problem}`);
-      return text;
-    };
-    return queue.run(async (slot) => {
-      reached.model = true;
-      const transcript = await listen(TRANSCRIBE_INSTRUCTION, slot);
-      const lang = langFor(input.purpose, transcript);
-      if (lang === 'en') return { text: transcript, lang, original: null };
-      // Only now, and only for Mandarin, the meaning prompt (it paraphrases English speech).
-      const meaning = await listen(MEANING_INSTRUCTION, slot);
-      if (detectLang(meaning) !== 'en') throw new ModelError('bad_output', 'hearing: the meaning is not in English');
-      return { text: meaning, lang, original: transcript };
-    }, { priority: speculative ? 'speculative' : 'interactive', signal });
-  }
-
   async function run<K extends DirectTask>(task: K, input: TaskIO[K]['in'], opts: RunOpts = {}): Promise<AiResult<TaskIO[K]['out']>> {
     const started = timers.now();
     const engines: readonly BrainEngine[] = opts.engines && opts.engines.length > 0 ? opts.engines : ['device'];
@@ -268,7 +252,7 @@ export function createDirectRunner(d: DirectDeps): DirectRunner {
           let value: TaskIO[K]['out'];
           if (task === 'hearTurn') {
             if (engine !== 'device') throw new ModelError('unavailable', 'hearing runs on the device only');
-            value = await hearOnDevice(input as TaskIO['hearTurn']['in'], controller.signal, speculative, reached) as TaskIO[K]['out'];
+            value = await hearer.hear(input as TaskIO['hearTurn']['in'], controller.signal, outer ?? null, speculative, reached, started + deadlineMs) as TaskIO[K]['out'];
           } else {
             const brainIn = input as TaskIO['interviewerTurn']['in'];
             let text: string;

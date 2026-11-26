@@ -7,6 +7,18 @@ import type { GuardReason } from './brainGuards';
 export const NO_ANSWER = 'no answer came';
 export const SAID_NOTHING = 'said nothing although a reply is owed';
 
+/**
+ * Wave 12, decision P3: the model wanted to give a hint where none was allowed. The turn is asked
+ * again, and that attempt's brief allows the next rung (`level`; null = the follow-up's own hint).
+ */
+export function hintComingWhy(level: number | null): string {
+  const rung = level === null ? 'the follow-up\'s hint' : `hint level ${level}`;
+  return `a hint is allowed now: the brief gives ${rung}; say it in your own words`;
+}
+
+/** P3 with the ladder used up: no hint is left. */
+export const NO_HINT_LEFT = 'no hint is left: ask what they have tried so far instead';
+
 /** Every policy guard reason (`guardReason`) as an instruction-like phrase. */
 export const GUARD_WHY: Record<GuardReason, string> = {
   'may not speak': 'speaks although nothing was asked and the candidate is thinking aloud',
@@ -32,6 +44,7 @@ export const GUARD_WHY: Record<GuardReason, string> = {
   'encourage cooldown': 'encourages again too soon',
   'mandatory facts missing': 'leaves out facts the line must include',
   'too long': 'more than 2 sentences or 35 words',
+  'ends the interview too early': 'says goodbye or asks for their questions before the wrap-up; the interview is not over (see Phase and "What comes next")',
   'asks a new question where none is wanted': 'asks a new question where none is wanted',
 };
 

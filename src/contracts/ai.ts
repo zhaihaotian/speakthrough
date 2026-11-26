@@ -6,21 +6,24 @@ import type {
   UtteranceCategory, CheckItem, CheckState, TurnBrief, TurnLang,
 } from './interview';
 import type { Difficulty, Problem } from './problem';
-import type { ReportAi, SolutionVersion } from './report';
+import type { ReportAi, SolutionVersion, TurnCoaching } from './report';
 import type { AiSource } from './telemetry';
 
 export type TaskName =
   | 'classifyUtterance' | 'classifyApproach' | 'answerClarification' | 'interviewerReply'
   | 'pickHint' | 'polishEnglish' | 'howToSay' | 'pickFollowUp'           // on-device by default
   | 'interviewerTurn' | 'hearTurn'                                         // v0.3: direct device session (+ cloud brain in hybrid)
-  | 'reviewCode' | 'finalReport' | 'generateProblem' | 'speak';          // cloud only
+  | 'reviewCode' | 'finalReport' | 'generateProblem' | 'speak'           // cloud only
+  | 'coachTurns';                                                         // wave 12: the report's per-turn English coaching
 
 /**
  * Text tasks that run on the device by default through Firebase AI Logic hybrid inference. In v0.3
  * the live path calls classifyUtterance, classifyApproach, answerClarification and interviewerReply
  * with `ruleOnly` only (their model calls are kept for evals and as a fallback); polishEnglish,
  * pickHint, pickFollowUp and howToSay keep their model calls. The two v0.3 tasks are NOT in this list:
- * see DIRECT_TASKS.
+ * see DIRECT_TASKS. Since wave 12 howToSay is routed cloud-first (SPOKEN_TEXT_TASKS): it stays here
+ * for the callers that count device calls, and they leave it out where a cloud answer would mean
+ * "cloud mode". coachTurns is not listed: its cloud call is a consented one (RunOpts.consented).
  */
 export const ON_DEVICE_TASKS: readonly TaskName[] = [
   'classifyUtterance', 'classifyApproach', 'answerClarification', 'interviewerReply',
@@ -138,8 +141,44 @@ export interface TaskIO {
 
   /** Turn a machine translation (already English) into natural spoken interview English. */
   howToSay: {
-    in: { english: string; recent: Turn[] };
-    out: { say: string; alts: string[] };
+    in: {
+      /** The English the Translator gave; '' when only `zh` is known (wave 12b: the hold heard by the local server). */
+      english: string;
+      recent: Turn[];
+      /**
+       * Wave 12 (the owner said "枚举" three times and got "preprocess"): the Chinese as the
+       * recogniser wrote it. It may hold sound-alike errors ("梅居" for "枚举"); the model guesses the
+       * intended words from the sound and the context. Absent on the old path (English only).
+       */
+      zh?: string;
+      /** Wave 12: the problem's title and its technical vocabulary, to resolve sound-alike words. */
+      problemTitle?: string;
+      vocabulary?: string[];
+    };
+    out: {
+      say: string;
+      alts: string[];
+      /** Wave 12: the Chinese as the model understood it (shown instead of the raw recogniser text); absent when `zh` was not given. */
+      meant?: string;
+    };
+  };
+
+  /**
+   * Wave 12 (the owner: "针对我说的每一句话，猜我当时想说什么，然后一个更合适的表达"): English coaching
+   * for every substantive candidate turn of the interview, for the report. One call for the whole
+   * interview. The model skips turns with nothing to improve ("Okay.", "Go ahead"): they are simply
+   * absent from `items`. Never about accent or speed; never about the technical content.
+   * Routed like a private task: on the device (Gemini Nano, a few turns per call) unless the user
+   * approved the report upload, then the caller passes RunOpts.consented and the cloud writes it
+   * (the same transcript is in the approved finalReport payload).
+   */
+  coachTurns: {
+    in: {
+      problemTitle: string;
+      /** Candidate turns in order. `before` = the interviewer line the turn replies to, or null. */
+      turns: { id: string; text: string; before: string | null }[];
+    };
+    out: { items: TurnCoaching[] };
   };
 
   /** Choose a follow-up from the candidates. */
@@ -215,6 +254,14 @@ export interface TaskIO {
        * although a reply is owed"). The prompt shows both so the next reply avoids the same thing.
        */
       retry?: { say: string | null; why: string };
+      /**
+       * Wave 12: true on the last attempt for this turn (the session will not ask again). The
+       * content guards then keep the words unless a HARD rule is broken (writes code or the fix,
+       * reads the hidden notes out or names a technique the candidate has not named, speaks as the
+       * candidate, agrees against the facts). A soft finding (length, more than one question, the
+       * word "wrong", …) is written to `guardNote` and the words stay in `say`.
+       */
+      final?: boolean;
     };
     out: BrainVerdict;
   };
@@ -259,6 +306,12 @@ export interface TaskIO {
        * falls back to the hold's own `zh` and the Translator (docs/briefs/iter2/session.md).
        */
       original: string | null;
+      /**
+       * Wave 12b: which on-device engine heard the clip: 'whisper' = the local speech server on this
+       * computer (LOCAL_SPEECH_SERVER, Whisper on the GPU), 'nano' = Gemini Nano in Chrome. Both are
+       * source 'on_device': the audio never leaves the computer. Absent = 'nano' (older fakes).
+       */
+      engine?: 'whisper' | 'nano';
     };
   };
 }
@@ -326,6 +379,12 @@ export interface RunOpts {
   forceCloud?: boolean;
   /** Never use the cloud for this call (privacy or offline). Falls back to the task's rule. */
   deviceOnly?: boolean;
+  /**
+   * Wave 12: the user approved sending this very payload to the cloud (the report dialog). Lifts the
+   * private-data clamp for this one call of a PRIVATE_TASKS task (coachTurns). Never set it without
+   * that approval.
+   */
+  consented?: boolean;
   /**
    * v0.3: answer from the task's prefilter and rule only, no model call (recorded with source
    * 'rule'). The layer-1 classification of a turn uses it. Ignored by tasks without a rule.
@@ -445,4 +504,10 @@ export interface Readiness {
   downloadOnDevice(onProgress: (fraction: number) => void): Promise<void>;
   /** True when Firebase is reachable and App Check issues a token. Makes no model request. */
   cloud(): Promise<boolean>;
+  /**
+   * Wave 12b: the local speech server (LOCAL_SPEECH_SERVER) on this computer: its model name when
+   * it answers /health within 1.5 s, else null. Probed only where `speechServerAllowed()` is true.
+   * Optional: clients without it (the fake, test fakes) report no server.
+   */
+  speechServer?(): Promise<{ model: string; device: string | null } | null>;
 }

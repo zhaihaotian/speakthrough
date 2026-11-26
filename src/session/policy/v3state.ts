@@ -172,6 +172,14 @@ export interface V3State {
   /** Wave 9 decision 4: the follow-up (index) that already had its check-in, and the one that had its hint. */
   followUpCheckedIn?: number | null;
   followUpHinted?: number | null;
+  /**
+   * Wave 12, P4 (hybrid): the model's accepted words on a follow-up ended in a question, so the
+   * follow-up stays open in talk although its question was answered: no next step until that
+   * question is answered or FOLLOW_UP_HOLD_SEC pass with no turn. When the question was asked.
+   */
+  followUpQ?: number | null;
+  /** Wave 12, P5: the wrap-up steps asked so far ('selfAssess', then 'questions'). */
+  wrapAsked?: ('selfAssess' | 'questions')[];
 }
 
 export function createV3(): V3State {

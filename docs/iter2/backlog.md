@@ -1,9 +1,32 @@
-# Iteration 2 backlog (after wave 8c, 2026-11-24)
+# Iteration 2 backlog (after wave 8c, 2026-11-24; updated after waves 12 and 12b, 2026-11-26)
 
-Open items that waves 3 to 8c found and did not fix. Each line says what the candidate sees. The
-order inside a group is the order to take them in. Items marked **retest** block nothing but
-should be looked at with the owner's spoken retest in hand, because only a real voice shows
-whether they matter.
+Open items that waves 3 to 8c found and did not fix, and (at the end) what waves 12 and 12b found.
+Each line says what the candidate sees. The order inside a group is the order to take them in.
+Items marked **retest** block nothing but should be looked at with the owner's spoken retest in
+hand, because only a real voice shows whether they matter. A note "Wave 12:" says how waves 12
+and 12b changed an item.
+
+## Closed by waves 12 and 12b (2026-11-26)
+What the owner's second spoken retest found, and what closed it (`docs/iter2/decisions.md`, section
+"2026-11-26"):
+- Turns that ended in silence although the cloud model had written a fitting reply (a "done"
+  reading, a go-ahead, a reply to a request for help, a demand for an answer read as thinking
+  aloud): the judge is acceptance, three classes of guard, a hint the model wants is granted (P1 to
+  P3). Each of these turns is a test in `src/session/policy/wave12.test.ts`.
+- "What comes next" said as the reply; an idea check answered with the last run (P6).
+- A wrong follow-up answer confirmed, a question about it deflected (P4; item 27 below).
+- An interview that did not end by itself in the wrap-up (P5, S3).
+- Too little English coaching in the report (S5, A4, U1: per-turn coaching).
+- "Edge cases covered" not understood, and not recorded although edge cases were discussed (P7,
+  U2).
+- An English turn labelled Chinese, with a Chinese-help card (S4).
+- The Chinese help hearing a technical word as sound-alikes (A3: the problem and its vocabulary).
+- Misheard short turns: the brain's reading now corrects the line when plausible (S2), and on a
+  page served from the owner's computer the local speech server hears the turns (12b). The owner's
+  voice is not measured on either yet (item 52).
+- Found by the wave-12 replays and fixed by the lead: after a turn was left unanswered, a "Go on."
+  for an earlier half sentence that the candidate had already continued
+  (`src/session/policy/engine.ts`).
 
 ## Can end in silence after the candidate spoke (the owner's first complaint)
 1. A question that cuts into the closing line is kept in the transcript and never answered.
@@ -19,7 +42,8 @@ whether they matter.
 6. Spoken questions the rule still misses (wave 8c raised the held-out score, these stay): "can
    I write it in python instead", "should I write test cases too", "er what what is the maximum
    coin value", and comparatives such as "is amount bigger than zero". The cloud may answer
-   them; with no model engine they get layer 1's next line or silence.
+   them; with no model engine they get layer 1's next line or silence. Wave 12: in hybrid the
+   model decides whether a turn is spoken to it ("may not speak" is no longer a guard there).
 7. A question said into the reply to an explanation ("and what about negative values of the
    coins") is joined with the explanation and gets the deflection; the question gets no fact.
 8. "Okay, I'll do it then" after "How would you use that in your code?" gets no line.
@@ -50,13 +74,16 @@ whether they matter.
 22. A window opened by a question (a hint's, the brain's) stays open across a later line without
     a question ("Okay, take your time."), so the turn after it is still owed a reply.
 23. Accepted brain words with a wrong kind still move the interview (replay: 381 "Can you walk me
-    through it with an example?", then 402 "Okay, tell me a bit more about that."). By design today.
+    through it with an example?", then 402 "Okay, tell me a bit more about that."). By design today,
+    and the principle since wave 12: the model's reading of the turn moves the interview.
 24. "Okay, let me think about the coins" is answered as content; only a hold without a topic
     keeps the floor. **retest**
 25. Turns that end on "basically" ("that's my approach basically") wait for "Go on.". **retest**
 26. Replay 465: "999999" is read as a number; "shall we run it again?" says "we".
 27. The answer to a follow-up question is accepted whatever it says (seen on the device, hybrid:
    an answer to a different follow-up got "Good. That's enough, you don't have to code it.").
+   Wave 12 (P4), closed in hybrid: the model gets the follow-up's key points and says plainly
+   whether the idea works. With no model engine, unchanged.
 28. A cough stops a line and the candidate answers from the caption within 2.5 s: the note "You
    started talking, so the interviewer stopped." shows although their words did not stop it.
 29. The four-part explanation with 4, 5 and 6 s pauses, unasked and without headphones, ends with
@@ -80,6 +107,8 @@ whether they matter.
 38. Self-questions while coding are read as questions since wave 8c ("is dp of i valid", "are dp
    values all positive"); in hybrid the cloud may also speak into a few narration lines of the
    shape "is / are + participle" ("are stored in the dp array from zero to amount"). **retest**
+   Wave 12 widens this: the model decides on every turn whether it is spoken to; its prompt tells
+   it to stay silent while they think aloud or narrate code.
 
 ## Spoken code
 39. "Check dp = [0] first." reads "Check dp is 0 first.".
@@ -109,7 +138,10 @@ whether they matter.
    not captured): a timing-sensitive test; find it by running the suite under load.
 
 ## Only a device or a real voice can tell
-52. The owner's voice and accent through the on-device recogniser and Gemini Nano hearing.
+52. The owner's voice and accent through the on-device recogniser and Gemini Nano hearing. Wave 12:
+    the second spoken retest found misheard short turns; the brain's reading now corrects a line
+    when plausible, and wave 12b adds the local speech server. Neither is measured on the owner's
+    voice yet (the server's numbers are from accented synthetic clips).
 53. The sound before each interviewer line was the cloud voice reading its own direction ("Say
     calmly: …"); since `b97038f` only the line is sent, measured by transcribing the audio. The
     owner confirms by ear that nothing is said before a line any more.
@@ -154,3 +186,33 @@ and delete work. Nothing is deployed to Hosting yet.
 66. Not deployed yet: the Remote Config template (`firebase deploy --only remoteconfig`); the app
     uses its bundled defaults until then. Set a release retention limit in Hosting after the
     first deploy.
+
+## Found in waves 12 and 12b (2026-11-26)
+67. Live captions from the local speech server (wave 12b, H3) are not built: the bubble shows
+    Chrome's recogniser while the candidate speaks, and the server hears the turn only once it
+    ends. The recogniser's `interim` event is not display-only: the turn assembler reads it to close
+    turns (the silence clock, the close threshold, de-duplication) and to build the draft, and the
+    voice code uses its words for echo and barge-in. The draft is also `heardAs`, the Latin-word test
+    of S4 and one of the brain's two recognisers. A caption needs a display-only channel: the
+    hearing agent proposed an optional `AiClient.caption?(audio, { signal, vocabulary })` (the local
+    server only, `lang=en`, no Gemini Nano fallback, null when the server is not up) that the
+    session runs every 1.2 s while voice is active, one request in flight, and shows in the bubble
+    without touching the interim text or the turn's timing.
+68. On the final attempt the policy still refuses words that are the line said last
+    (`src/session/policy/supervise.ts`, the check after `guardReason`), although "repeats a recent
+    line" is a soft guard whose words wave 12 uses on the final attempt. Reason: the engine's "never
+    the same line twice" would rewrite such words into a bank line. In the replays this ends a few
+    turns with the system line although the model gave words that no hard guard refuses. The
+    wave-8 "60 words" and "previous line" replay tests and the wave-8b B-1 review tests encode the
+    current choice. Lead decision open.
+69. A turn that mixes Chinese with a few English words (evidence replay, turn 35-36 on the S track):
+    its draft has four Latin words, so by S4 it is English. Hearing's English meaning is set aside,
+    and the brain's reading (10 words against the draft's 6) is just outside S2's 1.6 ratio, so the
+    transcript keeps the draft with its Chinese characters, and the policy reads the turn as an
+    answer, not as the question it was. Related: the en-US recogniser often writes Mandarin speech
+    as several English words, so by S4 such a turn is English and gets no Chinese-help card; the
+    hold key is the path for Chinese. The replay assertions follow S4 as written. **retest**
+70. Setup says that the text of a Chinese help request goes to the cloud, but not that the coach
+    box's typed English ("ask how to say something") and a spoken "how do I say …" go there too:
+    since wave 12 they also run `howToSay` cloud first (`src/session/coach.ts`). The report's cloud
+    note and the privacy log name them ("English help").

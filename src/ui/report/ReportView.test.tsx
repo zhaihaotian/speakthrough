@@ -52,7 +52,7 @@ describe('ReportView: cloud report', () => {
     show(CLOUD_REPORT_B, LINES_B);
     expect(headings()).toEqual([
       'Overall', 'Your solutions', 'Say it better · English coaching (not scored)',
-      'How a fluent speaker would explain it', 'Phrases you asked for', 'Checklist · who covered it',
+      'A model explanation of the solution', 'Phrases you asked for', 'Checklist · who covered it',
       'Where the AI ran', 'Next time', 'Your self-assessment', `Full transcript · ${LINES_B.length} lines`,
     ]);
     expect(within(card('Next time')).getByText(CLOUD_REPORT_B.nextTime)).toBeTruthy();
@@ -209,7 +209,7 @@ describe('ReportView: short on-device report', () => {
       'Overall', 'Your solutions', 'Say it better · English coaching (not scored)', 'Phrases you asked for',
       'Checklist · who covered it', 'Where the AI ran', 'Next time', 'Your self-assessment', `Full transcript · ${LINES_A.length} lines`,
     ]);
-    expect(screen.queryByText('How a fluent speaker would explain it')).toBeNull();
+    expect(screen.queryByText('A model explanation of the solution')).toBeNull();
     expect(screen.queryByRole('button', { name: /Listen/ })).toBeNull();
     expect(within(card('Next time')).getByText(LOCAL_REPORT_A.nextTime)).toBeTruthy();
   });
@@ -342,7 +342,7 @@ describe('ReportView: Copy as Markdown', () => {
 });
 
 describe('ReportView: Listen', () => {
-  const fluent = () => card('How a fluent speaker would explain it');
+  const fluent = () => card('A model explanation of the solution');
 
   it('reads the fluent walkthrough with the speaker service and can be stopped', async () => {
     const { speaker } = show(CLOUD_REPORT_A, LINES_A);

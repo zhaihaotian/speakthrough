@@ -97,6 +97,12 @@ export interface State {
   pendingFor: number | null;
   /** Heard time of the utterance being handled right now; null between utterances. */
   handlingHeard: number | null;
+  /**
+   * Wave 12: set by the engine while it handles an event of a session whose turns come with
+   * `rulesMaySpeak: false` (hybrid), and removed afterwards (it is never part of the stored state).
+   * The hybrid-only rules of wave 12 (the wrap-up's idle end, a check question on a follow-up) read it.
+   */
+  hybridNow?: boolean;
   checklist: Checklist;
 
   // The interviewer's own last line, to avoid asking the same thing twice in a row.
@@ -357,6 +363,10 @@ export function setPending(s: State, pending: PendingAsk | null, at: number): vo
   s.v3.pendingPlayedAt = null;
   s.v3.pendingLine = pending === null ? null : s.lastSay;
   if (pending !== 'failingInput') s.v3.failAnswers = 0;
+  // Wave 12, P5: the wrap-up's steps asked so far (by layer 1 or by the model's words).
+  if ((pending === 'selfAssess' || pending === 'questions') && !(s.v3.wrapAsked ?? []).includes(pending)) {
+    s.v3.wrapAsked = [...(s.v3.wrapAsked ?? []), pending];
+  }
 }
 
 /** Marks a complexity dimension as asked for: what they state from now on is "when asked". */
@@ -402,7 +412,8 @@ export function toView(s: State): PolicyView {
     hintLevel: s.hintLevel,
     approach: s.approach ? { ...s.approach } : null,
     complexity: { time: s.claims.time?.value ?? null, space: s.claims.space?.value ?? null },
-    edgeIdsCovered: s.edges.map((e) => e.id),
+    // Wave 12, P7: an edge named in the candidate's own words has no problem id.
+    edgeIdsCovered: s.edges.map((e) => e.id).filter((id) => !id.startsWith('named:')),
     followUpsAsked: [...s.followUps.asked],
     verbalOnly: s.time.verbalOnly,
     ended: s.ended,

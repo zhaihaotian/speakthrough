@@ -46,7 +46,7 @@ describe('ReportScreen: confirm', () => {
     expect(box.textContent).toContain('The length of the interview (11:00)');
     const checks = within(box.querySelector('.rp-sentchecks') as HTMLElement).getAllByRole('listitem');
     expect(checks.map((li) => li.querySelector('.rp-sentrow > span')?.textContent)).toEqual([
-      'Clarified the problem', 'Approach agreed', 'Time & space complexity', 'Edge cases covered',
+      'Clarified the problem', 'Approach agreed', 'Time & space complexity', 'Edge cases named',
       'Traced or tested by hand', 'Passes hidden tests', 'Follow-up discussed',
     ]);
     expect(checks[0]!.textContent).toContain('unprompted · empty input and case, before coding · 01:05');
@@ -274,7 +274,7 @@ describe('ReportScreen: deferred', () => {
     expect(generate()).toBeNull();
     expect(screen.getByRole('heading', { name: 'Interview report' })).toBeTruthy();
     expect(screen.getByText('On-device report · fixed rules')).toBeTruthy();
-    expect(screen.queryByText('How a fluent speaker would explain it')).toBeNull();
+    expect(screen.queryByText('A model explanation of the solution')).toBeNull();
   });
 
   it('offers the full report once online, and asks for consent before anything is sent', () => {
@@ -373,7 +373,7 @@ describe('ReportScreen: ready', () => {
     const { onAgain, onHistory } = mount(viewFor({ state: 'ready', report: CLOUD_REPORT_A }));
     expect(screen.getByRole('heading', { name: 'Interview report' })).toBeTruthy();
     expect(screen.getByText('☁ Cloud report')).toBeTruthy();
-    expect(screen.getByText('How a fluent speaker would explain it')).toBeTruthy();
+    expect(screen.getByText('A model explanation of the solution')).toBeTruthy();
     expect(screen.queryByText(/short on-device report/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Practice again' }));
     expect(onAgain).toHaveBeenCalledTimes(1);

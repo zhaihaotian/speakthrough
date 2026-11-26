@@ -4,6 +4,7 @@
 
 import { FOLLOW_UP_MAX } from './state';
 import type { State } from './state';
+import { passedNow } from './flow';
 import { followUpCandidates } from './wrap';
 
 const NO_SECOND = 'There is no second problem.';
@@ -22,11 +23,21 @@ function thenFollowUps(n: number): string {
   return n === 0 ? 'then the wrap-up' : `then up to ${questions(n)} about this problem, then the wrap-up`;
 }
 
+/**
+ * Wave 12, P6: notes to the model about the situation, never a sentence addressed to the candidate
+ * (the owner heard "When you say you are done, we check hidden tests, then follow-ups." twice as a
+ * reply). The first sentence names the natural next step from the state; the rest is the order of
+ * the interview, for the model only.
+ */
 export function comesNext(s: State): string {
   const left = followUpsLeft(s);
   if (s.ended || s.phase === 'ended') return 'The interview has ended.';
   if (s.phase === 'wrapUp') {
-    return `This is the wrap-up: how they think it went, then any questions they have for you, then the interview ends. ${NO_SECOND}`;
+    const asked = s.v3.wrapAsked ?? [];
+    const step = !asked.includes('selfAssess') ? 'the natural next step is to ask how they think it went'
+      : !asked.includes('questions') ? 'the natural next step is to ask whether they have questions for you'
+        : 'when they have no more questions, the natural next step is a short goodbye';
+    return `This is the wrap-up; ${step}. Its order: how they think it went, their questions for you, a short goodbye that ends the interview. ${NO_SECOND}`;
   }
   if (s.phase === 'followUp') {
     if (s.followUps.awaitingAsk) return `A follow-up question about this problem comes now; after it, ${thenFollowUps(left)}. ${NO_SECOND}`;
@@ -37,10 +48,24 @@ export function comesNext(s: State): string {
     return `Next: ${left === 0 ? 'the wrap-up' : 'one more follow-up question'}. ${NO_SECOND}`;
   }
   if (s.judge.waitingSince !== null) {
-    return `The hidden tests are checking their code now; you go through what they found, ${thenFollowUps(left)}. ${NO_SECOND}`;
+    return `The hidden tests are checking their code now; then you go through what they found, ${thenFollowUps(left)}. ${NO_SECOND}`;
   }
   if (s.phase === 'afterDone') {
-    return `You go through what the hidden tests found until the code is right, ${thenFollowUps(left)}. ${NO_SECOND}`;
+    return `Their code was submitted; the natural next step is to go through what the hidden tests found until the code is right, ${thenFollowUps(left)}. ${NO_SECOND}`;
   }
-  return `When they say they are done, you check the code against hidden tests; ${thenFollowUps(left)}. ${NO_SECOND}`;
+  return `${workingStep(s)} Later: once they say they are done, the hidden tests check the code; ${thenFollowUps(left)}. ${NO_SECOND}`;
+}
+
+/** The natural next step while they discuss or code (P6), as a note about them. */
+function workingStep(s: State): string {
+  const quality = s.approach?.quality ?? null;
+  const ran = passedNow(s);
+  if (s.approach === null && s.checklist.approach === undefined && !s.codedSubstantially) {
+    return 'They have not explained an approach yet; the natural next step is to hear how they would solve it.';
+  }
+  if (quality === 'brute' && ran) return 'They have a working brute-force solution; the natural next step is to ask whether they can do better.';
+  if (quality === 'brute') return 'Their approach is brute force; the natural next step is to ask whether they can do better.';
+  if (ran) return 'Their code passes the visible examples; if they sound finished, treat it as done (the hidden tests check it).';
+  if (s.codedSubstantially) return 'They have code that has not passed a run yet; the natural next step is to suggest running it on the examples.';
+  return 'They have an approach and no code yet; the natural next step is to let them write it.';
 }

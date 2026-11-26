@@ -14,6 +14,7 @@ import {
 } from './momentKit';
 import type { BrainMoment, In } from './momentKit';
 import { WAVE10_MOMENTS } from './brainMoments10';
+import { WAVE12_MOMENTS } from './brainMoments12';
 
 export { COIN_NOTES, COMPLEXITY_IN_WORDS, PARKING_LINE } from './momentKit';
 export type { BrainMoment } from './momentKit';
@@ -210,6 +211,8 @@ const MOMENTS_RAW: Omit<BrainMoment, 'heldOut'>[] = [
   },
   // Wave 10 (decision 4): the moments of the model writing every reply.
   ...WAVE10_MOMENTS,
+  // Wave 12: the moments of the second spoken retest (generic words, Container With Most Water).
+  ...WAVE12_MOMENTS,
 ];
 
 /** Every other moment is held out (half), so the prompt is never tuned on the score it is judged by. */

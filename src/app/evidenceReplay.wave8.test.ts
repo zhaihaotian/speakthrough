@@ -9,6 +9,9 @@
 //   and every refused cell the same as a reply with no words at all; no layer-1 reaction is said; an
 //   unanswered turn leaves the policy's view as it was; each turn ends held over with one system
 //   line, or (silent cells, a turn layer 1 does not take as addressed) in the silence the model gave twice.
+//   Wave 12 (P2): a soft guard refuses words once and the final attempt says them. The cells that
+//   repeat the line said last still end as with no words (the extra attempt aside); the 60-word
+//   cell now says its words on the final attempt (its own test).
 // - Decision 5: headphones on, a wordless 400 ms voice 0.3 s into every line the speaker plays (a
 //   cough, a keyboard). Every line it stops is said again from its start and heard in full, unless
 //   the candidate's own words follow within 2.5 s or meet the second playing; the policy hears of
@@ -18,9 +21,12 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { BrainVerdict, TaskIO } from '@/contracts';
 import { EVIDENCE_SEGMENTS } from '@/session/fixtures/evidenceCoinChange';
+import { GUARD_WHY, NO_ANSWER, SAID_NOTHING } from '@/session/policy/unansweredWhy';
 import { WORD_SEC, interviewerLines, replayEvidence, spokenSteps, turnSteps } from './evidenceReplayDriver';
-import type { Playback, Replay, ReplayOptions, Track } from './evidenceReplayDriver';
-import { bankReactions, expectHeldOver, expectSilenceStands, isHeldOver, turnsById, viewBefore } from './evidenceReplayHeld';
+import type { Playback, Replay, ReplayOptions, Track, TurnStep } from './evidenceReplayDriver';
+import {
+  SOFT_WHY, bankReactions, decidedSteps, earlierAttemptProblems, expectHeldOver, expectSilenceStands, isHeldOver, turnsById, viewBefore,
+} from './evidenceReplayHeld';
 
 type Input = TaskIO['interviewerTurn']['in'];
 
@@ -35,14 +41,17 @@ const base = (input: Input, patch: Partial<BrainVerdict>): BrainVerdict => ({
 });
 const LONG = Array.from({ length: 60 }, (_, i) => (i % 12 === 11 ? 'word.' : 'word')).join(' ');
 
-/** The silent and refused cells of the wave-7 matrix (decision 1 of wave 8 names them). */
+/**
+ * The silent and refused cells of the wave-7 matrix (decision 1 of wave 8 names them). Wave 12 (P2):
+ * "reply, 60 words" left this list: "too long" is a soft guard, so the final attempt says the words
+ * (its own test below). Words that are the line said last are still refused on the final attempt.
+ */
 const CELLS: { name: string; verdict: (input: Input) => BrainVerdict }[] = [
   ...(['startCoding', 'thinking', 'answer', 'approach'] as const).map((kind) => ({
     name: `silent ${kind}`, verdict: (input: Input) => base(input, { kind }),
   })),
   { name: 'reply, say null', verdict: (input) => base(input, { act: 'reply', intent: 'ack' }) },
   { name: 'reply, the previous line', verdict: (input) => base(input, { act: 'reply', say: input.brief.lastLine, intent: 'ack' }) },
-  { name: 'reply, 60 words', verdict: (input) => base(input, { act: 'reply', say: LONG, intent: 'ack' }) },
   // Wave 8b (verify B1): words that repeat the last line are refused, so their label does not count either.
   {
     name: 'reply, the previous line labelled approach',
@@ -154,6 +163,7 @@ beforeAll(async () => {
   // No brain at all: the cloud is not there, so every turn is layer 1's alone.
   runs['S no brain'] = await replayEvidence({ track: 'S', noModel: true });
   for (const cell of CELLS) runs[`S ${cell.name}`] = await replayEvidence({ track: 'S', brain: ({ input }) => cell.verdict(input) });
+  runs['S reply, 60 words'] = await replayEvidence({ track: 'S', brain: ({ input }) => base(input, { act: 'reply', say: LONG, intent: 'ack' }) });
   // Wave 10 references: a silent verdict and a reply with no words, both with a label no cell uses.
   runs['S silent smallTalk'] = await replayEvidence({ track: 'S', brain: ({ input }) => base(input, { kind: 'smallTalk' }) });
   runs['S no words smallTalk'] = await replayEvidence({ track: 'S', brain: ({ input }) => base(input, { act: 'reply', kind: 'smallTalk' }) });
@@ -179,12 +189,22 @@ describe('decision 1: a verdict without usable words gives nothing (track S hybr
   it.each(CELLS.map((c) => c.name))('"%s" on every turn: the interviewer says what it says with any other verdict without usable words, line for line; no layer-1 reaction (wave 10)', (name) => {
     const r = run(`S ${name}`);
     const silent = name.startsWith('silent ');
+    // Words that only repeat the line said last (a soft guard): refused once, and on the final attempt too.
+    const refused = name.startsWith('reply, the previous line');
     const reference = run(silent ? 'S silent smallTalk' : 'S no words smallTalk');
     expect(r.calls.filter((c) => c.task === 'interviewerTurn').length).toBeGreaterThanOrEqual(turnSteps(r).length - 1);
     expect(said(r)).toEqual(said(reference));
-    expect(turnSteps(r).map((s) => [s.event.turn.text, s.decision.move, s.decision.say, s.decision.unanswered === true])).toEqual(
-      turnSteps(reference).map((s) => [s.event.turn.text, s.decision.move, s.decision.say, s.decision.unanswered === true]),
-    );
+    // Wave 12 (P2): a soft refusal asks again even on a turn layer 1 alone would let pass in silence,
+    // so the refused cells have more attempts: compare what decided each turn (its last attempt) ...
+    const row = (s: TurnStep) => [s.event.turn.text, s.decision.move, s.decision.say, s.decision.unanswered === true];
+    expect(decidedSteps(r).map(row)).toEqual(decidedSteps(reference).map(row));
+    // (The cells with no words at all still match attempt for attempt.)
+    if (!refused) expect(turnSteps(r).map(row)).toEqual(turnSteps(reference).map(row));
+    // ... and every earlier attempt is unanswered for want of usable words, or (refused cells only)
+    // for a soft guard's reason.
+    const noWords = [SAID_NOTHING, NO_ANSWER, 'gave no words'];
+    expect(earlierAttemptProblems(r, (why) => noWords.includes(why) || (refused && SOFT_WHY.includes(why)))).toEqual([]);
+    expect(earlierAttemptProblems(reference, (why) => noWords.includes(why))).toEqual([]);
     // Nothing the candidate said gets a reaction: no layer-1 line, and no words of the model's.
     expect(bankReactions(r)).toEqual([]);
     expect(turnSteps(r).filter((s) => s.decision.words === 'brain' && s.decision.say !== null).map((s) => s.decision.say)).toEqual([]);
@@ -199,13 +219,54 @@ describe('decision 1: a verdict without usable words gives nothing (track S hybr
       }
       const first = attempts[0];
       if (attempts.length > 1 && first) {
-        // Asked again, and silent again on a turn layer 1 does not take as addressed: decision 2.
-        expect(silent, `${id}: a second reading that stood`).toBe(true);
+        expect(silent || refused, `${id}: a second reading that stood`).toBe(true);
         expect(r.briefs.find((b) => b.at === first.event.at && b.turnText === first.event.turn.text)?.brief.addressed, id).toBe(false);
-        expectSilenceStands(r, id);
+        // Asked again, and silent again on a turn layer 1 does not take as addressed: decision 2.
+        if (silent) expectSilenceStands(r, id);
+        // Wave 12 (P2): refused once by a soft guard; the final attempt's words are still the line
+        // said last, which is never said again, so the turn ends as with no words (no line).
+        else {
+          expect(SOFT_WHY, `${id}: why`).toContain(first.decision.unansweredWhy);
+          expect(attempts.map((a) => [a.decision.say, a.decision.unanswered === true, a.event.finalAttempt === true]), id)
+            .toEqual([[null, true, false], [null, false, true]]);
+        }
       } else expect(attempts.map((a) => a.decision.say), `${id}: one attempt, no line`).toEqual([null]);
     }
     expect(held, 'turns held over').toBeGreaterThan(5);
+  });
+
+  // Wave 12, P2: "too long" is a soft guard. The model's 60 words are refused once with the reason,
+  // and the final attempt says them, unless they are the line said last (the policy never says a
+  // line twice in a row) or a hard guard refuses them (a mandatory line without its facts).
+  it('"reply, 60 words" on every turn (wave 12): refused once with a soft reason, then said on the final attempt unless it is the line said last; no layer-1 reaction', () => {
+    const r = run('S reply, 60 words');
+    expect(earlierAttemptProblems(r, (why) => SOFT_WHY.includes(why))).toEqual([]);
+    const notSaid = [GUARD_WHY['repeats a recent line'], GUARD_WHY['mandatory facts missing']];
+    let spoken = 0;
+    for (const { id, attempts } of turnsById(r)) {
+      const last = must(attempts.at(-1), id);
+      // "I think I finished.": the judge runs (P1), the model is not asked.
+      if (last.event.brain === null) {
+        expect(last.decision.effects, id).toContain('judge');
+        continue;
+      }
+      expect(attempts.map((a) => a.event.finalAttempt === true), `${id}: asked again once`).toEqual([false, true]);
+      const before = r.playback.filter((p) => p.from < last.clockSec - 0.001).at(-1)?.text;
+      const mandatory = last.decision.unansweredWhy === GUARD_WHY['mandatory facts missing'];
+      if (before !== LONG && !mandatory) {
+        expect([last.decision.words, last.decision.say], `${id}: the final attempt says the words`).toEqual(['brain', LONG]);
+        spoken += 1;
+      } else {
+        expect(last.decision.say, `${id}: nothing said`).toBeNull();
+        if (last.decision.unanswered === true) expect(notSaid, `${id}: why`).toContain(last.decision.unansweredWhy);
+        if (isHeldOver(r, id)) expectHeldOver(r, id, 'noAnswer');
+      }
+    }
+    expect(spoken).toBeGreaterThanOrEqual(4);
+    expect(interviewerLines(r).filter((l) => l.words === 'brain').every((l) => l.text === LONG)).toBe(true);
+    const texts = interviewerLines(r).map((l) => l.text);
+    expect(texts.filter((t, i) => i > 0 && t === texts[i - 1])).toEqual([]);
+    expect(bankReactions(r)).toEqual([]);
   });
 });
 

@@ -8,7 +8,7 @@ import { belowPassMark, formatDateTime, nearestLine, styleLabel } from './format
 import type { Jump } from './format';
 import { reportToMarkdown } from './markdown';
 import { ChecklistCard } from './sections/ChecklistCard';
-import { FluentCard, PhrasesCard, SayItBetterCard } from './sections/Coaching';
+import { FluentCard, PhrasesCard, SayItBetterCard, TurnCoachingCard } from './sections/Coaching';
 import { HybridCard } from './sections/HybridCard';
 import { ScoreCards } from './sections/ScoreCards';
 import { Solutions } from './sections/Solutions';
@@ -78,8 +78,10 @@ export function ReportBody({ report, lines, onAgain, actions, banner }: ReportBo
       {banner}
       {local && (
         <p className="rp-note">
-          Scored on this device by fixed rules, not by an AI model. The written coaching of the full report
-          is not included.
+          Scored on this device by fixed rules, not by an AI model.{' '}
+          {report.turnCoaching && report.turnCoaching.length > 0
+            ? 'The written feedback of the full report is not included.'
+            : 'The written coaching of the full report is not included.'}
         </p>
       )}
 
@@ -93,7 +95,10 @@ export function ReportBody({ report, lines, onAgain, actions, banner }: ReportBo
       <div className="rgrid">
         <div className="rleft">
           <Solutions solutions={report.solutions} followUps={report.followUps} onJump={onJump} />
-          <SayItBetterCard items={report.sayItBetter} emptyNote={local ? null : 'No rewrites were suggested for this session.'} />
+          {/* Wave 12 (U1): the per-turn coaching when the report has it; a report saved before it keeps the old list. */}
+          {report.turnCoaching
+            ? <TurnCoachingCard turns={report.turnCoaching} source={report.coachingSource ?? null} onJump={onJump} />
+            : <SayItBetterCard items={report.sayItBetter} emptyNote={local ? null : 'No rewrites were suggested for this session.'} />}
           <FluentCard text={report.nativeWalkthrough} />
           <PhrasesCard phrases={report.howToSay} onJump={onJump} />
         </div>

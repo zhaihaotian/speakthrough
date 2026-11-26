@@ -2,11 +2,12 @@ import { useId } from 'react';
 import type { Settings } from '@/contracts';
 import { cloudConsentLabel } from './readiness/ModelRow';
 import type { OnDeviceModel, SpeechStatus } from './readiness';
-import { CLOUD_MISS } from './privacy';
+import { CLOUD_MISS, zhHelpLine } from './privacy';
 
 /**
  * The sentence about the voice in this block. The plain claim is only made when recognition
- * really runs on this device; the app's own audio (hearing, the Chinese hold) never leaves it.
+ * really runs on this device; the app's own audio (hearing, the Chinese hold) never leaves it. The
+ * TEXT of a Chinese help request does go to the cloud since wave 12 (zhHelpLine).
  */
 function hybridVoice(speech: SpeechStatus): string {
   switch (speech) {
@@ -22,11 +23,12 @@ function hybridVoice(speech: SpeechStatus): string {
   }
 }
 
-export function hybridCopy(speech: SpeechStatus): string {
+/** `nanoHere`: the on-device model is available, so it answers Chinese help when the cloud does not. */
+export function hybridCopy(speech: SpeechStatus, nanoHere = true): string {
   // Wave 11, lead decision 3: since wave 10 a cloud miss is asked again, and with no answer the
   // interviewer says nothing and one system line says so; built-in replies no longer take over.
   return "A larger Gemini model in the cloud writes the interviewer's replies. For each thing you say, the text of it, "
-    + `your code and your test results are sent to Google. ${hybridVoice(speech)} ${CLOUD_MISS}`;
+    + `your code and your test results are sent to Google. ${zhHelpLine(nanoHere)} ${hybridVoice(speech)} ${CLOUD_MISS}`;
 }
 
 interface ModeChooserProps {
@@ -49,7 +51,7 @@ export function ModeChooser({ model, speech, settings, onChange }: ModeChooserPr
     <section className="mode-chooser" aria-labelledby={titleId}>
       <h3 id={titleId} className="mode-chooser-title">How the interviewer runs</h3>
       <div className="mode-info">
-        <p className="mode-text">{hybridCopy(speech)}</p>
+        <p className="mode-text">{hybridCopy(speech, model.state === 'available')}</p>
         {cloudMode && (
           <label className="mode-consent">
             <input

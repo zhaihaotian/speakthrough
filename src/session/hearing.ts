@@ -1,4 +1,5 @@
-// v0.3, layer 2: Gemini Nano hears a turn's audio (hearTurn, device only). The assembler starts an
+// v0.3, layer 2: Gemini Nano hears a turn's audio (hearTurn, device only; wave 12b: the local speech
+// server on this computer first when it is up, `Heard.engine` says which). The assembler starts an
 // attempt speculatively at routing.hearing.speculativeAfterMs of silence and aborts it when voice
 // resumes; at the close the attempt is reused when no voice came after its clip. Audio never goes
 // anywhere but hearTurn with engines ['device'].
@@ -13,7 +14,12 @@ export interface Heard {
   lang: TurnLang;
   original: string | null;
   source: AiSource;
+  /** Wave 12b: which on-device engine heard it (hearTurn's `engine`). Absent = 'nano'. */
+  engine?: HeardWith;
 }
+
+/** Wave 12b: 'whisper' = the local speech server on this computer, 'nano' = Gemini Nano in Chrome. */
+export type HeardWith = 'whisper' | 'nano';
 
 export interface HearingRange {
   fromMs: number;
@@ -103,6 +109,8 @@ export function joinHeard(parts: readonly (Heard | null)[], drafts: readonly str
     lang,
     original: lang === 'en' ? null : originals.join(' '),
     source: heard[0]?.source ?? 'on_device',
+    // Pieces heard by both engines (the server failed on one): the line names Whisper only when it heard them all.
+    engine: heard.every((p) => p.engine === 'whisper') ? 'whisper' : 'nano',
   };
 }
 
@@ -155,6 +163,7 @@ export function createHearing(core: SessionCore, opts: { vocabulary: () => strin
         lang: lang === 'zh' || lang === 'mixed' ? lang : 'en',
         original: typeof result.value.value.original === 'string' && result.value.value.original.trim() !== '' ? result.value.value.original : null,
         source: result.value.source,
+        engine: result.value.value.engine === 'whisper' ? 'whisper' : 'nano',
       };
     }
     if (result.reason === 'error' && result.error instanceof AiMissError && result.error.reason === 'unavailable') gone = true;

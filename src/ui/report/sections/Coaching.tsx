@@ -1,15 +1,61 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { HowToSayEntry, SayItBetter } from '@/contracts';
+import type { CoachedTurn, HowToSayEntry, Report, SayItBetter } from '@/contracts';
 import { useServices } from '@/app/context';
+import { COACHING_OPEN_ROWS, FLUENT_TITLE, SAY_IT_BETTER_TITLE, coachingEmptyText, coachingSourceText } from '../format';
 import type { Jump } from '../format';
 import { TimeLink } from '../TimeLink';
+
+/**
+ * Wave 12 (U1): every substantive turn: when, what was said, what was meant, a better way to say
+ * it and the reason. The first eight rows are open; the rest behind "Show all N". Never scored.
+ */
+export function TurnCoachingCard({ turns, source, onJump }: {
+  turns: readonly CoachedTurn[];
+  source: Report['coachingSource'];
+  onJump: Jump | null;
+}) {
+  const [all, setAll] = useState(false);
+  const by = coachingSourceText(source);
+  const shown = all ? turns : turns.slice(0, COACHING_OPEN_ROWS);
+  const more = turns.length > COACHING_OPEN_ROWS;
+  return (
+    <section className="card" aria-labelledby="rp-sayit">
+      <h3 id="rp-sayit">{SAY_IT_BETTER_TITLE}</h3>
+      {by && <p className="rp-coachby"><span className={`badge ${source === 'cloud' ? 'cloud' : 'local'}`}>{by}</span></p>}
+      <div>
+        {turns.length === 0 && <p className="rp-empty">{coachingEmptyText(source)}</p>}
+        {shown.map((turn) => (
+          <div className="sayrow rp-coachrow" key={turn.id} data-turn={turn.id}>
+            <div className="said">
+              <small><TimeLink sec={turn.atSec} onJump={onJump} /></small>
+              <span className="rp-lab">You said</span>
+              <span>{turn.said}</span>
+              <span className="rp-lab">You meant</span>
+              <span className="rp-meant">{turn.meant}</span>
+            </div>
+            <div className="better">
+              <span className="rp-lab">Better</span>
+              <span>{turn.better}</span>
+              {turn.why && <small className="rp-why">{turn.why}</small>}
+            </div>
+          </div>
+        ))}
+      </div>
+      {more && (
+        <button type="button" className="rp-toggle" aria-expanded={all} onClick={() => setAll(!all)}>
+          <span aria-hidden="true">{all ? '▾ ' : '▸ '}</span>{all ? 'Show fewer' : `Show all ${turns.length}`}
+        </button>
+      )}
+    </section>
+  );
+}
 
 /** "You said → better", with the reason when there is one. Never about accent, never scored. */
 export function SayItBetterCard({ items, emptyNote }: { items: readonly SayItBetter[]; emptyNote: string | null }) {
   if (items.length === 0 && emptyNote === null) return null;
   return (
     <section className="card" aria-labelledby="rp-sayit">
-      <h3 id="rp-sayit">Say it better · English coaching (not scored)</h3>
+      <h3 id="rp-sayit">{SAY_IT_BETTER_TITLE}</h3>
       <div>
         {items.length === 0 && <p className="rp-empty">{emptyNote}</p>}
         {items.map((item, i) => (
@@ -126,7 +172,7 @@ export function FluentCard({ text }: { text: string }) {
   if (!text.trim()) return null;
   return (
     <section className="card" aria-labelledby="rp-fluent">
-      <h3 id="rp-fluent">How a fluent speaker would explain it</h3>
+      <h3 id="rp-fluent">{FLUENT_TITLE}</h3>
       <p className="rp-fluent">{text}</p>
       <ListenButtons text={text.trim()} />
     </section>

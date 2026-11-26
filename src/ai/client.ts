@@ -19,6 +19,7 @@ import type { GenerateRequest, ModelPort, Timers } from './port';
 import { STRONG_TASKS, resolveRoute } from './router';
 import type { Route } from './router';
 import type { JsonSchema } from './schema';
+import type { SpeechServer } from './speechServer';
 import { TASKS } from './tasks';
 import type { TextTaskName } from './tasks';
 import { speakLine } from './voice';
@@ -34,6 +35,13 @@ export type AiRunOpts = RunOpts & { onAttempt?: (info: AttemptInfo) => void };
 const BACKGROUND_TASKS: readonly TaskName[] = ['polishEnglish'];
 /** A phrasing tip that could not start within this long would arrive too late to help. */
 export const BACKGROUND_MAX_WAIT_MS = 10_000;
+
+/** Wave 12: coachTurns on Gemini Nano, this many turns per call (about 110 characters a second of output). */
+export const COACH_DEVICE_BATCH = 3;
+/** A batch of three turns writes up to about 900 characters: more than the usual on-device timeout. */
+export const COACH_DEVICE_TIMEOUT_MS = 20_000;
+/** Consecutive failed device batches after which the rest are not tried. */
+const COACH_MAX_FAILED_BATCHES = 2;
 
 /** 'not_responding' = Chrome's availability() did not answer in time. */
 type Availability = AvailabilityStatus | 'unsupported' | 'not_responding';
@@ -85,9 +93,13 @@ function concat(chunks: readonly SpeechChunk[]): ArrayBuffer {
 
 /**
  * `device` is Chrome's LanguageModel for the v0.3 direct sessions (interviewerTurn, hearTurn);
- * null when this browser has none. Tests pass a fake.
+ * null when this browser has none. Tests pass a fake. `speechServer` (wave 12b): the local speech
+ * server hearTurn tries first; null (the default) = Gemini Nano only.
  */
-export function createClient(deps: AiDeps, port: ModelPort, timers: Timers = realTimers, device: DeviceModel | null = browserDeviceModel()): AiClient {
+export function createClient(
+  deps: AiDeps, port: ModelPort, timers: Timers = realTimers, device: DeviceModel | null = browserDeviceModel(),
+  speechServer: SpeechServer | null = null,
+): AiClient {
   let cached: { value: Availability; at: number } | null = null;
   let probing: Promise<Availability> | null = null;
   let warming: Promise<void> | null = null;
@@ -96,8 +108,9 @@ export function createClient(deps: AiDeps, port: ModelPort, timers: Timers = rea
   // Models out of daily quota (or gone) are skipped for the rest of this page session.
   const health = new ModelHealth();
   const direct = createDirectRunner({
-    deps, port, device: createDeviceSessions(device), queue, timers,
+    deps, port, device: createDeviceSessions(device), queue, timers, speechServer,
     record(call: DirectRecord) {
+      // The local speech server is this computer too (wave 12b): its calls are 'on_device'.
       const source: AiSource = call.engine === 'cloud' ? 'cloud' : 'on_device';
       try {
         deps.meter.record({
@@ -297,6 +310,69 @@ export function createClient(deps: AiDeps, port: ModelPort, timers: Timers = rea
     throw new AiUnavailableError(task, `${task} is unavailable: ${reason}`);
   }
 
+  /**
+   * Wave 12: coachTurns. Consented (and online): one cloud call for the whole interview. Otherwise,
+   * or when the cloud does not answer: Gemini Nano, COACH_DEVICE_BATCH turns per call, in order,
+   * until the turns run out or the caller's signal fires; then it RESOLVES with the items written so
+   * far (the caller decides how long to wait; S5: 25 s). No model at all: the rule's empty list.
+   * One telemetry record per run.
+   */
+  async function runCoach(input: TaskIO['coachTurns']['in'], opts: AiRunOpts): Promise<AiResult<TaskIO['coachTurns']['out']>> {
+    const task = 'coachTurns' as const;
+    const started = timers.now();
+    const spec = TASKS.coachTurns as unknown as LooseSpec;
+    const finish = (outcome: Outcome): AiResult<TaskIO['coachTurns']['out']> => {
+      const latencyMs = record(task, started, { ...outcome, ok: true });
+      return {
+        value: outcome.value as TaskIO['coachTurns']['out'], source: outcome.source, latencyMs, task,
+        ...(outcome.source === 'cloud' && outcome.model ? { model: outcome.model } : {}),
+      };
+    };
+    const certain = spec.prefilter?.(input);
+    if (certain !== null && certain !== undefined) return finish({ value: certain, source: 'rule', fellBack: false });
+    if (opts.ruleOnly) return finish({ value: spec.rule?.(input) ?? { items: [] }, source: 'rule', fellBack: false });
+
+    const trace: Trace = { deviceFailed: false };
+    try {
+      const route = resolveRoute(task, deps.routing(), { online: deps.online(), cloudAllowedForPrivate: deps.cloudAllowedForPrivate() }, opts);
+      if (!route.clamped && route.order === 'cloud-first' && route.cloudModels.length > 0) {
+        // The whole transcript in one call: the cloud prompt cap, no device leg in this walk.
+        const cloudRoute: Route = { ...route, device: 'none', cloudOnly: true };
+        const fromCloud = await viaModels(task, spec, input, cloudRoute, opts, trace);
+        if (fromCloud) return finish(fromCloud);
+      }
+      if (route.device !== 'none' && !opts.signal?.aborted) {
+        const deviceRoute: Route = {
+          ...route, device: 'only', cloudModels: [], order: 'device-first', cloudOnly: false,
+          deviceTimeoutMs: Math.max(route.deviceTimeoutMs, COACH_DEVICE_TIMEOUT_MS),
+        };
+        const items: TaskIO['coachTurns']['out']['items'] = [];
+        let answered = false;
+        let failedInARow = 0;
+        for (let i = 0; i < input.turns.length && !opts.signal?.aborted; i += COACH_DEVICE_BATCH) {
+          const batch = { ...input, turns: input.turns.slice(i, i + COACH_DEVICE_BATCH) };
+          let outcome: Outcome | null = null;
+          try {
+            outcome = await viaModels(task, spec, batch, deviceRoute, opts, trace);
+          } catch (err) {
+            trace.lastError = toModelError(err);
+          }
+          if (outcome) {
+            answered = true;
+            failedInARow = 0;
+            items.push(...(outcome.value as TaskIO['coachTurns']['out']).items);
+          } else if ((failedInARow += 1) >= COACH_MAX_FAILED_BATCHES && !answered) {
+            break;
+          }
+        }
+        if (answered) return finish({ value: { items }, source: 'on_device', fellBack: false });
+      }
+    } catch (err) {
+      trace.lastError = toModelError(err);
+    }
+    return finish({ value: spec.rule?.(input) ?? { items: [] }, source: 'rule', fellBack: false });
+  }
+
   async function runSpeak(input: TaskIO['speak']['in'], opts: RunOpts): Promise<AiResult<TaskIO['speak']['out']>> {
     const stats: VoiceStats = { source: 'cloud', latencyMs: 0 };
     const chunks: SpeechChunk[] = [];
@@ -312,6 +388,7 @@ export function createClient(deps: AiDeps, port: ModelPort, timers: Timers = rea
   return {
     run<K extends TaskName>(task: K, input: TaskIO[K]['in'], opts?: RunOpts): Promise<AiResult<TaskIO[K]['out']>> {
       if (task === 'speak') return runSpeak(input as TaskIO['speak']['in'], opts ?? {}) as Promise<AiResult<TaskIO[K]['out']>>;
+      if (task === 'coachTurns') return runCoach(input as TaskIO['coachTurns']['in'], (opts ?? {}) as AiRunOpts) as Promise<AiResult<TaskIO[K]['out']>>;
       if (DIRECT_TASKS.includes(task)) return direct.run(task as DirectTask, input as TaskIO[DirectTask]['in'], opts) as Promise<AiResult<TaskIO[K]['out']>>;
       return runText(task as TextTaskName, input as TaskIO[TextTaskName]['in'], opts) as Promise<AiResult<TaskIO[K]['out']>>;
     },

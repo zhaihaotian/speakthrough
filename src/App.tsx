@@ -12,7 +12,10 @@ const HistoryScreen = lazy(() => import('@/ui/history').then((m) => ({ default: 
 const RoomDemo = lazy(() => import('@/ui/room/RoomDemo').then((m) => ({ default: m.RoomDemo })));
 const ReportDemo = lazy(() => import('@/ui/report/ReportDemo').then((m) => ({ default: m.ReportDemo })));
 const SetupDemo = lazy(() => import('@/ui/setup/SetupDemo').then((m) => ({ default: m.SetupDemo })));
-const Evals = lazy(() => import('@/app/Evals').then((m) => ({ default: m.Evals })));
+// Dev-only pages: behind import.meta.env.DEV so a production build drops them (and their chunks).
+const Evals = import.meta.env.DEV ? lazy(() => import('@/app/Evals').then((m) => ({ default: m.Evals }))) : null;
+// Dev only (?lab=voice): the owner compares speech recognisers on their own voice. Never in a production build.
+const VoiceLab = import.meta.env.DEV ? lazy(() => import('@/lab/VoiceLab').then((m) => ({ default: m.VoiceLab }))) : null;
 
 type Screen = 'setup' | 'interview' | 'history';
 
@@ -34,6 +37,7 @@ export function App() {
   // The evals page runs the labelled prompt set on the real cloud models. It is a development
   // tool: on the hosted page one click would spend the cloud quota that every visitor shares.
   const evalsPage = import.meta.env.DEV && params.has('evals');
+  const voiceLabPage = import.meta.env.DEV && params.get('lab') === 'voice';
   const services = useMemo(
     () => createServices({ fakeAi: params.has('fake'), simulateNoOnDevice: params.has('cloud'), evals: evalsPage }),
     [params, evalsPage],
@@ -73,7 +77,8 @@ export function App() {
   if (params.get('demo') === 'room') body = <RoomDemo />;
   else if (params.get('demo') === 'report') body = <ReportDemo />;
   else if (params.get('demo') === 'setup') body = <SetupDemo />;
-  else if (evalsPage) body = <Evals />;
+  else if (evalsPage && Evals) body = <Evals />;
+  else if (voiceLabPage && VoiceLab) body = <VoiceLab />;
   else if (screen === 'interview' && session) {
     body = <Interview session={session} onLeave={() => leave('setup')} onHistory={() => leave('history')} />;
   } else if (screen === 'history') body = <HistoryScreen onBack={() => setScreen('setup')} />;

@@ -128,6 +128,9 @@ export function createServices(options: CreateServicesOptions = {}): Services {
   };
   // v0.3: can Nano take audio (hearTurn, Chinese hold)? Probed after the model probe.
   let onDeviceAudioState: OnDeviceState = 'unavailable';
+  // Wave 12b: the local speech server (Whisper on this computer's GPU) hears turns too, also where
+  // Nano cannot take audio. Probed at start (only on a page served from this computer).
+  let speechServerUp = false;
   let sessionClock: () => number = () => 0;
   const getAi = () => {
     if (!backendReady) throw new Error('Firebase is not initialised');
@@ -190,6 +193,9 @@ export function createServices(options: CreateServicesOptions = {}): Services {
       if (!options.fakeAi) void readiness.onDeviceAudio().then((audio) => { onDeviceAudioState = audio; }, () => {});
     }
   });
+  if (!options.fakeAi && readiness.speechServer) {
+    void readiness.speechServer().then((health) => { speechServerUp = health !== null; }, () => {});
+  }
   if (backendReady) {
     void backend.signInAnonymously();
     void backend.refreshRouting();
@@ -259,7 +265,8 @@ export function createServices(options: CreateServicesOptions = {}): Services {
         // v0.3 always (the room never starts on the iteration-1 path), and one mode (wave 11). The
         // rule-only client has no brain engine: the v0.3 path then runs on layer 1.
         interviewMode: 'hybrid',
-        onDeviceAudio: onDeviceAudioState,
+        // Hearing works when either on-device engine can hear: the local server or Gemini Nano.
+        onDeviceAudio: speechServerUp ? 'available' : onDeviceAudioState,
       });
       sessionClock = () => session.getState().elapsedSec;
       return session;

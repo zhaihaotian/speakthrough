@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { TaskIO, Turn } from '@/contracts';
 import { APPROACHES, EDGE_CASES, EXAMPLES, FACTS, FOLLOW_UPS, HINT_LEADING, STATEMENT } from './fixtures';
-import { HARD_TOKEN_CAP, SOFT_TOKEN_BUDGET, clipEnd, clipMiddle, estimateTokens, fitPrompt, packCode, packTurns, sections } from './packer';
+import { COACH_DEVICE_BATCH } from './client';
+import { CLOUD_TOKEN_CAP, HARD_TOKEN_CAP, SOFT_TOKEN_BUDGET, clipEnd, clipMiddle, estimateTokens, fitPrompt, packCode, packTurns, sections } from './packer';
 import { TASKS } from './tasks';
-import { PRIVATE_INPUTS, PRIVATE_TASK_NAMES } from './testing';
+import { PRIVATE_INPUTS, PRIVATE_TASK_NAMES, SPOKEN_TEXT_INPUTS } from './testing';
 
 const turns = (n: number, length = 60): Turn[] =>
   Array.from({ length: n }, (_, i): Turn => ({ who: i % 2 ? 'you' : 'interviewer', text: `turn ${i} ${'word '.repeat(Math.ceil(length / 5))}`.trim() }));
@@ -102,8 +103,9 @@ describe('prompt budgets, every on-device task', () => {
     interviewerReply: { move: 'pushOptimize', canonical: HUGE, recent, strictness: 'collaborative' },
     pickHint: { level: 3, rung: `${HINT_LEADING} ${HUGE}`, recent, code },
     polishEnglish: { utterance: HUGE },
-    howToSay: { english: HUGE, recent },
     pickFollowUp: { followUps: Array.from({ length: 200 }, (_, i) => ({ ...FOLLOW_UPS[0]!, index: i, ask: HUGE })), secLeft: 30, summary: HUGE },
+    // Wave 12: the device leg gets one batch of COACH_DEVICE_BATCH turns (the cloud leg, the whole list, has the cloud cap).
+    coachTurns: { problemTitle: HUGE, turns: Array.from({ length: COACH_DEVICE_BATCH }, (_, i) => ({ id: `t${i}`, text: HUGE, before: HUGE })) },
   };
 
   it.each(PRIVATE_TASK_NAMES)('%s: the worst input stays under the hard cap', (name) => {
@@ -112,6 +114,18 @@ describe('prompt budgets, every on-device task', () => {
     // The task's own trimming does the work; fitPrompt is only the last line of defence.
     expect(raw, 'before fitPrompt').toBeLessThanOrEqual(HARD_TOKEN_CAP);
     expect(total(name, worst[name])).toBeLessThanOrEqual(HARD_TOKEN_CAP);
+  });
+
+  it('howToSay (wave 12: a spoken-text task, Gemini Nano is its fallback): the worst input stays under the hard cap', () => {
+    const worstHow: TaskIO['howToSay']['in'] = { english: HUGE, recent, zh: '\u679a'.repeat(20_000), problemTitle: HUGE, vocabulary: Array.from({ length: 500 }, () => HUGE) };
+    const spec = TASKS.howToSay;
+    expect(estimateTokens(spec.system) + estimateTokens(spec.buildPrompt(worstHow))).toBeLessThanOrEqual(HARD_TOKEN_CAP);
+    expect(estimateTokens(spec.system) + estimateTokens(spec.buildPrompt(SPOKEN_TEXT_INPUTS.howToSay))).toBeLessThanOrEqual(SOFT_TOKEN_BUDGET);
+  });
+
+  it('coachTurns: a whole interview (60 turns, clipped) fits the cloud cap in one call', () => {
+    const turnsIn = Array.from({ length: 60 }, (_, i) => ({ id: `t${i}`, text: HUGE, before: HUGE }));
+    expect(estimateTokens(TASKS.coachTurns.system) + estimateTokens(TASKS.coachTurns.buildPrompt({ problemTitle: 'Two Sum', turns: turnsIn }))).toBeLessThanOrEqual(CLOUD_TOKEN_CAP);
   });
 
   it('a long prompt still ends with the utterance being asked about', () => {

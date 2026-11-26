@@ -9,10 +9,12 @@
 import { expect } from 'vitest';
 import { DEFAULT_ROUTING } from '@/contracts';
 import type { TranscriptLine } from '@/contracts';
+import { HARD_GUARDS, SOFT_GUARDS } from '@/session/policy/brainGuards';
+import { GUARD_WHY } from '@/session/policy/unansweredWhy';
 import { GIVE_UP_LINE, NO_ANSWER_LINE, OFFLINE_LINE, SYSTEM_LINE_GAP_MS } from '@/session/turnFlow';
 import { HOLD_MAX_MS } from '@/session/turnJoin';
 import type { PolicyStep, Replay } from './evidenceReplayDriver';
-import { lines, turnSteps } from './evidenceReplayRead';
+import { lines, replyToLine, turnSteps } from './evidenceReplayRead';
 import type { TurnStep } from './evidenceReplayRead';
 
 /** The system line after the last attempt: a miss (no model answer came), or words not used (silent or refused). */
@@ -168,6 +170,67 @@ export function bankReactions(r: Replay): string[] {
     const brief = r.briefs.find((b) => b.at === s.event.at && b.turnText === s.event.turn.text)?.brief;
     return brief?.mandatory !== true;
   }).map((s) => `${s.event.at}: "${s.event.turn.text}" → ${s.decision.move}: ${s.decision.say ?? ''}`);
+}
+
+// ---- wave 12 ---------------------------------------------------------------------------------
+// Decision P2: a soft guard refuses the model's words once with its reason (`unanswered`, so the
+// session asks again), and the final attempt (`finalAttempt: true`, S1) uses them; a hard guard
+// never lets them be said. Decision P3: a hint the model wants is left unanswered once with a reason
+// that says a hint is coming, and the next attempt's brief allows the next rung.
+
+/** The reasons (`Decision.unansweredWhy`) of the soft guards, as the model reads them. */
+export const SOFT_WHY: readonly string[] = SOFT_GUARDS.map((g) => GUARD_WHY[g]);
+/** The reasons of the hard guards (the words are never said, on any attempt). */
+export const HARD_WHY: readonly string[] = HARD_GUARDS.map((g) => GUARD_WHY[g]);
+
+/** The attempt that decided each turn: its last one (a soft refusal adds an attempt before it). */
+export function decidedSteps(r: Replay): TurnStep[] {
+  return turnsById(r).flatMap((t) => t.attempts.slice(-1));
+}
+
+/**
+ * Problems with the attempts BEFORE the deciding one of each turn: each must be unanswered with
+ * nothing said, no effect, the policy's view unchanged, not the final attempt, and a reason that
+ * `allowed` accepts (wave 12: a soft guard's reason; wave 10: no usable words).
+ */
+export function earlierAttemptProblems(r: Replay, allowed: (why: string) => boolean): string[] {
+  const out: string[] = [];
+  for (const { attempts } of turnsById(r)) {
+    for (const a of attempts.slice(0, -1)) {
+      const d = a.decision;
+      const what = `${a.at} "${a.event.turn.text.slice(0, 60)}"`;
+      if (d.unanswered !== true || d.say !== null || d.effects.length > 0) out.push(`${what}: an earlier attempt was answered`);
+      if (a.event.finalAttempt === true) out.push(`${what}: an earlier attempt was the final one`);
+      if (!allowed(d.unansweredWhy ?? '')) out.push(`${what}: asked again because "${d.unansweredWhy ?? ''}"`);
+      if (JSON.stringify(a.view) !== JSON.stringify(viewBefore(r, a))) out.push(`${what}: an earlier attempt changed the policy's view`);
+    }
+  }
+  return out;
+}
+
+/**
+ * Wave 12, P2: the model's words for the turn were refused once by a soft guard (`why`: the reason
+ * the model reads), then said on the final attempt, in the model's words, with no system line.
+ * Returns the deciding attempt.
+ */
+export function expectRefusedOnceThenSaid(r: Replay, turnId: string, why: string, label = turnId): TurnStep {
+  const attempts = attemptsOf(r, turnId);
+  expect(attempts.length, `${label}: attempts`).toBe(DEFAULT_ROUTING.brain.attempts);
+  const [first] = attempts;
+  const last = attempts.at(-1);
+  if (!first || !last) throw new Error(`${label}: no attempts`);
+  expect({
+    unanswered: first.decision.unanswered, why: first.decision.unansweredWhy, say: first.decision.say,
+    effects: first.decision.effects, final: first.event.finalAttempt === true,
+  }, `${label}: the first attempt`).toEqual({ unanswered: true, why, say: null, effects: [], final: false });
+  expect(first.view, `${label}: the refusal changed the policy's view`).toEqual(viewBefore(r, first));
+  expect({ unanswered: last.decision.unanswered === true, words: last.decision.words, final: last.event.finalAttempt }, `${label}: the final attempt`)
+    .toEqual({ unanswered: false, words: 'brain', final: true });
+  const said = last.decision.say;
+  expect(said, `${label}: the words said`).not.toBeNull();
+  expect(replyToLine(r, turnId).map((l) => [l.words, l.text]), `${label}: the line`).toContainEqual(['brain', said]);
+  expect(heldOver(r, turnId).systemLines.map((l) => l.text), `${label}: no system line`).toEqual([]);
+  return last;
 }
 
 /**

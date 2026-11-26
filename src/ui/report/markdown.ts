@@ -2,11 +2,12 @@
 // It mirrors what ReportView shows, including which sections a short on-device report leaves out.
 
 import { DIMENSIONS, DIMENSION_LABELS } from '@/contracts';
-import type { Report, TranscriptLine } from '@/contracts';
+import type { CoachedTurn, Report, TranscriptLine } from '@/contracts';
 import { mmss } from '@/shared/format';
 import {
   WHO_MATTERS, avgSuffix, checklistRows, clampScore, formatDate, hybridCounts, hybridSentences, plural,
   scoreByDimension, sourceLabel, styleLabel, taskRows, testsLine, voiceText, whoLabel,
+  FLUENT_TITLE, SAY_IT_BETTER_TITLE, coachingEmptyText, coachingSourceText,
 } from './format';
 
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
@@ -87,6 +88,24 @@ function hybridSection(report: Report): string[] {
   return out;
 }
 
+const SAY_IT_BETTER = `## ${SAY_IT_BETTER_TITLE}`;
+
+/** Wave 12 (U1): every coached turn, with its time, as the report shows it (all rows, none folded). */
+function turnCoachingSection(turns: readonly CoachedTurn[], source: Report['coachingSource']): string[] {
+  const out = [SAY_IT_BETTER, ''];
+  const by = coachingSourceText(source ?? null);
+  if (by) out.push(`${by}.`, '');
+  if (turns.length === 0) {
+    out.push(coachingEmptyText(source ?? null));
+    return out;
+  }
+  for (const t of turns) {
+    const why = t.why?.trim() ? ` (${oneLine(t.why)})` : '';
+    out.push(`- \`${mmss(t.atSec)}\` You said: “${oneLine(t.said)}” · You meant: “${oneLine(t.meant)}” → Better: “${oneLine(t.better)}”${why}`);
+  }
+  return out;
+}
+
 function transcriptSection(lines: readonly TranscriptLine[]): string[] {
   const out = ['## Transcript', ''];
   for (const line of lines) {
@@ -118,15 +137,17 @@ export function reportToMarkdown(report: Report, lines: readonly TranscriptLine[
   blocks.push(scoresSection(report));
   blocks.push(solutionsSection(report));
 
-  if (report.sayItBetter.length > 0) {
+  if (report.turnCoaching) {
+    blocks.push(turnCoachingSection(report.turnCoaching, report.coachingSource));
+  } else if (report.sayItBetter.length > 0) {
     blocks.push([
-      '## Say it better · English coaching (not scored)',
+      SAY_IT_BETTER,
       '',
       ...report.sayItBetter.map((s) => `- You said: “${oneLine(s.said)}” → Better: “${oneLine(s.better)}”${s.why ? ` (${oneLine(s.why)})` : ''}`),
     ]);
   }
   if (report.nativeWalkthrough.trim()) {
-    blocks.push(['## How a fluent speaker would explain it', '', report.nativeWalkthrough.trim()]);
+    blocks.push([`## ${FLUENT_TITLE}`, '', report.nativeWalkthrough.trim()]);
   }
   if (report.howToSay.length > 0) {
     blocks.push([

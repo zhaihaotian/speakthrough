@@ -183,7 +183,9 @@ describe('English coach: how to say it', () => {
     expect(h.view().lines).toEqual([]);
     const calls = h.ai.callsOf('howToSay');
     expect(calls).toHaveLength(2);
-    expect(calls.every((c) => c.opts?.deviceOnly === true)).toBe(true);
+    // Wave 12, S4 (lead): howToSay is cloud-first (SPOKEN_TEXT_TASKS); the AI client picks the engine.
+    expect(calls.every((c) => c.opts?.deviceOnly === undefined)).toBe(true);
+    expect(calls.every((c) => c.input.problemTitle === h.deps.problem.title)).toBe(true);
     expect(h.ai.tasks().filter((t) => t !== 'howToSay')).toEqual([]);
 
     h.actions.end();
@@ -231,7 +233,9 @@ describe('English coach: how to say it', () => {
     expect(h.view().lines[0]).toMatchObject({ tag: 'English help', askChip: false });
     expect(h.policy.utterances().map((u) => u.text)).toEqual(['next thought here']);
     expect(h.view().tips).toMatchObject([{ kind: 'howto', said: 'shrink the window', zh: null }]);
-    expect(h.ai.callsOf('howToSay')[0]?.opts?.deviceOnly).toBe(true);
+    // Wave 12, S4 (lead): cloud-first like every howToSay call; an English phrase carries no `zh`.
+    expect(h.ai.callsOf('howToSay')[0]?.opts?.deviceOnly).toBeUndefined();
+    expect(h.ai.callsOf('howToSay')[0]?.input.zh).toBeUndefined();
     expect(h.ai.callsOf('classifyUtterance')[1]?.input.recent).toEqual([]);
     expect(h.ai.tasks()).not.toContain('polishEnglish');
 

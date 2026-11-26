@@ -9,7 +9,7 @@ import { extractComplexity } from '../complexity';
 import { BadOutputError, enumValue, extractObject, list, looseText, textList } from '../json';
 import { words } from '../text';
 import { brainFewShot } from './brainFewShot';
-import { contentProblem, dropTrailingQuestion, normaliseValue, swallowsJson } from './brainGuard';
+import { JSON_NOTE, contentFinding, dropTrailingQuestion, normaliseValue, swallowsJson } from './brainGuard';
 import { BRAIN_SYSTEM, DEVICE_SYSTEM, NO_INTENT, brainSchema, cloudPrompt, deviceSchema, deviceTurnPrompt, notesText } from './brainPrompt';
 import type { BrainLeg } from './brainPrompt';
 import { classifyUtterance } from './classifyUtterance';
@@ -164,8 +164,10 @@ export function parseBrain(rawText: string, input: In, leg: BrainLeg = 'device')
     guardNote: null,
   };
   if (verdict.say !== null) {
-    const problem = spilled ? 'swallowed JSON (bad output)' : contentProblem(verdict.say, input, answerValue, leg);
-    if (problem) return { ...verdict, say: null, guardNote: problem };
+    const finding = spilled ? { note: JSON_NOTE, hard: true } : contentFinding(verdict.say, input, answerValue, leg);
+    // Wave 12: on the last attempt a soft finding keeps the words (the note says what it was).
+    if (finding && !finding.hard && input.final === true) return { ...verdict, guardNote: finding.note };
+    if (finding) return { ...verdict, say: null, guardNote: finding.note };
   }
   return verdict;
 }

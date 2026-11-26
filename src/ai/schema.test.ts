@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BRAIN_INTENTS, CLOUD_ONLY_TASKS, DIRECT_TASKS, LAYER1_CATEGORIES, ON_DEVICE_TASKS, UTTERANCE_CATEGORIES } from '@/contracts';
+import { BRAIN_INTENTS, CLOUD_ONLY_TASKS, DIRECT_TASKS, LAYER1_CATEGORIES, ON_DEVICE_TASKS, PRIVATE_TASKS, SPOKEN_TEXT_TASKS, UTTERANCE_CATEGORIES } from '@/contracts';
 import { BRAIN_KEYS, brainSchema } from './tasks/brainPrompt';
 import { MEANING_INSTRUCTION, TRANSCRIBE_INSTRUCTION, hearingSystem } from './tasks/hearTurn';
 import { interviewerTurn } from './tasks/interviewerTurn';
@@ -49,10 +49,11 @@ describe('schema hygiene, every task', () => {
     // The v0.3 direct tasks have their own specs (interviewerTurn.ts, hearTurn.ts) and engines (direct.ts).
     expect([...TEXT_TASK_NAMES].sort()).toEqual([
       'answerClarification', 'classifyApproach', 'classifyUtterance', 'finalReport', 'generateProblem', 'howToSay',
-      'interviewerReply', 'pickFollowUp', 'pickHint', 'polishEnglish', 'reviewCode',
+      'interviewerReply', 'pickFollowUp', 'pickHint', 'polishEnglish', 'reviewCode', 'coachTurns',
     ].sort());
-    expect([...TEXT_TASK_NAMES, ...DIRECT_TASKS, 'speak'].sort()).toEqual([...ON_DEVICE_TASKS, ...DIRECT_TASKS, ...CLOUD_ONLY_TASKS].sort());
-    for (const name of ON_DEVICE_TASKS) {
+    // Wave 12: coachTurns is in no default-route list (private, on the device unless the call is consented).
+    expect([...TEXT_TASK_NAMES, ...DIRECT_TASKS, 'speak'].sort()).toEqual([...new Set([...ON_DEVICE_TASKS, ...DIRECT_TASKS, ...CLOUD_ONLY_TASKS, ...PRIVATE_TASKS, ...SPOKEN_TEXT_TASKS])].sort());
+    for (const name of [...ON_DEVICE_TASKS, ...PRIVATE_TASKS, ...SPOKEN_TEXT_TASKS]) {
       expect(typeof TASKS[name as keyof typeof TASKS].rule, name).toBe('function');
     }
   });
@@ -96,8 +97,10 @@ describe('the v0.3 brain schema (interviewerTurn)', () => {
   });
 
   it('the system prompt is static, short (≤ 1.2k tokens), describes its JSON and every key', () => {
-    // Wave 10 (lead): 1100, for the rule that a turn cut off mid-sentence gets no reply.
-    expect(estimateTokens(interviewerTurn.system)).toBeLessThanOrEqual(1100);
+    // Wave 10 (lead): 1100, for the rule that a turn cut off mid-sentence gets no reply. Wave 12: 1200
+    // for the supervisor's-notes rules (who is spoken to, kind done, intent close, honest follow-ups).
+    // Lead, after the cloud evals of wave 12: 1300 (the unfinished-turn rule got its examples back).
+    expect(estimateTokens(interviewerTurn.system)).toBeLessThanOrEqual(1300);
     expect(interviewerTurn.system).toMatch(/JSON/);
     for (const key of BRAIN_KEYS) expect(interviewerTurn.system, key).toContain(key);
   });

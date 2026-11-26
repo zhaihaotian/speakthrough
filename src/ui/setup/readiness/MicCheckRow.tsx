@@ -32,6 +32,11 @@ interface MicCheckRowProps {
   create(): MicCheck;
   /** Gets a function that ends a running check at once (Setup calls it before the session starts). */
   onRegister?(cancel: (() => void) | null): void;
+  /**
+   * Wave 12b: the local speech server answered. The clip then goes to it first and to Gemini Nano
+   * only when it fails, and the result does not say which one heard it: the label names neither.
+   */
+  localServer?: boolean;
 }
 
 /** Calls fn and turns a synchronous throw into a rejected promise, so every failure takes one path. */
@@ -43,7 +48,7 @@ function settle<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-export function MicCheckRow({ create, onRegister }: MicCheckRowProps) {
+export function MicCheckRow({ create, onRegister, localServer = false }: MicCheckRowProps) {
   const mounted = useMountedRef();
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
   const [draft, setDraft] = useState('');
@@ -136,19 +141,19 @@ export function MicCheckRow({ create, onRegister }: MicCheckRowProps) {
       {(phase.kind === 'listening' || phase.kind === 'hearing') && (
         <p className="mic-draft" aria-live="polite">{draft || <span className="muted">…</span>}</p>
       )}
-      {phase.kind === 'done' && <MicResult result={phase.result} />}
+      {phase.kind === 'done' && <MicResult result={phase.result} localServer={localServer} />}
       {phase.kind === 'failed' && <Notice tone="error">{phase.reason}</Notice>}
     </ReadyRow>
   );
 }
 
-function MicResult({ result }: { result: MicCheckResult }) {
+function MicResult({ result, localServer }: { result: MicCheckResult; localServer: boolean }) {
   return (
     <div className="mic-result">
       <p><span className="muted">Recogniser heard: </span>{result.draft || <em>nothing</em>}</p>
       {result.heard !== null
-        ? <p><span className="muted">Gemini Nano heard: </span>{result.heard || <em>nothing</em>}</p>
-        : !result.problem && <p className="muted">Gemini Nano could not listen on this device.</p>}
+        ? <p><span className="muted">{localServer ? 'Heard on this computer: ' : 'Gemini Nano heard: '}</span>{result.heard || <em>nothing</em>}</p>
+        : !result.problem && <p className="muted">{localServer ? 'The clip could not be heard on this computer.' : 'Gemini Nano could not listen on this device.'}</p>}
       {result.problem && <Notice tone="warn">{result.problem}</Notice>}
     </div>
   );

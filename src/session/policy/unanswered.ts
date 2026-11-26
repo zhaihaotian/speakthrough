@@ -18,12 +18,17 @@ import { emptyDecision } from './turn';
  */
 export interface TurnMemo {
   silent: string[];
+  /**
+   * Wave 12, decision P3: turns (same id, same text) whose first attempt asked for a hint where none
+   * was allowed: the next attempt's brief allows the next rung. Absent on older memos.
+   */
+  hints?: string[];
 }
 
 const KEEP_SILENT = 8;
 
 export function createTurnMemo(): TurnMemo {
-  return { silent: [] };
+  return { silent: [], hints: [] };
 }
 
 function memoKey(turn: { id: string; text: string }): string {
@@ -38,6 +43,17 @@ export function silentBefore(memo: TurnMemo, turn: { id: string; text: string })
 export function noteSilent(memo: TurnMemo, turn: { id: string; text: string }): void {
   const key = memoKey(turn);
   if (!memo.silent.includes(key)) memo.silent = [...memo.silent, key].slice(-KEEP_SILENT);
+}
+
+/** P3: the hint for this turn was granted (its next attempt may give it). */
+export function hintGranted(memo: TurnMemo, turn: { id: string; text: string }): boolean {
+  return (memo.hints ?? []).includes(memoKey(turn));
+}
+
+export function grantHintFor(memo: TurnMemo, turn: { id: string; text: string }): void {
+  const key = memoKey(turn);
+  const hints = memo.hints ?? [];
+  if (!hints.includes(key)) memo.hints = [...hints, key].slice(-KEEP_SILENT);
 }
 
 /**

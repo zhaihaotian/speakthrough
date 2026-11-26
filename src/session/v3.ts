@@ -129,7 +129,7 @@ export function createV3(core: SessionCore, parts: {
     closed: (turn) => flowRef?.closed(turn),
   });
   turnsRef = turns;
-  const zh = createZhFlow(core, { coach: parts.coach, hearing, turns });
+  const zh = createZhFlow(core, { coach: parts.coach, hearing, turns, vocabulary: () => vocabulary });
   const flow = createTurnFlow(core, {
     queue: parts.queue,
     dispatch: parts.dispatch,

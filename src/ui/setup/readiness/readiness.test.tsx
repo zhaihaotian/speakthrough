@@ -47,7 +47,7 @@ describe('Get ready: speech, Chinese help, Python, cloud', () => {
 
   it('A23: Chinese help is ready with no download where Gemini Nano takes audio', async () => {
     const { controls } = await renderSetup({ onDeviceAudio: 'available' });
-    expect(row('Chinese help').textContent).toContain('Chinese help: ready (understood on this device)');
+    expect(row('Chinese help').textContent).toContain('Chinese help: ready (heard on this device; its text goes to Gemini in the cloud)');
     expect(row('Chinese help').querySelector('button')).toBeNull();
     // A click anywhere on Setup starts no download here.
     fireEvent.click(screen.getByRole('heading', { name: 'How the interviewer runs' }));
@@ -71,7 +71,7 @@ describe('Get ready: speech, Chinese help, Python, cloud', () => {
     expect(row('Chinese help').textContent).toContain('50%');
 
     act(() => controls.setZhReadiness({ state: 'ready' }));
-    expect(row('Chinese help').textContent).toContain('Chinese help: ready (translated on this device)');
+    expect(row('Chinese help').textContent).toContain('Chinese help: ready (heard and translated on this device; its text goes to Gemini in the cloud)');
     expect(controls.calls.zhInstall).toBe(0);
   });
 
@@ -94,7 +94,7 @@ describe('Get ready: speech, Chinese help, Python, cloud', () => {
     download.resolve();
     await flush();
     await flush();
-    expect(row('Chinese help').textContent).toContain('Chinese help: ready (understood on this device)');
+    expect(row('Chinese help').textContent).toContain('Chinese help: ready (heard on this device; its text goes to Gemini in the cloud)');
     fireEvent.click(screen.getByRole('heading', { name: 'How the interviewer runs' }));
     expect(controls.calls.zhWarmUp).toBe(0);
   });

@@ -1,3 +1,4 @@
+import { CHECK_HELP } from '@/contracts';
 import type { ChecklistRow } from '@/contracts';
 import { WHO_MATTERS, checklistRows, plural, whoLabel } from '../format';
 import type { Jump } from '../format';
@@ -25,6 +26,8 @@ export function ChecklistCard({ checklist, hintsUsed, onJump }: ChecklistCardPro
           <li key={row.item} className={row.state ? 'on' : undefined} data-item={row.item}>
             <span className="box" aria-hidden="true">{row.state ? '✓' : ''}</span>
             <span>{row.label}</span>
+            {/* Wave 12 (U2): what the item means, in one plain sentence. */}
+            <small className="rp-help">{CHECK_HELP[row.item]}</small>
             {row.state ? (
               <small>
                 {WHO_MATTERS.has(row.item) && (

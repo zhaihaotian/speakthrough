@@ -16,6 +16,9 @@
 // "the interviewer is thinking" kept on. After the last: one system line (GIVE_UP_LINE), nothing
 // said, and the candidate's next turn is read with this one. A newer turn that closes with words
 // stops the attempts (and a silent turn's single request) at once: never a miss, the turn is owed.
+// Wave 12: every attempt has a fresh brief; the last one calls the model with `final: true` and
+// dispatches with `finalAttempt: true` (S1). A decided turn's line takes the brain's reading
+// (`verdict.heard`) when it is plausible, keeping the on-device text in `heardLocal` (S2).
 
 import type {
   BrainTurn, CandidateTurn, CodeFacts, Decision, PolicyEvent, SyntaxCheck, TranscriptLine, Turn, TurnBrief, UtteranceInfo,
@@ -261,7 +264,8 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
         startedAt: core.secAt(turn.startMs), info,
       };
       const heardAt = core.secAt(turn.lastVoiceMs);
-      const brief = safeBrief({ at: core.eventAt(), heardAt: Math.min(heardAt, core.eventAt()), turn: candidate, facts });
+      const briefNow = (): TurnBrief | null => safeBrief({ at: core.eventAt(), heardAt: Math.min(heardAt, core.eventAt()), turn: candidate, facts });
+      const opening = briefNow();
       // Typed text closed after this turn (wave 4 decision 4, wave 5 decision 5): this turn's reply
       // cannot play before the typed turn's brief drops it, so a brain call would only delay the
       // typed turn. A later spoken turn may still be filler or English help (flow-review m1),
@@ -270,23 +274,36 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
       const laterWaits = turn.byTyping === true || unbriefed.some((t) => t.typed);
       /** Layer 1 words the reply: no model can be asked (every engine gone for good), or it is dropped anyway. */
       const rulesMay = () => laterWaits || !deps.brain.modelAskable();
-      const asks = brief?.callBrain === true && !laterWaits;
+      const asks = opening?.callBrain === true && !laterWaits;
       const tries = rulesMay() || !asks ? 1 : Math.max(1, core.deps.routing().brain.attempts);
       const stop = new AbortController();
-      const needsNoReply = brief !== null && !brief.mustReply && !brief.maySpeak;
+      const needsNoReply = opening !== null && !opening.mustReply && !opening.maySpeak;
       const mine = { turn, stop, stoppable: needsNoReply };
       asking = mine;
       const unhold = tries > 1 ? deps.holdThinking?.() : undefined;
       const recentTurns = recentFor(turn.lineId, read, text);
       /** What the model is told on a later attempt (wave 10b): its last words and why they were not used. */
       let retry: { say: string | null; why: string } | undefined;
+      let tipped = false;
+      /** The coach's live tip, once per turn, on the line as it finally reads (S2's reading included). */
+      const tipOnce = () => {
+        if (tipped) return;
+        tipped = true;
+        const line = lineOf(turn.lineId);
+        if (line && liveTipAllowed(line)) deps.considerTip(line, info);
+      };
       try {
         for (let n = 1; n <= tries; n += 1) {
+          // Wave 12, S1: every attempt has a fresh brief (the policy may allow a hint rung for the
+          // next attempt), and the last one is final: the model and the policy know it.
+          const brief = n === 1 ? opening : briefNow() ?? opening;
+          const finalAttempt = n === tries || deps.brain.offlineOnly();
           let brain: BrainTurn | null = null;
           mine.stoppable = needsNoReply || n > 1;
           if (brief && asks && deps.brain.nextFor(brief, n > 1) !== 'rules') {
             brain = await deps.brain.call({
-              brief, turn: candidate, code, recent: recentTurns, again: n > 1, signal: stop.signal, ...(retry ? { retry } : {}),
+              brief, turn: candidate, code, recent: recentTurns, again: n > 1, signal: stop.signal,
+              ...(retry ? { retry } : {}), ...(finalAttempt ? { final: true } : {}),
             });
             if (!core.live()) return;
           }
@@ -297,11 +314,6 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
             join.owe(turn, text);
             return;
           }
-          // A continued turn: the brain's `heard` covers the earlier part too, which has its own line.
-          if (read === text) settle.useVerdictHeard(turn.lineId, candidate, brain);
-          // The tip reads the final text: hearing's, or the brain's repair (which sets heardAs).
-          const line = lineOf(turn.lineId);
-          if (n === 1 && line && liveTipAllowed(line)) deps.considerTip(line, info);
           const at = core.eventAt();
           join.decided(turn, reading);
           inPipeline -= 1;
@@ -310,25 +322,33 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
           let decision: Decision | null | void;
           try {
             decision = await deps.dispatch(
-              { kind: 'turn', at, heardAt: Math.min(heardAt, at), turn: candidate, facts, brain, rulesMaySpeak },
+              { kind: 'turn', at, heardAt: Math.min(heardAt, at), turn: candidate, facts, brain, rulesMaySpeak, finalAttempt },
               prompted(turn.lineId, read, joined, { pauseMs: reading.pauseMs, afterOffer: reading.afterOffer }),
             );
           } finally {
             deciding -= 1;
           }
           if (!core.live()) return;
-          if (decision?.unanswered !== true) break;
+          if (decision?.unanswered !== true) {
+            // Wave 12, S2: a decided turn's line reads as the brain heard it (a continued turn: the
+            // brain's `heard` covers the earlier part too, which has its own line).
+            if (read === text) settle.useVerdictHeard(turn.lineId, candidate, brain);
+            tipOnce();
+            break;
+          }
           // Unanswered: the policy took nothing from the turn; it is back in the pipeline.
           inPipeline += 1;
           counted = true;
           // The candidate is talking (or a newer turn has words): no more attempts, no system line.
           if (stop.signal.aborted || deps.talking?.() === true || unbriefed.length > 0) {
+            tipOnce();
             join.owe(turn, text);
             return;
           }
           // Offline with no device brain: a second attempt would fail as fast (lead, wave 10).
           const offline = deps.brain.offlineOnly();
           if (n === tries || offline) {
+            tipOnce();
             join.owe(turn, text);
             giveUp(offline ? OFFLINE_LINE : brain ? NO_ANSWER_LINE : GIVE_UP_LINE);
             return;

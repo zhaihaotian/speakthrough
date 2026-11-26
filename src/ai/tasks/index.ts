@@ -4,6 +4,7 @@
 import { answerClarification } from './answerClarification';
 import { classifyApproach } from './classifyApproach';
 import { classifyUtterance } from './classifyUtterance';
+import { coachTurns } from './coachTurns';
 import { finalReport } from './finalReport';
 import { generateProblem } from './generateProblem';
 import { howToSay } from './howToSay';
@@ -26,6 +27,7 @@ export const TASKS: { readonly [K in TextTaskName]: TaskSpec<K> } = {
   reviewCode,
   finalReport,
   generateProblem,
+  coachTurns,
 };
 
 export const TEXT_TASK_NAMES = Object.keys(TASKS) as TextTaskName[];

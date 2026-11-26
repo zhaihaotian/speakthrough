@@ -88,7 +88,8 @@ export const DEFAULT_ROUTING: RoutingPolicy = {
     interviewerReply: { mode: 'PREFER_ON_DEVICE' },
     pickHint: { mode: 'PREFER_ON_DEVICE' },
     polishEnglish: { mode: 'PREFER_ON_DEVICE' },
-    howToSay: { mode: 'PREFER_ON_DEVICE' },
+    // Wave 12: the cloud first (it resolves sound-alike Chinese from the context), Gemini Nano when it does not answer.
+    howToSay: { mode: 'PREFER_IN_CLOUD' },
     pickFollowUp: { mode: 'PREFER_ON_DEVICE' },
     // DIRECT_TASKS: the mode is not read (engine order comes from RunOpts.engines); kept so the
     // record stays total and Remote Config cannot invent a route.
@@ -98,6 +99,8 @@ export const DEFAULT_ROUTING: RoutingPolicy = {
     finalReport: { mode: 'ONLY_IN_CLOUD' },
     generateProblem: { mode: 'ONLY_IN_CLOUD' },
     speak: { mode: 'ONLY_IN_CLOUD' },
+    // Wave 12: private by default (on the device); the cloud only with RunOpts.consented.
+    coachTurns: { mode: 'PREFER_ON_DEVICE' },
   },
   cloudModelChain: ['gemini-3.5-flash-lite', 'gemini-3.8-flash'],
   // Measured 2026-11-23 on the free tier: gemini-4-hydrogen timed out at 45 s or answered 500
@@ -134,8 +137,16 @@ export const CLOUD_ONLY_TASKS: readonly TaskName[] = ['reviewCode', 'finalReport
  */
 export const PRIVATE_TASKS: readonly TaskName[] = [
   'classifyUtterance', 'classifyApproach', 'answerClarification', 'interviewerReply',
-  'pickHint', 'polishEnglish', 'howToSay', 'pickFollowUp',
+  'pickHint', 'polishEnglish', 'pickFollowUp', 'coachTurns',
 ];
+
+/**
+ * Wave 12: tasks whose input is the TEXT of what the candidate just said, and that may use the
+ * cloud on any machine exactly as the brain does (Setup says so before Start): the Chinese help.
+ * Routed by `tasks[...].mode` through Firebase AI Logic hybrid inference (PREFER_IN_CLOUD: the
+ * cloud first, Gemini Nano when it does not answer in time). Never audio.
+ */
+export const SPOKEN_TEXT_TASKS: readonly TaskName[] = ['howToSay'];
 
 /**
  * v0.3: tasks that may always use the cloud engine, on any machine: the interviewer's brain. The
@@ -148,3 +159,23 @@ export const HYBRID_TASKS: readonly TaskName[] = ['interviewerTurn'];
 export const AUDIO_TASKS: readonly TaskName[] = ['hearTurn'];
 
 export const REMOTE_CONFIG_KEY = 'routing_policy';
+
+/**
+ * Wave 12b (the owner's decision 2026-11-26: "use the GPU, serve a model"): a speech recognition
+ * server on THIS computer (tools/speech-server: faster-whisper, Whisper large-v3-turbo on the GPU),
+ * bound to 127.0.0.1 only. Measured on the owner's RTX 3060 Ti: 20 s of accented English in about
+ * 0.3 s with no word wrong where Gemini Nano got 0-4 % and Chrome's recogniser 35-97 % of words
+ * wrong; a Mandarin sentence exactly. The audio goes to it over the loopback interface and never
+ * leaves the computer, so it is an on-device engine (source 'on_device').
+ * Never from Remote Config and never another host: a fixed loopback address.
+ */
+export const LOCAL_SPEECH_SERVER = 'http://127.0.0.1:8770';
+
+/**
+ * Whether the app may contact LOCAL_SPEECH_SERVER from this page: only when the page itself is
+ * served from this computer (127.0.0.1 / localhost). On a public page Chrome would ask the visitor
+ * for local-network access, and a visitor has no such server.
+ */
+export function speechServerAllowed(hostname: string): boolean {
+  return hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '[::1]';
+}

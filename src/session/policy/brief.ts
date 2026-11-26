@@ -11,7 +11,8 @@ import type { State } from './state';
 import { capComplexity } from './parking';
 import { closesFollowUp, passedNow } from './flow';
 import { comesNext } from './comesNext';
-import { goalForDecision } from './goals';
+import { GOAL, goalForDecision, wrapGoal } from './goals';
+import { grantHint } from './hints';
 import { FOLLOW_UP_HINT_LEVEL } from './flowLines';
 import { ensureReply, valueOf } from './talk';
 import { syncClock } from './tick';
@@ -45,17 +46,23 @@ export function isMandatory(fallback: Decision, phaseBefore: string): boolean {
   return phaseBefore === 'afterDone' && PIPELINE.includes(fallback.move);
 }
 
-/** Layer 1 for the turn, including the reply-always floor. Mutates `s` (callers pass a copy for the brief). */
+/**
+ * Layer 1 for the turn, including the reply-always floor. Mutates `s` (callers pass a copy for the brief).
+ * `granted` (wave 12, P3): the model asked for a hint on this turn's earlier attempt; the decision
+ * becomes the next rung (or the follow-up's hint). Returns false only when a granted hint had no rung left.
+ */
 export function runLayer1(
-  s: State, t: Turn, turn: BriefRequest['turn'], read: TurnReading, facts: CodeFacts, value: string | null,
-): void {
-  if (read.filler) return;
+  s: State, t: Turn, turn: BriefRequest['turn'], read: TurnReading, facts: CodeFacts, value: string | null, granted = false,
+): boolean {
+  if (read.filler) return true;
   const phaseBefore = s.phase;
   onTurnRules(s, t, turn, read, facts, value);
   if (!read.holding && (read.addressed || read.answersPending || read.answersBrain || s.v3.owedReply)) {
     ensureReply(s, t, read.answersPending, read.effective, turn.text, read.answersBrain);
   }
+  const hinted = granted ? grantHint(s, t) : true;
   capComplexity(s, t, phaseBefore);
+  return hinted;
 }
 
 function lastTracebackLine(text: string): string {
@@ -97,7 +104,17 @@ export function factSentences(s: State, facts: CodeFacts): string[] {
     out.push(`Python stops${where}: ${facts.syntax.message ?? 'invalid syntax'}.`);
   }
   for (const line of s.v3.told.slice(-5)) out.push(`Already told the candidate: "${line}"`);
+  // Wave 12, P4: the follow-up's key points, for judging the answer honestly (the model only).
+  const good = followUpInTalk(s)?.goodAnswer?.trim();
+  if (good) out.push(`Key points of a good answer (never read out): ${good}`);
   return out;
+}
+
+/** The follow-up being talked about: the open one, or (wave 12, P4) the one the model's own question keeps open. */
+function followUpInTalk(s: State) {
+  if (s.phase !== 'followUp') return undefined;
+  const index = s.followUps.current ?? (s.v3.followUpQ != null ? s.followUps.asked.at(-1) ?? null : null);
+  return index === null ? undefined : s.problem.hidden.followUps[index];
 }
 
 function nextGoal(s: State): string | null {
@@ -112,7 +129,7 @@ function nextGoal(s: State): string | null {
   if (s.phase === 'coding') return 'Let them code; answer what they ask.';
   if (s.phase === 'afterDone') return 'Go through what the hidden tests found.';
   if (s.phase === 'followUp') return 'Discuss the follow-up question.';
-  if (s.phase === 'wrapUp') return 'Wrap up the interview.';
+  if (s.phase === 'wrapUp') return wrapGoal(s);
   return null;
 }
 
@@ -139,6 +156,7 @@ export interface BriefResult {
 export function computeBrief(
   s: State, request: BriefRequest, info: UtteranceInfo = request.turn.info, verdict: BrainVerdict | null = null,
   answers: (v: BrainVerdict, pending: PendingAsk | null) => boolean = (v) => v.answersPending,
+  opts: { granted?: boolean } = {},
 ): BriefResult {
   const strictness = s.cfg.strict ? 'strict' : 'collaborative';
   if (!s.started || s.ended || !request?.turn) return { brief: neutral(s, strictness), read: null };
@@ -151,7 +169,7 @@ export function computeBrief(
   syncClock(copy, at);
   const t = newTurn(at, heard);
   copy.handlingHeard = heard;
-  runLayer1(copy, t, request.turn, read, request.facts, valueOf(request.turn.text, null));
+  const hinted = runLayer1(copy, t, request.turn, read, request.facts, valueOf(request.turn.text, null), opts.granted === true);
 
   const answersPending = read.answersPending && (verdict === null || answers(verdict, s.pending));
   // A hold is never owed a reply, in any phase, a question open or not (wave 10, the lead's addition 3).
@@ -168,7 +186,10 @@ export function computeBrief(
   const invited = !read.filler && !read.addressed && !ownAddressed && mightAsk(request.turn.text);
   const maySpeak = layer1May || invited;
   // Wave 10c: the goal says what layer 1 decided for this turn; the phase's goal only when nothing more specific.
-  const goal = read.filler ? null : goalForDecision(t.out, s, copy, request.turn.text) ?? nextGoal(copy);
+  // Wave 12, P3: a granted hint with no rung left asks what they have tried.
+  const goal = read.filler ? null
+    : !hinted ? GOAL.tried
+      : goalForDecision(t.out, s, copy, request.turn.text, read.effective) ?? nextGoal(copy);
   const covered = CHECK_ITEMS.filter((item: CheckItem) => copy.checklist[item] !== undefined);
   // The ladder ran for real on the copy: a hint is allowed exactly when layer 1 gives one now.
   // Wave 10b: the follow-up's own hint (no ladder rung) is the allowed hint too, as level 1: a

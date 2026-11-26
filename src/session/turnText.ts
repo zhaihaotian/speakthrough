@@ -31,6 +31,38 @@ export function langOf(text: string): TurnLang {
   return latin === 0 ? 'zh' : 'mixed';
 }
 
+/** Latin-script words in a text ("give me a case" = 4). */
+export function latinWords(text: string): number {
+  return (text.match(/[A-Za-z]+(?:'[A-Za-z]+)*/g) ?? []).length;
+}
+
+/** Wave 12, S4: a draft with this many Latin words is English, whatever hearing's label says. */
+export const ENGLISH_DRAFT_WORDS = 3;
+
+/**
+ * Wave 12, S4 (an English turn was labelled Chinese and got a Chinese-help card): outside the hold
+ * key, a turn is Chinese ('zh' / 'mixed') only when hearing's text has Han characters AND the
+ * English draft has fewer than ENGLISH_DRAFT_WORDS Latin words.
+ */
+export function chineseTurn(heard: { text: string; original?: string | null }, draft: string): boolean {
+  const han = hasHan(heard.original ?? '') || hasHan(heard.text);
+  return han && latinWords(draft) < ENGLISH_DRAFT_WORDS;
+}
+
+/** Wave 12, S2: the brain's reading may replace the line within this share of the longer text's word count. */
+export const HEARD_SHARE = { min: 0.6, max: 1.6 } as const;
+
+/**
+ * Wave 12, S2: is the brain's reading a plausible text for the turn? Its word count lies within
+ * 0.6 to 1.6 times the longer of the draft and the on-device text.
+ */
+export function plausibleReading(reading: string, draft: string, local: string): boolean {
+  const longer = Math.max(wordsOf(draft).length, wordsOf(local).length);
+  const n = wordsOf(reading).length;
+  if (longer === 0 || n === 0) return false;
+  return n >= longer * HEARD_SHARE.min && n <= longer * HEARD_SHARE.max;
+}
+
 /** Nothing but filler words ("um", "uh ah", "hmm"), or nothing at all. */
 export function isFillerOnly(text: string): boolean {
   return wordsOf(text).every((w) => FILLERS.has(w));

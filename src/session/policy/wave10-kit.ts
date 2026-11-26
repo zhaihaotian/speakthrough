@@ -28,6 +28,8 @@ export interface Turn10 {
   cells?: (Cell | null)[];
   /** This turn's mode, instead of the session's. */
   hybrid?: boolean;
+  /** Wave 12 (S1): the last of `cells` is dispatched with `finalAttempt: true`, as the session does. */
+  final?: boolean;
 }
 
 export interface Attempt { d: Decision; before: State; after: State; brief: TurnBrief }
@@ -87,11 +89,12 @@ export function session10(opts: { hybrid: boolean; cell?: Cell | null }) {
     const cells = s.cells ?? [opts.cell ?? null];
     const attempts: Attempt[] = [];
     let brief = p.brief(request);
-    for (const cell of cells) {
+    for (const [k, cell] of cells.entries()) {
       brief = p.brief(request);
       const before = snapshot();
       const brain: BrainTurn | null = cell ? cell(brief) : null;
-      const d = dispatch({ kind: 'turn', ...request, brain, ...((s.hybrid ?? opts.hybrid) ? { rulesMaySpeak: false } : {}) });
+      const final = s.final === true && k === cells.length - 1 ? { finalAttempt: true } : {};
+      const d = dispatch({ kind: 'turn', ...request, brain, ...((s.hybrid ?? opts.hybrid) ? { rulesMaySpeak: false } : {}), ...final });
       attempts.push({ d, before, after: snapshot(), brief });
       if (d.unanswered !== true) break;
     }

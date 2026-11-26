@@ -36,7 +36,7 @@ describe('hearTurn on the device', () => {
     const zh = '这行的语法是不是有问题？我想先跑一下看看结果。';
     lm.answer = (call) => (promptText(call) === MEANING_INSTRUCTION ? "Is there a problem with this line's syntax? I'll run it first to see the result." : zh);
     const result = await client.run('hearTurn', HEAR_IN);
-    expect(result.value).toEqual({ text: "Is there a problem with this line's syntax? I'll run it first to see the result.", lang: 'zh', original: zh });
+    expect(result.value).toEqual({ text: "Is there a problem with this line's syntax? I'll run it first to see the result.", lang: 'zh', original: zh, engine: 'nano' });
     expect(lm.prompts.map(promptText)).toEqual([TRANSCRIBE_INSTRUCTION, MEANING_INSTRUCTION]);
     expect(lm.prompts.every(hasAudio)).toBe(true);
     const mixed = await (async () => { lm.answer = (call) => (promptText(call) === MEANING_INSTRUCTION ? 'Is there something wrong with this line?' : '你的 line 有问题吗'); return client.run('hearTurn', HEAR_IN); })();

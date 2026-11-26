@@ -2,7 +2,7 @@
 // so the components stay markup only.
 
 import type {
-  InterviewMode, InterviewerView, MeterSnapshot, OnDeviceState, RunCaseResult, RunnerStatus, TaskName, ZhReadiness,
+  InterviewMode, InterviewerView, MeterSnapshot, OnDeviceState, RunCaseResult, RunnerStatus, TaskName, TranscriptLine, ZhReadiness,
 } from '@/contracts';
 import { mmss, secs } from '@/shared/format';
 
@@ -90,6 +90,7 @@ export const TASK_LABELS: Record<TaskName, string> = {
   finalReport: 'Report',
   generateProblem: 'Writing a problem',
   speak: 'Interviewer voice',
+  coachTurns: 'English coaching',
 };
 
 /**
@@ -98,7 +99,7 @@ export const TASK_LABELS: Record<TaskName, string> = {
  */
 export const TASK_ORDER: readonly TaskName[] = [
   'hearTurn', 'interviewerTurn', 'classifyUtterance', 'classifyApproach', 'answerClarification', 'interviewerReply', 'pickHint',
-  'polishEnglish', 'howToSay', 'pickFollowUp', 'reviewCode', 'finalReport', 'generateProblem',
+  'polishEnglish', 'howToSay', 'pickFollowUp', 'coachTurns', 'reviewCode', 'finalReport', 'generateProblem',
 ];
 
 export interface TaskRow {
@@ -223,6 +224,13 @@ export function privacyLine(cloudMode: boolean, speechLocal: boolean, mode: Inte
 export const CLOUD_MISS_LINE = 'If the cloud does not answer in time, the interviewer says nothing and a note on the screen tells you.';
 
 /**
+ * Wave 12 (U3): the Chinese help (`howToSay`) asks the cloud first and Gemini Nano on the laptop
+ * when the cloud does not answer. Hybrid mode only: it has the on-device model.
+ */
+export const ZH_HELP_LINE = 'The text of a Chinese help request goes to Gemini in the cloud too; Gemini Nano on this '
+  + 'laptop answers it when the cloud does not.';
+
+/**
  * Hybrid mode (the one way an interview runs since wave 11): the interviewer's replies are written
  * in the cloud, so the text of the conversation and the code leave the device on every turn. The
  * audio never does.
@@ -232,7 +240,7 @@ function hybridPrivacyLine(speechLocal: boolean): string {
     ? 'Your voice stays on this device: speech recognition runs here.'
     : "Speech recognition may use your browser's online speech service.";
   return 'Hybrid mode: on each turn, the text of what you say and type, your code and its test results are sent '
-    + `to Gemini in the cloud so the interviewer can reply. ${CLOUD_MISS_LINE} ${speech} Nothing is uploaded for `
+    + `to Gemini in the cloud so the interviewer can reply. ${CLOUD_MISS_LINE} ${ZH_HELP_LINE} ${speech} Nothing is uploaded for `
     + "the report unless you approve it. The interviewer's own lines may be sent to a cloud voice to be read aloud, "
     + 'and they can quote your code.';
 }
@@ -355,4 +363,33 @@ export function zhStateText(zh: ZhReadiness | undefined): ZhStateText {
       };
     }
   }
+}
+
+// ---------- wave 12b: which engine heard a line ----------
+
+/** The on-device engine that heard a line, as its hover names it. */
+export const HEARD_WITH: Record<NonNullable<TranscriptLine['heardWith']>, string> = {
+  whisper: 'Whisper on this computer (local speech server)',
+  nano: 'Gemini Nano in Chrome',
+};
+
+/**
+ * Who heard the line, for its hover and its description; null when the draft stands. When the
+ * interviewer's model then read it differently (`heardLocal`), the engine's own words are quoted.
+ */
+export function heardNote(line: Pick<TranscriptLine, 'heardWith' | 'heardLocal'>): string | null {
+  const engine = line.heardWith ? HEARD_WITH[line.heardWith] : null;
+  if (engine === null) return null;
+  const local = line.heardLocal ?? null;
+  return local !== null ? `${engine} heard: “${local}”.` : `Heard by ${engine}.`;
+}
+
+const HAN = /\p{Script=Han}/u;
+
+/** The "said in Chinese" tag's hover. Mandarin the local server wrote down with no English yet stays Chinese on the line. */
+export function saidInChineseTitle(line: Pick<TranscriptLine, 'text' | 'lang'>): string {
+  if (HAN.test(line.text)) return 'You said this in Chinese. Its English shows in the “How to say it” tip.';
+  return line.lang === 'mixed'
+    ? 'You said this partly in Chinese. The line shows its English meaning.'
+    : 'You said this in Chinese. The line shows its English meaning.';
 }

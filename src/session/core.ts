@@ -1,7 +1,7 @@
 // What every part of the session controller shares: the store, the clock, the transcript, the
 // session's memory for the report, the microphone pill, and one guarded way to call the AI layer.
 
-import { ON_DEVICE_TASKS, PRIVATE_TASKS } from '@/contracts';
+import { ON_DEVICE_TASKS, PRIVATE_TASKS, SPOKEN_TEXT_TASKS } from '@/contracts';
 import type {
   AiResult, MicView, Policy, Problem,
   RunOpts, SessionDeps, SessionView, TaskIO, TaskName, TranscriptLine, Turn,
@@ -33,6 +33,11 @@ export interface AskOpts {
   capMs?: number;
   /** Never let this call reach the cloud. */
   deviceOnly?: boolean;
+  /**
+   * Wave 12 (RunOpts.consented): the user approved sending this very payload to the cloud (the
+   * report dialog). Lifts the private-data lock for this one call. Never set without that approval.
+   */
+  consented?: boolean;
   /** Lets the caller withdraw the call (the user changed their mind). The model is told to stop. */
   signal?: AbortSignal;
   /**
@@ -204,7 +209,8 @@ export function createCore(args: {
   // The badge and the log follow what actually happened: an on-device task answered by the cloud
   // is the proof that this session is in cloud mode.
   function noteCloudAnswer(task: TaskName): void {
-    if (!ON_DEVICE_TASKS.includes(task)) return;
+    // Wave 12: the Chinese help may use the cloud on any machine; its answer says nothing about cloud mode.
+    if (!ON_DEVICE_TASKS.includes(task) || SPOKEN_TEXT_TASKS.includes(task)) return;
     store.patch({ cloudMode: true });
     if (cloudModeLogged) return;
     cloudModeLogged = true;
@@ -219,7 +225,8 @@ export function createCore(args: {
     const capMs = opts.capMs ?? routing.onDeviceTimeoutMs + routing.cloudTimeoutMs + 2000;
     // The privacy rule's second lock (the AI layer holds the first): outside cloud mode, a task
     // that carries the candidate's words or code is never allowed off this device.
-    const deviceOnly = opts.deviceOnly === true || (PRIVATE_TASKS.includes(task) && !cloudAllowed);
+    const consented = opts.consented === true && opts.deviceOnly !== true;
+    const deviceOnly = opts.deviceOnly === true || (PRIVATE_TASKS.includes(task) && !cloudAllowed && !consented);
     const attempt = new AbortController();
     const onAbort = () => attempt.abort();
     controller.signal.addEventListener('abort', onAbort, { once: true });
@@ -229,6 +236,7 @@ export function createCore(args: {
     try {
       const clientOpts: ClientOpts = { ...opts.run, signal: attempt.signal };
       if (deviceOnly) clientOpts.deviceOnly = true;
+      if (consented) clientOpts.consented = true;
       const onAttempt = opts.onAttempt;
       if (onAttempt) {
         clientOpts.onAttempt = (...info) => {

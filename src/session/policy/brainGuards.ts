@@ -87,65 +87,162 @@ export const GUARD_REASONS = [
   'go-ahead without a time claim', 'go-ahead out of place', 'go-ahead that asks the complexity',
   'walkthrough covered', 'edge cases covered', 'yes before a no', 'repeats a recent line',
   'repeats a recent question', 'encourage cooldown', 'mandatory facts missing', 'too long',
-  'asks a new question where none is wanted',
+  'asks a new question where none is wanted', 'ends the interview too early',
 ] as const;
 export type GuardReason = (typeof GUARD_REASONS)[number];
 
+/**
+ * Wave 12, decision P2: the classes of guard for a cloud verdict in hybrid (`rulesMaySpeak: false`).
+ * DROPPED no longer guard there (the model decides whether it is spoken to, and style or order is
+ * its call); SOFT refuse the words once with the reason, and on the final attempt the words are
+ * used; HARD never let the words be spoken. Without hybrid every reason guards as before.
+ */
+export const DROPPED_GUARDS: readonly GuardReason[] = [
+  'may not speak', 'go-ahead without a time claim', 'go-ahead out of place', 'go-ahead that asks the complexity',
+  'complexity asked twice', 'encourage cooldown', 'says wrong', 'yes before a no', 'syntax error not named',
+  'asks a new question where none is wanted',
+];
+export const SOFT_GUARDS: readonly GuardReason[] = [
+  'turn cut off mid-sentence', 'tests already ran', 'quizzes a crash the edit removed', 'asks for the fix they stated',
+  'complexity covered', 'walkthrough covered', 'edge cases covered', 'repeats a recent line', 'repeats a recent question',
+  'too long',
+  // P3: a hint the model wants is granted for the next attempt (supervise.ts); with no rung left it
+  // is refused once (ask what they have tried) and used on the final attempt.
+  'hint not allowed',
+];
+export const HARD_GUARDS: readonly GuardReason[] = [
+  'role confusion', 'agrees with a value that differs', 'mandatory facts missing',
+  // Lead, device check of wave 12: during a follow-up the model said goodbye ("We are all done,
+  // great job today!") and asked for the candidate's questions; the follow-up and the wrap-up then
+  // came anyway. Only the wrap-up may close or ask for their questions.
+  'ends the interview too early',
+];
+
+/** Goodbye words, or the wrap-up's "any questions for me?", in a line. */
+const CLOSING_WORDS = /\b(?:(?:great|nice|good) (?:job|work)(?: on [^.!?]{1,40})? today|thank(?:s| you)(?: so much)? for (?:your time|joining|coming|walking (?:me )?through)|(?:have a|enjoy (?:the|your)) (?:great|good|nice|wonderful) (?:rest of (?:your|the) )?(?:day|evening)|good ?bye|bye\b|(?:we(?:'re| are)|that'?s|you(?:'re| are)) (?:all )?(?:done|finished|set|wrapped up)(?: for today| here| with (?:the|this) (?:problem|interview))?\s*[.!]|that'?s all for today|questions for me|anything you(?:'d| would) like to ask me)/i;
+
+/** The praise in a goodbye ("Great job", "Well done"), kept when nothing else is left. */
+const PRAISE = /\b(?:great|nice|good) (?:job|work)\b|\bwell done\b|\bthat(?:'s| is) (?:right|correct)\b/i;
+
+/**
+ * Lead, second device check of wave 12: in a follow-up the model kept adding "Do you have any
+ * questions for me?" (intent close) after a correct verdict, three turns in a row. Its verdict
+ * sentences are good; only the closing sentence is out of place. Before the wrap-up those sentences
+ * are dropped and the rest is kept (intent close becomes ack, or probe when a question is left);
+ * in the wrap-up, a "close" that still asks something is the questions step, not the end.
+ * Returns the verdict unchanged when nothing is to be done or nothing would be left.
+ */
+export function tidyClosing(s: State, v: BrainVerdict): BrainVerdict {
+  const words = v.say;
+  if (words === null) return v;
+  if (s.phase === 'wrapUp') return v.intent === 'close' && words.includes('?') ? { ...v, intent: 'probe' } : v;
+  if (s.phase === 'ended') return v;
+  const sentences = words.split(/(?<=[.!?])\s+/).filter((x) => x.trim() !== '');
+  const kept = sentences.filter((x) => !CLOSING_WORDS.test(x));
+  if (kept.length === 0) {
+    // Only a goodbye: the candidate is done with this step. Keep its praise (or a plain "Okay."),
+    // and the supervisor's next step (one more follow-up, the wrap-up) follows it.
+    const praise = PRAISE.exec(words)?.[0];
+    const say = praise ? `${praise.charAt(0).toUpperCase()}${praise.slice(1).toLowerCase()}.` : 'Okay.';
+    return { ...v, say, intent: 'ack' };
+  }
+  if (kept.length === sentences.length && v.intent !== 'close') return v;
+  const say = kept.join(' ');
+  const intent = v.intent === 'close' ? (say.includes('?') ? 'probe' : 'ack') : v.intent;
+  return { ...v, say, intent };
+}
+
+/** A line that ends the interview or opens the wrap-up while the interview is not in the wrap-up. */
+export function endsTooEarly(s: State, v: BrainVerdict, words: string): boolean {
+  if (s.phase === 'wrapUp' || s.phase === 'ended') return false;
+  return v.intent === 'close' || CLOSING_WORDS.test(words);
+}
+
+export interface GuardMode {
+  /** A cloud verdict in hybrid: the classes of decision P2 apply. */
+  hybrid?: boolean;
+  /** The session will not ask again for this turn: soft guards keep the words. */
+  final?: boolean;
+}
+
+export type GuardCtx = { facts: CodeFacts; text: string; encourageBefore: number | null; recent: string[]; unfinished?: boolean };
+
 /** Why the brain's words cannot be used, or null when they can. Exported for the guard tests. */
 export function guardReason(
-  s: State, brief: TurnBrief, v: BrainVerdict, words: string,
-  ctx: { facts: CodeFacts; text: string; encourageBefore: number | null; recent: string[]; unfinished?: boolean },
+  s: State, brief: TurnBrief, v: BrainVerdict, words: string, ctx: GuardCtx, mode: GuardMode = {},
 ): GuardReason | null {
+  if (!mode.hybrid) return firstReason(s, brief, v, words, ctx, () => true);
+  return firstReason(s, brief, v, words, ctx, (r) => !DROPPED_GUARDS.includes(r) && (!mode.final || !SOFT_GUARDS.includes(r)));
+}
+
+/** Whether a reason refuses the words only for this attempt (decision P2). */
+export function isSoftGuard(reason: string | null | undefined): boolean {
+  return reason != null && (SOFT_GUARDS as readonly string[]).includes(reason);
+}
+
+/** The first reason, in the order below, that `keep` keeps. */
+function firstReason(
+  s: State, brief: TurnBrief, v: BrainVerdict, words: string, ctx: GuardCtx, keep: (r: GuardReason) => boolean,
+): GuardReason | null {
+  for (const [reason, refuses] of checks(s, brief, v, words, ctx)) if (keep(reason) && refuses()) return reason;
+  return null;
+}
+
+function checks(
+  s: State, brief: TurnBrief, v: BrainVerdict, words: string, ctx: GuardCtx,
+): [GuardReason, () => boolean][] {
   // `ctx.recent` is the one repeat set (`repeatSet`): the engine's own repeat rule looks at the same lines.
-  if (!brief.maySpeak && !brief.addressed) return 'may not speak';
-  // Cut off mid-sentence (ACC-M1): no reaction to half a thought and no next question. Layer 1's
-  // reading decides, so a finished answer that only looks cut off is not refused (review M1).
-  const unfinished = ctx.unfinished ?? (!brief.addressed && dangling(ctx.text));
-  if (unfinished && !(GO_ON_SHORT as readonly string[]).includes(words)) return 'turn cut off mid-sentence';
-  // The tests are running, or already ran on this very code: sending them to run it is wrong (N10, review m6).
-  if (RUN_IT_WORDS.test(words) && testsAlreadyRan(s, ctx.facts)) return 'tests already ran';
-  if (quizzesStaleCrash(s, ctx.facts, words)) return 'quizzes a crash the edit removed';
-  if (/\bwrong\b/i.test(words)) return 'says wrong';
-  // They just said what they will change (wave 7, item 4): asking it again ignores the answer.
-  if (brief.pending?.ask === 'failingInput' && statesFix(ctx.text) && asksForChange(words)) return 'asks for the fix they stated';
-  if (roleConfusion(words)) return 'role confusion';
   const syntax = ctx.facts.syntax;
   const aboutCode = v.kind === 'codeQuestion' || v.intent === 'answerCode';
-  if (syntax?.ok === false && aboutCode) {
-    const lower = words.toLowerCase();
-    const needLine = syntax.line === null || lower.includes(`line ${syntax.line}`);
-    // The message's first sentence, as the bank line says it.
-    if (!needLine || !lower.includes(syntaxHead(syntax.message ?? '').toLowerCase())) return 'syntax error not named';
-  }
-  if (brief.failing && agrees(words)) {
-    const value = valueOf(ctx.text, v.answerValue);
-    if (brief.failing.crashed || value === null || !sameValue(value, brief.failing.expected)) return 'agrees with a value that differs';
-  }
-  if (v.intent === 'hint' && brief.hint === null) return 'hint not allowed';
   // Wave 10c: layer 1 leaves or closes the follow-up here; a new question would keep it going.
   const closing = brief.fallback.move === 'ackFollowUp' || (brief.fallback.move === 'ack' && brief.fallback.say === leaveFollowUpLine());
-  if (closing && questionSentence(words) !== null) return 'asks a new question where none is wanted';
-  if (v.intent === 'askComplexity' && s.claims.time !== null && s.claims.space !== null) return 'complexity covered';
-  // Rephrasing the open complexity question asks it again too.
-  const rephrases = v.intent === 'rephraseLast' && isComplexityAsk(s.pending);
-  if (complexityBlocked(s) && (v.intent === 'askComplexity' || rephrases || asksAboutComplexity(words))) return 'complexity asked twice';
-  if (praisesUnstatedComplexity(s, v, words)) return 'go-ahead without a time claim';
-  // "Go ahead" is about coding: in the follow-up or the wrap-up there is nothing to go ahead with.
-  if (v.intent === 'goAhead' && s.phase !== 'discussing' && s.phase !== 'coding') return 'go-ahead out of place';
-  // A go-ahead that asks the complexity is mislabelled: as a go-ahead it would close the question it asks.
-  if (v.intent === 'goAhead' && asksAboutComplexity(words)) return 'go-ahead that asks the complexity';
-  if (v.intent === 'askWalkthrough' && s.verifiedSinceEdit) return 'walkthrough covered';
-  if (v.intent === 'askEdgeCases' && s.checklist.edgeCases !== undefined) return 'edge cases covered';
-  if (v.kind === 'question' && yesBeforeNo(words)) return 'yes before a no';
-  if (ctx.recent.some((line) => sameLine(line, words))) return 'repeats a recent line';
-  if (ctx.recent.some((line) => sameQuestion(line, words))) return 'repeats a recent question';
-  if (v.intent === 'encourage' && ctx.encourageBefore !== null && s.now - ctx.encourageBefore < ENCOURAGE_COOLDOWN_SEC) {
-    return 'encourage cooldown';
-  }
-  if (brief.mandatory && brief.fallback.say) {
-    const lower = words.toLowerCase();
-    if (anchors(brief.fallback.say).some((a) => !lower.includes(a.toLowerCase()))) return 'mandatory facts missing';
-  }
-  if (sentenceCount(words) > MAX_SENTENCES || wordCount(words) > MAX_WORDS) return 'too long';
-  return null;
+  return [
+    ['may not speak', () => !brief.maySpeak && !brief.addressed],
+    // Cut off mid-sentence (ACC-M1): no reaction to half a thought and no next question. Layer 1's
+    // reading decides, so a finished answer that only looks cut off is not refused (review M1).
+    ['turn cut off mid-sentence', () => (ctx.unfinished ?? (!brief.addressed && dangling(ctx.text))) && !(GO_ON_SHORT as readonly string[]).includes(words)],
+    // The tests are running, or already ran on this very code: sending them to run it is wrong (N10, review m6).
+    ['tests already ran', () => RUN_IT_WORDS.test(words) && testsAlreadyRan(s, ctx.facts)],
+    ['quizzes a crash the edit removed', () => quizzesStaleCrash(s, ctx.facts, words)],
+    ['says wrong', () => /\bwrong\b/i.test(words)],
+    // They just said what they will change (wave 7, item 4): asking it again ignores the answer.
+    ['asks for the fix they stated', () => brief.pending?.ask === 'failingInput' && statesFix(ctx.text) && asksForChange(words)],
+    ['role confusion', () => roleConfusion(words)],
+    ['syntax error not named', () => {
+      if (syntax?.ok !== false || !aboutCode) return false;
+      const lower = words.toLowerCase();
+      const needLine = syntax.line === null || lower.includes(`line ${syntax.line}`);
+      // The message's first sentence, as the bank line says it.
+      return !needLine || !lower.includes(syntaxHead(syntax.message ?? '').toLowerCase());
+    }],
+    ['agrees with a value that differs', () => {
+      if (!brief.failing || !agrees(words)) return false;
+      const value = valueOf(ctx.text, v.answerValue);
+      return brief.failing.crashed || value === null || !sameValue(value, brief.failing.expected);
+    }],
+    ['hint not allowed', () => v.intent === 'hint' && brief.hint === null],
+    ['asks a new question where none is wanted', () => closing && questionSentence(words) !== null],
+    ['complexity covered', () => v.intent === 'askComplexity' && s.claims.time !== null && s.claims.space !== null],
+    // Rephrasing the open complexity question asks it again too.
+    ['complexity asked twice', () => complexityBlocked(s)
+      && (v.intent === 'askComplexity' || (v.intent === 'rephraseLast' && isComplexityAsk(s.pending)) || asksAboutComplexity(words))],
+    ['go-ahead without a time claim', () => praisesUnstatedComplexity(s, v, words)],
+    // "Go ahead" is about coding: in the follow-up or the wrap-up there is nothing to go ahead with.
+    ['go-ahead out of place', () => v.intent === 'goAhead' && s.phase !== 'discussing' && s.phase !== 'coding'],
+    // A go-ahead that asks the complexity is mislabelled: as a go-ahead it would close the question it asks.
+    ['go-ahead that asks the complexity', () => v.intent === 'goAhead' && asksAboutComplexity(words)],
+    ['walkthrough covered', () => v.intent === 'askWalkthrough' && s.verifiedSinceEdit],
+    ['edge cases covered', () => v.intent === 'askEdgeCases' && s.checklist.edgeCases !== undefined],
+    ['yes before a no', () => v.kind === 'question' && yesBeforeNo(words)],
+    ['repeats a recent line', () => ctx.recent.some((line) => sameLine(line, words))],
+    ['repeats a recent question', () => ctx.recent.some((line) => sameQuestion(line, words))],
+    ['encourage cooldown', () => v.intent === 'encourage' && ctx.encourageBefore !== null && s.now - ctx.encourageBefore < ENCOURAGE_COOLDOWN_SEC],
+    ['mandatory facts missing', () => {
+      if (!brief.mandatory || !brief.fallback.say) return false;
+      const lower = words.toLowerCase();
+      return anchors(brief.fallback.say).some((a) => !lower.includes(a.toLowerCase()));
+    }],
+    ['too long', () => sentenceCount(words) > MAX_SENTENCES || wordCount(words) > MAX_WORDS],
+    ['ends the interview too early', () => endsTooEarly(s, v, words)],
+  ];
 }

@@ -2,10 +2,11 @@
 // through the REAL session controller + the REAL policy + the REAL rule-only AI client, with fakes
 // for speech, the clock, the runner's results and the two model tasks (evidenceReplayDriver.ts).
 // Track S: scripted hearing and brain from the fixture. Track R: rule-only, every model call misses.
-// Wave 10 (hybrid: layer 1 never words a reaction): on track S the fixture's scripted replies to
-// turns 30 and 34 are refused by the policy's guards (the tests are already running; a question about
-// a crash the edit removed). Each is asked again, then held over with one system line and read with
-// the candidate's next turn (evidenceReplayHeld.ts). Unscripted turns get the driver's default model
+// Wave 10 (hybrid: layer 1 never words a reaction): a turn with no usable model words is asked again,
+// then held over with one system line and read with the candidate's next turn (evidenceReplayHeld.ts).
+// Wave 12 (P2): on track S the fixture's scripted replies to turns 30 and 34 meet soft guards (the
+// tests are already running; a question about a crash the edit removed): each is refused once with
+// the reason, and the final attempt's words (the scripted model says the same) are said. Unscripted turns get the driver's default model
 // (layer 1's reading and line as the model's words: evidenceReplayBrain.ts). Track R is rule-only:
 // no model can be asked, so layer 1 still words its replies there.
 // Every acceptance item checkable in CI is one test named after the item, on both tracks
@@ -25,7 +26,9 @@ import {
   turnStep, turnSteps,
 } from './evidenceReplayDriver';
 import type { Replay, Track } from './evidenceReplayDriver';
-import { HELD_LINE, attemptsOf, bankReactions, expectHeldOver, isHeldOver, turnsById } from './evidenceReplayHeld';
+import {
+  HELD_LINE, SOFT_WHY, attemptsOf, bankReactions, earlierAttemptProblems, expectHeldOver, expectRefusedOnceThenSaid, isHeldOver, turnsById,
+} from './evidenceReplayHeld';
 
 const TRACKS: Track[] = ['S', 'R'];
 const ADDRESSED = new Set(['question', 'codeQuestion', 'checkIdea', 'clarifyLast', 'willRun', 'done', 'repeat', 'slower', 'timeAsk', 'stuck']);
@@ -149,17 +152,19 @@ describe.each(TRACKS)('track %s', (track) => {
     expect(r.calls.filter((c) => c.task === 'answerClarification' && !c.opts?.ruleOnly)).toHaveLength(0);
   });
 
-  it('A8: "let me run first" starts no judge; R: gets "go ahead and run it" or a variant; S (wave 10): the refused go-ahead is never said, the turn is held over', () => {
+  it('A8: "let me run first" starts no judge; R: gets "go ahead and run it" or a variant; S (wave 12): the go-ahead is refused once ("tests already ran", soft) and said on the final attempt', () => {
     const r = replay(track);
     const step = must(turnStep(r, 30), 'turn 30');
     for (const attempt of attemptsOf(r, step.event.turn.id)) expect(attempt.decision.effects).not.toContain('judge');
     if (S) {
       // The model's "Sure, go ahead and run it." comes while the tests already run (the Done button
-      // at 377): refused on both attempts. No line reacts (before wave 10: layer 1's "no need to run
-      // it"), one system line, and the turn is read with turn 31–33.
-      const joined = must(expectHeldOver(r, step.event.turn.id, 'noAnswer', 'turn 30'), 'the turn read with turn 30');
-      expect(lastSegOfDraft(joined.event.turn.draft)).toBe(33);
-      expect(lines(r).filter((l) => /go ahead and run it/i.test(l.text))).toEqual([]);
+      // at 377). Wave 12, P2: "tests already ran" is a soft guard: the model is told why and asked
+      // again; its final words are said (the scripted model says the same), never layer 1's line.
+      expectRefusedOnceThenSaid(r, step.event.turn.id, 'tells them to run the tests, which already ran on this code', 'turn 30');
+      expect(replyToLine(r, step.event.turn.id).filter((l) => l.words === 'brain').map((l) => l.text)).toEqual(['Sure, go ahead and run it.']);
+      expect(lines(r).filter((l) => /go ahead and run it/i.test(l.text))).toHaveLength(1);
+      // The candidate's next turn (31–33) is read alone.
+      expect(must(turnStep(r, 33), 'turn 33').event.turn.text).toBe(turnText(33, 'heard'));
     } else expect(text(replyTo(r, 30))).toMatch(/run it|go ahead/i);
     // The only judges are the Done button at 377 and "I think I finished" at 522.
     expect(r.h.runner.judged).toHaveLength(2);
@@ -205,16 +210,13 @@ describe.each(TRACKS)('track %s', (track) => {
     expect(step.event.facts.lines).toHaveLength(1);
     expect(step.event.facts.lines[0]).toMatchObject({ line: 11, text: expect.stringContaining('if dp[amount] == 999999') });
     expect(step.event.facts.syntax).toEqual({ ok: true, line: null, message: null });
-    let reply = text(replyTo(r, 34));
+    const reply = text(replyTo(r, 34));
     if (S) {
-      // Wave 10: the model's answer also quizzes the line-10 crash the edit removed (refused, ACC-M3)
-      // on both attempts, so turn 34 is held over and read with turn 35–36; the model's answer to
-      // the joined turn names line 11 and says it parses.
-      const joined = must(expectHeldOver(r, step.event.turn.id, 'noAnswer', 'turn 34'), 'the turn read with turn 34');
-      expect(lastSegOfDraft(joined.event.turn.draft)).toBe(36);
-      const answer = replyToLine(r, joined.event.turn.id);
-      expect(answer.map((l) => l.words)).toEqual(['brain']);
-      reply = text(answer);
+      // The model's answer also quizzes the line-10 crash the edit removed (ACC-M3). Wave 12, P2:
+      // that guard is soft: refused once with the reason, and the final attempt's words (the scripted
+      // model says the same) are said; they name line 11 and say it parses.
+      expectRefusedOnceThenSaid(r, step.event.turn.id, 'asks about a crash their latest edit may have removed', 'turn 34');
+      expect(replyTo(r, 34).map((l) => l.words)).toEqual(['brain']);
     }
     expect(reply).toMatch(/line 11/i);
     expect(reply).toMatch(/pars|reads it fine|syntax is fine/i);
@@ -230,40 +232,29 @@ describe.each(TRACKS)('track %s', (track) => {
     expect(reply).toMatch(/expected ':'|colon/i);
   });
 
-  it('A12b: a brain reply that does not name line 11 and the message is never said: asked again, held over with one system line, answered with the next turn', async () => {
-    if (!S) return; // Track R has no brain: the bank line above is the fallback itself.
-    const bad = 'The tests crashed on line 10. What is out of range there?';
-    const r = await replayEvidence({
-      track, code: 'noColon', until: 480, zhHold: false,
-      brain: ({ lastSeg, scripted }) => (lastSeg === 34 && scripted ? { ...scripted, say: bad } : undefined),
-    });
-    // Wave 10: before, layer 1's line replaced the refused words; now nothing does.
-    const step = must(turnStep(r, 34), 'turn 34');
-    expect(step.event.brain?.verdict.say).toBe(bad);
-    const joined = must(expectHeldOver(r, step.event.turn.id, 'noAnswer', 'turn 34'), 'the turn read with turn 34');
-    expect(lines(r).filter((l) => l.text.includes(bad))).toEqual([]);
-    // The candidate's next turn is read with it; the model's answer to both names the line and the message.
-    expect(lastSegOfDraft(joined.event.turn.draft)).toBe(36);
-    const reply = replyToLine(r, joined.event.turn.id);
-    expect(reply.map((l) => l.words)).toEqual(['brain']);
-    expect(text(reply)).toMatch(/line 11/i);
-    expect(text(reply)).toMatch(/expected ':'/);
-  });
+  // Wave 12: the second A12b test ("a brain reply that does not name line 11 and the message is never
+  // said") is deleted: its only subject was the guard "syntax error not named", which decision P2
+  // drops (the model's words are said at once).
 
   it('A13: the turn said partly in Chinese reaches the interviewer; no English "unsure" line with an askChip; the reply is about the code', () => {
     const r = replay(track);
     const step = must(turnStep(r, 36), 'turn 35–36');
     const line = must(candidateLine(r, 36), 'line of turn 35–36');
     expect(line.askChip).toBe(false);
-    // S: hearing gives the meaning. R: the Translator translates the Chinese words only (ACC-m8).
-    // S, wave 10: turn 34 was held over (A12a), so this turn is read joined with it.
-    if (S) expect(isHeldOver(r, must(turnStep(r, 34), 'turn 34').event.turn.id)).toBe(true);
-    expect(step.event.turn.text).toBe(S ? `${turnText(34, 'heard')} ${turnText(36, 'heard')}` : translateHanRuns(turnText(36, 'draft')));
-    if (!S) expect(step.event.turn.text).toBe('your line And something wrong');
-    expect(line.heardAs).toBe(turnText(36, 'draft'));
+    // R: the Translator translates the Chinese words only (ACC-m8). S, wave 12: turn 34 is answered
+    // (A12a), so this turn is read alone; and by decision S4 a turn whose English draft has three or
+    // more Latin words ("line And something wrong") is English: hearing's "mixed" label and its
+    // English text are set aside, the draft stands, no Chinese-help card.
+    if (S) expect(isHeldOver(r, must(turnStep(r, 34), 'turn 34').event.turn.id)).toBe(false);
+    expect(step.event.turn.text).toBe(S ? turnText(36, 'draft') : translateHanRuns(turnText(36, 'draft')));
+    if (!S) {
+      expect(step.event.turn.text).toBe('your line And something wrong');
+      expect(line.heardAs).toBe(turnText(36, 'draft'));
+    }
     if (S) {
-      expect(line.lang).not.toBe('en');
-      expect(r.h.view().tips.some((t) => t.kind === 'howto' && t.zh === turnText(36, 'draft'))).toBe(true);
+      expect(line.lang ?? 'en').toBe('en');
+      expect(line.heardAs ?? null).toBeNull();
+      expect(r.h.view().tips.some((t) => t.kind === 'howto' && t.zh === turnText(36, 'draft'))).toBe(false);
     }
     const reply = text(replyTo(r, 36));
     expect(reply).toMatch(/line \d+|which part/i);
@@ -362,9 +353,14 @@ describe.each(TRACKS)('track %s', (track) => {
     expect(complexityAsks.length).toBeLessThanOrEqual(2);
     const checklist = r.policy().view().checklist;
     for (const item of ['approach', 'verify', 'edgeCases'] as CheckItem[]) expect(checklist[item], item).toBeDefined();
-    // Wave 10: turns 30 and 34 (A8, A12a) are the held-over ones; no bank line reacts to a turn on S.
-    expect(held).toBe(S ? 2 : 0);
-    if (S) expect(bankReactions(r)).toEqual([]);
+    // Wave 12 (P2): the replies to turns 30 and 34 (A8, A12a) are refused once by soft guards and said
+    // on the final attempt, so no turn is held over; no bank line reacts to a turn on S. Every attempt
+    // before a turn's last is a soft refusal or a silence asked about (turn 22, decision 2 of wave 10).
+    expect(held).toBe(0);
+    if (S) {
+      expect(bankReactions(r)).toEqual([]);
+      expect(earlierAttemptProblems(r, (why) => SOFT_WHY.includes(why) || why === 'said nothing although a reply is owed')).toEqual([]);
+    }
   });
 
   it('A18 (CI part, session + meter): audio only to the device; the cloud gets interviewerTurn only, as text; one constant privacy row per kind', () => {
@@ -408,13 +404,18 @@ describe.each(TRACKS)('track %s', (track) => {
     // line, the turn read with it has its own, and each held-over turn adds one system line.
     const turns = turnsById(r);
     expect(you.map((l) => l.id)).toEqual(turns.map((t) => t.id));
+    // Wave 12 (P2): no turn of the evidence session is held over on S any more (A17).
     const heldIds = turns.filter((t) => isHeldOver(r, t.id)).map((t) => t.id);
-    expect(heldIds).toHaveLength(S ? 2 : 0);
+    expect(heldIds).toHaveLength(0);
     expect(lines(r).filter((l) => l.who === 'system' && Object.values(HELD_LINE).includes(l.text as never))).toHaveLength(heldIds.length);
+    // Wave 12, S4: on S the draft of turn 35–36 (three or more Latin words) stands as English, so its
+    // line stays at the draft stage; every other S line is heard.
+    const draftStands = S ? must(candidateLine(r, 36), 'line of turn 35–36').id : null;
     for (const l of you) {
       expect(l.open).toBe(false);
-      expect(l.stage).toBe(l.heardAs ? 'heard' : S ? 'heard' : 'draft');
+      expect(l.stage, l.text).toBe(l.heardAs ? 'heard' : S && l.id !== draftStands ? 'heard' : 'draft');
     }
+    if (S) expect(you.filter((l) => l.stage === 'draft').map((l) => [l.text, l.heardAs ?? null])).toEqual([[turnText(36, 'draft'), null]]);
     for (const l of interviewerLines(r)) {
       expect(['bank', 'brain']).toContain(l.words ?? 'bank');
       if (l.words === 'brain') expect(['cloud', 'on_device']).toContain(l.source);

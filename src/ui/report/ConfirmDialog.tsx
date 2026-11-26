@@ -57,7 +57,7 @@ export function ConfirmDialog({ payload, online, cloudMode, privacyLog, when, on
       <h2 id="rp-confirm-title">Send this session to write your report?</h2>
       <p id="rp-confirm-desc">
         The full report is written by Gemini in the cloud. Below is everything that would be sent for it,
-        and nothing else. Nothing is sent until you choose. It is text and code, never audio: the app
+        and nothing else. From the same text it also writes the English coaching of your turns. Nothing is sent until you choose. It is text and code, never audio: the app
         does not send your microphone audio.
       </p>
       {/* Not "audio never leaves this device": when the browser's online speech service did the
@@ -137,7 +137,8 @@ export function ConfirmDialog({ payload, online, cloudMode, privacyLog, when, on
 
       <p className="muted rp-keephint">
         {when === 'first'
-          ? 'If you keep your report on this device, you get a shorter report made by fixed rules, without the written coaching.'
+          ? 'If you keep your report on this device, you get a shorter report made by fixed rules, without the written feedback. '
+            + 'The English coaching of your turns is then written on this device when the on-device model can.'
           : 'If you keep your report on this device, you keep the short report you already have.'}
       </p>
       <div className="rp-choices">

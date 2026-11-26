@@ -18,6 +18,8 @@ export interface BrainInput {
   recent: Turn[];
   /** Wave 10b: a later attempt for the same turn: the last words and why they were not used. */
   retry?: { say: string | null; why: string };
+  /** Wave 12, S1: the last attempt for this turn. */
+  final?: boolean;
 }
 
 /** One request's outcome, and whether the request left this device (it needs a privacy row). */
@@ -70,6 +72,7 @@ export function createBrainRequest(core: SessionCore, notes: BrainNotes) {
       turn: { draft: input.turn.draft, heard: input.turn.text, typed: input.turn.typed, lang: input.turn.lang },
       // A hedged second request of the same attempt sends this same input.
       ...(input.retry ? { retry: input.retry } : {}),
+      ...(input.final === true ? { final: true } : {}),
     }, { capMs: deadlineMs + 500, signal: stop.signal, run: { engines: [engine], deadlineMs } });
     const result: Promise<Sent> = Promise.race([call, abortedBy(stop.signal)]).then((r) => {
       signal?.removeEventListener('abort', onAbort);

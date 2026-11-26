@@ -139,9 +139,11 @@ describe('report flow: ending the interview', () => {
     expect(h.view().report).toMatchObject({ state: 'ready', error: null, report: { source: 'local', nativeWalkthrough: '' } });
     expect(h.ai.tasks()).not.toContain('finalReport');
     expect(h.view().report.report?.cloudNote).not.toContain('report request');
-    // Exactly the report that was saved when the interview ended: no second save needed.
-    expect(h.persisted).toHaveLength(1);
-    expect(h.persisted[0]?.report).toEqual(h.view().report.report);
+    // The report saved when the interview ended, saved once more when the coaching was known
+    // (wave 12, S5: here it could not be written, so [] and null).
+    expect(h.persisted).toHaveLength(2);
+    expect(h.persisted[1]?.report).toEqual(h.view().report.report);
+    expect(h.view().report.report).toMatchObject({ turnCoaching: [], coachingSource: null });
 
     // A change of mind is never an upload by itself: confirming now does nothing, and asking for
     // the full report shows the payload again and waits for an answer.
@@ -163,7 +165,8 @@ describe('report flow: ending the interview', () => {
     expect(h.view().status).toBe('ended');
     expect(h.view().report).toMatchObject({ state: 'deferred', report: { source: 'local' } });
     expect(h.view().report.payload).not.toBeNull();
-    expect(h.persisted).toHaveLength(1);
+    // Saved at the end, and again when the (on-device) coaching was known (wave 12, S5).
+    expect(h.persisted).toHaveLength(2);
     expect(h.persisted[0]?.reportInput).toEqual(h.view().report.payload);
 
     // Still offline: nothing changes.
@@ -181,8 +184,8 @@ describe('report flow: ending the interview', () => {
     h.actions.confirmReport();
     await h.settle();
     expect(h.view().report).toMatchObject({ state: 'ready', report: { source: 'cloud' } });
-    expect(h.persisted).toHaveLength(2);
-    expect(h.persisted[1]?.report?.source).toBe('cloud');
+    expect(h.persisted).toHaveLength(3);
+    expect(h.persisted[2]?.report?.source).toBe('cloud');
   });
 
   it('error: says what failed, retry sends the approved payload again, and works', async () => {

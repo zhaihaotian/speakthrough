@@ -3,7 +3,7 @@
 // (layer1Info, scriptedBrainTurn, turnText) for track S, or missing everything for track R.
 
 import { AiMissError } from '@/contracts';
-import type { Problem, TurnLang } from '@/contracts';
+import type { BrainVerdict, Problem, TaskIO, TurnLang } from '@/contracts';
 import { getProblem } from '@/content';
 import {
   EVIDENCE_SEGMENTS, EVIDENCE_TURNS, LAYER1, layer1Info, scriptedBrainTurn, turnLang, turnText,
@@ -149,4 +149,32 @@ export function candidateLines(h: Harness) {
 /** Clock seconds of the Nth event of a kind the policy saw (precise `at`). */
 export function eventsOf<K extends string>(h: Harness, kind: K) {
   return h.policy.events.filter((e) => e.kind === kind);
+}
+
+/** Wave 12: a plain verdict for the fake brain (generic words; override what a test needs). */
+export function brainVerdict(patch: Partial<BrainVerdict> = {}): BrainVerdict {
+  return {
+    heard: '', kind: 'question', also: [], answersPending: false, approach: null, time: null, space: null, edgeIds: [],
+    answerValue: null, lineRefs: [], act: 'reply', say: 'Okay.', intent: 'answer', guardNote: null, ...patch,
+  };
+}
+
+/**
+ * Wave 12, S6: a fake cloud brain that knows `final` (interviewerTurn.in.final): `answer` gets the
+ * input, the call's number (from 1) and whether the call is the last attempt; every call's `final`
+ * flag is recorded in order. `heard` defaults to the turn's heard text.
+ */
+export function fakeBrain(
+  h: Harness,
+  answer: (input: TaskIO['interviewerTurn']['in'], n: number, final: boolean) => Partial<BrainVerdict>,
+): { finals: boolean[]; inputs: TaskIO['interviewerTurn']['in'][] } {
+  const finals: boolean[] = [];
+  const inputs: TaskIO['interviewerTurn']['in'][] = [];
+  h.ai.on('interviewerTurn', (input) => {
+    const final = input.final === true;
+    finals.push(final);
+    inputs.push(input);
+    return answered(brainVerdict({ heard: input.turn.heard, ...answer(input, inputs.length, final) }), { source: 'cloud', latencyMs: 300 });
+  });
+  return { finals, inputs };
 }

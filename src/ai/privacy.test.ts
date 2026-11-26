@@ -2,7 +2,7 @@
 // cloud only in cloud mode. These tests try every routing value, option and failure they can.
 
 import { describe, expect, it } from 'vitest';
-import { CLOUD_ONLY_TASKS, ON_DEVICE_TASKS, PRIVATE_TASKS } from '@/contracts';
+import { CLOUD_ONLY_TASKS, ON_DEVICE_TASKS, PRIVATE_TASKS, SPOKEN_TEXT_TASKS } from '@/contracts';
 import type { InferenceModeName, RunOpts, TaskName } from '@/contracts';
 import { createClient } from './client';
 import { ModelError } from './port';
@@ -19,7 +19,10 @@ describe('privacy clamp', () => {
   it('covers every task that carries the candidate\'s words or code', () => {
     // If a task is added to one list and not the other, this suite stops covering it.
     expect([...PRIVATE_TASK_NAMES].sort()).toEqual([...PRIVATE_TASKS].sort());
-    expect([...ON_DEVICE_TASKS].sort()).toEqual([...PRIVATE_TASKS].sort());
+    // Wave 12: howToSay left PRIVATE_TASKS for SPOKEN_TEXT_TASKS (the cloud first on any machine);
+    // coachTurns is private and not in the default on-device list. Every on-device task is one or the other.
+    for (const task of ON_DEVICE_TASKS) expect(PRIVATE_TASKS.includes(task) || SPOKEN_TEXT_TASKS.includes(task), task).toBe(true);
+    for (const task of SPOKEN_TEXT_TASKS) expect(PRIVATE_TASKS, task).not.toContain(task);
   });
 
   it('routes a private task to the device only, under every routing value and option', () => {

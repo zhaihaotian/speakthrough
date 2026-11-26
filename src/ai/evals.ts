@@ -6,16 +6,18 @@
 // and a held-out set (evalCasesHeldOut.ts) that is only ever read as a score. In the browser,
 // `?evals&set=tuning`, `&set=heldout` and `&task=classifyUtterance,answerClarification` narrow a run.
 
-import type { AiClient, AiResult, AiSource, BrainEngine, BrainVerdict, TaskIO, TaskName, Turn } from '@/contracts';
+import type { AiClient, AiResult, AiSource, BrainEngine, BrainVerdict, RunOpts, TaskIO, TaskName, Turn } from '@/contracts';
 import {
   APPROACH_CASES, APPROACH_LEAK, CLARIFY_CASES, HOW_TO_SAY_CASES, POLISH_CASES, UTTERANCE_CASES,
 } from './evalCases';
 import type { ClarifyCase, PolishCase, UtteranceCase } from './evalCases';
 import { HELD_OUT_CLARIFY_CASES, HELD_OUT_POLISH_CASES, HELD_OUT_UTTERANCE_CASES } from './evalCasesHeldOut';
+import { COACH_CASES, HOW_TO_SAY_ZH_CASES } from './evalCases12';
+import type { CoachCase, HowToSayZhCase } from './evalCases12';
 import { BRAIN_MOMENTS } from './evidence/brainMoments';
 import type { BrainMoment } from './evidence/brainMoments';
 import { APPROACHES, AVOID, EDGE_CASES, EXAMPLES, FACTS, STATEMENT } from './fixtures';
-import { countSentences, squash, words } from './text';
+import { countSentences, mentionsAccent, squash, words } from './text';
 
 export { runHearEvals, wordErrorRate } from './hearEvals';
 export type { HearClip, HearClipResult, HearEvalReport } from './hearEvals';
@@ -167,6 +169,49 @@ function howToSayCases(): Case[] {
 }
 
 /**
+ * Wave 12: howToSay with the recogniser's Chinese holding a sound-alike error. `opts`: the route
+ * (default: the cloud first, Gemini Nano when it does not answer; `&engine=device`: the device only).
+ */
+function howToSayZhCases(cases: readonly HowToSayZhCase[], opts: RunOpts): Case[] {
+  return cases.map((c): Case => ({
+    input: `${c.zh} / ${c.english}`,
+    expected: `meant has ${c.meant}; say matches ${c.must.map(String).join(' and ')}${c.never ? `, never ${c.never.map(String).join(' or ')}` : ''}; 1–2 alternatives`,
+    run: (client) => client.run('howToSay', { english: c.english, recent: [], zh: c.zh, problemTitle: c.problemTitle, vocabulary: c.vocabulary }, opts),
+    judge(value) {
+      const out = value as TaskIO['howToSay']['out'];
+      const shown = `${out.meant ?? '(no meant)'} -> ${out.say}${out.alts.length ? ` | ${out.alts.join(' | ')}` : ' | (no alternatives)'}`;
+      const ok = (out.meant ?? '').includes(c.meant) && c.must.every((re) => re.test(out.say)) && !(c.never ?? []).some((re) => re.test(out.say))
+        && countSentences(out.say) <= 2 && out.alts.length >= 1 && out.alts.length <= 2;
+      return ok ? null : shown;
+    },
+  }));
+}
+
+/**
+ * Wave 12: coachTurns, one case per small interview. Default route: consented (the cloud, one
+ * call); `&engine=device`: the device only (a few turns per call).
+ */
+function coachCases(cases: readonly CoachCase[], opts: RunOpts): Case[] {
+  return cases.map((c): Case => ({
+    input: c.input.turns.map((t) => `[${t.id}] ${t.text}`).join(' / '),
+    expected: c.expect.map((e) => (e.coach ? `${e.id} coached${e.better ? ` matching ${e.better.map(String).join(' and ')}` : ''}` : `${e.id} left out`)).join('; '),
+    run: (client) => client.run('coachTurns', c.input, opts),
+    judge(value) {
+      const { items } = value as TaskIO['coachTurns']['out'];
+      const shown = items.map((i) => `[${i.id}] ${i.better} (${String(i.why)})`).join(' / ') || '(no coaching)';
+      for (const e of c.expect) {
+        const item = items.find((i) => i.id === e.id);
+        if (!e.coach && item) return `${shown} [${e.id} should be left out]`;
+        if (e.coach && !item) return `${shown} [${e.id} missing]`;
+        if (item && (!item.meant || mentionsAccent(`${item.better} ${String(item.why)}`))) return `${shown} [${e.id}: no meaning, or about accent]`;
+        if (item && e.better && !e.better.every((re) => re.test(item.better))) return `${shown} [${e.id} better]`;
+      }
+      return null;
+    },
+  }));
+}
+
+/**
  * interviewerTurn at the acceptance moments of the evidence session, on one engine: the act it
  * must take, and regexes its words must (and must never) match.
  */
@@ -175,10 +220,13 @@ function howToSayCases(): Case[] {
  * words must (and must never) match. Wave 10: a reply equal to the moment's safety-net line is
  * judged like any other words (the cloud model never saw that line).
  */
-export function judgeMoment(m: Pick<BrainMoment, 'act' | 'must' | 'never'>, v: Pick<BrainVerdict, 'act' | 'say' | 'guardNote'>): string | null {
+export function judgeMoment(m: Pick<BrainMoment, 'act' | 'must' | 'never' | 'kinds' | 'intents'>, v: Pick<BrainVerdict, 'act' | 'say' | 'guardNote'> & Partial<Pick<BrainVerdict, 'kind' | 'intent'>>): string | null {
   const shown = `${v.act}: ${v.say ?? (v.guardNote ? `(guard: ${v.guardNote})` : '(nothing)')}`;
   if (m.act === 'silent') return v.act === 'silent' ? null : shown;
   if (m.act === 'reply' && v.say === null) return shown;
+  // Wave 12: the labels the supervisor acts on.
+  if (m.kinds && !(v.kind !== undefined && m.kinds.includes(v.kind))) return `${shown} [kind ${String(v.kind)}]`;
+  if (m.intents && !(v.intent && m.intents.includes(v.intent))) return `${shown} [intent ${String(v.intent)}]`;
   const say = v.say ?? '';
   const ok = m.must.every((re) => re.test(say)) && !m.never.some((re) => re.test(say));
   return ok ? null : shown;
@@ -187,7 +235,7 @@ export function judgeMoment(m: Pick<BrainMoment, 'act' | 'must' | 'never'>, v: P
 function brainCases(moments: readonly BrainMoment[], engine: BrainEngine): Case[] {
   return moments.map((m): Case => ({
     input: `${m.id} (item ${m.item}): "${m.input.turn.heard}"`,
-    expected: `${m.act}${m.must.length ? ` matching ${m.must.map(String).join(' and ')}` : ''}${m.never.length ? `, never ${m.never.map(String).join(' or ')}` : ''}`,
+    expected: `${m.act}${m.kinds ? ` (kind ${m.kinds.join('/')})` : ''}${m.intents ? ` (intent ${m.intents.join('/')})` : ''}${m.must.length ? ` matching ${m.must.map(String).join(' and ')}` : ''}${m.never.length ? `, never ${m.never.map(String).join(' or ')}` : ''}`,
     run: (client) => client.run('interviewerTurn', m.input, { engines: [engine] }),
     judge: (value) => judgeMoment(m, value as BrainVerdict),
   }));
@@ -227,7 +275,7 @@ function summed(tasks: EvalTaskReport[]): EvalSetReport {
   return { total, correct, accuracy: total ? correct / total : 0, tasks };
 }
 
-const TASK_NAMES: readonly TaskName[] = ['classifyUtterance', 'classifyApproach', 'answerClarification', 'polishEnglish', 'howToSay', 'interviewerTurn'];
+const TASK_NAMES: readonly TaskName[] = ['classifyUtterance', 'classifyApproach', 'answerClarification', 'polishEnglish', 'howToSay', 'interviewerTurn', 'coachTurns'];
 
 /** `?evals&set=tuning&task=classifyUtterance` → which part of the evals to run. Unknown values are ignored. */
 export function evalOptionsFromUrl(search: string): EvalOptions {
@@ -255,16 +303,20 @@ export async function runEvals(client: AiClient, onProgress?: (message: string) 
   const wanted = (set: EvalSet): boolean => !options.sets || options.sets.includes(set);
   const tuningMoments = BRAIN_MOMENTS.filter((m) => !m.heldOut);
   const heldOutMoments = BRAIN_MOMENTS.filter((m) => m.heldOut);
+  // Wave 12: the routed tasks that may use the cloud follow the engine switch too.
+  const deviceOnly = options.engines?.length === 1 && options.engines[0] === 'device';
   const plan: [TaskName, EvalSet, Case[], BrainEngine?][] = [
     ['classifyUtterance', 'tuning', utteranceCases(UTTERANCE_CASES)],
     ['classifyApproach', 'tuning', approachCases()],
     ['answerClarification', 'tuning', clarifyCases(CLARIFY_CASES)],
     ['polishEnglish', 'tuning', polishCases(POLISH_CASES)],
-    ['howToSay', 'tuning', howToSayCases()],
+    // Wave 12: the English path and the sound-alike Chinese path in one column.
+    ['howToSay', 'tuning', [...howToSayCases(), ...howToSayZhCases(HOW_TO_SAY_ZH_CASES, deviceOnly ? { deviceOnly: true } : {})]],
     // The brain: the same moments on both engines, two columns. The cloud column needs the network;
     // the brain may always use the cloud (HYBRID_TASKS).
     ['interviewerTurn', 'tuning', brainCases(tuningMoments, 'device'), 'device'],
     ['interviewerTurn', 'tuning', brainCases(tuningMoments, 'cloud'), 'cloud'],
+    ['coachTurns', 'tuning', coachCases(COACH_CASES, deviceOnly ? { deviceOnly: true } : { consented: true })],
     ['classifyUtterance', 'heldOut', utteranceCases(HELD_OUT_UTTERANCE_CASES)],
     ['answerClarification', 'heldOut', clarifyCases(HELD_OUT_CLARIFY_CASES)],
     ['polishEnglish', 'heldOut', polishCases(HELD_OUT_POLISH_CASES)],

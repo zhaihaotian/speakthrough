@@ -1,7 +1,7 @@
 import type { MicCheck } from '@/contracts';
 import { MicCheckRow } from './MicCheckRow';
 import { ModelRow } from './ModelRow';
-import { CloudRow, PythonRow, SpeechRow, ZhRow } from './OtherRows';
+import { CloudRow, PythonRow, SpeechRow, ZhRow, hearingLine } from './OtherRows';
 import type { Readiness } from './index';
 
 interface ReadyChecklistProps {
@@ -19,8 +19,8 @@ export function ReadyChecklist({ readiness, createMicCheck, onMicCheck }: ReadyC
   return (
     <ul className="ready-list">
       <ModelRow model={model} />
-      <SpeechRow speech={readiness.speech} />
-      <MicCheckRow create={createMicCheck} onRegister={onMicCheck} />
+      <SpeechRow speech={readiness.speech} hearing={hearingLine(readiness.speechServer, readiness.zh.status)} />
+      <MicCheckRow create={createMicCheck} onRegister={onMicCheck} localServer={readiness.speechServer.status === 'up'} />
       <ZhRow zh={readiness.zh} />
       <PythonRow python={readiness.python} />
       <CloudRow cloud={readiness.cloud} interviewerNeedsCloud={interviewerNeedsCloud} />

@@ -1,4 +1,4 @@
-import { CHECK_ITEMS, CHECK_LABELS } from '@/contracts';
+import { CHECK_HELP, CHECK_ITEMS, CHECK_LABELS } from '@/contracts';
 import type { CheckState, Checklist, InterviewerMove, SessionView } from '@/contracts';
 import { mmss } from '@/shared/format';
 
@@ -50,7 +50,7 @@ export function ChecklistCard({ checklist, lastMove, elapsedSec }: ChecklistCard
           const state = checklist[item];
           if (!recorded(state)) {
             return (
-              <li key={item} data-item={item}>
+              <li key={item} data-item={item} title={CHECK_HELP[item]}>
                 <span className="box" /><span className="sr-only">Not covered: </span>{CHECK_LABELS[item]}
               </li>
             );
@@ -60,7 +60,7 @@ export function ChecklistCard({ checklist, lastMove, elapsedSec }: ChecklistCard
             state.detail.trim(), state.by === 'candidate' ? 'unprompted' : 'after being asked', mmss(state.at),
           ].filter((part) => part !== '').join(' · ');
           return (
-            <li key={item} data-item={item} className={`on${fresh ? ' fresh' : ''}`}>
+            <li key={item} data-item={item} className={`on${fresh ? ' fresh' : ''}`} title={CHECK_HELP[item]}>
               <span className="box" aria-hidden="true">✓</span><span className="sr-only">Covered: </span>
               {CHECK_LABELS[item]}
               <small>{caption}</small>

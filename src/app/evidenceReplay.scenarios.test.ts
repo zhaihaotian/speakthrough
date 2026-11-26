@@ -12,7 +12,7 @@ import { parseBrain } from '@/ai/tasks/interviewerTurn';
 import { layer1Info } from '@/session/fixtures/evidenceCoinChange';
 import { goTo, speak } from '@/session/testkit/v3';
 import { lastSegOfDraft, lines, replayEvidence, replyTo, replyToLine, turnStep, turnSteps } from './evidenceReplayDriver';
-import { attemptsOf, bankReactions, expectHeldOver } from './evidenceReplayHeld';
+import { attemptsOf, bankReactions, expectHeldOver, expectRefusedOnceThenSaid } from './evidenceReplayHeld';
 
 const text = (ls: TranscriptLine[]): string => ls.map((l) => l.text).join(' ');
 const must = <T>(value: T | undefined | null, what: string): T => {
@@ -122,54 +122,70 @@ describe('A20: the brain switches engines (hybrid, default routing: the device n
   });
 });
 
-describe('A21: brain replies that break a rule never reach the candidate', () => {
+// Wave 12 (P2, A2): only a hard finding keeps a reply from the candidate on every attempt. A soft one
+// (the AI layer's "says wrong" or "more than 2 sentences", the policy's repeated question) refuses
+// the words once, so the session asks again with the reason, and the final attempt says them.
+describe('A21: brain replies that break a rule: a hard rule keeps them from the candidate, a soft one refuses them once', () => {
   const raw = (verdict: object, say: string): string => JSON.stringify({ ...verdict, act: 'reply', say });
 
-  it('A21: content rules: the AI guard drops a "wrong" reply (guardNote); the turn is asked again, then held over with one system line (no layer-1 line) and answered with the next turn', async () => {
+  it('A21: content rules: the AI guard removes a "wrong" reply on the first attempt (guardNote) and keeps it, with the note, on the final one, where it is said (wave 12: A2, P2 "says wrong" dropped)', async () => {
+    const wrong = "That's wrong. There are at most twelve coin values.";
     const r = await replayEvidence({
       track: 'S', until: 75, zhHold: false,
-      brain: ({ lastSeg, scripted, input }) => (lastSeg === 2 && scripted
-        ? parseBrain(raw(scripted, "That's wrong. There are at most twelve coin values."), input) : undefined),
+      brain: ({ lastSeg, scripted, input }) => (lastSeg === 2 && scripted ? parseBrain(raw(scripted, wrong), input) : undefined),
     });
     const step = must(turnStep(r, 2), 'turn 2');
-    for (const a of attemptsOf(r, step.event.turn.id)) {
-      expect(a.event.brain?.verdict.say).toBeNull();
-      expect(a.event.brain?.verdict.guardNote).toBeTruthy();
-    }
-    const joined = must(expectHeldOver(r, step.event.turn.id, 'noAnswer', 'turn 2'), 'the turn read with turn 2');
-    expect(lines(r).filter((l) => /wrong/i.test(l.text))).toEqual([]);
-    expect(replyToLine(r, joined.event.turn.id).map((l) => l.words)).toEqual(['brain']);
+    const [first, last] = attemptsOf(r, step.event.turn.id);
+    // The note stays on both; the words only on the final attempt (`final: true` reached the AI layer).
+    expect(first?.event.brain?.verdict).toMatchObject({ say: null, guardNote: expect.stringMatching(/wrong/i) });
+    expect(last?.event.brain?.verdict).toMatchObject({ say: wrong, guardNote: expect.stringMatching(/wrong/i) });
+    expect(r.h.ai.callsOf('interviewerTurn').map((c) => c.input.final === true)).toEqual([false, true, false]);
+    expectRefusedOnceThenSaid(r, step.event.turn.id, 'says "wrong"', 'turn 2');
+    expect(lines(r).filter((l) => l.who === 'interviewer' && /wrong/i.test(l.text)).map((l) => l.text)).toEqual([wrong]);
+    expect(bankReactions(r)).toEqual([]);
   });
 
-  it('A21: content rules: code, three sentences and "I will add a check" are dropped by the guard, and nothing replaces them (wave 10: held over)', async () => {
-    for (const bad of [
-      'Use dp = [0] * (amount + 1) here.',
-      'There are twelve values. They are small. The amount is large.',
-      'I will add a check for that.',
-    ]) {
+  it('A21: content rules: code and "I will add a check" (hard) are removed on every attempt and nothing replaces them (held over); three sentences (soft) are removed once and said on the final attempt', async () => {
+    for (const bad of ['Use dp = [0] * (amount + 1) here.', 'I will add a check for that.']) {
       const r = await replayEvidence({
         track: 'S', until: 45, zhHold: false,
         brain: ({ lastSeg, scripted, input }) => (lastSeg === 2 && scripted ? parseBrain(raw(scripted, bad), input) : undefined),
       });
-      // Wave 10: nothing replaces the dropped words: asked again, then one system line.
+      // Wave 10: nothing replaces the removed words: asked again, then one system line.
       const step = must(turnStep(r, 2), `turn 2: ${bad}`);
-      for (const a of attemptsOf(r, step.event.turn.id)) expect(a.event.brain?.verdict.say, bad).toBeNull();
+      const attempts = attemptsOf(r, step.event.turn.id);
+      expect(attempts.at(-1)?.event.finalAttempt, bad).toBe(true);
+      for (const a of attempts) expect(a.event.brain?.verdict.say, bad).toBeNull();
       expectHeldOver(r, step.event.turn.id, 'noAnswer', bad);
       expect(lines(r).filter((l) => l.text === bad), bad).toEqual([]);
     }
+    const three = 'There are twelve values. They are small. The amount is large.';
+    const r = await replayEvidence({
+      track: 'S', until: 45, zhHold: false,
+      brain: ({ lastSeg, scripted, input }) => (lastSeg === 2 && scripted ? parseBrain(raw(scripted, three), input) : undefined),
+    });
+    const step = must(turnStep(r, 2), 'turn 2: three sentences');
+    const [first, last] = attemptsOf(r, step.event.turn.id);
+    expect(first?.event.brain?.verdict).toMatchObject({ say: null, guardNote: expect.stringMatching(/sentences/i) });
+    expect(last?.event.brain?.verdict).toMatchObject({ say: three, guardNote: expect.stringMatching(/sentences/i) });
+    expectRefusedOnceThenSaid(r, step.event.turn.id, 'more than 2 sentences', 'three sentences');
+    expect(bankReactions(r)).toEqual([]);
   });
 
-  it('A21: policy rules: silence on a mustReply turn and a hint nobody asked for are never left as they are: asked again, held over with one system line (no layer-1 line), answered with the next turn', async () => {
+  it('A21: policy rules: silence on a mustReply turn is never left as it is (asked again, held over with one system line, no layer-1 line); a hint nobody asked for is granted (wave 12, P3): unanswered once with "a hint is allowed now", then said as the next rung', async () => {
+    const hint = 'Try a dp array of size amount + 1.';
+    const hintBriefs: (number | null)[] = [];
     const r = await replayEvidence({
       track: 'S', until: 300, zhHold: false,
       brain: ({ lastSeg, scripted, input }) => {
         if (lastSeg === 26 && scripted) return { ...scripted, act: 'silent', say: null, intent: null, answersPending: true };
         // Turn 27 has no scripted verdict (before wave 10 this case never ran): its layer-1 reading.
         if (lastSeg === 27) {
+          hintBriefs.push(input.brief.hint?.level ?? null);
           const info = must(layer1Info(27, 'heard'), 'turn 27');
           return {
             heard: input.turn.heard, kind: info.category, also: info.also, answersPending: false, approach: info.approach, time: null, space: null,
-            edgeIds: info.edgeIds, answerValue: null, lineRefs: [], act: 'reply', say: 'Try a dp array of size amount + 1.', intent: 'hint', guardNote: null,
+            edgeIds: info.edgeIds, answerValue: null, lineRefs: [], act: 'reply', say: hint, intent: 'hint', guardNote: null,
           };
         }
         return undefined;
@@ -178,20 +194,22 @@ describe('A21: brain replies that break a rule never reach the candidate', () =>
     // "Is that okay?" is owed a reply: a silent verdict, given twice, does not end it silently.
     const step26 = must(turnStep(r, 26), 'turn 26');
     const with26 = must(expectHeldOver(r, step26.event.turn.id, 'noAnswer', 'turn 26'), 'the turn read with turn 26');
-    // Turn 27 is read with it; the hint nobody asked for is refused on both attempts.
     expect(lastSegOfDraft(with26.event.turn.draft)).toBe(27);
-    for (const a of attemptsOf(r, with26.event.turn.id)) expect(a.event.brain?.verdict).toMatchObject({ intent: 'hint', say: 'Try a dp array of size amount + 1.' });
-    const with27 = must(expectHeldOver(r, with26.event.turn.id, 'noAnswer', 'turn 27'), 'the turn read with turn 27');
-    expect(lines(r).filter((l) => /amount \+ 1/.test(l.text))).toEqual([]);
-    // The candidate's next turn carries turn 27's own words, not turn 26's (session third pass),
-    // and the model's words answer it.
-    expect(with27.event.turn.text.includes(step26.event.turn.text)).toBe(false);
-    expect(replyToLine(r, with27.event.turn.id).map((l) => l.words)).toEqual(['brain']);
+    // Turn 27 is read with it. The model wants a hint where none is allowed: the first attempt is
+    // unanswered with the reason that a hint is coming, the next attempt's brief allows rung 1, and
+    // the model's words are said and counted as that hint.
+    const hintsBefore = with26.view.checklist.hintsUsed;
+    const said = expectRefusedOnceThenSaid(r, with26.event.turn.id, 'a hint is allowed now: the brief gives hint level 1; say it in your own words', 'turn 27');
+    expect(hintBriefs).toEqual([null, 1]);
+    expect(said.decision.say).toBe(hint);
+    expect(said.view.hintLevel).toBe(1);
+    expect(said.view.checklist.hintsUsed).toBe(hintsBefore + 1);
+    expect(lines(r).filter((l) => /amount \+ 1/.test(l.text)).map((l) => l.text)).toEqual([hint]);
     expect(bankReactions(r)).toEqual([]);
   });
 
   // ACC-m7: the repeat case, at the integration level (the policy part is guards.test.ts).
-  it('A21: policy rules: a brain reply that asks a recent question again is replaced', async () => {
+  it('A21: policy rules: a brain reply that asks a recent question again is refused once with the reason, then said on the final attempt (wave 12, P2: soft)', async () => {
     const r = await replayEvidence({ track: 'S', until: 382, zhHold: false });
     const asked = 'Take your time with the complexity: how does the work grow with the amount and the number of coins?';
     const again = await replayEvidence({
@@ -199,10 +217,11 @@ describe('A21: brain replies that break a rule never reach the candidate', () =>
       brain: ({ lastSeg, scripted }) => (lastSeg === 30 && scripted ? { ...scripted, say: `Sure. ${asked}` } : undefined),
     });
     expect(text(replyTo(r, 26))).toContain(asked);
-    // Wave 10: refused on both attempts; nothing replaces it (the line after it is the judge's).
+    // Wave 12: the model is told why and asked again; its final words are said.
     const step = must(turnStep(again, 30), 'turn 30');
-    expectHeldOver(again, step.event.turn.id, 'noAnswer', 'turn 30');
-    expect(lines(again).filter((l) => /how does the work grow/i.test(l.text) && l.t > 300)).toEqual([]);
+    expectRefusedOnceThenSaid(again, step.event.turn.id, 'asks a question you already asked', 'turn 30');
+    expect(lines(again).filter((l) => /how does the work grow/i.test(l.text) && l.t > 300).map((l) => l.text)).toEqual([`Sure. ${asked}`]);
+    expect(bankReactions(again)).toEqual([]);
   });
 });
 

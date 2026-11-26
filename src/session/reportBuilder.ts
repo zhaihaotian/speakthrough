@@ -1,11 +1,12 @@
 // Pure report assembly: the exact upload payload, the on-device short report, and the merge of
 // the cloud model's part (scores, coaching) with the facts only this device knows.
 
-import { CHECK_ITEMS, CHECK_LABELS, DIMENSIONS, ON_DEVICE_TASKS } from '@/contracts';
+import { CHECK_ITEMS, CHECK_LABELS, DIMENSIONS, ON_DEVICE_TASKS, SPOKEN_TEXT_TASKS } from '@/contracts';
 import type {
   Checklist, ChecklistRow, CoachTip, DimensionScore, HowToSayEntry, InterviewerStyle, MeterSnapshot,
   Problem, Report, ReportAi, ReportInput, SayItBetter, SolutionVersion, TranscriptLine,
 } from '@/contracts';
+import type { Coaching } from './coaching';
 import { nextTimeFor, scoreLocally, testedVersions } from './localScores';
 
 /** Most rewrites a report lists (SPEC 4.8: the top five). */
@@ -26,6 +27,11 @@ export interface CloudFacts {
   speech: 'device' | 'browser-cloud' | 'mixed' | 'none';
   /** Interviewer lines the Speaker reported as read aloud by the cloud voice. */
   cloudVoiceLines: number;
+  /**
+   * Wave 12, S5: the coaching request sent with the approved report: not made (or kept on this
+   * device), answered by the cloud, or attempted without an answer. Absent = 'none'.
+   */
+  coaching?: 'none' | 'sent' | 'unanswered';
 }
 
 export interface ReportFacts {
@@ -47,6 +53,8 @@ export interface ReportFacts {
   meter: MeterSnapshot;
   selfAssessment: string | null;
   cloud: CloudFacts;
+  /** Wave 12, S5: the per-turn coaching once it is known; absent or null while it is being written. */
+  coaching?: Coaching | null;
 }
 
 export function checklistRows(checklist: Checklist): ChecklistRow[] {
@@ -92,10 +100,20 @@ function list(parts: string[]): string {
   return `${parts.slice(0, -1).join('; ')}; and ${parts[parts.length - 1]}`;
 }
 
-/** Calls of on-device tasks that the cloud answered (cloud mode), from the meter's own records. */
+/**
+ * Calls of on-device tasks that the cloud answered (cloud mode), from the meter's own records.
+ * The Chinese help (SPOKEN_TEXT_TASKS) may use the cloud on any machine: counted apart.
+ */
 export function cloudModeCalls(meter: MeterSnapshot): number {
   let n = 0;
-  for (const task of ON_DEVICE_TASKS) n += meter.byTask[task]?.cloud ?? 0;
+  for (const task of ON_DEVICE_TASKS) if (!SPOKEN_TEXT_TASKS.includes(task)) n += meter.byTask[task]?.cloud ?? 0;
+  return n;
+}
+
+/** Wave 12: English / Chinese help requests the cloud answered (howToSay is cloud-first on any machine). */
+export function chineseHelpCloudCalls(meter: MeterSnapshot): number {
+  let n = 0;
+  for (const task of SPOKEN_TEXT_TASKS) n += meter.byTask[task]?.cloud ?? 0;
   return n;
 }
 
@@ -118,6 +136,16 @@ export function buildCloudNote(facts: Pick<ReportFacts, 'cloud' | 'meter' | 'pro
   if (cloud.report === 'sent') sent.push(`the report request you approved ${reportData}`);
   else if (cloud.report === 'unanswered') {
     sent.push(`a report request you approved, which got no answer and may not have arrived ${reportData}`);
+  }
+  const coachingData = '(the text of your turns, to write the per-turn English coaching)';
+  if (cloud.coaching === 'sent') sent.push(`the coaching request you approved with the report ${coachingData}`);
+  else if (cloud.coaching === 'unanswered') {
+    sent.push(`a coaching request you approved with the report, which got no answer and may not have arrived ${coachingData}`);
+  }
+  const helpCalls = chineseHelpCloudCalls(facts.meter);
+  if (helpCalls > 0) {
+    sent.push(`${helpCalls === 1 ? 'one English help request' : `${helpCalls} English help requests`} `
+      + '(the text you asked about or said in Chinese, and the problem title)');
   }
   const modeCalls = cloudModeCalls(facts.meter);
   if (modeCalls > 0) {
@@ -204,6 +232,11 @@ function localFacts(facts: ReportFacts): Omit<Report, keyof ReportAi | 'source'>
     hybrid: facts.meter,
     cloudNote: buildCloudNote(facts),
     selfAssessment: facts.selfAssessment,
+    // Absent while it is being written (the report screen then shows the older list).
+    ...(facts.coaching ? {
+      turnCoaching: facts.coaching.items.map((item) => ({ ...item })),
+      coachingSource: facts.coaching.source,
+    } : {}),
   };
 }
 

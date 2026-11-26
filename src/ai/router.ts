@@ -8,6 +8,17 @@ import type { RoutingPolicy, RunOpts, TaskName } from '@/contracts';
 /** Tasks the user is not waiting on turn by turn: they get the strong models and a long timeout. */
 export const STRONG_TASKS: readonly TaskName[] = ['finalReport', 'generateProblem'];
 
+/**
+ * Wave 12: private tasks whose cloud leg needs RunOpts.consented (the user approved this very
+ * payload in the report dialog), in every mode, cloud mode included. Without it they stay on the
+ * device. With it the cloud goes first (one call) and the device is the fallback. `consented` means
+ * nothing for any other task.
+ */
+export const CONSENT_TASKS: readonly TaskName[] = ['coachTurns'];
+
+/** Wave 12: not strong (the interactive model chain), but one long answer: the strong timeout. */
+const LONG_ANSWER_TASKS: readonly TaskName[] = ['coachTurns'];
+
 export interface RouteFacts {
   online: boolean;
   /** True only in cloud mode: no on-device model and the user agreed on Setup. */
@@ -45,7 +56,7 @@ function chain(models: readonly string[] | undefined): string[] {
 export function resolveRoute(task: TaskName, policy: RoutingPolicy, facts: RouteFacts, opts: RunOpts = {}): Route {
   const deviceTimeoutMs = positive(policy.onDeviceTimeoutMs, DEFAULT_ROUTING.onDeviceTimeoutMs);
   const strong = STRONG_TASKS.includes(task);
-  const cloudTimeoutMs = strong
+  const cloudTimeoutMs = strong || LONG_ANSWER_TASKS.includes(task)
     ? positive(policy.strongTimeoutMs, DEFAULT_ROUTING.strongTimeoutMs)
     : positive(policy.cloudTimeoutMs, DEFAULT_ROUTING.cloudTimeoutMs);
   const models = task === 'speak' ? chain([policy.ttsModel]) : chain(strong ? policy.strongModelChain : policy.cloudModelChain);
@@ -59,13 +70,22 @@ export function resolveRoute(task: TaskName, policy: RoutingPolicy, facts: Route
     };
   }
 
-  const clamped = Boolean(opts.deviceOnly) || (PRIVATE_TASKS.includes(task) && !facts.cloudAllowedForPrivate);
+  const consentTask = CONSENT_TASKS.includes(task);
+  const clamped = Boolean(opts.deviceOnly)
+    || (consentTask ? !opts.consented : PRIVATE_TASKS.includes(task) && !facts.cloudAllowedForPrivate);
   const base = { deviceTimeoutMs, cloudTimeoutMs, clamped, cloudOnly: false };
   // The clamp comes first: no routing value and no option below can widen it.
   if (clamped) return { ...base, device: 'only', cloudModels: [], order: 'device-first' };
 
   const cloudModels = facts.online ? models : [];
   const mode = policy.tasks[task]?.mode ?? 'PREFER_ON_DEVICE';
+  // Consented: the cloud writes it (one call), the device only when the cloud does not answer.
+  // Remote Config may still keep it on the device.
+  if (consentTask) {
+    return mode === 'ONLY_ON_DEVICE'
+      ? { ...base, device: 'only', cloudModels: [], order: 'device-first' }
+      : { ...base, device: 'only', cloudModels, order: 'cloud-first' };
+  }
   if (opts.forceCloud) return { ...base, device: 'none', cloudModels, order: 'cloud-first' };
   switch (mode) {
     case 'ONLY_ON_DEVICE':

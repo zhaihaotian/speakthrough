@@ -29,6 +29,25 @@ export interface SayItBetter {
   why: string | null;
 }
 
+/**
+ * Wave 12: coaching for one candidate turn (the `coachTurns` task). `meant` is what they were trying
+ * to say, as one plain sentence; `better` is a natural way to say it out loud at their level (not a
+ * perfect essay sentence); `why` is a short reason ('article', 'word order', 'more direct') or null.
+ */
+export interface TurnCoaching {
+  /** The transcript line's id. */
+  id: string;
+  meant: string;
+  better: string;
+  why: string | null;
+}
+
+/** A coached turn as the report shows it: with the words as said and the time. */
+export interface CoachedTurn extends TurnCoaching {
+  said: string;
+  atSec: number;
+}
+
 /** One "I'm done" snapshot. */
 export interface SolutionVersion {
   version: number;
@@ -44,6 +63,7 @@ export interface SolutionVersion {
 }
 
 export interface HowToSayEntry {
+  /** The Chinese as understood (wave 12: the model's reading when it gave one, else the recogniser's text). */
   zh: string;
   en: string;
   alts: string[];
@@ -85,6 +105,13 @@ export interface Report extends ReportAi {
   /** Follow-ups that were discussed: the question text. */
   followUps: string[];
   howToSay: HowToSayEntry[];
+  /**
+   * Wave 12: every substantive turn with what it meant and a better way to say it, in the order
+   * said. Absent in reports saved before wave 12 and while it is still being written; [] when the
+   * model found nothing to improve or could not be asked. `coachingSource` says who wrote it.
+   */
+  turnCoaching?: CoachedTurn[];
+  coachingSource?: 'cloud' | 'on_device' | null;
   hybrid: MeterSnapshot;
   /** Plain sentence listing exactly what went to the cloud. */
   cloudNote: string;

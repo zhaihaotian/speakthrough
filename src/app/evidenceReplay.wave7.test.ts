@@ -13,6 +13,9 @@
 //   candidate (the turn is held over and read with their next one). Never layer 1's line. One case
 //   of the lead's decision 2: a turn layer 1 did not take as addressed, read silent twice by the
 //   model (silent, not an answer), keeps its silence (see `outcome`).
+//   Wave 12 (P2): words a soft guard refuses (60 words: "too long") are refused once and said on the
+//   final attempt, unless they are the line said last; so in that cell 535 is answered by the model
+//   and 547 is read alone.
 // - Decision 3: no "Go on." starts while the candidate starts again within 1 s of it (both tracks).
 // - Decision 6 of wave 6: no interviewer line is the line just before it, in every run.
 
@@ -163,12 +166,23 @@ describe('decision 1 / 1b (B1): a bad verdict never takes away the reply layer 1
   it.each(CELLS.map((c) => c.name))('"%s" on every turn: the turns the wave-6 check found silent are owed and get the model\'s line or the held-over system line within 8 s', (name) => {
     const key = `S-hybrid ${name}`;
     const r = run(key);
+    const turnEnding = (end: number): TurnAttempts =>
+      must(turnsById(r).find((t) => t.attempts[0] && lastVoiceBefore(t.attempts[0].clockSec) === end), `${key}: the turn whose speech ends at ${end}`);
     for (const end of SILENT_IN_WAVE_6) {
       // Policy third pass: 535 ("…return -1." under the failing-input question) answers the
       // interviewer's own open question, so it stays owed after a second silent verdict and is held
       // over; 547 is read with it and answers the same question. No silence stands here any more.
-      const turn = must(turnsById(r).find((t) => t.attempts[0] && lastVoiceBefore(t.attempts[0].clockSec) === end), `${key}: the turn whose speech ends at ${end}`);
-      expect(owedTurns(r).map((t) => t.id), `${key}: the turn whose speech ends at ${end} is owed`).toContain(turn.id);
+      const turn = turnEnding(end);
+      if (!owedTurns(r).some((t) => t.id === turn.id)) {
+        // Wave 12 (P2): a soft guard ("too long") refuses the model's words once and the final
+        // attempt says them, so 535 is answered by the model and 547 is read alone: a sigh of
+        // frustration alone is not owed by layer 1's brief. It still gets its word within 8 s.
+        expect(end, `${key}: the turn whose speech ends at ${end} is owed`).toBe(547);
+        const before = turnEnding(535);
+        expect(isHeldOver(r, before.id), `${key}: 535 held over`).toBe(false);
+        expect(before.attempts.at(-1)?.decision.words, `${key}: 535 answered by the model`).toBe('brain');
+        expect(turn.attempts[0]?.event.turn.text.includes(before.attempts[0]?.event.turn.text ?? '-'), `${key}: 547 read alone`).toBe(false);
+      }
       expect(replyProblems(r, turn, key)).toEqual({ problems: [], checked: true });
     }
   });

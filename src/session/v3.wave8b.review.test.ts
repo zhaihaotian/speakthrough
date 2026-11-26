@@ -2,20 +2,22 @@
 // - B-1 (hybrid): on the whole evidence session (track S), a cloud reply that says the previous line
 //   again behind a lead word ("Got it. ", "Yes. ", "Great. ") and labels the turn an approach gives
 //   exactly the lines of the run with no brain: the guard refuses it, so the turn is layer 1's alone.
+//   (Wave 12: refused once as a soft guard, and the final attempt's words are still not said.)
 // - M-1 (hybrid): the cloud's own question, asked while the gate's approach question stays open, is
 //   not the approach question: the answer to it is not held as an attempt ("Go on." 8 s later), it
 //   gets a real line within the normal reply time.
-// - m-3: an accepted cloud answer may not put a yes-word in front of a fact that says no.
+// - m-3 (deleted in wave 12: decision P2 drops the guard "yes before a no" in hybrid).
 // - m-1, m-2: a fact said again leads with "Got it." ("Okay." can sound like "okay, allowed"); a
 //   deflection said again does not lead with "Good question." until its plain leads are used.
 // - sameLine: the acknowledgement set aside, but a line that only starts with "I see" keeps its words.
-// Each B-1, M-1 and m-3 case fails on d8f4a29.
+// Each B-1 and M-1 case fails on d8f4a29.
 
 import { beforeAll, describe, expect, it } from 'vitest';
 import { AiMissError } from '@/contracts';
 import type { BrainIntent, BrainVerdict, TaskIO } from '@/contracts';
-import { interviewerLines, replayEvidence, turnSteps } from '@/app/evidenceReplayDriver';
-import type { Replay } from '@/app/evidenceReplayDriver';
+import { interviewerLines, replayEvidence } from '@/app/evidenceReplayDriver';
+import type { Replay, TurnStep } from '@/app/evidenceReplayDriver';
+import { HARD_WHY, SOFT_WHY, decidedSteps, earlierAttemptProblems } from '@/app/evidenceReplayHeld';
 import { CODE_V1 } from './fixtures/evidenceCoinChange';
 import { sayAgain } from './effectsText';
 import { sameLine } from './policy/cues';
@@ -54,9 +56,14 @@ describe('B-1: the previous line behind a lead word is refused (evidence replay,
   it.each(LEADS)('"%s" + the previous line labelled approach: line for line what no brain says', (lead) => {
     const r = runs[lead]!;
     expect(said(r)).toEqual(said(runs.none!));
-    expect(turnSteps(r).map((s) => [s.event.turn.text, s.decision.move, s.decision.say])).toEqual(
-      turnSteps(runs.none!).map((s) => [s.event.turn.text, s.decision.move, s.decision.say]),
-    );
+    // Wave 12 (P2): "repeats a recent line" is a soft guard, so the words are refused once with the
+    // reason and asked for again, also on a turn layer 1 alone would let pass in silence; the final
+    // attempt's words are still the line said last and are not said either. So the turns are
+    // decided as with no brain (their last attempt), and every earlier attempt is unanswered for a
+    // soft guard's reason, or a hard one's ("Yes. " in front of a failing value: a turn held over).
+    const row = (s: TurnStep) => [s.event.turn.text, s.decision.move, s.decision.say];
+    expect(decidedSteps(r).map(row)).toEqual(decidedSteps(runs.none!).map(row));
+    expect(earlierAttemptProblems(r, (why) => SOFT_WHY.includes(why) || HARD_WHY.includes(why))).toEqual([]);
   });
 });
 
@@ -96,29 +103,9 @@ describe('M-1: the answer to the cloud\'s own question is not an attempt at the 
   }
 });
 
-describe('m-3: no yes-word in front of a fact that says no (hybrid, accepted cloud answer)', () => {
-  it('"are negative coins allowed" never hears "Sure. Every coin value is a positive integer."', async () => {
-    // Wave 10: the refused words are not replaced by layer 1's line; the session asks again, and the
-    // model's second answer (plain words) is the one said.
-    let asked = 0;
-    const k = build({ track: 'S', echo: true, brain: (i) => {
-      if (!/negative/.test(i.turn.heard || i.turn.draft)) return null;
-      asked += 1;
-      const say = asked === 1 ? 'Sure. Every coin value is a positive integer.' : 'No. Every coin value is a positive integer.';
-      return verdict(i, { act: 'reply', say, intent: 'answer', kind: 'question' });
-    } });
-    const { h } = k;
-    await h.start();
-    const t = await k.waitQuiet(1.5, 60);
-    await k.say(t, 'are negative coins allowed');
-    await goTo(h, k.sec() + 15);
-    const lines = h.view().lines.filter((l) => l.who === 'interviewer').map((l) => l.text);
-    expect(lines.length).toBeGreaterThan(1);
-    expect(lines.some((l) => /^\s*(?:sure|of course|yes)\b/i.test(l))).toBe(false);
-    expect(lines.at(-1)).toMatch(/positive/i);
-    expect(asked).toBe(2);
-  }, 60_000);
-});
+// Wave 12: m-3 ("are negative coins allowed" never hears "Sure. Every coin value is a positive
+// integer.") is deleted: its only subject was the guard "yes before a no", which decision P2 drops
+// in hybrid (the model's words are said).
 
 describe('sameLine: a lead word is set aside, other words are not', () => {
   it.each([

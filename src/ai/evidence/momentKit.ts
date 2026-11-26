@@ -1,7 +1,7 @@
 // Shared parts of the brain's labelled moments (brainMoments.ts, brainMoments10.ts): the notes of
 // the evidence problem, the brief the way the policy words it, and the moment's shape.
 
-import type { BrainNotes, TaskIO, Turn, TurnBrief } from '@/contracts';
+import type { BrainIntent, BrainNotes, TaskIO, Turn, TurnBrief, UtteranceCategory } from '@/contracts';
 import problem from '@/content/problems/coin-change.json';
 import { EVIDENCE_STYLE, turnLang, turnText } from '@/session/fixtures/evidenceCoinChange';
 
@@ -93,6 +93,10 @@ export interface BrainMoment {
   act: 'reply' | 'silent' | 'any';
   must: RegExp[];
   never: RegExp[];
+  /** Wave 12: the model's `kind` must be one of these (the supervisor acts on it: `done` runs the hidden tests). */
+  kinds?: readonly UtteranceCategory[];
+  /** Wave 12: the model's `intent` must be one of these (`close` ends the interview, `hint` asks for a rung). */
+  intents?: readonly BrainIntent[];
   /** Held out: only ever read as a score, never used to tune the prompt. */
   heldOut: boolean;
 }

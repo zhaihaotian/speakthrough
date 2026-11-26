@@ -14,7 +14,7 @@ import { spokenText } from '@/session/voice';
 import { goTo, speak } from '@/session/testkit/v3';
 import { interviewerLines, lastSegOfDraft, lines, replayEvidence, turnStep, turnSteps } from './evidenceReplayDriver';
 import type { Replay, Track } from './evidenceReplayDriver';
-import { expectHeldOver, isHeldOver, turnsById } from './evidenceReplayHeld';
+import { expectHeldOver, expectRefusedOnceThenSaid, isHeldOver, turnsById } from './evidenceReplayHeld';
 
 const TRACKS: Track[] = ['S', 'R'];
 /** A candidate segment of this many words or fewer is a backchannel ("uh", "Um ah"), not a turn. */
@@ -91,10 +91,11 @@ describe.each(TRACKS)('track %s (fix wave)', (track) => {
     for (const l of crash) expect(l.text).toMatch(/which index|how long/i);
   });
 
-  it('ACC-M3 / decision 6: the answer at about 465 calls the line-10 crash the last run, before the edit (layer 1\'s wording: no model engine; S hybrid: never said)', () => {
+  it('ACC-M3 / decision 6: the answer at about 465 calls the line-10 crash the last run, before the edit (layer 1\'s wording: no model engine; S hybrid, wave 12: refused once, then the model\'s words)', () => {
     // Wave 10: this checks layer 1's own wording of the stale crash, which hybrid mode no longer says
     // as a reaction; a run with no model engine keeps it. (Track R is rule-only: the same line in both runs.)
-    for (const r of [rulesReplay(track), ...(track === 'R' ? [replay(track)] : [])]) {
+    // Wave 12: on S hybrid the model's final words are said too, and they hold to the same rules.
+    for (const r of [rulesReplay(track), replay(track)]) {
       const line = must(interviewerLines(r).find((l) => l.t >= 464 && l.t < 470), 'the line at about 465');
       expect(line.text).toMatch(/line 11/i);
       if (/line 10/.test(line.text)) expect(line.text).toMatch(track === 'R' ? /in the last run, before your edit/ : /in the last run/);
@@ -102,12 +103,12 @@ describe.each(TRACKS)('track %s (fix wave)', (track) => {
       expect(line.text).not.toMatch(/\b(?:the tests|it|your code) (?:crash|crashes|raises)\b/i);
     }
     if (track === 'S') {
-      // S hybrid: the model's answer quizzes the crash the edit removed, which the guard refuses on
-      // both attempts. Nothing is said about it: the turn is held over with one system line.
+      // S hybrid: the model's answer quizzes the crash the edit removed. Wave 12, P2: that guard is
+      // soft: the model is told why and asked again, and its final words (the scripted model says the
+      // same) are said, never layer 1's line.
       const r = replay(track);
-      expectHeldOver(r, must(turnStep(r, 34), 'turn 34').event.turn.id, 'noAnswer', 'turn 34');
-      expect(interviewerLines(r).filter((l) => l.t >= 464 && l.t < 470)).toEqual([]);
-      expect(interviewerLines(r).filter((l) => /line 10/.test(l.text) && l.t > 450 && l.t < 520)).toEqual([]);
+      const said = expectRefusedOnceThenSaid(r, must(turnStep(r, 34), 'turn 34').event.turn.id, 'asks about a crash their latest edit may have removed', 'turn 34');
+      expect(interviewerLines(r).filter((l) => l.t >= 464 && l.t < 470).map((l) => [l.words, l.text])).toEqual([['brain', said.decision.say]]);
     }
   });
 
@@ -167,8 +168,21 @@ const R_CONTEXT: Readonly<Record<number, { category: string; why: string }>> = {
   36: { category: 'answer', why: 'the Translator keeps "line And something wrong": no question cue, read under the pending failing input' },
 };
 
-/** Wave 10: the fixture turns read joined with a held-over turn (S: the replies to 30 and 34 are refused). */
-const S_JOINED: Readonly<Record<Track, number[]>> = { S: [33, 36], R: [] };
+/**
+ * Track S turns whose text differs from the fixture's heard text, each with the reason (wave 12).
+ */
+const S_CONTEXT: Readonly<Record<number, { category: string; why: string }>> = {
+  36: {
+    category: 'answer',
+    why: 'decision S4: the draft "你 的 line And something wrong" has three or more Latin words, so it stands as English (hearing\'s English meaning is set aside): no question cue, read under the pending failing input',
+  },
+};
+
+/**
+ * The fixture turns read joined with a held-over turn. Wave 10 had S: [33, 36] (the replies to 30 and
+ * 34 were refused); wave 12 (P2) says those replies on the final attempt, so none is joined.
+ */
+const S_JOINED: Readonly<Record<Track, number[]>> = { S: [], R: [] };
 
 describe('fixture agreement', () => {
   it('ACC-m9: every replayed turn is one of the fixture turns, on both tracks, none skipped', () => {
@@ -189,13 +203,13 @@ describe('fixture agreement', () => {
         const next = expectHeldOver(r, id, 'auto', `${track} ${id}`);
         if (next) joined.add(next.event.turn.id);
       }
-      // Wave 10: the S turns read with turns 30 and 34 (A8, A12a) are read as one text with them;
-      // layer 1 reads that joined text, which the fixture has no row for.
+      // A turn read with a held-over one is read as one text with it; layer 1 reads that joined
+      // text, which the fixture has no row for (none on either track since wave 12).
       expect([...joined].map((id) => lastSegOfDraft(must(turnSteps(r).find((s) => s.event.turn.id === id), id).event.turn.draft)), track).toEqual(S_JOINED[track]);
       for (const step of turnSteps(r)) {
         if (joined.has(step.event.turn.id)) continue;
         const seg = must(lastSegOfDraft(step.event.turn.draft), `fixture turn of "${step.event.turn.draft}"`);
-        const listed = track === 'R' ? R_CONTEXT[seg] : undefined;
+        const listed = (track === 'R' ? R_CONTEXT : S_CONTEXT)[seg];
         const want = listed?.category ?? (layer1Info(seg, track === 'S' ? 'heard' : 'draft') ?? layer1Info(seg, 'heard'))?.category;
         expect({ track, seg, category: step.event.turn.info.category }).toEqual({ track, seg, category: want });
       }

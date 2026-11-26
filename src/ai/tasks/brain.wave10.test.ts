@@ -16,11 +16,14 @@ type In = TaskIO['interviewerTurn']['in'];
 
 const withBrief = (input: In, patch: Partial<In['brief']>): In => ({ ...input, brief: { ...input.brief, ...patch } });
 
-/** The labels block as it was before wave 10, word for word (the schema and the labels stay). */
+/**
+ * The labels block, word for word. Wave 12 (deliberate): intent "close" joined the intent list; the
+ * schema keys and their order are unchanged.
+ */
 const LABELS = `Also label the turn (the supervisor checks your labels):
 kind: question, approach, complexity, edgeCase, tracing, startCoding, thinking, done, stuck, repeat, slower, timeAsk, howToSay, answer, smallTalk, unsure, codeQuestion (about their own code: a line, the syntax, a crash), checkIdea ("is that okay?"), clarifyLast ("what do you mean?"), willRun ("let me run it first").
 also: other kinds the turn covers. answersPending: the turn answers your open question (right or wrong). approachId: the notes' approach they describe, or "none"; approachQuality: optimal, better, brute, wrong or unclear. time, space: big-O they stated, else "". edgeIds: edge case ids they raised. answerValue: the value they say their code returns for the asked input ("-1"), else "". lineRefs: line numbers they referred to.
-act: silent or reply. say: your words ("" when silent). intent: ack, answer, answerCode, confirm, probe, correct, hint, goAhead, askComplexity, askWalkthrough, askEdgeCases, rephraseLast, encourage, or "none" when silent.
+act: silent or reply. say: your words ("" when silent). intent: ack, answer, answerCode, confirm, probe, correct, hint, goAhead, askComplexity, askWalkthrough, askEdgeCases, rephraseLast, encourage, close, or "none" when silent.
 
 Reply with JSON only, keys in this order: heard, kind, also, answersPending, approachId, approachQuality, time, space, edgeIds, answerValue, lineRefs, act, say, intent.`;
 
@@ -30,15 +33,16 @@ describe('wave 10: the cloud system prompt', () => {
     expect(interviewerTurn.system).toBe(BRAIN_SYSTEM);
   });
 
-  it('the model writes every reply: the cases, "What comes next", never repeat, the checklist, the hint and the hold', () => {
+  // Wave 12 rewrote the rules this test read (the BRIEF became the supervisor's notes); what stays
+  // from wave 10 is checked here, the new rules in brain.wave12.test.ts.
+  it('the model writes every reply: the cases, never repeat, the checklist, the hint and the hold', () => {
     expect(BRAIN_SYSTEM).toMatch(/Write every reply yourself/);
-    expect(BRAIN_SYSTEM).toMatch(/"Next goal" is the direction; the words are yours/);
     expect(BRAIN_SYSTEM).toMatch(/Never repeat your last line or ask again for what "Checklist covered" has/);
-    expect(BRAIN_SYSTEM).toMatch(/About the interview \(what is next, another problem, time left\): answer plainly from the BRIEF \("What comes next"\), never with a problem question/);
+    expect(BRAIN_SYSTEM).toMatch(/About the interview \(what is next, time left, are we done\): answer plainly in your own words/);
     expect(BRAIN_SYSTEM).toMatch(/"What do you mean\?": your last line's point in other, simpler words/);
-    expect(BRAIN_SYSTEM).toMatch(/"Does it work\?": say plainly whether it does/);
-    expect(BRAIN_SYSTEM).toMatch(/Asked for one when none is allowed: kindly ask what they have tried \(or, on a follow-up, restate what changes\); never end the question/);
-    expect(BRAIN_SYSTEM).toMatch(/only taking time \("let me think"\): silent, even if you must reply/);
+    expect(BRAIN_SYSTEM).toMatch(/"Is it right\?": say plainly whether it is/);
+    expect(BRAIN_SYSTEM).toMatch(/Asked for help when none is allowed \("how do I find X\?", "I am stuck"\): intent hint and one question about what they have tried or noticed \(on a follow-up, restate what changes\); no technique, nothing from the notes' approaches; never end the question/);
+    expect(BRAIN_SYSTEM).toMatch(/only taking time \("let me think"\): silent, whatever "Must reply" or the next goal says/);
     expect(BRAIN_SYSTEM).toMatch(/"Facts you must include": keep their numbers, inputs and line references/);
     expect(BRAIN_SYSTEM).toMatch(/At most 2 short sentences and 35 words, at most one question\./);
   });

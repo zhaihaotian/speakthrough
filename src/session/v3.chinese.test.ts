@@ -84,19 +84,35 @@ describe('A3 (session part): the Chinese hold 112-127', () => {
 });
 
 describe('A13 (session part): Mandarin inside a turn (35-36)', () => {
-  it('A13: S: the line shows the English with lang, heardAs keeps the draft, a card, the English goes to the policy; no askChip', async () => {
+  // Wave 12, S4: this evidence turn's draft has four Latin words ("line And something wrong"), so
+  // it is English by the new rule although hearing labelled it 'mixed': the draft stands, no card.
+  it('A13: S (wave 12, S4): a draft with three or more Latin words stands as English, whatever hearing labels it', async () => {
     const h = setupV3('S');
     h.policy.onTurn((e) => ({ move: 'answerCode', say: e.brain?.verdict.say ?? 'Which part are you unsure about?', words: e.brain ? 'brain' : 'bank', askChip: false }));
     await h.start();
     await speak(h, segment(35));
     await speak(h, segment(36));
     await goTo(h, 482);
-    const line = candidateLines(h)[0];
-    expect(line).toMatchObject({ text: turnText(36, 'heard'), lang: 'mixed', heardAs: turnText(36, 'draft'), heardBy: 'on_device', askChip: false });
     const turn = h.policy.events.find((e) => e.kind === 'turn');
-    expect(turn).toMatchObject({ turn: { text: turnText(36, 'heard'), lang: 'mixed', draft: turnText(36, 'draft') } });
-    expect(h.view().tips.find((t) => t.kind === 'howto')).toMatchObject({ zh: turnText(36, 'draft'), better: turnText(36, 'heard') });
+    expect(turn).toMatchObject({ turn: { text: turnText(36, 'draft'), lang: 'en', draft: turnText(36, 'draft') } });
+    expect(candidateLines(h)[0]?.lang).toBe('en');
+    expect(h.view().tips.filter((t) => t.kind === 'howto')).toEqual([]);
     expect(h.interviewerLines()).toHaveLength(1);
+  });
+
+  it('A13: S: Han in hearing and a draft of fewer than three Latin words: the line shows the English with lang, heardAs keeps the draft, a card, the English goes to the policy', async () => {
+    const h = setupV3('S');
+    const DRAFT = '你 的 line';
+    const ENGLISH = 'Is something wrong with your line?';
+    h.ai.on('hearTurn', () => answered({ text: ENGLISH, lang: 'mixed', original: '你的 line 有问题吗' }, { source: 'on_device' }));
+    h.policy.onTurn(() => ({ move: 'answerCode', say: 'Which part are you unsure about?', askChip: false }));
+    await h.start();
+    await speak(h, { startedAt: 10, endedAt: 12, draft: DRAFT });
+    await goTo(h, 20);
+    expect(candidateLines(h)[0]).toMatchObject({ text: ENGLISH, lang: 'mixed', heardAs: DRAFT, heardBy: 'on_device', askChip: false });
+    const turn = h.policy.events.find((e) => e.kind === 'turn');
+    expect(turn).toMatchObject({ turn: { text: ENGLISH, lang: 'mixed', draft: DRAFT } });
+    expect(h.view().tips.find((t) => t.kind === 'howto')).toMatchObject({ zh: '你的 line 有问题吗', better: ENGLISH });
     // No live phrasing tip on a Chinese turn.
     expect(h.ai.callsOf('polishEnglish')).toHaveLength(0);
   });

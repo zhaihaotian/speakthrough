@@ -80,6 +80,17 @@ const LABEL: Record<PrivacyMode, string> = {
 /** Wave 11 (lead decision 3): since wave 10 a cloud miss is asked again, then the interviewer stays silent. */
 export const CLOUD_MISS = 'If the cloud does not answer in time, the interviewer says nothing and a note on the screen tells you.';
 
+/**
+ * Wave 12 (U3): Chinese help's text is no longer kept on the device. `howToSay` is routed
+ * PREFER_IN_CLOUD: the cloud first, Gemini Nano on this laptop when the cloud does not answer.
+ * Without a usable on-device model there is no fallback, so that half is only said when it is true.
+ */
+export function zhHelpLine(nanoHere: boolean): string {
+  return nanoHere
+    ? 'The text of a Chinese help request goes to Gemini in the cloud too; Gemini Nano on this laptop answers it when the cloud does not.'
+    : 'The text of a Chinese help request goes to Gemini in the cloud too.';
+}
+
 export function privacySummary({ mode, speech, voice, noModelHere = false, deviceVoice = null }: PrivacyInput): PrivacySummary {
   const label = LABEL[mode];
   if (mode === 'checking') {
@@ -97,12 +108,14 @@ export function privacySummary({ mode, speech, voice, noModelHere = false, devic
   if (mode === 'hybrid') {
     lines.push("For each thing you say, its text, your code and your test results are sent to Gemini in the cloud, which writes the interviewer's replies. "
       + CLOUD_MISS);
+    lines.push(zhHelpLine(true));
   } else {
     // Cloud mode also covers a model that is downloadable, downloading or slow to start: only say
     // "has no model" when that is known for a fact.
     lines.push(noModelHere
       ? "This laptop has no on-device model, so what you say and type, your code and your test results are sent to Gemini in the cloud for the interviewer's replies."
       : "Without a ready on-device model, what you say and type, your code and your test results are sent to Gemini in the cloud for the interviewer's replies.");
+    lines.push(zhHelpLine(false));
   }
   const voiceNote = voiceLine(speech);
   if (voiceNote) lines.push(voiceNote);

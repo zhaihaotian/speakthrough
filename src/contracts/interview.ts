@@ -23,10 +23,24 @@ export const CHECK_LABELS: Record<CheckItem, string> = {
   clarify: 'Clarified the problem',
   approach: 'Approach agreed',
   complexity: 'Time & space complexity',
-  edgeCases: 'Edge cases covered',
+  edgeCases: 'Edge cases named',
   verify: 'Traced or tested by hand',
   hiddenTests: 'Passes hidden tests',
   followUp: 'Follow-up discussed',
+};
+
+/**
+ * Wave 12 (the owner did not know what "Edge cases covered" meant): one plain sentence per item,
+ * shown under its label in the report and as the hover text of the room's checklist card.
+ */
+export const CHECK_HELP: Record<CheckItem, string> = {
+  clarify: 'You asked about the input or the rules before solving.',
+  approach: 'You explained how you would solve it, and the interviewer agreed.',
+  complexity: 'You stated the time and the space cost (big-O).',
+  edgeCases: 'You named unusual inputs that could break the code, such as an empty list or a single item.',
+  verify: 'You walked through the code with an example, or ran it, before saying you were done.',
+  hiddenTests: 'Your code passed every hidden test.',
+  followUp: 'You talked a follow-up question through with the interviewer.',
 };
 
 export interface CheckState {
@@ -279,6 +293,15 @@ export type PolicyEvent =
        * the rule-only client, every engine gone for good; and old fixtures).
        */
       rulesMaySpeak?: boolean;
+      /**
+       * Wave 12 (the owner's second spoken retest: correct model replies were refused by the guards
+       * and the interviewer stayed silent). True = the controller will not ask the model again for
+       * this turn. The policy then USES the model's words even when a soft guard objects (style,
+       * order of the checklist, length, "may not speak", a repeated question); only a hard guard
+       * still refuses them (speaking as the candidate, agreeing against the facts, a mandatory
+       * line's facts missing). Absent or false = this attempt may still be refused and asked again.
+       */
+      finalAttempt?: boolean;
     }
   /**
    * The line of a decision finished playing (`at` = end of playback), was cut off by the candidate
@@ -580,11 +603,17 @@ export type BrainIntent =
   | 'askWalkthrough'
   | 'askEdgeCases'
   | 'rephraseLast'
-  | 'encourage';
+  | 'encourage'
+  /**
+   * Wave 12: ends the interview: a short goodbye, nothing asked. Only in the wrap-up, when the
+   * candidate has nothing more to ask or asks whether it is over. The policy answers it with effect
+   * 'finish': the line is spoken, then the session ends and the report is built.
+   */
+  | 'close';
 
 export const BRAIN_INTENTS: readonly BrainIntent[] = [
   'ack', 'answer', 'answerCode', 'confirm', 'probe', 'correct', 'hint', 'goAhead', 'askComplexity',
-  'askWalkthrough', 'askEdgeCases', 'rephraseLast', 'encourage',
+  'askWalkthrough', 'askEdgeCases', 'rephraseLast', 'encourage', 'close',
 ];
 
 /**

@@ -2,6 +2,7 @@ import { memo, useId } from 'react';
 import type { TranscriptLine } from '@/contracts';
 import { mmss } from '@/shared/format';
 import { SourceBadge } from '@/ui/components/SourceBadge';
+import { heardNote, saidInChineseTitle } from './format';
 import { useStickToBottom } from './useStickToBottom';
 
 export interface ConversationProps {
@@ -125,10 +126,9 @@ function CandidateLine({ line, live, debug, v03, onAsk }: CandidateLineProps) {
   const draft = stage === 'draft';
   const heardAs = line.heardAs ?? null;
   const changed = heardAs !== null && heardAs !== line.text;
+  const note = [open ? null : heardNote(line), changed ? `First heard as: “${heardAs}”` : null].filter((n) => n !== null).join(' ');
   const chinese = line.lang === 'zh' || line.lang === 'mixed';
-  const zhTitle = line.lang === 'mixed'
-    ? 'You said this partly in Chinese. The line shows its English meaning.'
-    : 'You said this in Chinese. The line shows its English meaning.';
+  const zhTitle = saidInChineseTitle(line);
   const cls = `line you enter${open ? ' open' : ''}${draft ? ' draft' : ' heard'}`;
   return (
     // Hidden from assistive tech while it grows: it is announced once, when the turn closes.
@@ -151,13 +151,13 @@ function CandidateLine({ line, live, debug, v03, onAsk }: CandidateLineProps) {
       <span
         key={`${open ? 'open' : 'closed'}|${stage}`}
         className="said"
-        title={changed ? `First heard as: “${heardAs}”` : undefined}
-        aria-describedby={changed ? describedBy : undefined}
+        title={note !== '' ? note : undefined}
+        aria-describedby={note !== '' ? describedBy : undefined}
       >
         {line.text}
       </span>
-      {changed && (
-        <span id={describedBy} className={debug ? 'heardas' : 'sr-only'}>First heard as: “{heardAs}”</span>
+      {note !== '' && (
+        <span id={describedBy} className={debug ? 'heardas' : 'sr-only'}>{note}</span>
       )}
       {line.askChip && (
         <div>

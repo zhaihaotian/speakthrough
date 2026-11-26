@@ -22,13 +22,17 @@ describe('nextGoal says layer 1\'s decision for this turn', () => {
     const c = inFollowUp10(false);
     const r = c.say(DONT_KNOW);
     expect(r.brief.fallback.say).toBe(leaveFollowUpLine());
-    expect(r.brief.nextGoal).toBe('They cannot answer this follow-up. Reassure them in a few words and leave it there: no hint, no answer, no new question. The next step comes from you afterwards.');
+    // Wave 12, P4: the goal's wording changed (only when they say they cannot answer).
+    expect(r.brief.nextGoal).toBe(GOAL.leaveFollowUp);
+    expect(r.brief.nextGoal).toMatch(/cannot answer/);
   });
 
   it('closing a follow-up that was answered', () => {
     const c = inFollowUp10(false);
     const r = c.say({ text: FULL_ANSWER, cat: 'answer' });
-    expect(r.brief.nextGoal).toBe('Their answer is enough for this follow-up. Confirm it in your own words; no new question. The next step comes from you afterwards.');
+    // Wave 12, P4: the goal is honest now (say whether the idea works, name a missing key point).
+    expect(r.brief.nextGoal).toBe(GOAL.closeFollowUp);
+    expect(r.brief.nextGoal).toMatch(/whether their idea works/);
   });
 
   it('a hint request with the hint in the brief', () => {
@@ -128,18 +132,20 @@ describe('the leave decision in the model\'s words (hybrid)', () => {
     expect(next.some((m) => m === 'followUp' || m === 'selfAssess')).toBe(true);
   });
 
-  it('a reply that asks a new question there is refused: unanswered, "asks a new question where none is wanted"', () => {
-    const c = inFollowUp10(false);
-    const r = c.say({ ...DONT_KNOW, hybrid: true, cells: [words('No problem. What would you try first?', 'ack')] });
-    expect(r.d.unanswered).toBe(true);
-    expect(r.d.unansweredWhy).toBe('asks a new question where none is wanted');
-  });
+  // Wave 12: the test "a reply that asks a new question there is refused" was deleted: the guard
+  // 'asks a new question where none is wanted' is dropped in hybrid (P2); wave12.test.ts covers the
+  // follow-up kept open by the model's question (P4).
 
-  it('a reply that gives a hint there is refused: unanswered, "gives a hint that is not allowed here"', () => {
+  it('wave 12, P3: a reply that gives a hint there: the hint is granted, the next attempt says it as the follow-up\'s hint', () => {
     const c = inFollowUp10(false);
-    const r = c.say({ ...DONT_KNOW, hybrid: true, cells: [words('Think about adding up the ways for each amount.', 'hint')] });
-    expect(r.d.unanswered).toBe(true);
-    expect(r.d.unansweredWhy).toBe('gives a hint that is not allowed here');
+    const hint = words('Think about adding up the ways for each amount.', 'hint');
+    const r = c.say({ ...DONT_KNOW, hybrid: true, cells: [hint, hint] });
+    expect(r.attempts[0]?.d.unanswered).toBe(true);
+    expect(r.attempts[0]?.d.unansweredWhy).toMatch(/a hint is allowed now/);
+    expect(r.attempts[1]?.brief.hint?.level).toBe(1);
+    expect(r.d.words).toBe('brain');
+    expect(r.d.move).toBe('hint');
+    expect(c.p.view().pending).toBe('followUp');
   });
 });
 

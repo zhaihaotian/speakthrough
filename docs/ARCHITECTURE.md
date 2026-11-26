@@ -1,5 +1,7 @@
 # Speakthrough — Architecture & parallel build plan (v0.2, updated for v0.3)
 
+> 2026-11-26, waves 12 and 12b: the model's reply is spoken unless a hard guard refuses it, and its reading of the turn moves the interview (9.2, 9.6); the interviewer ends the interview (9.4); the report coaches each turn (9.13); the Chinese help's text goes to the cloud first (9.9, 9.10); an optional local speech server on this computer hears turns (9.9). Measurements of 2026-11-26: 10.8.
+
 > 2026-11-25, waves 10 and 11: sections 9 and 10 now describe the build after them. The cloud model writes every reply to what the candidate said; layer 1 steers and says only lines that are not a reaction (9.2). Private mode is removed: there is one way to run an interview (9.7). Older text that names Private mode is history.
 
 > 2026-11-24, v0.3 (iteration 2), updated after wave 8c (commit `f6a6e44`): the conversation was rebuilt in three layers (rules, ears, brain). **Sections 9 and 10 describe the live path and the device measurements; read them first.** Sections 1–8 are the iteration-1 plan. They stay for history and for the parts v0.3 did not change (stack, Firebase gotchas, App Check, runner, Firestore). Where they describe the old conversation path, a "v0.3" note says so. The decisions in force are listed in `docs/iter2/decisions.md` (section "Waves 4 to 8c"); the measurements are in `docs/iter2/device-measurements.md`; open items in `docs/iter2/backlog.md`.
@@ -16,8 +18,8 @@ Matches the official Chrome sample and the strongest other entries.
 - **Firebase JS SDK `firebase@13.4.0`**: `firebase/app`, `firebase/ai`, `firebase/app-check`, `firebase/remote-config`, `firebase/auth`, `firebase/firestore`.
 - Code editor: **CodeMirror 6** via `@uiw/react-codemirror` + `@codemirror/lang-python`. It is small, needs no worker setup, and an interview pad doesn't want autocomplete. Monaco is about 100 MB and needs worker setup.
 - Python execution (**P0** since 2026-11-23): Pyodide in a module worker, pinned version from jsDelivr, preloaded during Setup and cached so it works offline. **Run** executes the visible examples plus user-added inputs (stdout, return value, traceback). **I'm done** (button or spoken) runs the hidden tests silently with a per-test timeout; the `large` test is timed against the reference solution in the same worker (more than 10x slower = "too slow"). Kill runaway code with `worker.terminate()` and restart the worker. **Do not** enable cross-origin isolation headers: they can break the reCAPTCHA scripts that App Check needs.
-- Speech: Web Speech API `SpeechRecognition` with `processLocally = true` (on-device) when available; `speechSynthesis` for the interviewer voice. *v0.3: the app owns the microphone and feeds the recogniser with `start(track)`; Gemini Nano hears each closed turn (section 9).*
-- *v0.3: the Translator path below is kept only for machines without Nano audio input. Elsewhere the held audio goes to Nano's audio input, which gives the English meaning (section 9.9). The note "never send Chinese text to Nano" still holds; Nano now hears Mandarin audio instead.* Chinese help ("How to say it", SPEC §4.1 rule 7): while the hold-key is down, stop the `en-US` recognizer and start a `zh-CN` one (`processLocally = true`; one recognizer at a time); on release, translate with the Chrome **`Translator`** API (zh → en, on-device), then `howToSay` on Nano rewrites it as spoken interview English with 1–2 alternatives. **Never send Chinese text to Nano**: `LanguageModel.availability` returns `unavailable` for `languages: ['zh']`. Install the `zh-CN` speech pack and the zh→en translator during Setup (`Translator.create()` needs a user gesture). Typed Chinese goes through `LanguageDetector` first. The result never reaches the interviewer prompt.
+- Speech: Web Speech API `SpeechRecognition` with `processLocally = true` (on-device) when available; `speechSynthesis` for the interviewer voice. *v0.3: the app owns the microphone and feeds the recogniser with `start(track)`; Gemini Nano hears each closed turn, or since wave 12b the optional local speech server on this computer (section 9.9).*
+- *v0.3: the Translator path below is kept only for machines without Nano audio input. Elsewhere the held audio goes to Nano's audio input, which gives the English meaning (section 9.9). The note "never send Chinese text to Nano" was the iteration-1 rule; since wave 12 `howToSay` gets the Chinese text too and goes to the cloud first, with Nano as the fallback (9.9).* Chinese help ("How to say it", SPEC §4.1 rule 7): while the hold-key is down, stop the `en-US` recognizer and start a `zh-CN` one (`processLocally = true`; one recognizer at a time); on release, translate with the Chrome **`Translator`** API (zh → en, on-device), then `howToSay` on Nano rewrites it as spoken interview English with 1–2 alternatives. **Never send Chinese text to Nano**: `LanguageModel.availability` returns `unavailable` for `languages: ['zh']`. Install the `zh-CN` speech pack and the zh→en translator during Setup (`Translator.create()` needs a user gesture). Typed Chinese goes through `LanguageDetector` first. The result never reaches the interviewer prompt.
 - Tests: Vitest (unit, routing with fakes, prompt contracts with a mocked model), Playwright (E2E in cloud mode, plus a persistent-profile script that checks Nano really answers — see `scripts/verify-nano.mjs` in the PhiBao/callsheet entry).
 - Dev tooling: install the official Firebase agent skills for Claude Code (`claude plugin marketplace add firebase/agent-skills` → `claude plugin install firebase@firebase`). This also brings the Firebase MCP server. The contest encourages using it.
 
@@ -150,7 +152,7 @@ export interface Problem {
 
 ## 4. Routing config (Remote Config parameter `routing_policy`, JSON)
 
-*v0.3: the shape below is the iteration-1 draft. The real type and defaults are `RoutingPolicy` and `DEFAULT_ROUTING` in `src/contracts/config.ts`; the v0.3 fields `deviceBrain`, `brain`, `hearing` and `floor` are in section 9.7.*
+*v0.3: the shape below is the iteration-1 draft. The real type and defaults are `RoutingPolicy` and `DEFAULT_ROUTING` in `src/contracts/config.ts`; the v0.3 fields `deviceBrain`, `brain`, `hearing` and `floor` are in section 9.7. Since wave 12 `howToSay` is `PREFER_IN_CLOUD` and `coachTurns` is added (9.7).*
 
 ```json
 {
@@ -279,23 +281,27 @@ Rules for parallel agents: each workstream edits only the paths it owns; shared 
 - App Check enforced; debug token only in local `.env.local` (gitignored); no secrets in the repo.
 - Deployed to Firebase Hosting; README has setup steps, an architecture diagram and an Apache-2.0 license.
 
-## 9. The v0.3 conversation (live path, as of wave 11, 2026-11-25)
+## 9. The v0.3 conversation (live path, as of waves 12 and 12b, 2026-11-26)
 
-Sources, in this order: the code; `docs/briefs/iter2/wave4.md` … `wave11.md` (a later wave wins);
-`docs/iter2/decisions.md` (the section "Waves 4 to 8c" lists what is in force);
+Sources, in this order: the code; `docs/briefs/iter2/wave4.md` … `wave12b.md` (a later wave wins);
+`docs/iter2/decisions.md` (the sections "2026-11-26: wave 12 and 12b", "2026-11-25" and "Waves 4
+to 8c", in that order, list what is in force);
 `docs/iter2/device-measurements.md`. Types: `src/contracts/**` (look for "v0.3"). Open items:
 `docs/iter2/backlog.md`.
 
 ### 9.1 Three layers
 
-Layer 1 steers, layer 2 hears, layer 3 words the replies. Layer 1 does not word a reaction to what
-the candidate said while a model can be asked (wave 10, 9.2).
+Layer 1 keeps the facts, layer 2 hears, layer 3 reads the turn and words the replies. Layer 1 does
+not word a reaction to what the candidate said while a model can be asked (wave 10, 9.2). Since
+wave 12 it no longer vetoes a cloud reply for style, order or its own reading of who is addressed:
+it keeps the clock, the hidden tests, the hint ladder's contents, the phase bookkeeping and the hard
+guards, and the model's reading of the turn moves the interview (9.2).
 
 | Layer | What | Files | When it fails |
 |---|---|---|---|
 | 1. Rules | The state machine and the guard of the model's words. The turn assembler and the floor; the checklist policy; code facts from the hidden tests (first failing test with its crash: exception type, message, line number and the text of that line; expected and got; passed/total); the syntax check (`runner.check(code)`: `ast.parse` in the warm worker gives `{ ok, line, message }`); the "I'm done" veto ("let me run it first" is not done); whether a reply is owed and its goal; the rule classifier; the bank lines with variants, said only for lines that are not a reaction (9.2) | `src/session/turns.ts`, `turnText.ts`, `turnJoin.ts`, `src/shared/cutOff.ts`, `src/session/policy/**`, `src/session/codeFacts.ts`, `src/ai/tasks/cues.ts`, `spokenQuestion.ts`, `answerClarification.ts`, `src/runner/` | Nothing under it. It words replies itself only when no model engine can be asked: the rule-only client (`?fake=1`, the end-to-end test) and an interview whose engines are gone for good |
-| 2. Ears | The app's own microphone track; the on-device recogniser's draft; the energy voice activity detector (VAD); Gemini Nano hearing a closed turn's clip (`hearTurn`); the English meaning of Mandarin | `src/speech/capture/` (`capture.ts`, `ring.ts`, `vad.ts`, `worklet.ts`), `src/speech/stt*.ts`, `src/session/mic.ts`, `hearing.ts`, `turnAudio.ts`, `turnWordless.ts`, `zhFlow.ts`, `src/ai/tasks/hearTurn.ts`, `src/ai/direct.ts` | The draft stands |
-| 3. Brain | `interviewerTurn`: one call per closed turn, on the cloud, in every interview | `src/session/brain.ts`, `brainRequest.ts`, `turnFlow.ts`, `turnAnswerLines.ts`, `src/ai/tasks/interviewerTurn.ts`, `brainPrompt.ts`, `brainGuard.ts`, `src/session/policy/brief.ts`, `supervise.ts` | Asked again (2 attempts, each hedged); after the last, nothing is spoken, one system line, and the turn is held over (9.2) |
+| 2. Ears | The app's own microphone track; the on-device recogniser's draft; the energy voice activity detector (VAD); a closed turn's clip heard by the local speech server (Whisper on this computer's GPU, wave 12b) or Gemini Nano (`hearTurn`); the English meaning of Mandarin | `src/speech/capture/` (`capture.ts`, `ring.ts`, `vad.ts`, `worklet.ts`), `src/speech/stt*.ts`, `src/session/mic.ts`, `hearing.ts`, `turnAudio.ts`, `turnWordless.ts`, `zhFlow.ts`, `src/ai/tasks/hearTurn.ts`, `src/ai/direct.ts`, `directHear.ts`, `speechServer.ts`, `tools/speech-server/` | The server fails: Gemini Nano hears the turn. Both fail: the draft stands |
+| 3. Brain | `interviewerTurn`: one call per closed turn, on the cloud, in every interview. It reads the turn (kind, intent, `heard`) and words the reply | `src/session/brain.ts`, `brainRequest.ts`, `turnFlow.ts`, `turnSettle.ts`, `turnAnswerLines.ts`, `src/ai/tasks/interviewerTurn.ts`, `brainPrompt.ts`, `brainGuard.ts`, `src/session/policy/brief.ts`, `supervise.ts`, `brainGuards.ts` | Asked again (2 attempts, each hedged; the last one is `final`, 9.2); after the last, nothing is spoken, one system line, and the turn is held over |
 
 The device leg of the brain (Gemini Nano wording replies) is in the code but off
 (`RoutingPolicy.deviceBrain: false` in `src/contracts/config.ts`). Section 9.8 says why. `?evals`
@@ -303,25 +309,70 @@ can still run it (`AiDeps.deviceBrainAllowed`, true only on the evals page).
 
 ### 9.2 The one rule for model verdicts
 
-`onTurnEvent` in `src/session/policy/supervise.ts` (wave 8, decision 1):
+`onTurnEvent` in `src/session/policy/supervise.ts` (wave 8, decision 1; wave 12, decisions P1 to
+P3; the hybrid path is `hybridTurn`):
 
 - A verdict with **accepted words** is used: its words replace layer 1's line, and its
-  classification (kind, approach, complexity claims, `answersPending`) counts.
+  classification (kind, intent, approach, complexity claims, `answersPending`, edge cases) counts.
+- **The judge is acceptance** (wave 12, P1). When the decision with the model's classification
+  sends the code to the judge (the model read the turn as "I'm done", `kind: done`), that decision
+  stands: the hidden tests run, the note line appears, and the model's words are not said. It is
+  never a reason to leave the turn unanswered. This holds for a silent verdict too.
 - **Anything else is treated as no verdict**: no reply in time, a silent verdict (`act` is not
   `reply`, or `say` is null), bad output, or words that a guard refuses. The verdict's labels are
   not used.
 
 The guards judge the words against the state the turn leaves, so the policy first tries the
-verdict on a copy of the state (`structuredClone`) and keeps it only when the words pass.
+verdict on a copy of the state (`structuredClone`) and keeps it only when the words pass. The state
+then follows the words that were said (wave 12, `pendingAfter` in `supervise.ts`): a go-ahead closes
+an open approach, complexity or optimise question, also when the complexity was not stated; a
+question the words ask about the complexity or the edge cases becomes the pending question; in the
+wrap-up "any questions for me?" and "how do you think it went?" become those steps, and a wrap-up
+step the model worded without asking it is not pending.
+
+**Three classes of guard** (wave 12, P2; `DROPPED_GUARDS`, `SOFT_GUARDS`, `HARD_GUARDS` in
+`src/session/policy/brainGuards.ts`). They apply to a cloud verdict while a model can be asked
+(`rulesMaySpeak: false`):
+- *Dropped* (no longer guards there): "may not speak" (the model decides whether it is spoken to;
+  `maySpeak` stays in the brief as layer 1's guess), "go-ahead without a time claim", "go-ahead out
+  of place", "go-ahead that asks the complexity", "complexity asked twice", "encourage cooldown",
+  "says wrong", "yes before a no", "syntax error not named", "asks a new question where none is
+  wanted".
+- *Soft*: "turn cut off mid-sentence", "tests already ran", "quizzes a crash the edit removed",
+  "asks for the fix they stated", "complexity covered", "walkthrough covered", "edge cases covered",
+  "repeats a recent line", "repeats a recent question", "too long", and "hint not allowed" (with a
+  rung left it is granted instead, below). A soft guard refuses the words once with its reason, so
+  the session asks again, also on a turn that layer 1 alone would let pass in silence. On the final
+  attempt (`finalAttempt: true`) the words are used. One exception stays on the final attempt: words
+  that are the line said last are refused, because the engine's "never the same line twice" would
+  turn them into a bank line (backlog 68).
+- *Hard* (never spoken): "role confusion", "agrees with a value that differs", "mandatory facts
+  missing". The turn then goes as below.
+
+The AI layer's content guards have the same split (9.6). With `rulesMaySpeak` absent or true (no
+model engine) every guard refuses as before wave 12 (`oldWay` in `supervise.ts`).
+
+**A hint the model wants is granted** (wave 12, P3; `wantsHint` in `supervise.ts`). A verdict with
+intent `hint`, or whose words the AI layer removed as "reads the notes out" or "names a technique
+first", on a turn where no hint was allowed: the turn is unanswered once with a reason that says a
+hint is coming ("a hint is allowed now: the brief gives hint level N; say it in your own words"),
+and the brief of the next attempt for the same turn allows the next rung of the ladder (in the
+follow-up phase, the follow-up's own hint; `grantHint` in `policy/hints.ts`). Accepted words then
+count as that hint (`hintLevel`, `hintsUsed`). With no rung left, the goal is to ask what they have
+tried. On a final attempt with no grant yet, the hint is allowed at once.
 
 **What "no verdict" leads to** (wave 10). The session sends `rulesMaySpeak: false` with every turn
-event while a model engine can be asked (`Brain.modelAskable()`). Then:
+event while a model engine can be asked (`Brain.modelAskable()`). Then (soft refusals and hint
+grants aside, above):
 - When layer 1 alone would be silent, the turn is decided as layer 1 decides it: silence, with its
   own state changes.
 - When layer 1 alone would say a line as its reaction to the turn, the decision is `unanswered`:
-  `say` is null, there are no effects, and the state is exactly as before the event.
+  `say` is null, there are no effects, and the state is exactly as before the event. The one
+  exception: an earlier half sentence's waiting "Go on." note is cleared, since the candidate spoke
+  again (`engine.ts`, found by the wave-12 replays).
 - A silent verdict on a turn where layer 1 alone would speak is `unanswered` the first time. If the
-  second attempt is silent too and the turn is not `mustReply`, the silence stands.
+  second attempt is silent too and the turn is not owed a reply (not `mustReply`, not spoken to the
+  interviewer, not an answer to its open question by layer 1's reading), the silence stands.
 
 Layer 1 still says the lines that are not a reaction to the candidate's words. Their trigger is an
 event and their content is a fact: the opening and the problem statement; clock lines (time left);
@@ -334,8 +385,13 @@ layer 1 says it.
 
 **Asking again** (`src/session/turnFlow.ts`, `brain.ts`, `brainRequest.ts`). An `unanswered`
 decision means nothing is spoken and "Interviewer is thinking…" stays. The session makes the next
-attempt for the same turn, `routing.brain.attempts` (2) in total. The second attempt carries what
-the first one said and why it was not used (`retryText` in `src/ai/tasks/brainPrompt.ts`). Each
+attempt for the same turn, `routing.brain.attempts` (2) in total. Every attempt gets a fresh brief
+(`policy.brief()`, so a hint granted after the first attempt is in the second one's brief). The
+second attempt carries what the first one said and why it was not used (`retryText` in
+`src/ai/tasks/brainPrompt.ts`). The last attempt (wave 12, S1) calls the model with `final: true`
+and dispatches the turn with `finalAttempt: true`: the AI layer then keeps words with a soft finding
+(9.6) and the policy uses words a soft guard objects to (above). Offline there is one attempt, and
+it is the final one. Each
 attempt is hedged: when the cloud has not answered after `hedgeAfterMs` (1500 ms), the same request
 is sent a second time, the first usable answer wins, and both end at `cloudDeadlineMs` (2800 ms). A
 turn that needs no reply gets one request and no hedge. The attempts for one turn count as one miss
@@ -361,7 +417,9 @@ refused verdict on every turn. It checks that no layer-1 reaction is said, that 
 leaves the policy's view as it was, and that each such turn ends held over with one system line (or
 in the silence the model gave twice). The invariant test `src/session/policy/invariants.v3.test.ts`
 checks on random sessions that, with `rulesMaySpeak: false`, no turn decision says a bank line
-other than the listed exceptions.
+other than the listed exceptions. `src/session/policy/wave12.test.ts` holds the turns of the
+owner's second spoken retest that ended in silence although the model had written a fitting reply
+(in generic words): each now ends with words or the judge.
 
 (Until wave 10 a missed or wordless verdict gave layer 1's own line for that turn. Until wave 11 a
 Private mode ran layer 1 alone. Both are gone.)
@@ -372,7 +430,10 @@ done", a time question); when it answers the interviewer's pending question (hea
 question finished playing); and when it is the first non-filler turn within 20 s after any
 interviewer line that ended in a question and left nothing pending (a hint's question, a question
 the cloud asked; `BRAIN_QUESTION_SEC` in `policy/turnReading.ts`). Fillers, thinking aloud ("hmm,
-let me think") and a turn cut off mid-sentence get no line at first (9.4).
+let me think") and a turn cut off mid-sentence get no line at first (9.4). Since wave 12
+`mustReply` and `maySpeak` are layer 1's guess in the brief: the cloud model decides whether it is
+spoken to (9.6). Layer 1's reading still decides whether a turn without usable model words is
+asked again or left in silence (above).
 
 Wave 8c added one opening (`src/session/policy/possibleQuestion.ts`): when layer 1 did not read a
 turn as addressed but it may be a question ("are negative coin values allowed"), the brief
@@ -390,14 +451,16 @@ mic track (getUserMedia once, in the Start click; echo cancellation, noise suppr
    silence ≥ 600 ms ──► speculative hearTurn(clip)   (aborted if the voice comes back)
    silence ≥ 1.2 / 2.5 / 4.5 s (by how the text ends); typed, Ask, Ctrl+Enter at once; 45 s cap ──► turn CLOSES
                                                                         ▼
- heard text = hearTurn text (≤ 2.5 s), else the draft ──► line text replaced, the draft kept as heardAs
+ heard text = hearTurn text (≤ 2.5 s; local server first, then Nano), else the draft ──► line text replaced, the draft kept as heardAs
  joined with the turn before? (turnJoin.ts: within 5 s, after a cut-off or a dropped reply; an unanswered turn within 60 s)
  layer-1 info = classifyUtterance [+ classifyApproach], rule only (no model call)
  facts = buildCodeFacts({ text, code, judged code, syntax: runner.check(code) })
- brief = policy.brief(...)                                              (pure)
- brain = interviewerTurn(...)                                          (hedged; a miss → null)
- decision = policy.dispatch({ kind: 'turn', ..., brain, rulesMaySpeak }) (9.2)
- unanswered? ──► attempt 2 (with the retry note); still unanswered ──► system line, turn held over
+ brief = policy.brief(...)                                              (pure; written again for every attempt)
+ brain = interviewerTurn(..., final on the last attempt)               (hedged; a miss → null)
+ decision = policy.dispatch({ kind: 'turn', ..., brain, rulesMaySpeak, finalAttempt }) (9.2)
+ unanswered? ──► attempt 2, the final one (with the retry note); still unanswered ──► system line, turn held over
+ accepted or silent verdict: a plausible verdict.heard becomes the line's text (heardLocal keeps the on-device text)
+ effect finish with a line (intent close): the line plays to its end, then the session ends as the End button ends it
  outbox: the line waits for its quiet (9.5), plays, ends in ONE 'spoken' event (played / interrupted / dropped)
                                                                        (a pending question counts from the end of playback)
 ```
@@ -405,6 +468,21 @@ mic track (getUserMedia once, in the Start click; echo cancellation, noise suppr
 The pipeline is `src/session/turnFlow.ts`: one turn at a time, first in first out, through a
 serial queue. Hearing runs outside the queue; everything from the classification to the dispatch
 is one job, so the brief is written against the state the dispatch meets.
+
+**The brain's reading becomes the line's text** (wave 12, S2; `useVerdictHeard` in
+`src/session/turnSettle.ts`, `plausibleReading` in `turnText.ts`). The cloud prompt calls the
+draft and the heard text two recognisers of the same speech, and asks for the most plausible
+reading given the code and the conversation (`verdict.heard`). After an accepted or silent verdict
+of a spoken English turn, when that reading is non-empty, differs from the line's text, and its
+word count is within 0.6 to 1.6 times the longer of the draft and the heard text, the line's `text`
+becomes the reading and `heardLocal` keeps the on-device text. A turn left unanswered keeps its
+line. The report and the coaching read the corrected text.
+
+**An English turn is never treated as Chinese** (wave 12, S4; `chineseTurn` in `turnText.ts`).
+Outside the hold key, a turn is `zh` or `mixed` only when the heard text has Han characters AND the
+English draft has fewer than three Latin words; otherwise the draft stands as English, with no
+Chinese-help card. (Before, the session trusted hearing's language label, and an English turn once
+showed a Chinese-help card.)
 
 **When a turn closes** (`src/session/turns.ts`, `turnText.ts`). Silence is measured from the
 candidate's last voiced moment (or the last change of the words), never from a recogniser final:
@@ -481,6 +559,30 @@ wording, which it says itself only in the cases of 9.2:
 - Every bank line has at most 2 sentences. A crash is never asked as "what does your code return";
   the question names the crash line.
 
+Wave 12 added these (P4, P5, P7; hybrid only, so the rule-only path is unchanged):
+- **Follow-ups.** The brief of a follow-up turn carries the follow-up's `goodAnswer` as a fact for
+  the model only ("Key points of a good answer (never read out): …"). The goals are honest:
+  `closeFollowUp` says plainly whether the idea works and, if it misses a key point, says which or
+  asks one question that shows the gap; `leaveFollowUp` only when the candidate says they cannot
+  answer. "Am I right?" or a question about their own code during a follow-up is answered, never
+  deflected (`asksIfRight` in `goals.ts`). Accepted words that end in a question keep the follow-up
+  open: no timer to the next step and no bank line until that question is answered or 45 s pass
+  with no turn (`FOLLOW_UP_HOLD_SEC`).
+- **The wrap-up ends by itself.** Order: the self-assessment, "any questions for me?", the goodbye.
+  No wrap-up goal asks a technical checklist question; a question the candidate asks is answered
+  and the step stays open. Accepted words with intent `close` finish the interview (effect
+  `finish`, the words are the last line). When the "questions" step is open and the candidate has
+  nothing more ("no", "that's all", "is it over?"; `nothingMore` in `turnRules.ts`), the goal is
+  `finish`, and with no usable words on the final attempt the bank closing line is said. A wrap-up
+  with nothing pending and no turn for 60 s ends with the closing line (`WRAP_IDLE_SEC` in
+  `tick.ts`). The session ends exactly as the End button ends it, after the line plays to its end
+  (`effects.ts`, wave 12 S3).
+- **Edge cases from the model's label.** A turn the model labels `edgeCase` (or with edge ids) in
+  which the candidate names at least one unusual input records the checklist item `edgeCases`
+  (`by: 'interviewer'` when it answers the interviewer's question about cases; `recordModelEdges`
+  in `checks.ts`). Its label is now "Edge cases named", and `CHECK_HELP` in
+  `src/contracts/interview.ts` gives every checklist item one plain sentence.
+
 ### 9.5 How a reply waits for quiet, and what stops it
 
 Files: `src/session/outbox.ts` (the queue of lines), `outboxRetry.ts` (saying a line again),
@@ -533,66 +635,98 @@ output label looks like a headset and the box is not ticked (wave 6, decision 7)
 **The brief** (`src/session/policy/brief.ts`, pure: layer 1 runs on a copy of the state). It holds
 the phase, the pending question and its wording, `mustReply`, `maySpeak`, `addressed`, covered and
 missing checklist items, the next goal as a plain sentence, the hint cap and the rung's text, time
-left, strictness, plain-sentence facts (the crash, the referenced line's text), the last
-interviewer line, **what comes next** (`comesNext`: hidden tests on "I'm done", how many follow-up
-questions are left, that there is no second problem, the wrap-up), whether the line is
-`mandatory`, and the **safety-net line**: layer 1's own decision for this turn. Since wave 10 the
-cloud prompt does not show the safety-net line's words (below); the policy and the dev trace still
-use it.
+left, strictness, plain-sentence facts (the crash, the referenced line's text; on a follow-up turn
+the follow-up's key points, never to be read out), the last interviewer line, **what comes next**
+(`comesNext`), whether the line is `mandatory`, and the **safety-net line**: layer 1's own decision
+for this turn. Since wave 10 the cloud prompt does not show the safety-net line's words (below); the
+policy and the dev trace still use it. A hint granted after a first attempt (9.2) is in the brief
+of the next attempt.
+
+**`comesNext` is notes, not a line** (wave 12, P6; `src/session/policy/comesNext.ts`). It speaks
+about the candidate ("They have a working brute-force solution; the natural next step is to ask
+whether they can do better.") and is never addressed to them. Its first sentence names the natural
+next step from the state (no approach yet: hear it; brute force: ask whether they can do better;
+code passes the visible examples and they sound finished: treat it as done; code that has not
+passed a run: suggest running it); then the order of the interview (the hidden tests on "I'm
+done", the follow-ups left, no second problem, the wrap-up and its goodbye). Until wave 12 it was a
+sentence the model sometimes said as its reply. The goal `flow` reads "Tell them their next step in
+your own words; never recite the process", and `checkIdea` (a check question right after they
+explained an idea) judges the idea, not the last run.
 
 **The cloud call** (`src/ai/tasks/interviewerTurn.ts`, `brainPrompt.ts`, `brainFewShot.ts`). Input:
 the problem notes (statement, examples, entry, limits, edge cases, known approaches; never the
 reference or slow solution: `brainNotes` in `src/session/brain.ts`), the brief, the code with line
-numbers, the test facts, the syntax check, the last 10 lines of conversation, and the heard turn.
-Output JSON: a repaired `heard`, what the turn is (kind, approach, complexity claims, edge cases),
-`act` (silent or reply), `say`, an `intent`, and `answersPending`. The prompt (wave 10, decision 4)
-gives the direction and leaves the words to the model: "Next goal" is the direction, and the words
-are the model's. It prints "What comes next". It never shows the safety-net line's words, except a
-mandatory line, which it shows as "Facts you must include" (keep its numbers, inputs and line
-references). The model never repeats its last line and never asks again for what the checklist
-already covers. A second attempt also gets the first attempt's words and why they were not used
-(`retryText`). When the facts say the code changed since the last run, the reply does not ask about
-that run's crash.
+numbers, the test facts, the syntax check, the last 10 lines of conversation, the turn as both
+recognisers wrote it ("Draft" and "Heard"), and `final` on the last attempt. Output JSON: `heard`
+(the most plausible reading of the two, 9.3), what the turn is (kind, approach, complexity claims,
+edge cases), `act` (silent or reply), `say`, an `intent` (`close` added in wave 12), and
+`answersPending`. The cloud system prompt (`BRAIN_SYSTEM`, rewritten in wave 12, decision A1; the
+device leg is unchanged):
+- The BRIEF is the supervisor's notes, not orders. The model decides whether it is spoken to: it
+  stays silent while they think aloud, narrate code or take time, and replies when they ask, ask
+  for confirmation, or demand an answer, even rudely (then calmly, answering the question behind
+  it), whatever "May speak" and "Must reply" say.
+- "Next goal" is followed only when it fits what they said. "What comes next" is a note, never
+  recited.
+- `kind: done` when they say they are finished or ask to check finished code. "Is it right?" right
+  after an idea judges the idea. A request for help ("how do I find X?") with no hint allowed gets
+  intent `hint` and one question about what they tried. Follow-up answers are judged honestly
+  against the key points; a question about their own code is answered, never deflected. A goodbye
+  with intent `close` only in the wrap-up.
+- Kept from wave 10: at most 2 sentences, 35 words and one question; the facts rules; a mandatory
+  line's facts shown as "Facts you must include" (keep its numbers, inputs and line references);
+  never the safety-net line's words; never "wrong", never code or the fix, never a technique they
+  have not named; when the facts say the code changed since the last run, no question about that
+  run's crash. A second attempt also gets the first attempt's words and why they were not used
+  (`retryText`).
 
-**Content guards** (`src/ai/tasks/brainGuard.ts`, run when the output is parsed). They remove
-`say` when it:
-- swallowed JSON;
-- says "wrong";
-- speaks as the candidate ("I will add …");
-- writes code;
-- names a technique the candidate has not named;
-- reads the notes out;
-- agrees with an answer the facts contradict;
-- uses a number that is not in the facts;
-- asks more than one question;
-- has more than 2 sentences or 35 words.
+**Content guards** (`contentFinding` in `src/ai/tasks/brainGuard.ts`, run when the output is
+parsed). Wave 12 (A2) splits them:
+- *Hard* (the words are removed on every attempt): swallowed JSON; speaks as the candidate ("I will
+  add …"); writes code; names a technique the candidate has not named; reads the notes out; agrees
+  with an answer the facts contradict.
+- *Soft*: says "wrong"; a claim about the clock ("time is up"); a number that is not in the facts;
+  more than one question; more than 2 sentences or 35 words. Before the last attempt they remove
+  the words (the session asks again with the reason). With `final: true` the words stay, the verdict
+  stays a reply, and the finding is written to `guardNote`.
 
-When the safety-net move is an answer to a fact question, a question after
-that answer is cut off ("The amount is at most 20,000." stays, the question after it goes).
+"Reads the notes out" fires on 8 consecutive words of an approach summary, and only when the
+allowed hint rung, the candidate's own words and the facts do not also hold them: the allowed rung
+said word for word, or the candidate's idea named back, is never "reading the notes". When the
+safety-net move is an answer to a fact question, a question after that answer is cut off ("The
+amount is at most 20,000." stays, the question after it goes).
 
-**Policy guards** (`guardReason` in `src/session/policy/supervise.ts`). They refuse the words when:
-- the brief does not let the model speak;
-- the turn is cut off;
-- the words send the candidate to run tests that already ran on this code;
-- they quiz a crash the edit removed;
-- they ask for the fix the candidate just stated;
-- they mention a syntax error without its line;
-- they agree with a value that differs from the expected one;
-- they give a hint above the cap, ask a covered item again, or ask the complexity a third time;
-- they say "go ahead" without a complexity claim, or out of place;
-- a "yes" opens a fact that says no;
-- they repeat any of the last lines, with or without a lead word such as "Got it." (wave 8b);
-- a mandatory line loses one of its numbers, its quoted code or its line references;
-- they are too long.
+**Policy guards** (`guardReason` in `src/session/policy/brainGuards.ts`, called from
+`supervise.ts`). They refuse the words when:
+- the brief does not let the model speak (dropped in hybrid);
+- the turn is cut off (soft);
+- the words send the candidate to run tests that already ran on this code (soft);
+- they quiz a crash the edit removed (soft);
+- they say "wrong" (dropped in hybrid);
+- they ask for the fix the candidate just stated (soft);
+- they speak as the candidate (hard);
+- they mention a syntax error without its line (dropped in hybrid);
+- they agree with a value that differs from the expected one (hard);
+- they give a hint that is not allowed (soft; granted instead when a rung is left, 9.2), ask a
+  covered item again (soft), or ask the complexity a third time (dropped in hybrid);
+- they say "go ahead" without a complexity claim, or out of place (dropped in hybrid);
+- a "yes" opens a fact that says no (dropped in hybrid);
+- they repeat any of the last lines or questions, with or without a lead word such as "Got it."
+  (wave 8b; soft);
+- a mandatory line loses one of its numbers, its quoted code or its line references (hard);
+- they are too long (soft);
+- they encourage again too soon, or ask a new question where layer 1 leaves or closes a follow-up
+  (dropped in hybrid).
 
-Mandatory moves (the "I'm done" questions,
-time warnings, wrap-up, follow-ups) keep their meaning; the model may only word them. With no
-usable words, layer 1 says them itself (9.2).
+What the classes mean is in 9.2. Mandatory moves (the "I'm done" questions, time warnings,
+wrap-up, follow-ups) keep their meaning; the model may only word them. With no usable words,
+layer 1 says them itself (9.2).
 
 ### 9.7 Where the brain runs, and the engine switch
 
-There is one way to run an interview (wave 11): Gemini Nano on the device hears each turn's audio,
-and cloud Gemini writes each reply from the text of the turn, the code and the test facts.
+There is one way to run an interview (wave 11): an on-device engine hears each turn's audio (Gemini
+Nano, or the local speech server on a page served from this computer, 9.9), and cloud Gemini writes
+each reply from the text of the turn, the code and the test facts.
 `InterviewMode` is `'hybrid'` only and is not a setting: the app always starts a session with
 `interviewMode: 'hybrid'`, and a stored `interviewMode` is dropped when settings load
 (`src/app/services.ts`). On `SessionDeps`, an absent or null `interviewMode` is still the
@@ -622,10 +756,12 @@ nothing is asked. Without one, the user ticks the cloud-mode agreement
   - What leaves the device per turn: the text of the conversation, the code and the test facts.
     Never audio. Each call adds a row to the privacy log.
 - **Cloud mode** (no usable on-device model, after the user agrees on Setup): the brain runs in the
-  cloud as above; there is no `hearTurn` (captions come from the recogniser alone); the English
-  tips and the hint and follow-up choice fall back to the cloud. "How do I say this?" (`howToSay`)
-  stays on the device in every state (`deviceOnly: true` on the AI call in `src/session/zhFlow.ts`).
-  The candidate's audio never goes to the cloud here either.
+  cloud as above; no Gemini Nano hears the turns (the local speech server does when it answered at
+  page load: `src/app/services.ts` then passes `onDeviceAudio: 'available'` to the session); the
+  English tips and the hint and follow-up choice fall back to the cloud. `howToSay` goes to the cloud
+  as on every machine (9.9), with no Gemini Nano to fall back on here. `coachTurns` without the report approval
+  stays clamped to the device, so with no on-device model the report has no per-turn coaching
+  (9.13). The candidate's audio never goes to the cloud here either.
 - With `deviceBrain: true` (not the default), Nano is the second engine after the cloud, with a 4 s
   deadline.
 - Removed in wave 11: Private mode, the device-only voice rule (`SpeakOpts.deviceOnly`), the
@@ -660,11 +796,18 @@ goes):
 Task routing: `interviewerTurn` and `hearTurn` are `DIRECT_TASKS` (`src/contracts/ai.ts`). Their mode
 entry is not read; the session names the engines. `interviewerTurn` is the only `HYBRID_TASKS`
 entry and may always use the cloud; `hearTurn` is the only `AUDIO_TASKS` entry (never the cloud, in any state; `src/ai/direct.ts`
-checks this again on every call). On the live path `classifyUtterance`, `classifyApproach`,
+checks this again on every call; the local speech server is an on-device engine of `hearTurn`,
+recorded as `on_device`). On the live path `classifyUtterance`, `classifyApproach`,
 `answerClarification` and `interviewerReply` run their rule only (`ruleOnly`). `polishEnglish`,
-`pickHint`, `pickFollowUp` and `howToSay` keep their model calls through Firebase AI Logic hybrid
-inference (`PREFER_ON_DEVICE`). `reviewCode`, `finalReport`, `generateProblem` and `speak` are cloud
-only.
+`pickHint` and `pickFollowUp` keep their model calls through Firebase AI Logic hybrid inference
+(`PREFER_ON_DEVICE`, clamped to the device as `PRIVATE_TASKS` except in cloud mode). `howToSay`
+left `PRIVATE_TASKS` in wave 12: it is the only `SPOKEN_TEXT_TASKS` entry, routed `PREFER_IN_CLOUD`
+(the cloud model chain first, Gemini Nano when the cloud does not answer; offline or `deviceOnly`,
+the device only). `coachTurns` (wave 12) is in `PRIVATE_TASKS` and `CONSENT_TASKS`
+(`src/ai/router.ts`): clamped to the device in every mode unless the call carries
+`RunOpts.consented`, which the session sets only when the user approved the report upload.
+`reviewCode`, `finalReport`, `generateProblem` and `speak` are cloud only. The Remote Config
+template (`remoteconfig.template.json`, not deployed yet) holds the same defaults.
 
 ### 9.8 Why Gemini Nano does not word the replies
 
@@ -678,9 +821,11 @@ Measured on the owner's laptop with the built prompt (10.3; `device-measurements
 
 So `deviceBrain` is false. (The last point was the reasoning at wave 4. Wave 10 found layer 1's
 wording not good enough as a reaction, so the cloud now words every reaction (9.2). The device
-result is unchanged: Nano is too slow and too often wrong for the job.) Nano keeps the jobs it measured well on: hearing each turn's audio, the
-meaning of Mandarin speech, and the English coaching (plus picking the hint rung and the follow-up
-from the problem's own list). The lean device leg (`DEVICE_KEYS`, `deviceSchema`,
+result is unchanged: Nano is too slow and too often wrong for the job.) Nano keeps the jobs it
+measured well on: hearing each turn's audio where the local speech server does not run, the
+meaning of Mandarin speech, the live English tips, the Chinese help when the cloud does not answer,
+and the report's coaching when the report stays on the device (plus picking the hint rung and the
+follow-up from the problem's own list). The lean device leg (`DEVICE_KEYS`, `deviceSchema`,
 `deviceTurnPrompt` in `src/ai/tasks/interviewerTurn.ts`) stays, so the choice can be measured again
 on a faster model (`?evals&task=interviewerTurn&engine=device`).
 
@@ -694,35 +839,87 @@ on a faster model (`?evals&task=interviewerTurn&engine=device`).
 - **The draft.** The recogniser has a phrase list (problem nouns, entry and parameter names, spoken
   DSA forms, identifiers from the live code) at boost 2 (`PHRASE_BOOST` in `src/speech/phrases.ts`;
   boost 5 turned Mandarin and background speech into "greedy"). `unspokenPunctuation` stays off.
-- **Hearing** (`src/session/hearing.ts`, `src/ai/tasks/hearTurn.ts`, `src/ai/direct.ts`). A literal
-  "transcribe word for word" prompt; the system prompt has the problem's first sentence and the
-  likely words. Plain-text output, no JSON schema. No mention of Mandarin. The draft is never passed
-  as a hint. Guards on every call: an `AbortSignal` deadline (a runaway generation blocks the single
-  on-device model), and a result that is empty, too long for the clip (about 4.5 words a second plus
-  6), or far shorter than the draft is refused. A refusal keeps the draft. The hearing base session
-  is created in the Start click and cloned per call. The device never streams (gotcha 11).
+- **The local speech server** (wave 12b; `tools/speech-server/server.py`, started with
+  `tools/speech-server/run.sh`, one-time setup in that file's header). faster-whisper with Whisper
+  large-v3-turbo, float16 on CUDA by default (`ST_MODEL`, `ST_DEVICE`, `ST_COMPUTE`), bound to
+  `127.0.0.1:8770` only. `POST /transcribe?lang=en|zh|auto&prompt=…` with a 16-bit WAV body returns
+  `{ text, language, ms, model, audioSec }`; `GET /health` returns the model and the device. It
+  never writes audio to disk. Its CORS list allows the dev servers' origins (`127.0.0.1` and
+  `localhost`, ports 5173 and 5175). The app's side (`src/ai/speechServer.ts`): the address is the
+  constant `LOCAL_SPEECH_SERVER` (`src/contracts/config.ts`; never from Remote Config, never another
+  host), contacted only when `speechServerAllowed(location.hostname)` is true (`127.0.0.1`,
+  `localhost`, `[::1]`). One shared state for the AI client and Setup: probed with `GET /health`
+  (1.5 s) when the page loads; a timeout, network error or 5xx marks it down; while down, at most one
+  new probe per 30 s. `src/app/services.ts` tells the session that turns can be heard
+  (`onDeviceAudio: 'available'`) when the server answered at page load, also where Gemini Nano
+  cannot take audio. Live captions from the server (wave 12b H3) are not built: the recogniser's
+  `interim` event also drives turn closing, echo and barge-in, so a caption needs a display-only
+  channel (backlog 67).
+- **Hearing** (`src/session/hearing.ts`, `src/ai/tasks/hearTurn.ts`, `src/ai/direct.ts`,
+  `directHear.ts`). When the server is up, the clip goes to it first (wave 12b, H1): `lang=en` for a
+  turn (an English turn is never turned into Chinese), `lang=zh` for the hold key, and as prompt
+  "A Python coding interview." plus the problem title and up to 40 vocabulary words (at most 500
+  characters). It gets 60 % of what is left of the hearing deadline, between 0.3 and 2 s (1.5 s at
+  the 2.5 s default), so Gemini Nano still has time. The same sanity check as Nano's applies, plus a
+  check for Whisper's silence phrases ("Thank you.") and the prompt read back. An error, a timeout
+  or an unusable text: Gemini Nano hears the clip exactly as before, within the same deadline.
+  Speculative calls go to the server too; an aborted one aborts its request. The result names the
+  engine (`hearTurn.out.engine`: `'whisper'` or `'nano'`), the transcript line keeps it as
+  `heardWith`, and the line's hover text names it; telemetry records both as `on_device`.
+  Gemini Nano's call: a literal "transcribe word for word" prompt; the system prompt has the
+  problem's first sentence and the likely words. Plain-text output, no JSON schema. No mention of
+  Mandarin. The draft is never passed as a hint. Guards on every call: an `AbortSignal` deadline (a
+  runaway generation blocks the single on-device model), and a result that is empty, too long for
+  the clip (about 4.5 words a second plus 6), or far shorter than the draft is refused. A refusal
+  keeps the draft. The hearing base session is created in the Start click and cloned per call. The
+  device never streams (gotcha 11). After the brain answers, its reading may replace the heard text
+  (9.3).
 - **Mandarin** is detected in code from Han characters in the transcript. Only then a second call on
-  the same clip asks for the English meaning. Inside a turn, the transcript line shows the English
-  with a "said in Chinese" tag, the coach shows a how-to-say card, and the interviewer gets the
-  English meaning as the candidate's turn.
-- **The hold key** (`src/session/zhFlow.ts`): the held audio goes to the same Nano call for the
-  English meaning, then `howToSay` writes the interview English. The interviewer never gets held
-  speech. Machines without Nano audio input use the Translator path (zh-CN recogniser, then Chrome's
-  `Translator`, then `howToSay`).
+  the same clip asks Gemini Nano for the English meaning (also after the server wrote the
+  transcript, when Nano takes audio; otherwise the server's Chinese goes through Chrome's
+  `Translator`). Inside a turn, and only when the English draft has fewer than three Latin words
+  (9.3), the transcript line shows the English with a "said in Chinese" tag, the coach shows a
+  how-to-say card, and the interviewer gets the English meaning as the candidate's turn.
+- **The hold key** (`src/session/zhFlow.ts`): the held audio goes to the same hearing call (the
+  server with `lang=zh` first, then Nano) for the Chinese and the English meaning, then `howToSay`
+  writes the interview English. The interviewer never gets held speech. Machines without either
+  engine use the Translator path (zh-CN recogniser, then Chrome's `Translator`, then `howToSay`).
+- **`howToSay`** (wave 12, S4 and A3; `src/ai/tasks/howToSay.ts`): cloud first, Gemini Nano when the
+  cloud does not answer (9.7). The session passes the Chinese as the recogniser or the server wrote
+  it (`zh`, which may hold sound-alike errors), the English, up to two recent lines, the problem
+  title and up to 30 vocabulary terms; the prompt asks the model to guess the intended words from the
+  sound, the problem and the vocabulary, and to return `meant` (the Chinese as understood), `say` and
+  `alts`. `meant` replaces the card's Chinese, and so the report's. The same task answers typed
+  Chinese in the coach box and "how do I say …" (`src/session/coach.ts`). A cloud answer adds a
+  privacy row ("Chinese help" or "English help") and does not put the session into cloud mode.
 - **Coach** (`src/session/coach.ts`, `polishEnglish` on Nano) runs on the heard text. It gives no live
   tip when hearing changed a word of that turn, on turns under 6 words, or on profanity.
-- **Without Nano audio input** (or when hearing is refused) the draft is the turn's text. In cloud
-  mode there is no hearing at all.
+- **Without an engine that can hear** (no server, Nano without audio input) the draft is the turn's
+  text. Hearing that is refused keeps the draft.
 
 ### 9.10 Privacy and the voice (CLAUDE.md rule 8)
 
-- The app never sends microphone audio, in any state (cloud mode and offline included). When Chrome's on-device English speech pack
-  is not ready (not installed yet, still installing, failed to install, or its state is unknown),
-  Chrome's own recogniser uses its online service (`src/speech/stt.ts`). Setup says so
-  (`src/ui/setup/privacy.ts`), and the privacy log records it ("Speech → text").
+- The app never sends microphone audio off the computer, in any state (cloud mode and offline
+  included). The local speech server is on the same computer: the app reaches it over the loopback
+  interface (`127.0.0.1`), only from a page served from this computer, and the server keeps the
+  audio in memory. When Chrome's on-device English speech pack is not ready (not installed yet,
+  still installing, failed to install, or its state is unknown), Chrome's own recogniser uses its
+  online service (`src/speech/stt.ts`). Setup says so (`src/ui/setup/privacy.ts`), and the privacy
+  log records it ("Speech → text"). `AUDIO_TASKS` (`hearTurn`) are tested never to reach the cloud
+  or a Firebase request, in every mode, consented or not (`src/ai/privacyMatrix.test.ts`), and audio
+  goes only to `LOCAL_SPEECH_SERVER` (`src/ai/direct.whisper.test.ts`).
 - What the candidate says (as text), types and their code reach the cloud only through: (a)
-  `interviewerTurn`, in every interview (Setup says so before Start); (b) `reviewCode` after every hidden test passes; (c)
-  `finalReport` after the user confirms the exact payload; (d) cloud mode, after consent.
+  `interviewerTurn`, in every interview (Setup says so before Start); (b) `reviewCode` after every
+  hidden test passes; (c) `finalReport` after the user confirms the exact payload, and with the
+  same approval `coachTurns` (`RunOpts.consented`; the confirm dialog says the coaching is written
+  from the same text, 9.13); (d) cloud mode, after consent; (e) since wave 12, `howToSay`: the text
+  of a Chinese help request or a "how do I say …" request, with up to two recent lines, the problem
+  title and its vocabulary (Setup says that the text of a Chinese help request goes to the cloud).
+  The report's cloud note counts the help requests the cloud answered and names the coaching
+  request when it went to the cloud (`buildCloudNote` in `src/session/reportBuilder.ts`).
+- The development-only voice lab (`?lab=voice`, `src/lab/`, reachable only in a dev build) is not
+  part of the interview: it sends the owner's test recordings to Chrome's online recogniser and
+  cloud Gemini only after a box on its page is ticked.
 - **The voice** is decided in one place, `src/session/voice.ts` (with `voiceDevice.ts`):
   - The voice the user chose reads every line, also a line that quotes the code or the candidate's
     words. "Natural voice" is Gemini TTS (`gemini-3.8-flash-tts`, through Firebase AI Logic); when
@@ -760,20 +957,54 @@ on a faster model (`?evals&task=interviewerTurn&engine=device`).
 
 - Off the live path (kept as rule fallbacks and for evals): the model calls of `classifyUtterance`,
   `classifyApproach`, `answerClarification` and `interviewerReply`. Their rules still run.
-- `pickHint`, `pickFollowUp`, `howToSay`, `reviewCode`, `finalReport` and `speak` are as in
-  iteration 1.
+- `pickHint`, `pickFollowUp`, `reviewCode`, `finalReport` and `speak` are as in iteration 1.
+  `howToSay` changed in wave 12 (9.9).
 - With `interviewMode` null (iteration-1 fixtures and records), the session runs the iteration-1
   path with its old voice behaviour. That path is still in the tree (backlog 50).
 - Cut from v0.3: cloud audio, the Live API, speculative brain calls, a spoken backchannel.
 
-## 10. Measured on the device (2026-11-24, and 10.7 on 2026-11-25)
+### 9.13 The report's English coaching (wave 12, S5, A4, U1)
+
+- **Which turns** (`src/session/coaching.ts`): candidate lines with at least four words, the
+  private help lines left out, at most the first 60, each clipped to 400 characters, with the
+  interviewer line before it (clipped to 200) as `before`. They read `line.text`, so a line the
+  brain's reading corrected (9.3) is coached as corrected.
+- **Where it runs** (`coachTurns`, `src/ai/tasks/coachTurns.ts`, `runCoach` in `src/ai/client.ts`).
+  When the user approved the report upload, the session calls it with `consented: true` in
+  parallel with `finalReport`: one cloud call for the whole interview (cloud model chain, the strong
+  timeout), Gemini Nano as the fallback. Declined, deferred or offline: the same call without
+  consent, on Gemini Nano through the SDK's on-device mode, 3 turns per call in order, 20 s per
+  call, stopping when the turns run out, when the caller aborts, or after 2 failed calls with
+  nothing written. No model: no coaching.
+- **The prompt** asks for `{ id, meant, better, why }` only for turns worth improving: `better` in
+  natural spoken English at the candidate's level, never about accent, pronunciation or speed,
+  never about the technical content; fillers and misheard words are ignored when the meaning is
+  clear. The parser keeps known ids once each, in order, and drops an item with no `meant` or
+  `better`, a `better` equal to what was said, or any mention of accent or pronunciation.
+- **Waiting** (`src/session/reportFlow.ts`): the cloud report waits for the coaching up to 25 s
+  from its start (`COACHING_WAIT_MS`); a later answer is dropped. The on-device report shows at
+  once and is rebuilt and saved again when the coaching is known. Result: `Report.turnCoaching`
+  (each with `said` and `atSec`) and `coachingSource` (`'cloud'` or `'on_device'`); on a failure
+  or a timeout, `[]` and `null`.
+- **The report** (`src/ui/report/sections/Coaching.tsx`): "Say it better · English coaching (not
+  scored)" shows per turn the time (a link into the transcript), "You said", "You meant", "Better"
+  and the reason; the first eight rows open, "Show all N" for the rest; a badge says who wrote it.
+  A report saved before wave 12 (no `turnCoaching`) shows the old "say it better" list. The fluent
+  walkthrough is now titled "A model explanation of the solution" and comes after the coaching.
+  Copy as Markdown includes every row. The checklist rows show `CHECK_HELP` under each label (and as
+  the hover text in the room's checklist card).
+- **Privacy**: the confirm dialog says the English coaching is written from the same text; a
+  consented cloud answer adds the privacy row "Report coaching" and a clause in the cloud note.
+
+## 10. Measured on the device (2026-11-24, 10.7 on 2026-11-25, 10.8 on 2026-11-26)
 
 Chrome 158 on the owner's Linux laptop (Gemini Nano on the GPU), from
 `docs/iter2/device-measurements.md` unless a line says otherwise. The speech clips were clean
 synthetic speech, so the hearing numbers show what each engine can do and how fast, not how it
 copes with a real accent. Only the owner's own voice can measure that. The owner's spoken retest of
-the wave-9 build led to wave 10, but its hearing accuracy is not measured here, and no spoken
-session has been measured on the build after waves 10 and 11.
+the wave-9 build led to wave 10, and the second spoken retest (2026-11-26, on the wave-11 build) led
+to waves 12 and 12b; neither one's hearing accuracy is measured here, and no spoken session has been
+measured on the build after waves 12 and 12b. 10.8 adds accented synthetic clips.
 
 ### 10.1 Chrome's speech recogniser
 
@@ -861,9 +1092,39 @@ Measured by the lead on the owner's laptop, paid Gemini tier; not yet in `device
 - The suite after wave 11: 4,755 unit tests and 3 end-to-end tests pass.
 
 **Not measured yet:** a spoken session on the build after waves 10 and 11. The list below (from
-10.6) still holds.
+10.6) still holds. (2026-11-26: the owner's second spoken retest ran on the wave-11 build and led to
+waves 12 and 12b; its hearing accuracy was not measured. See 10.8.)
 
 **Not measured yet (10.6):** the owner's real voice and accent through the recogniser and Nano hearing on
 v0.3; echo and barge-in with real audio (with and without headphones); by ear, that nothing is said
 before an interviewer line any more (the cloud voice used to read its direction "Say calmly:" aloud;
 fixed in `b97038f`); free-tier reliability over a whole day.
+
+### 10.8 Waves 12 and 12b (2026-11-26)
+
+Measured by the lead on the owner's Linux computer, paid Gemini tier; not in
+`device-measurements.md`.
+
+- **The local speech server** (`tools/speech-server/`: faster-whisper, Whisper large-v3-turbo,
+  float16 on the owner's RTX 3060 Ti, `127.0.0.1:8770`). On the accented synthetic test clips it
+  wrote 20 s of speech in 0.28 to 0.33 s with every word right. On the same clips Gemini Nano got 0
+  to 4 % of the words wrong in about 1 s, and Chrome's on-device recogniser 35 to 97 %. A Mandarin
+  sentence came back word for word in 0.4 s.
+- **Models in the page run on the CPU here.** Chrome on this Linux machine gives web pages no
+  WebGPU adapter, so speech models run in the page fall back to the CPU: Moonshine base took 0.9 s
+  and Whisper base 3 s for a 9 s clip. On this machine only a process outside the browser, such as
+  the local server, can use the GPU.
+- **The cloud brain after the wave-12 prompt** (`gemini-3.5-flash-lite`,
+  `?evals&task=interviewerTurn&engine=cloud`, the wave-12 moments of
+  `src/ai/evidence/brainMoments12.ts` included): 13 of 15 tuning moments and 15 of 15 held-out
+  moments, 1.06 to 1.07 s on average, at most 1.36 s.
+- **`howToSay` with sound-alike Chinese** (`?evals&task=howToSay`, the cases of
+  `src/ai/evalCases12.ts` included): 10 of 10, 0.97 s on average. On three sound-alike renderings of
+  the Chinese word for "enumerate" it restored the word in 2 of 3.
+- **`coachTurns`** (`?evals&task=coachTurns`, consented, one cloud call per case): 3 of 3, about
+  1.06 s each. On the text of the owner's real 23-minute session (the second retest) it coached 24
+  of 37 turns in 3.6 s, all 7 long explanations among them.
+
+**Not measured yet:** a spoken session on the build after waves 12 and 12b; the owner's own voice
+through the local speech server (its numbers above are synthetic speech with an accent); echo and
+barge-in with real audio; cloud reliability over a whole day.

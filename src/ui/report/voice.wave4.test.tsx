@@ -16,7 +16,7 @@ function listen(settings: Partial<Settings> = {}) {
   const fake = fakeServices({ speaker: speaker.speaker });
   fake.services.updateSettings(settings);
   render(<Provide services={fake.services}><ReportView report={CLOUD_REPORT_A} lines={LINES_A} /></Provide>);
-  const card = screen.getByRole('region', { name: 'How a fluent speaker would explain it' });
+  const card = screen.getByRole('region', { name: 'A model explanation of the solution' });
   fireEvent.click(within(card).getByRole('button', { name: /^Listen/ }));
   return speaker.speaker.speak;
 }

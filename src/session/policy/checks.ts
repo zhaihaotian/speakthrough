@@ -154,6 +154,7 @@ const EDGE_HOW: Record<EdgeHow, string> = {
 
 /** '"abba": the left edge must never move backwards' → '"abba"'. */
 export function edgeShortLabel(s: State, id: string): string | null {
+  if (id.startsWith(NAMED)) return id.slice(NAMED.length) || null;
   const edge = s.problem.hidden.edgeCases.find((e) => e.id === id);
   if (!edge) return null;
   const short = edge.label.split(': ')[0]?.trim();
@@ -174,6 +175,37 @@ export function recordEdges(s: State, t: Turn, ids: readonly string[], how: Edge
     by: unprompted ? 'candidate' : 'interviewer',
     detail: s.edges.map((e) => `${edgeShortLabel(s, e.id)} · ${EDGE_HOW[e.how]}`).join(' · '),
   });
+}
+
+/** Wave 12, P7: an edge the candidate named that matches none of the problem's own (its id is this plus the words). */
+const NAMED = 'named:';
+
+/** Unusual inputs named in plain words (wave 12, P7). */
+const UNUSUAL = /\b(?:empty|single|only one|just one|one (?:element|item|line|number|value|entry|bar)|no (?:elements?|items?|lines?|values?|input)|zero|negative|duplicates?|null|none|all (?:the )?(?:same|equal)|identical|very (?:large|long|big|small)|huge|overflow|already sorted|sorted|reversed?|two (?:elements|items|lines|values)|edge cases?|corner cases?|boundary)\b/i;
+
+/** The unusual input the text names, as said ("empty", "duplicates"), or null. */
+export function namedUnusualInput(text: string): string | null {
+  const m = UNUSUAL.exec(text);
+  if (!m) return null;
+  return /\b(?:edge|corner) cases?\b|\bboundary\b/i.test(m[0]) ? 'edge cases' : m[0].toLowerCase();
+}
+
+/**
+ * Wave 12, P7: the model labelled the turn an edge case (kind or `also` 'edgeCase', or edge ids) and
+ * the candidate named an unusual input: the item is recorded. Known ids count as themselves; else the
+ * words they used. `how` 'whenAsked' when it answers the interviewer's question about cases.
+ */
+export function recordModelEdges(s: State, t: Turn, ids: readonly string[], text: string, how: EdgeHow): void {
+  const known = ids.filter((id) => edgeShortLabel(s, id) !== null);
+  if (known.length > 0) {
+    recordEdges(s, t, known, how);
+    return;
+  }
+  const named = namedUnusualInput(text);
+  if (named === null) return;
+  // Said again in other words: covered once is enough.
+  if (s.checklist.edgeCases !== undefined && s.edges.length > 0) return;
+  recordEdges(s, t, [`${NAMED}${named}`], how);
 }
 
 export function uncoveredEdges(s: State): string[] {

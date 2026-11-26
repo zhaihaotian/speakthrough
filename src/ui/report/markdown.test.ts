@@ -11,7 +11,7 @@ describe('reportToMarkdown', () => {
     expect(md.startsWith('# Interview report: Longest Substring Without Repeating Characters\n')).toBe(true);
     expect(headings(md)).toEqual([
       'Scores', 'Your solutions', 'Say it better · English coaching (not scored)',
-      'How a fluent speaker would explain it', 'Phrases you asked for', 'Checklist', 'Where the AI ran',
+      'A model explanation of the solution', 'Phrases you asked for', 'Checklist', 'Where the AI ran',
       'Next time', 'Your self-assessment', 'Transcript',
     ]);
     expect(md).toContain('22:00 · strict interviewer · one problem in 45 minutes · Full report written in the cloud');

@@ -155,7 +155,8 @@ export const json = (value: unknown): string => JSON.stringify(value);
 
 // ---- ready-made inputs --------------------------------------------------------------------------
 
-type PrivateTask = 'classifyUtterance' | 'classifyApproach' | 'answerClarification' | 'interviewerReply' | 'pickHint' | 'polishEnglish' | 'howToSay' | 'pickFollowUp';
+// Wave 12: howToSay left PRIVATE_TASKS (it is a SPOKEN_TEXT_TASKS task: below) and coachTurns joined it.
+type PrivateTask = 'classifyUtterance' | 'classifyApproach' | 'answerClarification' | 'interviewerReply' | 'pickHint' | 'polishEnglish' | 'pickFollowUp' | 'coachTurns';
 
 /** One valid input per on-device task that no prefilter answers, so a model is really needed. */
 export const PRIVATE_INPUTS: { [K in PrivateTask]: TaskIO[K]['in'] } = {
@@ -165,8 +166,14 @@ export const PRIVATE_INPUTS: { [K in PrivateTask]: TaskIO[K]['in'] } = {
   interviewerReply: { move: 'askComplexity', canonical: "What's the time complexity?", recent: [{ who: 'you', text: 'then I return the best length' }], strictness: 'strict' },
   pickHint: { level: 2, rung: HINT_LEADING, recent: [{ who: 'you', text: 'I do not know what to do with the left side' }], code: '' },
   polishEnglish: { utterance: 'I will use a set to remember the chars I already see' },
-  howToSay: { english: 'The left boundary can only move to the right', recent: [] },
   pickFollowUp: { followUps: FOLLOW_UPS, secLeft: 1200, summary: 'optimal solution, complexity discussed' },
+  coachTurns: {
+    problemTitle: 'Longest Substring Without Repeating Characters',
+    turns: [
+      { id: 't1', text: 'so I will use the set for remember the chars I already see', before: 'How would you approach it?' },
+      { id: 't2', text: 'okay', before: 'Sounds good. Go ahead and code it.' },
+    ],
+  },
 };
 
 /** A well-formed model answer for each of those inputs. */
@@ -177,8 +184,18 @@ export const MODEL_REPLIES: Record<PrivateTask, string> = {
   interviewerReply: json({ text: "And what's the time complexity of that?" }),
   pickHint: json({ text: "Let's stay with that moment: when you see a character that's already in your window, what has to happen to the window?" }),
   polishEnglish: json({ improve: true, said: 'the chars I already see', better: "the characters I've already seen", why: 'verb tense' }),
-  howToSay: json({ say: 'The left edge only moves forward.', alts: ['Left never moves backwards.'] }),
   pickFollowUp: json({ index: 1 }),
+  coachTurns: json({ items: [{ id: 't1', meant: 'I will keep the characters I have already seen in a set.', better: "I'll use a set to remember the characters I've already seen.", why: 'verb tense' }] }),
 };
 
 export const PRIVATE_TASK_NAMES = Object.keys(PRIVATE_INPUTS) as PrivateTask[];
+
+/** Wave 12: SPOKEN_TEXT_TASKS (the text of what was just said; the cloud first on any machine). */
+type SpokenTextTask = 'howToSay';
+export const SPOKEN_TEXT_INPUTS: { [K in SpokenTextTask]: TaskIO[K]['in'] } = {
+  howToSay: { english: 'The left boundary can only move to the right', recent: [] },
+};
+export const SPOKEN_TEXT_REPLIES: Record<SpokenTextTask, string> = {
+  howToSay: json({ say: 'The left edge only moves forward.', alts: ['Left never moves backwards.'] }),
+};
+export const SPOKEN_TEXT_TASK_NAMES = Object.keys(SPOKEN_TEXT_INPUTS) as SpokenTextTask[];

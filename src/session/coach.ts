@@ -1,8 +1,10 @@
 // The quiet side of the room: English phrasing tips, and "how to say it" help (hold-key Chinese,
-// typed Chinese, or "how do you say …"). Nothing in this file talks to the policy, and the
-// how-to-say path never lets a call reach the cloud.
+// typed Chinese, or "how do you say …"). Nothing in this file talks to the policy. Wave 12 (S4):
+// howToSay is cloud-first with Gemini Nano as the fallback (a SPOKEN_TEXT_TASKS task: the text,
+// never audio); the AI client picks the engine.
 
 import type { AiSource, CoachTip, TranscriptLine, UtteranceCategory, ZhHold } from '@/contracts';
+import { buildVocabulary } from './codeFacts';
 import type { SessionCore } from './core';
 import { messageOf, str } from './types';
 import type { Voice } from './voice';
@@ -197,14 +199,28 @@ export function createCoach(core: SessionCore, voice: Voice): Coach {
     let better = english;
     let alts: string[] = [];
     let source: AiSource = 'rule';
+    let zh = args.zh;
     const done = core.thinking();
     try {
-      // deviceOnly: asking for help is private. It is never uploaded, in any mode.
-      const result = await core.ask('howToSay', { english, recent: core.recent() }, { deviceOnly: true });
+      // Wave 12, S4 (lead): howToSay is cloud-first with Gemini Nano as the fallback (SPOKEN_TEXT_TASKS,
+      // PREFER_IN_CLOUD); the AI client picks the engine. The problem's title and vocabulary resolve
+      // sound-alike words; `zh` only when the text holds Chinese.
+      const chinese = args.zh !== null && CJK.test(args.zh);
+      const vocabulary = buildVocabulary(store.get().problem, store.get().code);
+      const result = await core.ask('howToSay', {
+        english, recent: core.recent(), problemTitle: deps.problem.title,
+        ...(vocabulary.length > 0 ? { vocabulary } : {}),
+        ...(chinese ? { zh: args.zh ?? '' } : {}),
+      });
+      if (result?.source === 'cloud' && core.alive()) {
+        core.privacy('cloud', 'English help', 'the text you asked about, and the problem title');
+      }
       const say = str(result?.value?.say);
       if (result && say !== '') {
         better = say;
         source = result.source;
+        const meant = chinese ? str(result.value.meant) : '';
+        if (meant !== '') zh = meant;
         const given: unknown = result.value.alts;
         alts = (Array.isArray(given) ? given : []).map(str)
           .filter((a, i, list) => a !== '' && a !== say && list.indexOf(a) === i)
@@ -215,7 +231,7 @@ export function createCoach(core: SessionCore, voice: Voice): Coach {
     }
     if (!core.live()) return;
     // Asked for by the candidate, so it shows at once: the 15-second throttle is for unasked tips.
-    addTip({ t: core.nowSec(), kind: 'howto', said: args.said, zh: args.zh, better, alts, why: null, source },
+    addTip({ t: core.nowSec(), kind: 'howto', said: args.said, zh, better, alts, why: null, source },
       { throttled: false });
   }
 

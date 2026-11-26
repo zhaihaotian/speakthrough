@@ -1,5 +1,6 @@
 // Readiness: what the Setup screen needs to know before an interview starts. Is there an
-// on-device model, can it be downloaded, and could a cloud call be made at all?
+// on-device model, can it be downloaded, could a cloud call be made at all, and (wave 12b) does the
+// local speech server answer?
 
 import type { AiDeps, OnDeviceState, Readiness } from '@/contracts';
 import { withDeadline } from './attempt';
@@ -7,6 +8,7 @@ import { browserDeviceModel, createDeviceSessions } from './deviceSession';
 import type { DeviceModel } from './deviceSession';
 import { realTimers } from './port';
 import type { ModelPort, Timers } from './port';
+import type { ServerHealth, SpeechServer } from './speechServer';
 
 /** Chrome's availability() has been seen to never answer; after this long we say so. */
 export const AVAILABILITY_TIMEOUT_MS = 8000;
@@ -23,12 +25,16 @@ async function probe(ask: () => Promise<AvailabilityStatus | 'unsupported'>, tim
   }
 }
 
-/** `device` is Chrome's LanguageModel (the audio probe asks it directly); null when this browser has none. */
+/**
+ * `device` is Chrome's LanguageModel (the audio probe asks it directly); null when this browser has
+ * none. `server` (wave 12b): the local speech server; null (the default) = none.
+ */
 export function createReadinessWith(
   deps: Pick<AiDeps, 'getAi' | 'routing' | 'online'>,
   port: ModelPort,
   timers: Timers = realTimers,
   device: DeviceModel | null = browserDeviceModel(),
+  server: SpeechServer | null = null,
 ): Readiness {
   const sessions = createDeviceSessions(device);
   return {
@@ -65,6 +71,14 @@ export function createReadinessWith(
       } catch {
         return false;
       }
+    },
+
+    /**
+     * Wave 12b: GET /health on LOCAL_SPEECH_SERVER (1.5 s), only where speechServerAllowed(); null
+     * otherwise. The answer also carries /health's `device` (Setup says "GPU" only for 'cuda').
+     */
+    speechServer(): Promise<ServerHealth | null> {
+      return server ? server.health() : Promise.resolve(null);
     },
   };
 }

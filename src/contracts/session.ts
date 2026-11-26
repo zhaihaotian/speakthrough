@@ -47,6 +47,14 @@ export interface TranscriptLine {
    * Also null when the Translator gave the English of a Chinese draft (no model heard it).
    */
   heardBy?: AiSource | null;
+  /**
+   * Wave 12: the brain read the two recognisers' texts against the code and the conversation and
+   * `text` now holds its reading (`BrainVerdict.heard`); this keeps the on-device hearing it
+   * replaced. Null or absent = `text` was not changed by the brain.
+   */
+  heardLocal?: string | null;
+  /** Wave 12b: which on-device engine heard the line ('whisper' = the local speech server, 'nano' = Gemini Nano); null or absent when the draft stands. */
+  heardWith?: 'whisper' | 'nano' | null;
   /** Candidate lines: 'zh' / 'mixed' = said in Chinese; `text` is the English meaning; shows a "said in Chinese" tag (= 'en'). */
   lang?: TurnLang;
   /** Interviewer lines: 'brain' = written by the brain and accepted by the supervisor; 'bank' = a layer-1 line (= 'bank'). */

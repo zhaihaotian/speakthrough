@@ -4,7 +4,8 @@
 // - Decision 1 (reply-always net): every turn that answers the pending question or speaks to the
 //   interviewer is followed by an interviewer line within 6 s of its close, also when it ends on
 //   "that's the approach I'm going with" or is a real cut-off.
-// - Decision 6: no question about a crash the editor's code no longer has.
+// - Decision 6: no question about a crash the editor's code no longer has (wave 12, P2: the model's
+//   words a soft guard refused once are said on the final attempt, so that one line is exempt).
 // - Spoken code (session item 5): the speaker never gets "[", "]", "==" or "^"; the transcript keeps the code.
 // - Decision 5: a typed message sent while a spoken draft is open is answered within 1 s (track R).
 // - Decision 2: voice without words for 30 s, then a question: the turn starts at the question.
@@ -12,15 +13,19 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { EVIDENCE_CODE_EVENTS } from '@/session/fixtures/evidenceCoinChange';
 import { GO_ON_REST_MS } from '@/session/outbox';
+import { GUARD_WHY } from '@/session/policy/unansweredWhy';
 import { goTo, speak } from '@/session/testkit/v3';
 import { interviewerLines, lines, replayEvidence, replyToLine, turnSteps } from './evidenceReplayDriver';
 import type { Playback, Replay, Track } from './evidenceReplayDriver';
+import { turnsById } from './evidenceReplayHeld';
 
 const TRACKS: Track[] = ['S', 'R'];
 /** Categories that speak to the interviewer: each is owed a reply (same set as A17). */
 const ADDRESSED = new Set(['question', 'codeQuestion', 'checkIdea', 'clarifyLast', 'willRun', 'done', 'repeat', 'slower', 'timeAsk', 'stuck']);
 /** Decision 1: about 5 s of quiet, then the net's line; 6 s with the next tick. */
 const NET_SEC = 6;
+/** The reason the model reads when the stale-crash guard refuses its words (wave 12: a soft guard). */
+const STALE_CRASH_WHY = GUARD_WHY['quizzes a crash the edit removed'];
 
 const must = <T>(value: T | undefined | null, what: string): T => {
   if (value === undefined || value === null) throw new Error(`missing: ${what}`);
@@ -119,12 +124,23 @@ describe.each(TRACKS)('track %s (wave 5)', (track) => {
     if (track === 'R') expect(reply).not.toMatch(/20,000|each at most/);
   });
 
-  it('decision 6: no interviewer question is about a crash the editor\'s code no longer has', () => {
+  it('decision 6: no interviewer question is about a crash the editor\'s code no longer has (wave 12: except the model\'s final words after that guard refused them once)', () => {
     for (const key of [`${track}-hybrid`, `${track}-rules`]) {
       const r = run(key);
       const judged = r.steps.filter((s) => s.event.kind === 'judged');
+      // Wave 12, P2: "quizzes a crash the edit removed" is a soft guard: the model is told why and
+      // asked again, and its final words are said. The scripted model of track S says the same at
+      // 465, so that one line is the decided exception; every other line still holds to decision 6.
+      const afterRefusal = new Set(turnsById(r).flatMap(({ attempts }) => {
+        const [first] = attempts;
+        const last = attempts.at(-1);
+        return first && last && attempts.length > 1 && first.decision.unansweredWhy === STALE_CRASH_WHY
+          && last.event.finalAttempt === true && last.decision.words === 'brain' && last.decision.say !== null ? [last.decision.say] : [];
+      }));
+      expect([...afterRefusal].length, key).toBe(key === 'S-hybrid' ? 1 : 0);
       let staleLines = 0;
       for (const l of interviewerLines(r)) {
+        if (afterRefusal.has(l.text)) continue;
         const last = judged.filter((s) => s.event.at < l.t).at(-1);
         const result = last?.event.kind === 'judged' ? last.event.result : null;
         const crash = result?.shortestFail?.crash ?? null;

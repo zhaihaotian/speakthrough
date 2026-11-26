@@ -4,6 +4,114 @@ Read with: device-measurements.md (this folder). The session record, diagnoses, 
 The critique was written BEFORE device-measurements.md existed. Where they disagree, the measurements and this file win.
 Three layers are built together. Each lower layer is the fallback of the one above, so the app always answers.
 
+## 2026-11-26: wave 12 and 12b
+Briefs: `docs/briefs/iter2/wave12.md`, `docs/briefs/iter2/wave12b.md`. Where this section disagrees
+with anything below it, this section wins.
+
+**Why.** The owner's second spoken retest (23 minutes, hybrid, on the wave-11 build `4ecbd4a`).
+Several turns in a row ended with the system line or nothing although the cloud model had written
+a fitting reply: a "done" reading that sent the code to the hidden tests was taken for "no usable
+words"; a go-ahead was refused for not naming the complexity; a reply to a request for help was
+removed four times as reading the notes; a demand for an answer was read by the rules as thinking
+aloud, so the model's reply was dropped. Other replies went wrong because of the brief: "what comes
+next" was said as the reply, an idea check was answered with the last run, a wrong follow-up answer
+was confirmed and a question about it deflected. In the wrap-up nothing ended the interview; the
+owner pressed End. The report had three "say it better" items for 23 minutes, and "Edge cases
+covered" was not understood (and showed not covered although edge cases were discussed). Some
+short turns were misheard, one English turn was labelled Chinese, and the Chinese help heard one
+technical word as three different sound-alikes. Recognition was the owner's main complaint.
+
+**Principle.** A reply the model wrote is spoken unless it is harmful, and the model's reading of
+the turn moves the interview. Layer 1 keeps the clock, the hidden tests, the hint ladder's
+contents, the phase bookkeeping and the hard safety rules. It no longer vetoes a reply for style,
+order or its own reading of who is addressed. With no model engine (`?fake=1`) the policy decides
+turns as before.
+
+Decisions, each with what it replaced:
+- **The judge is acceptance** (P1). A decision with the model's classification that sends the code
+  to the judge stands (hidden tests run, note line, the model's words not said). Replaced: wave 8
+  d1's "a verdict whose words are not used counts as no verdict" for this case.
+- **Three classes of guard** (P2, A2; ARCHITECTURE 9.2 and 9.6). Dropped in hybrid: "may not
+  speak", the go-ahead guards, "complexity asked twice", "encourage cooldown", "says wrong", "yes
+  before a no", "syntax error not named", "asks a new question where none is wanted". Soft (refused
+  once with the reason; on the final attempt the words are used): cut off, tests already ran,
+  quizzes a removed crash, asks for the stated fix, covered items, repeats, too long, hint not
+  allowed; at the AI layer "wrong", the clock claim, an invented number, more than one question,
+  more than 2 sentences or 35 words. Hard (never spoken): role confusion, agreeing against the
+  facts, mandatory facts missing; at the AI layer swallowed JSON, writing code, naming a technique
+  first, reading the notes out. Replaced: wave 10's "words a guard refuses are refused on every
+  attempt", and the W8b rule that a repeat or a "Sure." before a "no" is always refused. Kept by
+  the policy, not in the brief's letter: on the final attempt, words that are the line said last are
+  still refused (backlog 68).
+- **The state follows the words said** (P2). A go-ahead closes the open approach or complexity
+  question; a question the words ask becomes the pending question.
+- **A hint the model wants is granted** (P3). Unanswered once, the next attempt's brief allows the
+  next rung; no rung left: ask what they tried. Replaced: "hint not allowed" as a refusal on every
+  attempt.
+- **Follow-ups are judged honestly** (P4). The key points go to the model as a fact never read out;
+  `closeFollowUp` says whether the idea works; `leaveFollowUp` only when they cannot answer; "am I
+  right?" is answered; a question in the model's words keeps the follow-up open (45 s). Replaced:
+  the goals "confirm it" and "leave it", and a next step on its timer although the model had just
+  asked a question.
+- **The wrap-up ends by itself** (P5, S3). Self-assessment, "any questions for me?", goodbye; intent
+  `close` finishes the interview after its line plays, as End does; "nothing more" on the questions
+  step finishes it; 60 s idle with nothing pending finishes it; no technical checklist question in
+  the wrap-up. Replaced: a wrap-up where the model's goodbye had no effect and nothing ended the
+  interview after the candidate asked whether it was over.
+- **`comesNext` is notes about the situation** (P6), never a sentence to the candidate; the goal
+  `flow` says "never recite the process"; an idea check judges the idea. Replaced: wave 10's
+  `comesNext` sentence.
+- **Edge cases from the model's label** (P7) and the label "Edge cases named" with a plain
+  `CHECK_HELP` sentence per checklist item (U2). Replaced: "Edge cases covered" and layer 1's
+  reading alone.
+- **The last attempt is final** (S1). Every attempt gets a fresh brief; the last one sends `final`
+  to the model and `finalAttempt` to the policy.
+- **The brain's reading becomes the line's text** (S2) when plausible (0.6 to 1.6 times the word
+  count), with `heardLocal` keeping the on-device text. Replaced: the reading used only while the
+  line was still a draft.
+- **An English turn is never Chinese** (S4): Han in the heard text AND fewer than three Latin words
+  in the draft. Replaced: trusting hearing's language label.
+- **The Chinese help's text goes to the cloud first** (S4, A3, U3). `howToSay` left `PRIVATE_TASKS`
+  for the new `SPOKEN_TEXT_TASKS`, routed `PREFER_IN_CLOUD` with Gemini Nano as the fallback; it gets
+  the recogniser's Chinese, the problem title and the vocabulary, and returns `meant`. Setup says
+  so. Replaced: "How do I say this?" on the device only in every state (`deviceOnly: true`), and the
+  rule-8 wording of 2026-11-24 below.
+- **Per-turn coaching in the report** (S5, A4, U1, U4). `coachTurns` over every candidate turn of at
+  least four words; in the cloud only with the report approval (`RunOpts.consented`), else on Gemini
+  Nano; the report waits up to 25 s. Replaced: the short "say it better" list as the report's only
+  coaching (it stays for reports saved before wave 12); the fluent walkthrough is retitled "A model
+  explanation of the solution".
+- **The cloud brain prompt** (A1). The brief is the supervisor's notes, not orders; the model
+  decides whether it is spoken to, whatever "May speak" and "Must reply" say; "Draft" and "Heard"
+  are two recognisers; intent `close` only in the wrap-up. Replaced: the wave-10 cloud prompt (the
+  device leg is unchanged).
+- **The local speech server** (12b H1, H2, H4, H5; the owner's decision: use the GPU and serve a
+  model). `tools/speech-server/` (faster-whisper, Whisper large-v3-turbo, `127.0.0.1:8770`); the app
+  contacts the fixed address only from a page served from this computer, sends each turn's clip
+  there first and falls back to Gemini Nano; `heardWith` names the engine; Setup's speech row says
+  which engine hears. Audio stays on the computer (loopback). Replaced: Gemini Nano as the only
+  hearing engine, on pages served from this computer. The lead also passes
+  `onDeviceAudio: 'available'` to the session when the server answers, so turns are heard where
+  Nano cannot take audio.
+- **Not built: live captions from the server** (H3). The recogniser's `interim` event also closes
+  turns and drives echo and barge-in, so a caption needs a display-only channel (backlog 67).
+- **The voice lab** (L1): `?lab=voice`, development builds only, compares recognisers on the owner's
+  own recordings; online services only after a box is ticked.
+- **Lead fix after the replays**: a turn left unanswered clears an earlier half sentence's "Go on."
+  note (`src/session/policy/engine.ts`), so the tick no longer says "Go on." to a sentence the
+  candidate already continued.
+
+Tests deleted because their only subject was a dropped guard: the wave-10c test "asks a new
+question where none is wanted", the second A12b replay test ("syntax error not named", both tracks)
+and the wave-8b review test m-3 ("yes before a no").
+
+No longer true in the sections below: "the supervisor enforces mustReply / maySpeak / hint cap /
+repeat and cooldown rules … no 'wrong'" as refusals on every attempt (layer 3); "A rejected or
+missing reply falls to layer 1's line" (already replaced by wave 10); "a cloud answer that starts
+'Sure.' before a fact that says no is refused" (W8b); "`howToSay` stays as it is" and the
+Chinese-help path on the device only (layer 2, layer 3); the rule-8 wording under "Privacy rule 8
+becomes" (CLAUDE.md rule 8 now adds the help text and the consented coaching).
+
 ## 2026-11-25: what waves 10 and 11 replaced in this file
 The owner's first spoken retest of v0.3 changed two things. The entries below were written before
 that and are kept as the record; where they disagree with this section, this section wins.

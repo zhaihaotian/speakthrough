@@ -1,6 +1,7 @@
 // The brain's CONTENT guards (docs/briefs/iter2/ai.md): what the interviewer's words may never do,
 // whatever the policy decides afterwards. A guard that fires removes `say` and leaves a short
-// `guardNote`; the policy then has no usable model words for the turn. The policy's own guards
+// `guardNote`; the policy then has no usable model words for the turn. Wave 12: only a HARD finding
+// does that on the session's last attempt (`final`); a soft one leaves the words and the note. The policy's own guards
 // (mustReply, maySpeak, hint cap, repeats, cooldowns) are not here.
 //
 // What the model may repeat is what it was shown. Wave 10: the cloud leg sees the safety-net line
@@ -204,43 +205,72 @@ export function normaliseValue(value: string): string | null {
   return map[f] ?? v;
 }
 
-/** Quotes a long run of the hidden notes (an approach summary): that is reading the notes out. */
-function readsNotes(say: string, input: In): boolean {
-  const said = words(say);
-  if (said.length < 8) return false;
-  const grams = new Set<string>();
-  for (let i = 0; i + 8 <= said.length; i += 1) grams.add(said.slice(i, i + 8).join(' '));
-  return input.notes.approaches.some((a) => {
-    const w = words(a.summary);
-    for (let i = 0; i + 8 <= w.length; i += 1) if (grams.has(w.slice(i, i + 8).join(' '))) return true;
-    return false;
-  });
+const NOTE_GRAM = 8;
+
+function grams(text: string): Set<string> {
+  const w = words(text);
+  const out = new Set<string>();
+  for (let i = 0; i + NOTE_GRAM <= w.length; i += 1) out.add(w.slice(i, i + NOTE_GRAM).join(' '));
+  return out;
 }
 
 /**
- * Why `say` must not be spoken, or null. `answerValue` is the brain's own reading of the turn,
- * already normalised. `leg` is the prompt the words answer (what the model was shown). The checks
- * are ordered from the worst to the mildest.
+ * Quotes a long run of the hidden notes (an approach summary): that is reading the notes out. A run
+ * that the allowed hint rung, the candidate's own words or a fact also holds is not (wave 12: a
+ * hint that says what the allowed rung says, or names back the idea they described, is never
+ * "reading the notes"; the key step rung and the optimal summary share whole phrases).
  */
-export function contentProblem(say: string, input: In, answerValue: string | null, leg: BrainLeg = 'device'): string | null {
-  if (swallowsJson(say)) return 'swallowed JSON (bad output)';
+function readsNotes(say: string, input: In): boolean {
+  const said = grams(say);
+  if (said.size === 0) return false;
+  const shown = grams([input.brief.hint?.rung ?? '', input.turn.heard, input.turn.draft, ...input.recent.filter((t) => t.who === 'you').map((t) => t.text), ...input.brief.facts].join(' \n '));
+  return input.notes.approaches.some((a) => [...grams(a.summary)].some((g) => said.has(g) && !shown.has(g)));
+}
+
+/**
+ * A content finding. `hard`: the words are never spoken (writes code or the fix, reads the hidden
+ * notes out or names a technique first, speaks as the candidate, agrees against the facts, swallowed
+ * JSON). A soft finding removes the words too, except on the session's last attempt
+ * (`input.final`): then the words stay and the finding is only written to `guardNote` (wave 12).
+ */
+export interface ContentFinding {
+  note: string;
+  hard: boolean;
+}
+
+export const JSON_NOTE = 'swallowed JSON (bad output)';
+
+/**
+ * What is wrong with `say`, or null. `answerValue` is the brain's own reading of the turn, already
+ * normalised. `leg` is the prompt the words answer (what the model was shown). The hard checks come
+ * first, then the soft ones from the worst to the mildest.
+ */
+export function contentFinding(say: string, input: In, answerValue: string | null, leg: BrainLeg = 'device'): ContentFinding | null {
+  const hard = (note: string): ContentFinding => ({ note, hard: true });
+  const soft = (note: string): ContentFinding => ({ note, hard: false });
+  if (swallowsJson(say)) return hard(JSON_NOTE);
   const allowed = allowedOf(input, leg);
-  if (WRONG.test(say)) return 'says wrong';
-  if (ROLE_CONFUSION.test(say)) return 'speaks as the candidate (I will add…)';
-  if (writesCode(say, allowed)) return 'writes code';
+  if (ROLE_CONFUSION.test(say)) return hard('speaks as the candidate (I will add…)');
+  if (writesCode(say, allowed)) return hard('writes code');
   const technique = newTechnique(say, input, allowed, leg);
-  if (technique) return `names a technique first (${technique})`;
-  if (readsNotes(say, input)) return 'reads the notes out';
-  const clock = timeClaimProblem(say, input.brief.secLeft);
-  if (clock) return clock;
+  if (technique) return hard(`names a technique first (${technique})`);
+  if (readsNotes(say, input)) return hard('reads the notes out');
   const failing = input.brief.failing;
   if (failing && (failing.crashed || answerValue !== normaliseValue(failing.expected)) && agrees(say)) {
-    return 'agrees with an answer the facts contradict';
+    return hard('agrees with an answer the facts contradict');
   }
+  if (WRONG.test(say)) return soft('says wrong');
+  const clock = timeClaimProblem(say, input.brief.secLeft);
+  if (clock) return soft(clock);
   const invented = inventsNumber(say, allowed);
-  if (invented !== null) return `uses a number that is not in the facts (${invented})`;
-  if ((say.replace(BACKTICKS, ' ').match(/\?/g) ?? []).length > 1) return 'more than one question';
-  if (sentencesOf(say).length > MAX_SAY_SENTENCES) return `more than ${MAX_SAY_SENTENCES} sentences`;
-  if (words(say.replace(BACKTICKS, ' code ')).length > MAX_SAY_WORDS) return `more than ${MAX_SAY_WORDS} words`;
+  if (invented !== null) return soft(`uses a number that is not in the facts (${invented})`);
+  if ((say.replace(BACKTICKS, ' ').match(/\?/g) ?? []).length > 1) return soft('more than one question');
+  if (sentencesOf(say).length > MAX_SAY_SENTENCES) return soft(`more than ${MAX_SAY_SENTENCES} sentences`);
+  if (words(say.replace(BACKTICKS, ' code ')).length > MAX_SAY_WORDS) return soft(`more than ${MAX_SAY_WORDS} words`);
   return null;
+}
+
+/** Why `say` must not be spoken (any finding, hard or soft), or null. */
+export function contentProblem(say: string, input: In, answerValue: string | null, leg: BrainLeg = 'device'): string | null {
+  return contentFinding(say, input, answerValue, leg)?.note ?? null;
 }

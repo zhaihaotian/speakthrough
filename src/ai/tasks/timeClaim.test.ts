@@ -51,7 +51,8 @@ describe('wave 10 third pass: the clock is the supervisor\'s', () => {
   });
 
   it('the cloud system prompt says the clock is the supervisor\'s; the device prompt does not change', () => {
-    expect(BRAIN_SYSTEM).toContain("- The clock is the supervisor's: never say time is up or wrap up the interview yourself.");
+    // Wave 12: "or wrap up the interview yourself" left: the model ends the wrap-up with intent close.
+    expect(BRAIN_SYSTEM).toContain("- The clock is the supervisor's: never say time is up.");
     expect(DEVICE_SYSTEM).not.toMatch(/clock/);
   });
 });

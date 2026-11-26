@@ -18,7 +18,7 @@ import { onTick, syncClock } from './tick';
 import { sameLine } from './cues';
 import { GO_ON, REASK, rephraseFor } from './talkLines';
 import { newTurn, say } from './turn';
-import { createTurnMemo } from './unanswered';
+import { createTurnMemo, hintGranted } from './unanswered';
 import type { TurnMemo } from './unanswered';
 import { variant } from './v3state';
 import type { Turn } from './turn';
@@ -181,6 +181,7 @@ export function createEngine(init: PolicyInit, hooks: EngineHooks = {}): Policy 
   const s = createState(init);
   // Wave 10: kept outside the state, which an unanswered turn must leave exactly as it was.
   const memo = createTurnMemo();
+  let hybridSeen = false;
   const step = (event: PolicyEvent): Decision => {
     // Event times never run backwards, whatever the caller's clock does.
     const at = Number.isFinite(event?.at) ? Math.max(event.at, s.now) : s.now;
@@ -201,9 +202,22 @@ export function createEngine(init: PolicyInit, hooks: EngineHooks = {}): Policy 
     const lastSaid = s.lastSay;
     const b = before(s);
     syncClock(s, at);
-    const mustReply = handle(s, t, event, memo);
+    // Wave 12: a hybrid session (its turns come with rulesMaySpeak false) is remembered outside the
+    // state, and shown to the rules only while an event is handled.
+    if (event.kind === 'turn' && event.rulesMaySpeak === false) hybridSeen = true;
+    if (hybridSeen) s.hybridNow = true;
+    let mustReply: boolean;
+    try {
+      mustReply = handle(s, t, event, memo);
+    } finally {
+      delete s.hybridNow;
+    }
     if (t.out.unanswered === true && asBefore !== null) {
       restore(s, asBefore);
+      // Lead (wave 12 replay, wave 7 decision 3): the candidate spoke again after an earlier half
+      // sentence, so that half sentence no longer waits for its "Go on." The restored state must
+      // not bring the note back, or the next tick says "Go on." to a sentence they finished.
+      if (event.kind === 'turn') s.v3.cutOff = null;
       t.out.words = 'bank';
       t.out.intent = null;
       t.out.unprompted = false;
@@ -240,7 +254,15 @@ export function createEngine(init: PolicyInit, hooks: EngineHooks = {}): Policy 
     },
     view: () => toView(s),
     brief(request): TurnBrief {
-      return computeBrief(s, request).brief;
+      // Wave 12, P3: a hint granted on this turn's earlier attempt is allowed in this one's brief.
+      const granted = request?.turn ? hintGranted(memo, request.turn) : false;
+      if (!hybridSeen) return computeBrief(s, request, undefined, null, undefined, { granted }).brief;
+      s.hybridNow = true;
+      try {
+        return computeBrief(s, request, undefined, null, undefined, { granted }).brief;
+      } finally {
+        delete s.hybridNow;
+      }
     },
   };
 }

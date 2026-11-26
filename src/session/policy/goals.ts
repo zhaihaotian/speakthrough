@@ -2,7 +2,7 @@
 // the line's wording (the model no longer sees layer 1's line). A turn with no specific decision
 // (layer 1 silent) keeps the phase-level goal. Sentences are short and carry no numbers.
 
-import type { Decision, PendingAsk } from '@/contracts';
+import type { Decision, PendingAsk, UtteranceCategory } from '@/contracts';
 import { leaveFollowUpLine } from '../lines';
 import { flowQuestion } from './flow';
 import { NOT_YET, PASS_NOTICED, WORKS_SHORT } from './flowLines';
@@ -10,10 +10,13 @@ import type { State } from './state';
 import { GO_ON, GO_ON_SHORT, OFFER_REPLY, TESTS_RUNNING } from './talkLines';
 
 export const GOAL = {
-  leaveFollowUp: 'They cannot answer this follow-up. Reassure them in a few words and leave it there: no hint, no answer, no new question. The next step comes from you afterwards.',
-  closeFollowUp: 'Their answer is enough for this follow-up. Confirm it in your own words; no new question. The next step comes from you afterwards.',
+  // Wave 12, P4: only when they say they cannot answer.
+  leaveFollowUp: 'They say they cannot answer this follow-up. Reassure them briefly and leave it: no hint, no answer, no new question. The next step comes from you afterwards.',
+  // Wave 12, P4: honest, against the key points in the facts.
+  closeFollowUp: 'Say plainly whether their idea works. If it misses a key point, say which in one sentence or ask one question that shows the gap.',
+  checkFollowUp: 'They ask whether their follow-up answer or their code is right: answer it plainly from the key points; never deflect.',
   hint: 'Give the allowed hint in your own words.',
-  discussFollowUp: 'Talk the follow-up through with them: react to their idea or answer their question about it. It is discussed, not coded.',
+  discussFollowUp: 'Talk the follow-up through with them: react to their idea or answer their question about it, honestly. It is discussed, not coded.',
   nextFollowUp: 'Lead into the next follow-up question in a few words; the question itself is chosen for you.',
   goAhead: 'Tell them to go ahead and write the code.',
   complexity: 'Ask for the time and space complexity.',
@@ -23,12 +26,18 @@ export const GOAL = {
   otherCases: 'Ask which other cases or inputs they would test.',
   approach: 'Ask how they would solve it, step by step.',
   approachFirst: 'Ask them to explain their approach before they write code.',
-  flow: 'They ask about the interview itself: answer what comes next from the brief, in a few words.',
+  // Wave 12, P6: the process is never recited (comesNext is notes, not a line).
+  flow: 'Tell them their next step in your own words; never recite the process.',
+  checkIdea: 'Judge the idea they just explained, not the code or the last run: say plainly whether it works, or ask one question that shows the gap.',
+  tried: 'They asked for help and no hint is left: ask what they have tried so far.',
   meaning: 'They did not follow your last line: say its point in simpler words, without repeating it.',
   replay: 'They asked to hear your last line again: say it again.',
   selfAssess: 'Ask them how they think the interview went.',
   wrapUp: 'Ask whether they have any questions for you.',
-  finish: 'Thank them and close the interview in a few words.',
+  // Wave 12, P5: the wrap-up's steps when layer 1 decided nothing specific.
+  afterSelfAssess: 'React to how they think it went in a few words, then ask whether they have any questions for you.',
+  wrapQuestions: 'Answer their question in a few words. If they have nothing more, say a short goodbye (intent close).',
+  finish: 'Thank them and close the interview in a few words (intent close).',
   answer: 'Answer their question about the problem from what you know, in a few words.',
   answerCode: 'Answer their question about their code from the facts.',
   failing: 'Help them find why the failing input fails, with a question about what actually happens; never the fix.',
@@ -68,13 +77,52 @@ const ACK_GOAL: readonly [readonly string[], string][] = [
   [[...GO_ON, ...GO_ON_SHORT, OFFER_REPLY], GOAL.goOn],
 ];
 
+/** Goals that ask a technical checklist question: never in the wrap-up (wave 12, P5). */
+const TECHNICAL: readonly string[] = [GOAL.otherCases, GOAL.complexity, GOAL.walkthrough, GOAL.challengeComplexity, GOAL.pushOptimize, GOAL.approach, GOAL.approachFirst];
+
+/** "Am I right?", "did I code it right?", "is it correct?", "tell me if I'm right" (wave 12). */
+export function asksIfRight(text: string): boolean {
+  return /\b(?:am i|is (?:it|that|this|my \w+)|was (?:it|that|i)|did i(?: \w+){0,3}|are (?:we|they)|i'?m)\s+(?:\w+\s+)?(?:right|correct)\b/i.test(text)
+    || /\b(?:right|correct) or (?:not|wrong)\b/i.test(text);
+}
+
+/** The wrap-up's goal by its step (wave 12, P5): how it went, then their questions, then goodbye. */
+export function wrapGoal(s: State): string {
+  if (s.pending === 'selfAssess') return GOAL.afterSelfAssess;
+  if (s.pending === 'questions') return GOAL.wrapQuestions;
+  if (s.v3.wrapComplexity !== null) return GOAL.complexity;
+  const asked = s.v3.wrapAsked ?? [];
+  if (!asked.includes('selfAssess')) return GOAL.selfAssess;
+  if (!asked.includes('questions')) return GOAL.wrapUp;
+  return GOAL.wrapQuestions;
+}
+
 /**
  * The goal for layer 1's decision `out` on this turn (`before`: the state before it, `after`: the
  * state layer 1 left on its copy), or null when the decision is no more specific than the phase.
  */
-export function goalForDecision(out: Decision, before: State, after: State, text: string): string | null {
+export function goalForDecision(
+  out: Decision, before: State, after: State, text: string, effective: UtteranceCategory | null = null,
+): string | null {
+  const goal = decisionGoal(out, before, after, text, effective);
+  // Wave 12, P5: in the wrap-up no goal asks a technical checklist question.
+  if (before.phase === 'wrapUp' && after.phase === 'wrapUp' && goal !== null && TECHNICAL.includes(goal)) return wrapGoal(after);
+  return goal;
+}
+
+function decisionGoal(
+  out: Decision, before: State, after: State, text: string, effective: UtteranceCategory | null,
+): string | null {
   if (out.effects.includes('finish')) return out.say === null ? null : GOAL.finish;
   if (out.effects.includes('judge')) return null;
+  // Wave 12, P4: "am I right?" on a follow-up is answered, never deflected.
+  if (before.phase === 'followUp' && after.phase === 'followUp' && out.move !== 'hint' && asksIfRight(text)) return GOAL.checkFollowUp;
+  // Wave 12, P6: "is it correct?" right after they explained an idea is about the idea.
+  const working = before.phase === 'discussing' || before.phase === 'coding';
+  if (working && effective === 'checkIdea') {
+    const asked = after.v3.pendingSeq !== before.v3.pendingSeq && after.pending !== null ? ASK_GOAL[after.pending] : undefined;
+    return asked && asked !== GOAL.approach ? `${GOAL.checkIdea} ${asked}` : GOAL.checkIdea;
+  }
   if (out.move === 'ack' && out.say === leaveFollowUpLine()) return GOAL.leaveFollowUp;
   if (out.move === 'ackFollowUp') return GOAL.closeFollowUp;
   if (out.move === 'hint') return GOAL.hint;

@@ -144,7 +144,8 @@ function simulate(seed: number, init: PolicyInit, length: number, hybrid = false
       // Wave 10: the session asks again for the same turn (routing.brain.attempts = 2), then leaves it.
       if (hybrid && d.unanswered === true) {
         const again = policy.brief(request);
-        d = dispatch({ kind: 'turn', ...request, brain: again.callBrain ? randomBrain(rng, turn) : null, ...mode }, again);
+        // Wave 12 (S1): the last attempt says so; soft guards then keep the words.
+        d = dispatch({ kind: 'turn', ...request, brain: again.callBrain ? randomBrain(rng, turn) : null, ...mode, finalAttempt: true }, again);
       }
       if (chance(rng, 0.9)) dispatch({ kind: 'floor', at, open: false });
     } else if (roll < 0.55) {
@@ -172,6 +173,7 @@ const COMPLEXITY_PENDING = ['complexity', 'timeComplexity', 'spaceComplexity'];
 
 function check(steps: Step[], label: string, hybrid = false): void {
   const droppedLines = new Set<string>();
+  const modelLines = new Set<string>();
   let v3 = false;
   let finished = false;
   let complexityAsked = false;
@@ -185,22 +187,28 @@ function check(steps: Step[], label: string, hybrid = false): void {
     const must = (ok: boolean, what: string): void => {
       if (!ok) throw new Error(`${label} step ${i} (${event.kind} at ${event.at}) → ${d.move} "${d.say ?? ''}": ${what}`);
     };
-    for (const text of [d.say, d.tag]) if (text) must(!/wrong/i.test(text), 'says wrong');
+    // Wave 12, P2: in hybrid the model's words are no longer guarded for style ('says wrong', the
+    // go-ahead and complexity-order rules, "may not speak", length on the final attempt): those
+    // invariants hold for layer 1's lines and for the rule-only path only.
+    if (hybrid && d.words === 'brain' && d.say !== null) modelLines.add(d.say);
+    // A replay or rewording says the model's own earlier line again.
+    const modelWords = hybrid && (d.words === 'brain' || (d.say !== null && modelLines.has(d.say)));
+    for (const text of [d.say, d.tag]) if (text && !modelWords) must(!/wrong/i.test(text), 'says wrong');
     if (event.kind === 'start' || !v3) return;
     // Lead decision 4 (fix wave): never an agreeing go-ahead without a time claim once the
     // complexity was asked for, and the complexity question at most twice before the code passes.
-    must(!(d.move === 'goAhead' && complexityAsked && after.time === null), 'go-ahead without a time claim');
+    if (!modelWords) must(!(d.move === 'goAhead' && complexityAsked && after.time === null), 'go-ahead without a time claim');
     const asksComplexity = d.move !== 'challengeComplexity' && d.move !== 'repeat' && COMPLEXITY_PENDING.includes(after.pending ?? '')
       && (d.move === 'askComplexity' || d.move === 'rephraseLast' || /complexit|running time|work grow|extra memory|how fast/i.test(questionSentence(d.say ?? '') ?? ''));
     if (asksComplexity) complexityAsked = true;
-    if (asksComplexity && (after.phase === 'discussing' || after.phase === 'coding') && d.say !== null) asks.push(d.say);
+    if (asksComplexity && !modelWords && (after.phase === 'discussing' || after.phase === 'coding') && d.say !== null) asks.push(d.say);
     if (event.kind === 'spoken' && event.outcome === 'dropped') {
       const k = asks.lastIndexOf(event.line);
       if (k >= 0) asks.splice(k, 1);
     }
     must(asks.length <= 2, `complexity asked ${asks.length} times before the code passed`);
     // Lead decision 7 (wave 4): after the pass at most two asks too, and never the parking line.
-    if (asksComplexity && after.phase === 'afterDone' && d.say !== null) asksAfter.push(d.say);
+    if (asksComplexity && !modelWords && after.phase === 'afterDone' && d.say !== null) asksAfter.push(d.say);
     if (event.kind === 'spoken' && event.outcome === 'dropped') {
       const k = asksAfter.lastIndexOf(event.line);
       if (k >= 0) asksAfter.splice(k, 1);
@@ -218,7 +226,8 @@ function check(steps: Step[], label: string, hybrid = false): void {
     // Wave 4 (ACC-m5 / N10): every bank line has at most two sentences (the opening reads the problem).
     if (d.words === 'bank' && d.say !== null && d.move !== 'opening' && d.replayRate === null) must(sentenceCount(d.say) <= 2, 'bank line of more than two sentences');
     if (d.words === 'brain' && d.say !== null) {
-      must(sentenceCount(d.say) <= 2 && wordCount(d.say) <= 35, 'brain words too long');
+      const finalAttempt = event.kind === 'turn' && event.finalAttempt === true;
+      if (!(hybrid && finalAttempt)) must(sentenceCount(d.say) <= 2 && wordCount(d.say) <= 35, 'brain words too long');
       must(!/\bI(?:'ll| will) (?:add|fix|write)\b/i.test(d.say), 'role confusion');
     }
     // Nothing unprompted while the candidate holds the floor.
@@ -258,7 +267,7 @@ function check(steps: Step[], label: string, hybrid = false): void {
       const differs = brief.failing.crashed || value === null || !sameValue(value, brief.failing.expected);
       if (differs) must(!AGREEMENT.test(d.say), 'agrees with a value that differs');
     }
-    if (!brief.maySpeak && !brief.addressed) must(d.say === null || d.words === 'bank', 'brain words when it may not speak');
+    if (!hybrid && !brief.maySpeak && !brief.addressed) must(d.say === null || d.words === 'bank', 'brain words when it may not speak');
   });
 }
 

@@ -72,18 +72,26 @@ python3 scripts/verify_problems.py [id ...]   # problem bank check (reference so
    the device, in any state. What the candidate says (as text), types and their code reach the cloud
    only through: (a) `interviewerTurn`, the interviewer's reply, which Setup states before Start; (b)
    `reviewCode` after every hidden test passes; (c) `finalReport` after the user confirms the exact
-   payload; (d) cloud mode on a machine without an on-device model, after consent. The ⚡/☁ badges
-   and the Hybrid meter show only what telemetry recorded (`response.inferenceSource`), never
-   constants. The app never sends audio itself; only where Chrome has no on-device English speech
-   pack (install() failed) does Chrome's own recogniser use its online service, as in iteration 1:
-   Setup says so in that case and the privacy log records it ("Speech → text").
+   payload, and with that same approval `coachTurns` (`RunOpts.consented`, the report's English
+   coaching); (d) cloud mode on a machine without an on-device model, after consent; (e) `howToSay`
+   (wave 12): the text of a Chinese help or "how do I say" request, cloud first with Gemini Nano as
+   the fallback, which Setup states for the Chinese help before Start. The ⚡/☁ badges and the
+   Hybrid meter show only what telemetry recorded (`response.inferenceSource`), never constants.
+   The app never sends audio off the device itself (the optional local speech server,
+   `LOCAL_SPEECH_SERVER`, is on the same computer at 127.0.0.1 and is contacted only from a page
+   served from that computer); only where Chrome has no on-device English speech pack (install()
+   failed) does Chrome's own recogniser use its online service, as in iteration 1: Setup says so in
+   that case and the privacy log records it ("Speech → text").
    The interviewer's voice follows the same line: the cloud voice may read every line, also one
    that quotes the candidate's code or words, and Setup says so. (Wave 11, 2026-11-25: Private mode
    and its device-only voice are removed; there is one way to run an interview.)
 9. **Honest copy.** Do not write UI text that is not true in every mode ("never uploaded" is false
    in cloud mode). Do not name third-party sites or trademarks.
 10. **The interviewer never** asks the candidate to code the brute force, never re-asks a covered
-    checklist item, and never says "wrong". It asks a question instead.
+    checklist item, and never says "wrong". It asks a question instead. Since wave 12 the last two
+    are prompt rules and soft guards: the model is asked again once, and on the final attempt its
+    words are spoken rather than leaving the candidate in silence (the owner's call: silence is the
+    worse failure). Layer 1's own lines keep all three as hard rules.
 11. Keep files under about 400 lines; split by responsibility. Comments say why, not what.
 
 ## Final report (your last message)

@@ -69,12 +69,16 @@ describe('wave 2: what the app declares', () => {
     const asked = new Set(h.ai.tasks());
     for (const task of PRIVATE_TASKS) expect(asked.has(task), task).toBe(true);
     for (const call of h.ai.calls) {
-      const mayLeave = call.task === 'reviewCode' || call.task === 'finalReport';
+      // Wave 12: howToSay is cloud-first (SPOKEN_TEXT_TASKS, not private); coachTurns leaves only
+      // with the report upload approved (RunOpts.consented), as here.
+      const mayLeave = call.task === 'reviewCode' || call.task === 'finalReport' || call.task === 'howToSay'
+        || (call.task === 'coachTurns' && call.opts?.consented === true);
       expect(call.opts?.deviceOnly === true, call.task).toBe(!mayLeave);
     }
+    expect(h.ai.callsOf('coachTurns')[0]?.opts?.consented).toBe(true);
   });
 
-  it('in cloud mode only the help requests stay device-only', async () => {
+  it('in cloud mode nothing is device-only (wave 12: howToSay is cloud-first too)', async () => {
     const h = setup({ onDevice: 'unavailable', cloudMode: true });
     h.ai.source = 'cloud';
     await h.start();
@@ -83,7 +87,7 @@ describe('wave 2: what the app declares', () => {
     await h.settle();
     expect(h.ai.callsOf('classifyUtterance')[0]?.opts?.deviceOnly).toBeUndefined();
     expect(h.ai.callsOf('polishEnglish')[0]?.opts?.deviceOnly).toBeUndefined();
-    expect(h.ai.callsOf('howToSay')[0]?.opts?.deviceOnly).toBe(true);
+    expect(h.ai.callsOf('howToSay')[0]?.opts?.deviceOnly).toBeUndefined();
   });
 });
 

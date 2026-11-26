@@ -11,7 +11,7 @@ import {
 import type { State } from './state';
 import { ask, isFresh, say, spoke } from './turn';
 import { askApproachFirst } from './approach';
-import { followUpTickV3, passTick } from './flow';
+import { FOLLOW_UP_HOLD_SEC, followUpTickV3, passTick } from './flow';
 import type { Turn } from './turn';
 import { afterFollowUp, afterWrapComplexity, answerFollowUp, askLastQuestions, finish, leaveFollowUp, startSelfAssess } from './wrap';
 
@@ -21,10 +21,15 @@ export function syncClock(s: State, at: number): void {
   if (remaining !== null && s.cfg.warnAt !== null && remaining <= s.cfg.warnAt) s.time.verbalOnly = true;
 }
 
+/** Wave 12, P5 (hybrid): a wrap-up with nothing pending and no turn for this long ends with the closing line. */
+export const WRAP_IDLE_SEC = 60;
+
 function wrapUpTick(s: State, t: Turn): void {
   // Still talking (the rest of a self-assessment, say) is not silence.
   const waited = t.at - Math.max(s.pendingAt, s.lastActivityAt);
   if (s.pending === 'questions' && waited >= QUESTIONS_WAIT_SEC) finish(s, t, true);
+  else if (s.hybridNow === true && s.pending === null && s.v3.wrapComplexity === null
+    && t.at - Math.max(s.pendingAt, s.lastActivityAt, s.lastLineAt) >= WRAP_IDLE_SEC) finish(s, t, true);
   // The wrap-up's complexity question with no answer: on to the self-assessment (decision 7).
   else if (s.v3.wrapComplexity !== null && waited >= QUESTIONS_WAIT_SEC) afterWrapComplexity(s, t);
   // Nobody answered "how do you think it went?": do not leave the session hanging on it.
@@ -58,6 +63,18 @@ function halfTimeTick(s: State, t: Turn): void {
 }
 
 function followUpTick(s: State, t: Turn): void {
+  // Wave 12, P4: the model's own question on the follow-up is open: the next step waits for its
+  // answer, or for FOLLOW_UP_HOLD_SEC with no turn.
+  if (s.v3.followUpQ != null) {
+    if (s.followUps.current === null && !s.followUps.awaitingAsk && s.followUps.nextAt === null) {
+      if (t.at - Math.max(s.v3.followUpQ, s.lastActivityAt) >= FOLLOW_UP_HOLD_SEC) {
+        s.v3.followUpQ = null;
+        afterFollowUp(s, t);
+      }
+      return;
+    }
+    s.v3.followUpQ = null;
+  }
   if (s.followUps.nextAt !== null) {
     if (t.at >= s.followUps.nextAt) afterFollowUp(s, t);
     return;

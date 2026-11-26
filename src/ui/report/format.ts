@@ -209,6 +209,7 @@ export const TASK_LABELS: Record<TaskName, string> = {
   finalReport: 'Writing this report',
   generateProblem: 'Writing the problem notes',
   speak: 'Interviewer voice',
+  coachTurns: 'English coaching',
 };
 
 export interface TaskRow {
@@ -259,3 +260,28 @@ export function hybridSentences(counts: HybridCounts): string[] {
   }
   return out;
 }
+
+// ---------- wave 12: the per-turn English coaching (U1) ----------
+
+/** The coaching card's title (both the per-turn and the old list). */
+export const SAY_IT_BETTER_TITLE = 'Say it better · English coaching (not scored)';
+
+/** Rows shown before "Show all N" (wave 12, U1). */
+export const COACHING_OPEN_ROWS = 8;
+
+/** Who wrote the per-turn coaching, for its header; null = nothing to say. */
+export function coachingSourceText(source: Report['coachingSource']): string | null {
+  if (source === 'cloud') return 'Written by Gemini in the cloud';
+  if (source === 'on_device') return 'Written by Gemini Nano on this device';
+  return null;
+}
+
+/** The one sentence of an empty per-turn coaching: nothing to improve, or it could not be written. */
+export function coachingEmptyText(source: Report['coachingSource']): string {
+  return source == null
+    ? 'The English coaching could not be written for this session.'
+    : 'Nothing you said needed a better wording.';
+}
+
+/** Wave 12 (U1): the title of the cloud-written walkthrough, which comes after the coaching. */
+export const FLUENT_TITLE = 'A model explanation of the solution';

@@ -1,8 +1,15 @@
 // What happens when the interview ends: stop listening, build the exact upload payload, and let
 // the user decide. Nothing is uploaded before confirm(); offline or declined, the report is the
 // short one made on this device.
+// Wave 12, S5: the per-turn English coaching (`coachTurns`) is written when the report is: with the
+// upload approved, in the cloud ({ consented: true }) in parallel with finalReport; declined or
+// offline, on this device. The report waits for it up to COACHING_WAIT_MS; a later answer is
+// dropped. The on-device report shows at once and gains the coaching when it is known.
 
+import { AiAbortedError, AiMissError, AiUnavailableError } from '@/contracts';
 import type { Report, SessionView } from '@/contracts';
+import { COACHING_WAIT_MS, NO_COACHING, coachedTurns, coachingInput } from './coaching';
+import type { Coaching } from './coaching';
 import type { SessionCore } from './core';
 import { buildRecord } from './record';
 import { buildLocalReport, buildReportInput, mergeCloudReport } from './reportBuilder';
@@ -12,6 +19,7 @@ import { attemptNote, readAttempt, reportErrorText, waitingNote } from './report
 /** How often the "still waiting" note is looked at while the cloud writes the report. */
 const PROGRESS_EVERY_MS = 1000;
 const UPLOADED = 'the transcript, code versions, checklist and phrasing tips you approved';
+const COACHED = 'the text of your turns, for the per-turn English coaching (part of the report you approved)';
 
 export interface ReportFlow {
   /** Ends the interview (effect 'finish', or End pressed twice). */
@@ -30,6 +38,11 @@ export function createReportFlow(core: SessionCore, hooks: { stopLive(): void })
   let current = 0;
   let withdraw: AbortController | null = null;
   let stopProgress: (() => void) | null = null;
+  /** The coaching once it is known (null while it is being written or not asked for yet). */
+  let coaching: Coaching | null = null;
+  /** The one coaching request of this interview, once started. */
+  let coachingRun: Promise<void> | null = null;
+  let coachingUpload: 'none' | 'sent' | 'unanswered' = 'none';
 
   function facts(): ReportFacts {
     const view = store.get();
@@ -58,8 +71,53 @@ export function createReportFlow(core: SessionCore, hooks: { stopLive(): void })
         report: memory.reportUpload,
         speech: memory.speech,
         cloudVoiceLines: memory.cloudVoiceLines,
+        coaching: coachingUpload,
       },
+      coaching,
     };
+  }
+
+  /**
+   * Starts the coaching once (S5). `consented`: the user approved the report upload, so this call
+   * may use the cloud; otherwise it stays on this device. Resolves when it is known, at most
+   * COACHING_WAIT_MS after it started (a later answer is dropped: no coaching, null source).
+   */
+  function startCoaching(consented: boolean): Promise<void> {
+    if (coachingRun) return coachingRun;
+    const input = coachingInput({ problemTitle: problem.title, lines: store.get().lines, privateLineIds: memory.privateLineIds });
+    if (input.turns.length === 0) {
+      coaching = NO_COACHING;
+      coachingRun = Promise.resolve();
+      return coachingRun;
+    }
+    coachingRun = core.call('coachTurns', input, { capMs: COACHING_WAIT_MS, ...(consented ? { consented: true } : {}) })
+      .then((result) => {
+        if (!core.alive()) return;
+        if (result.ok) {
+          const source = result.value.source === 'cloud' ? 'cloud' : 'on_device';
+          coaching = { items: coachedTurns(result.value.value?.items, input, store.get().lines), source };
+          if (source === 'cloud') {
+            coachingUpload = 'sent';
+            core.privacy('cloud', 'Report coaching', COACHED);
+          }
+        } else {
+          coaching = NO_COACHING;
+          // Refused before any request (offline, no cloud here): nothing left this device.
+          const err = result.reason === 'error' ? result.error : null;
+          const nothingSent = result.reason === 'disposed' || (err instanceof AiUnavailableError && (!(err instanceof AiMissError)
+            || err.reason === 'unavailable' || err.reason === 'refused' || err.reason === 'offline'));
+          if (consented && !nothingSent) {
+            coachingUpload = 'unanswered';
+            core.privacy('cloud', 'Report coaching (no answer)', COACHED);
+          }
+          if (err !== null && !(err instanceof AiUnavailableError) && !(err instanceof AiAbortedError)) {
+            console.warn('[session] the coaching could not be written', err);
+          }
+        }
+        // An on-device report on screen gains it now; a cloud report waits for it (generate).
+        refreshLocal();
+      });
+    return coachingRun;
   }
 
   function setReport(patch: Partial<SessionView['report']>, status?: SessionView['status']): void {
@@ -88,6 +146,8 @@ export function createReportFlow(core: SessionCore, hooks: { stopLive(): void })
     const local = buildLocalReport(facts());
     setReport({ state, report: local, error: null, note: null }, 'ended');
     save(local);
+    // Kept on this device: the coaching is written here too (or the cloud one already running is used).
+    void startCoaching(false);
   }
 
   function finish(): void {
@@ -156,7 +216,12 @@ export function createReportFlow(core: SessionCore, hooks: { stopLive(): void })
     // Longer than the AI layer's own worst case (several rounds over the chain), so that this is
     // only the last resort against a call that never settles.
     const capMs = routing.strongTimeoutMs * Math.max(1, routing.strongModelChain.length) + 5000;
+    // The coaching goes with the approved upload, in parallel with the report.
+    const coached = startCoaching(true);
     const result = await core.call('finalReport', payload, { capMs, signal: cancel.signal, onAttempt });
+    if (!core.alive()) return;
+    // The report waits for the coaching (bounded by COACHING_WAIT_MS from its start).
+    if (result.ok) await coached;
     if (!core.alive()) return;
     // An answer from the cloud proves the payload left this device, whoever is still waiting for it.
     const uploaded = result.ok && result.value.source === 'cloud';

@@ -11,7 +11,8 @@ import { isSubstantial, onApproach, onStartCoding } from './approach';
 import { commitApproach, recordClaims, recordVerify } from './checks';
 import { approachCue, bareOffer, bareYes, defers, describesSteps, willFix, dontKnow, frustrated, shortYes, statesFix } from './cues';
 import { onDone } from './done';
-import { claimsItWorks, flowQuestion, flowReply, followUpTurn, hintOnFollowUp, noteHold, worksReply } from './flow';
+import { asksHint, claimsItWorks, flowQuestion, flowReply, followUpTurn, hintOnFollowUp, noteHold, worksReply } from './flow';
+import { asksIfRight } from './goals';
 import { afterPass, deferQuestion, deferrable, dontKnowAfterPass, parkComplexity } from './parking';
 import { giveHint } from './hints';
 import { advance } from './pipeline';
@@ -39,6 +40,18 @@ const DANGLING_WAIT_SEC = DEFAULT_ROUTING.floor.danglingMs / 1000;
 
 /** "Is this line right?", "something wrong with my line": the turn asks about the line, it does not state. */
 const ASKS = /\?\s*$|^\s*(?:(?:so|and|okay|ok|um|uh)[\s,]+)*(?:what|why|how|where|which|is|are|does|do|did|can|could|should|would|any)\b|\b(?:something|anything) wrong\b|\bwrong with\b/i;
+
+/**
+ * Wave 12, P5: on "any questions for me?" they have nothing more: "no", "no, thanks", "that's all",
+ * "did we finish?", "is it over?", "are we done?". A question with content ("no, but how would…") is not.
+ */
+export function nothingMore(text: string): boolean {
+  const p = text.trim().replace(/[‘’]/g, "'");
+  if (/\b(?:did|have|are) we (?:finish|finished|done|end|ended)\b|\bis (?:it|this|that|the interview) (?:over|done|finished)\b|\bare we done\b/i.test(p)) return true;
+  if (/\b(?:how|what|why|which|where|when|could|can|would)\b/i.test(p)) return false;
+  return /^\s*(?:(?:um+|uh+|so|well|okay|ok|oh)[\s,]+)*(?:no|nope|nah|not really|nothing|none)\b/i.test(p)
+    || /\b(?:that'?s (?:all|it)|nothing (?:more|else)|no (?:more )?questions|i'?m good|i'?m fine|all good)\b/i.test(p);
+}
 
 /** Layer 1's move for the turn. `value` is the value they said their code returns, if any. */
 export function onTurnRules(
@@ -95,6 +108,19 @@ export function onTurnRules(
     return;
   }
 
+  // Wave 12, P5 (hybrid): "did we finish?", "no, that's all" on "any questions for me?": the goodbye.
+  if (s.hybridNow === true && s.phase === 'wrapUp' && pending === 'questions' && nothingMore(turn.text)) {
+    t.out.tag = 'wrap-up';
+    finish(s, t, true);
+    return;
+  }
+  // Wave 12, P4 (hybrid): "am I right?", "did I code it right?" on the open follow-up is answered,
+  // never left or hinted; the follow-up stays open until the answer is judged.
+  if (s.hybridNow === true && pending === 'followUp' && s.phase === 'followUp' && asksIfRight(turn.text) && !asksHint(turn.text)) {
+    t.out.tag = 'follow-up';
+    answerQuestion(s, t, false);
+    return;
+  }
   // Wave 9, decision 3: a question about the interview's flow never goes to the clarifier; and
   // decision 5: "it works" while coding is told how to submit it.
   if (flowQuestion(turn.text)) {

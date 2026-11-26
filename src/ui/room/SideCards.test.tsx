@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { CHECK_ITEMS, CHECK_LABELS } from '@/contracts';
+import { CHECK_HELP, CHECK_ITEMS, CHECK_LABELS } from '@/contracts';
 import type { CheckItem, Checklist } from '@/contracts';
 import { ChecklistCard, HintsCard } from './SideCards';
 
@@ -90,5 +90,17 @@ describe('hints card', () => {
     rerender(<HintsCard hints={{ used: -1, max: 5, lastText: null }} />);
     expect(container.querySelectorAll('.hintdots i.used')).toHaveLength(0);
     expect(container.textContent).toContain('None used');
+  });
+});
+
+describe('wave 12, U2: the checklist card says what each item means on hover', () => {
+  it('every row, covered or not, has CHECK_HELP as its title', () => {
+    const { row } = renderChecklist({
+      hintsUsed: 0, stuckSec: 0,
+      edgeCases: { at: 300, by: 'candidate', detail: '' },
+    });
+    for (const item of CHECK_ITEMS) expect(row(item).getAttribute('title')).toBe(CHECK_HELP[item]);
+    expect(row('edgeCases').classList.contains('on')).toBe(true);
+    expect(row('edgeCases').textContent).toContain('Edge cases named');
   });
 });
