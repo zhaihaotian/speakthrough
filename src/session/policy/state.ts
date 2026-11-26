@@ -209,6 +209,11 @@ export interface State {
     talked: number;
     discussed: string[];
     nextAt: number | null;
+    /**
+     * Fourth replay of wave 12: when the next follow-up was first offered and has not been asked
+     * since (its line waits for the floor, or was dropped). Absent on older states.
+     */
+    dueAt?: number | null;
   };
 
   time: { scopeCutDone: boolean; warnDone: boolean; halfDone: boolean; verbalOnly: boolean };
@@ -316,7 +321,7 @@ export function createState(init: PolicyInit): State {
       pushedThisVersion: false, otherCasesAsked: false,
     },
     review: { wantedSince: null, requestedForVersion: 0, settled: false, value: null },
-    followUps: { asked: [], offered: 0, current: null, awaitingAsk: false, talked: 0, discussed: [], nextAt: null },
+    followUps: { asked: [], offered: 0, current: null, awaitingAsk: false, talked: 0, discussed: [], nextAt: null, dueAt: null },
     time: { scopeCutDone: false, warnDone: false, halfDone: false, verbalOnly: false },
     endPressed: false,
     v3: createV3(),

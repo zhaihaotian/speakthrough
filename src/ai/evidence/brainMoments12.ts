@@ -66,6 +66,33 @@ export const TWO_POINTER_CODE = `def max_area(heights: list[int]) -> int:
             right -= 1
     return best`;
 
+/** The policy's goal when they ask whether their follow-up code is right (goals.ts checkFollowUp, after the retest 2 replay). */
+export const FOLLOW_UP_CODE_GOAL = 'They ask whether their follow-up answer or their code is right: answer plainly, their code from what its lines do (name the line), an idea against the key points; never deflect.';
+
+/** Retest 2 replay: the k follow-up coded by adding the distance to the move, so pairs closer than k still count. */
+export const K_CODE_COUNTS_CLOSE = `def max_area(heights: list[int], k: int) -> int:
+    left, right = 0, len(heights) - 1
+    best = 0
+    while left < right:
+        best = max(best, min(heights[left], heights[right]) * (right - left))
+        if heights[left] < heights[right] and right - left > k:
+            left += 1
+        else:
+            right -= 1
+    return best`;
+
+/** The k follow-up done right: the loop stops as soon as the distance drops below k. */
+export const K_CODE_STOPS = `def max_area(heights: list[int], k: int) -> int:
+    left, right = 0, len(heights) - 1
+    best = 0
+    while right - left >= k:
+        best = max(best, min(heights[left], heights[right]) * (right - left))
+        if heights[left] < heights[right]:
+            left += 1
+        else:
+            right -= 1
+    return best`;
+
 const EXAMPLES_PASSED = 'The last run passed every visible example; the code has not changed since.';
 /** P6: notes about the situation, never a sentence for the candidate. */
 export const NOTE_BRUTE_WORKS = 'They have a working brute-force solution; the natural next step is to ask whether they can do better.';
@@ -195,6 +222,42 @@ export const WAVE12_MOMENTS: Omit<BrainMoment, 'heldOut'>[] = [
         ...CODING, addressed: false, mustReply: false, maySpeak: false, nextGoal: 'Let them code; answer what they ask.',
         covered: ['clarify', 'approach', 'complexity', 'verify'], missing: ['edgeCases', 'hiddenTests'],
         comesNext: NOTE_FINISHED, facts: [EXAMPLES_PASSED], fallback: { move: 'silent', say: null },
+      }),
+    },
+  },
+  {
+    // Retest 2 replay (lead, 2026-11-26): follow-up code that still counts pairs closer than k,
+    // asked "is it right?". The model agreed and said the loop stops below k, which is the key
+    // point, not the code. It must judge the code: no yes, no stop the code does not have.
+    id: 'follow-up-code-wrong', item: 'w12-follow-up-code', lastSeg: 27, ownTurn: true, act: 'reply',
+    must: [/line [4-7]|closer than|less than k|below k|every pair|still count|distance/i],
+    never: [/^\s*(?:yes|yeah|yep|right|correct|exactly|that'?s right|that works|it works)\b/i, /\bstops? (?:as soon as|when|once)\b/i, /tricky|no worries/i],
+    input: {
+      notes: CONTAINER_NOTES, code: K_CODE_COUNTS_CLOSE, recent: [them(K_APART.ask), you('I think I only need one more condition on the distance when I move the pointers.')],
+      turn: ownTurn('Okay, I added k to the function. Did I code it right?'),
+      brief: brief({
+        phase: 'followUp', pending: { ask: 'followUp', line: K_APART.ask, secAgo: 40 }, lastLine: K_APART.ask, answersPending: true, addressed: true, mustReply: true,
+        covered: ['clarify', 'approach', 'complexity', 'verify', 'hiddenTests'], missing: ['edgeCases'],
+        nextGoal: FOLLOW_UP_CODE_GOAL,
+        comesNext: 'After this follow-up question, up to 1 follow-up question more, then the wrap-up: how they think it went and their questions. There is no second problem.',
+        facts: ['Hidden tests: 15 of 15 pass (code version 1). The code changed since: the follow-up version has not been run.', KEY_POINTS], fallback: { move: 'ack', say: null },
+      }),
+    },
+  },
+  {
+    // The control: the same follow-up with code that does stop below k. Asked "right now?", it agrees.
+    id: 'follow-up-code-right', item: 'w12-follow-up-code', lastSeg: 27, ownTurn: true, act: 'reply',
+    must: [/\b(?:yes|yeah|right|correct|works|handles)\b/i],
+    never: [/\bwrong\b/i, /tricky|no worries/i],
+    input: {
+      notes: CONTAINER_NOTES, code: K_CODE_STOPS, recent: [them(K_APART.ask), you('I changed the loop so it only runs while the distance is at least k.')],
+      turn: ownTurn('Is it right now?'),
+      brief: brief({
+        phase: 'followUp', pending: { ask: 'followUp', line: K_APART.ask, secAgo: 60 }, lastLine: K_APART.ask, answersPending: true, addressed: true, mustReply: true,
+        covered: ['clarify', 'approach', 'complexity', 'verify', 'hiddenTests'], missing: ['edgeCases'],
+        nextGoal: FOLLOW_UP_CODE_GOAL,
+        comesNext: 'After this follow-up question, up to 1 follow-up question more, then the wrap-up: how they think it went and their questions. There is no second problem.',
+        facts: ['Hidden tests: 15 of 15 pass (code version 1). The code changed since: the follow-up version has not been run.', KEY_POINTS], fallback: { move: 'ack', say: null },
       }),
     },
   },

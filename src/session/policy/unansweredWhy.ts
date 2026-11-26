@@ -46,6 +46,9 @@ export const GUARD_WHY: Record<GuardReason, string> = {
   'too long': 'more than 2 sentences or 35 words',
   'ends the interview too early': 'says goodbye or asks for their questions before the wrap-up; the interview is not over (see Phase and "What comes next")',
   'asks a new question where none is wanted': 'asks a new question where none is wanted',
+  'gives a later hint': 'the words name a later step than the allowed hint (the answer): give only the allowed hint, and none when the brief allows none',
+  'optimize asked twice': 'you already asked twice whether it can be faster; they want to go on: let them (a short go-ahead or acknowledgement), or answer what they asked',
+  'asks to code the brute force': 'they have a brute force: ask whether they can do better before they code; never ask them to code it',
 };
 
 /** The ai layer's content guard notes (`guardNote`), by their opening words. */

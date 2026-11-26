@@ -26,7 +26,12 @@ import { grantHintFor, hintGranted, isReaction, lineSnapshot, markUnanswered, no
 import type { TurnMemo } from './unanswered';
 import { NO_ANSWER, NO_HINT_LEFT, SAID_NOTHING, aiNoteWhy, guardWhy, hintComingWhy } from './unansweredWhy';
 import { isSolid } from './utterance';
-import { finish, followUpAnswered } from './wrap';
+import { hintMayBeGranted } from './hintGrant';
+import { finalWords, sayAgainIfOwed } from './finalWords';
+import { noteHeard } from './laterHint';
+import { afterOptimizeWords } from './optimizeAsks';
+import { finish, followUpAfterAnswer, followUpAnswered } from './wrap';
+import { wantsAnswer } from './turnRules';
 
 export { MAX_SENTENCES, MAX_WORDS, guardReason, testsAlreadyRan } from './brainGuards';
 
@@ -204,6 +209,8 @@ export interface TurnResult {
 export function onTurnEvent(s: State, t: Turn, ev: TurnEvent, memo: TurnMemo = { silent: [] }): TurnResult | null {
   // Decision 3: the dropped reply's turn plus a hold is that turn alone; its reply is said now.
   // A hold alone keeps the floor quiet, with the question open again (review M1).
+  // Their words count as theirs for the later-hint guard from this turn on.
+  noteHeard(s, ev.turn.text);
   const held = heldAfterDrop(s, ev.turn);
   s.v3.droppedReply = null;
   if (held !== null) {
@@ -241,9 +248,14 @@ function oldWay(s: State, t: Turn, ev: TurnEvent, verdict: BrainVerdict | null):
   return alone && { ...alone, rejected: tried?.rejected ?? 'not used' };
 }
 
-/** The model asks to give a hint: its intent, or words the AI layer removed as the hidden notes or a technique (P3). */
-function wantsHint(v: BrainVerdict): boolean {
-  return v.intent === 'hint' || (v.say === null && /^(?:reads the notes|names a technique)/i.test(v.guardNote?.trim() ?? ''));
+/**
+ * The model asks to give a hint (P3): its intent, or words the AI layer removed as the hidden notes,
+ * on a turn that asks for help (second replay: a refusal for naming a technique first means the
+ * words must not name it; it is no request for a hint, and "is it correct?" is none either).
+ */
+function wantsHint(s: State, v: BrainVerdict, turn: CandidateTurn): boolean {
+  const wanted = v.intent === 'hint' || (v.say === null && /^reads the notes/i.test(v.guardNote?.trim() ?? ''));
+  return wanted && hintMayBeGranted(s, v, turn);
 }
 
 /**
@@ -264,7 +276,7 @@ function hybridTurn(s: State, t: Turn, ev: TurnEvent, verdict: BrainVerdict | nu
       const judged = decide(s, t, ev, verdict, ctx);
       return judged && { ...judged, rejected: null };
     }
-    if (tried !== null && !ctx.granted && wantsHint(verdict) && tried.brief.hint === null && hintPhase(s)) {
+    if (tried !== null && !ctx.granted && wantsHint(s, verdict, ev.turn) && tried.brief.hint === null && hintPhase(s)) {
       const rung = grantableHint(s);
       if (!ctx.final) {
         grantHintFor(memo, ev.turn);
@@ -346,21 +358,34 @@ function withoutWords(
   const tried = decide(structuredClone(s), trial, ev, null, alone);
   if (tried === null || !isReaction(trial.out, tried.brief)) return decide(s, t, ev, null, alone);
   const silent = verdict?.act === 'silent';
-  if (silent && silentBefore(memo, ev.turn)) {
-    const request = { at: t.at, heardAt: t.heard, turn: ev.turn, facts: ev.facts };
-    // A turn spoken to the interviewer, or one that answers the interviewer's own open question by
-    // layer 1's reading (wave 10c, lead decision), is always owed its reply, whatever the verdict's labels.
-    const owed = tried.brief.addressed || tried.brief.answersPending || computeBrief(s, request, infoFrom(verdict, ev.turn), verdict, brainAnswers).brief.mustReply;
-    if (!owed) {
-      const before = lineSnapshot(s);
-      const decided = decide(s, t, ev, null, alone);
-      unsay(s, t, before, decided?.brief.answersPending === true);
-      return decided && { ...decided, mustReply: false, rejected: 'silent twice: the silence stands' };
-    }
+  const request = { at: t.at, heardAt: t.heard, turn: ev.turn, facts: ev.facts };
+  // A turn spoken to the interviewer, or one that answers the interviewer's own open question by
+  // layer 1's reading (wave 10c, lead decision), is always owed its reply, whatever the verdict's labels.
+  const owed = (): boolean => tried.brief.addressed || tried.brief.answersPending || tried.brief.mustReply
+    || (verdict !== null && computeBrief(s, request, infoFrom(verdict, ev.turn), verdict, brainAnswers).brief.mustReply);
+  if (silent && silentBefore(memo, ev.turn) && !owed()) {
+    const before = lineSnapshot(s);
+    const decided = decide(s, t, ev, null, alone);
+    unsay(s, t, before, decided?.brief.answersPending === true);
+    return decided && { ...decided, mustReply: false, rejected: 'silent twice: the silence stands' };
+  }
+  // Fifth replay of wave 12 (the owner: silence is the worse failure): the final attempt of a turn
+  // owed a reply, with no model words left to say (refused by a guard, removed by the AI layer,
+  // silent, or no answer at all), says layer 1's own line for the turn; it is held over only when
+  // layer 1 has no words either. Never the refused words: a hard guard still keeps them from the
+  // candidate, and the turn ends with what layer 1 would have said without a model.
+  if (ctx.final && hasWords(trial.out) && owed()) {
+    const decided = decide(s, t, ev, null, alone);
+    return decided && { ...decided, rejected: `${why}: layer 1's line on the final attempt` };
   }
   if (silent) noteSilent(memo, ev.turn);
   markUnanswered(t, why);
   return { brief: tried.brief, mustReply: tried.mustReply, rejected: silent ? 'silent: unanswered' : 'no usable words: unanswered' };
+}
+
+/** Layer 1's decision says something: its own line, or the answer the session's clarifier gives. */
+function hasWords(out: Turn['out']): boolean {
+  return (out.say !== null && out.say.trim() !== '') || out.effects.includes('answerQuestion');
 }
 
 function decide(s: State, t: Turn, ev: TurnEvent, verdict: BrainVerdict | null, ctx: DecideCtx = OLD_WAY): TurnResult | null {
@@ -400,19 +425,24 @@ function decide(s: State, t: Turn, ev: TurnEvent, verdict: BrainVerdict | null, 
   // Lead, wave 12 device check: a goodbye before the wrap-up is cut from otherwise good words.
   // Words that repeat a recent line are left as they are, for the repeat guards to judge.
   const repeated = verdict.say !== null && [...recent, ...lastSaid].some((line) => sameLine(line, verdict.say as string));
-  const said = ctx.hybrid && ev.brain?.engine === 'cloud' && !repeated ? tidyClosing(s, verdict) : verdict;
-  const words = said.say;
-  if (words === null) return { brief, mustReply, rejected: 'no words' };
+  const cloud = ctx.hybrid && ev.brain?.engine === 'cloud';
+  const tidied = cloud && !repeated
+    ? tidyClosing(s, verdict, brief.mandatory ? brief.fallback.say : null, phaseBefore, brief.mustReply ? brief.fallback.say : null) : verdict;
+  // Replay fixes, the final attempt (no hard refusal into silence): see finalWords.ts.
+  const said = cloud && ctx.final ? finalWords(s, brief, tidied, ev.turn.text, lastSaid) : tidied;
+  const offered = said.say;
+  if (offered === null) return { brief, mustReply, rejected: 'no words' };
 
   // Wave 8c: only the cloud is invited to answer a possible question; the device brain's words are
   // judged as before (wave 8c), so a device turn decides exactly as it did.
   const guarded = invitedOnly === true && ev.brain?.engine !== 'cloud' ? { ...brief, maySpeak: false } : brief;
   // Wave 12, P2: the classes of guard apply to a cloud verdict in hybrid.
-  const rejected = guardReason(s, guarded, said, words, {
+  const rejected = guardReason(s, guarded, said, offered, {
     facts: ev.facts, text: ev.turn.text, encourageBefore: snap.lastEncourageAt, recent, unfinished: read.unfinished,
   }, { hybrid: ctx.hybrid && ev.brain?.engine === 'cloud', final: ctx.final });
   if (rejected) return { brief, mustReply, rejected };
-  if (ctx.final && lastSaid.some((line) => sameLine(line, words))) return { brief, mustReply, rejected: 'repeats a recent line' };
+  let words = ctx.final ? sayAgainIfOwed(offered, lastSaid, brief.mustReply, ev.turn.text) : offered;
+  if (words === null) return { brief, mustReply, rejected: 'repeats a recent line' };
 
   const intent = said.intent;
   const fallbackAsked = s.v3.pendingSeq !== preSeq ? s.pending : null;
@@ -449,12 +479,16 @@ function decide(s: State, t: Turn, ev: TurnEvent, verdict: BrainVerdict | null, 
     }
     if (next !== null && words.includes('?')) setPending(s, next, t.at);
     else if (next !== s.pending) setPending(s, next, t.at);
+    afterOptimizeWords(s, words, ev.turn.text, t.at);
     // Wave 9, decision 4: accepted words that answer the open follow-up close it.
     if (onFollowUp && answered && s.phase === 'followUp' && s.followUps.current !== null) followUpAnswered(s, t);
     if (ctx.hybrid && phaseBefore === 'followUp' && s.phase === 'followUp') keepFollowUpTalk(s, t, words);
+    // Fifth replay addendum: the answer to what they asked first, then the follow-up that was waiting.
+    if (wantsAnswer(read.effective, ev.turn.text)) words = followUpAfterAnswer(s, t, words) ?? words;
   }
   // Wave 12, P5: the model's goodbye in the wrap-up ends the interview; its words are the last line.
-  if (ctx.hybrid && intent === 'close' && s.phase === 'wrapUp') {
+  // Second replay: not on the turn that layer 1 itself took into the wrap-up ("are we done?").
+  if (ctx.hybrid && intent === 'close' && s.phase === 'wrapUp' && phaseBefore === 'wrapUp') {
     finish(s, t, false);
     t.out.move = 'ack';
   }

@@ -21,7 +21,7 @@ import { cutOff } from '@/shared/cutOff';
 import { goTo, speak } from '@/session/testkit/v3';
 import { interviewerLines, lines, replayEvidence, replyToLine, turnSteps } from './evidenceReplayDriver';
 import type { Replay, Track } from './evidenceReplayDriver';
-import { bankReactions, expectHeldOver, expectSilenceStands, turnsById } from './evidenceReplayHeld';
+import { bankReactions, expectLastWord, expectSilenceStands, turnsById } from './evidenceReplayHeld';
 
 /** Every call of the shared cut-off rule, with the module that made it (from the call stack). */
 const cutOffCalls = vi.hoisted(() => [] as { text: string; result: boolean; caller: 'session' | 'policy' | 'other' }[]);
@@ -103,7 +103,7 @@ describe.each(TRACKS)('track %s (wave 6)', (track) => {
     }
   });
 
-  it('decision 2: a turn said to the interviewer that layer 1 has a spoken reply for is never left silent by a silent brain (hybrid S, wave 10: asked again, then held over with one system line, never layer 1\'s line)', () => {
+  it('decision 2: a turn said to the interviewer that layer 1 has a spoken reply for is never left silent by a silent brain (hybrid S: asked again, then layer 1\'s line on the final attempt, fifth replay of wave 12)', () => {
     const silentKeys = track === 'S' ? [...keys, ...MODES.map((m) => `S-${m}-silent`)] : keys;
     for (const key of silentKeys) {
       const r = run(key);
@@ -122,14 +122,14 @@ describe.each(TRACKS)('track %s (wave 6)', (track) => {
         if (step.event.turn.info.category === 'done' && !brief.callBrain) continue;
         checked += 1;
         if (hybrid) {
-          // Not left silent without a word: the model is asked again; then one system line tells the
-          // candidate, and the turn is read with their next one. Layer 1's line is never said.
+          // Not left silent without a word: the model is asked again; then (fifth replay of wave 12:
+          // silence is the worse failure) the final attempt says layer 1's line, never a system line.
           // Except (decision 2 of wave 10) an optional reaction: a turn layer 1's own reading takes
           // neither as addressed nor as an answer to its open question, read silent twice by the
           // model, keeps its silence.
           const label = `${key}: "${step.event.turn.text}" (layer 1: "${brief.fallback.say}")`;
           // Policy third pass: an answer to the interviewer's own open question stays owed too.
-          if (brief.addressed || brief.answersPending) expectHeldOver(r, id, 'noAnswer', label);
+          if (brief.addressed || brief.answersPending) expectLastWord(r, id, label);
           else expectSilenceStands(r, id, label);
           continue;
         }
@@ -144,7 +144,7 @@ describe.each(TRACKS)('track %s (wave 6)', (track) => {
     }
   });
 
-  it('decision 2 (the lead\'s device case): "… let me run it first" with the brain silent (kind startCoding) gets "go ahead and run it" (hybrid S, wave 10: asked again, then held over, never layer 1\'s line)', async () => {
+  it('decision 2 (the lead\'s device case): "… let me run it first" with the brain silent (kind startCoding) gets "go ahead and run it" (hybrid S: asked again, then layer 1\'s line on the final attempt, fifth replay of wave 12)', async () => {
     for (const interviewMode of MODES) {
       // Without the Done button pressed at 377 s, which starts the tests and changes the reply.
       const r = await replayEvidence({
@@ -152,10 +152,8 @@ describe.each(TRACKS)('track %s (wave 6)', (track) => {
       });
       const runFirst = must(turnSteps(r).find((s) => /let me run (it )?first/i.test(s.event.turn.text)), `${interviewMode}: the run-first turn`);
       expect(runFirst.event.brain?.verdict.say ?? null).toBeNull();
-      if (track === 'S' && interviewMode === 'hybrid') {
-        expectHeldOver(r, runFirst.event.turn.id, 'noAnswer', `${interviewMode}: the run-first turn`);
-        expect(lines(r).filter((l) => /go ahead and run it/i.test(l.text))).toEqual([]);
-      } else expect(replyToLine(r, runFirst.event.turn.id).map((l) => l.text).join(' '), interviewMode).toMatch(/go ahead and run it/i);
+      if (track === 'S' && interviewMode === 'hybrid') expectLastWord(r, runFirst.event.turn.id, `${interviewMode}: the run-first turn`);
+      expect(replyToLine(r, runFirst.event.turn.id).map((l) => l.text).join(' '), interviewMode).toMatch(/go ahead and run it/i);
     }
   });
 

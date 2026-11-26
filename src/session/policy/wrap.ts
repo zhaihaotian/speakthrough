@@ -9,6 +9,7 @@ import type { SelfAssessReason } from '../lines';
 import { recordFollowUp } from './checks';
 import { AFTER_ACK_SEC, FOLLOW_UP_MAX, WRAP_SOON_SEC, heardAfter, left, owe, setPending, timeAllows } from './state';
 import { SELF_ASSESS_AFTER_COMPLEXITY, followUpLeadInV3, wrapComplexityLine } from './talkLines';
+import { CARRY_FOLLOW_UP } from './flowLines';
 import type { State } from './state';
 import { ask, effect, say } from './turn';
 import type { Turn } from './turn';
@@ -33,6 +34,7 @@ export function offerFollowUp(s: State, t: Turn, leadIn: string): boolean {
   s.phase = 'followUp';
   s.judge.result = null;
   s.followUps.offered += 1;
+  s.followUps.dueAt ??= t.at;
   s.followUps.current = null;
   s.followUps.talked = 0;
   s.followUps.nextAt = null;
@@ -58,6 +60,7 @@ function owesWrapComplexity(s: State): boolean {
 
 export function startSelfAssess(s: State, t: Turn, reason: SelfAssessReason): void {
   s.v3.complexityLetGo = null;
+  s.followUps.dueAt = null;
   s.phase = 'wrapUp';
   s.gate = null;
   s.judge.result = null;
@@ -97,6 +100,7 @@ export function onFollowUpAsked(s: State, t: Turn, index: number): void {
   if (!s.followUps.asked.includes(index)) s.followUps.asked.push(index);
   if (s.phase !== 'followUp' || !s.followUps.awaitingAsk) return;
   s.followUps.awaitingAsk = false;
+  s.followUps.dueAt = null;
   s.followUps.current = index;
   s.followUps.talked = 0;
   // The question itself has just been spoken: the wait for an answer starts now.
@@ -147,10 +151,70 @@ function closeFollowUp(s: State, t: Turn, line: string, move: 'ackFollowUp' | 'a
 }
 
 /** A few seconds after "that's enough": one more follow-up if time allows, else the self-assessment. */
-export function afterFollowUp(s: State, t: Turn): void {
+export function afterFollowUp(s: State, t: Turn, leadIn = oneMoreFollowUpLine()): void {
   s.followUps.nextAt = null;
-  if (timeAllows(s, t.at) && offerFollowUp(s, t, oneMoreFollowUpLine())) return;
+  if (timeAllows(s, t.at) && offerFollowUp(s, t, leadIn)) return;
   startSelfAssess(s, t, 'finished');
+}
+
+/**
+ * Fourth replay of wave 12: the next follow-up was offered, its line waited for a quiet floor, and
+ * the candidate kept talking every few seconds for two minutes, so it was never said. The next
+ * follow-up that is due is never left waiting: the turn carries it (its reply leads in, the session
+ * adds the question; the line still waiting is dropped by the turn). One that is still on its way is
+ * offered again without counting twice; one whose line was dropped is the next step as after a pause.
+ */
+export function followUpDue(s: State): boolean {
+  if (s.phase !== 'followUp' || s.followUps.current !== null || s.pending === 'followUp') return false;
+  // Offered and its line not played yet: carried. Played and not yet reported as asked: it is being
+  // asked right now, and a second one must not follow it.
+  if (s.followUps.awaitingAsk) return s.v3.said.some((e) => e.move === 'followUp');
+  return s.followUps.dueAt != null;
+}
+
+/**
+ * Fifth replay addendum: the model's answer to a turn that asked something (a verdict, a question),
+ * then the follow-up that was waiting, as one line: the answer is never replaced by it. Null when no
+ * follow-up is due, the answer itself asks something (the talk goes on), or none can be offered.
+ */
+export function followUpAfterAnswer(s: State, t: Turn, words: string): string | null {
+  if (!followUpDue(s) || /\?\s*$/.test(words)) return null;
+  const candidates = followUpCandidates(s);
+  if (candidates.length === 0) return null;
+  if (!s.followUps.awaitingAsk) {
+    if (!timeAllows(s, t.at) || s.followUps.offered >= FOLLOW_UP_MAX) return null;
+    s.followUps.offered += 1;
+    s.followUps.awaitingAsk = true;
+    s.followUps.dueAt ??= t.at;
+  }
+  const verbalOnly = s.time.verbalOnly || !timeAllows(s, t.at);
+  const say = `${words} ${followUpLeadInV3(CARRY_FOLLOW_UP, verbalOnly)}`;
+  t.out.move = 'followUp';
+  t.out.say = say;
+  if (!t.out.effects.includes('pickFollowUp')) t.out.effects = [...t.out.effects, 'pickFollowUp'];
+  t.out.followUp = { candidates, verbalOnly };
+  s.followUps.nextAt = null;
+  s.v3.followUpQ = null;
+  return say;
+}
+
+export function carryFollowUp(s: State, t: Turn, leadIn: string): void {
+  if (!s.followUps.awaitingAsk) {
+    afterFollowUp(s, t, leadIn);
+    return;
+  }
+  const candidates = followUpCandidates(s);
+  if (candidates.length === 0) {
+    s.followUps.awaitingAsk = false;
+    startSelfAssess(s, t, 'finished');
+    return;
+  }
+  const verbalOnly = s.time.verbalOnly || !timeAllows(s, t.at);
+  say(s, t, 'followUp', followUpLeadInV3(leadIn, verbalOnly), 'none');
+  effect(t, 'pickFollowUp');
+  t.out.followUp = { candidates, verbalOnly };
+  s.followUps.nextAt = null;
+  setPending(s, null, t.at);
 }
 
 export function askLastQuestions(s: State, t: Turn): void {

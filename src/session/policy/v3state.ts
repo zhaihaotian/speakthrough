@@ -180,6 +180,11 @@ export interface V3State {
   followUpQ?: number | null;
   /** Wave 12, P5: the wrap-up steps asked so far ('selfAssess', then 'questions'). */
   wrapAsked?: ('selfAssess' | 'questions')[];
+  /**
+   * Wave 12 replay fix: the word stems the candidate has used in this interview (their turns, and
+   * the notes' words for an approach they stated), so a hint's later rung is told from their own words.
+   */
+  heardStems?: string[];
 }
 
 export function createV3(): V3State {

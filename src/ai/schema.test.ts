@@ -99,8 +99,9 @@ describe('the v0.3 brain schema (interviewerTurn)', () => {
   it('the system prompt is static, short (≤ 1.2k tokens), describes its JSON and every key', () => {
     // Wave 10 (lead): 1100, for the rule that a turn cut off mid-sentence gets no reply. Wave 12: 1200
     // for the supervisor's-notes rules (who is spoken to, kind done, intent close, honest follow-ups).
-    // Lead, after the cloud evals of wave 12: 1300 (the unfinished-turn rule got its examples back).
-    expect(estimateTokens(interviewerTurn.system)).toBeLessThanOrEqual(1300);
+    // Lead, after the cloud evals of wave 12: 1300 (the unfinished-turn rule got its examples back);
+    // 1330 after the retest 2 replay (code questions are judged from the code).
+    expect(estimateTokens(interviewerTurn.system)).toBeLessThanOrEqual(1330);
     expect(interviewerTurn.system).toMatch(/JSON/);
     for (const key of BRAIN_KEYS) expect(interviewerTurn.system, key).toContain(key);
   });

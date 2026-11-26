@@ -245,8 +245,11 @@ function check(steps: Step[], label: string, hybrid = false): void {
         must(d.say === null && d.move === 'silent' && d.effects.length === 0 && d.checks.length === 0, 'unanswered with content');
         return;
       }
+      // Fifth replay of wave 12: the final attempt of an owed turn with no usable model words says
+      // layer 1's line (silence is the worse failure).
+      const lastWord = event.finalAttempt === true && (brief.mustReply || brief.addressed);
       const exception = d.effects.includes('judge') || brief.mandatory || d.move === 'repeat' || d.replayRate !== null
-        || (d.say !== null && droppedLines.has(d.say));
+        || (d.say !== null && droppedLines.has(d.say)) || lastWord;
       if (d.words !== 'brain' && !exception) {
         must(d.say === null, 'a layer-1 line as a reaction in hybrid mode');
         must(!d.effects.includes('answerQuestion'), 'the clarifier as a reaction in hybrid mode');

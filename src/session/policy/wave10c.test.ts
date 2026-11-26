@@ -82,7 +82,7 @@ describe('nextGoal says layer 1\'s decision for this turn', () => {
     expect(r.brief.nextGoal).toBe(GOAL.wrapUp);
   });
 
-  it('every move layer 1 makes on a turn has its own goal (unit), each under 30 words and with no numbers', () => {
+  it('every move layer 1 makes on a turn has its own goal (unit), each at most 32 words (the checkFollowUp goal has 31) and with no numbers', () => {
     const s = createState(evidenceInit());
     const moves: InterviewerMove[] = [
       'answer', 'restate', 'askApproachFirst', 'askComplexity', 'challengeComplexity', 'pushOptimize', 'askWalkthrough',
@@ -95,7 +95,7 @@ describe('nextGoal says layer 1\'s decision for this turn', () => {
       expect(goal, move).not.toBeNull();
     }
     for (const [name, goal] of Object.entries(GOAL)) {
-      expect(goal.split(/\s+/).length, name).toBeLessThan(30);
+      expect(goal.split(/\s+/).length, name).toBeLessThanOrEqual(32);
       expect(goal, name).not.toMatch(/\d/);
     }
     expect(goalForDecision({ ...emptyDecision(), move: 'askWalkthrough', say: 'x?' }, s, s, '')).toBe(GOAL.walkthrough);

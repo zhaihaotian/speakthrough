@@ -302,6 +302,17 @@ export function createOutbox(core: SessionCore, voice: Voice, deps: OutboxDeps):
       poll();
       return events;
     },
+    withdraw(move) {
+      let n = 0;
+      for (const item of [...waiting]) {
+        if (item.line.move !== move || item.line.protect || item.line.closing) continue;
+        waiting.splice(waiting.indexOf(item), 1);
+        item.done('dropped');
+        n += 1;
+      }
+      poll();
+      return n;
+    },
     pump,
     afterPlaying(maxMs) {
       if (playing === null || closed) return Promise.resolve();

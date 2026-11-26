@@ -9,7 +9,7 @@ import type { CandidateTurn, CodeFacts, PendingAsk, UtteranceCategory, Utterance
 import { askComplexityLine, noCodeYetLine, timeAnswerLine } from '../lines';
 import { isSubstantial, onApproach, onStartCoding } from './approach';
 import { commitApproach, recordClaims, recordVerify } from './checks';
-import { approachCue, bareOffer, bareYes, defers, describesSteps, willFix, dontKnow, frustrated, shortYes, statesFix } from './cues';
+import { approachCue, asksForExample, bareOffer, bareYes, defers, demandsReply, describesSteps, willFix, dontKnow, frustrated, shortYes, statesFix } from './cues';
 import { onDone } from './done';
 import { asksHint, claimsItWorks, flowQuestion, flowReply, followUpTurn, hintOnFollowUp, noteHold, worksReply } from './flow';
 import { asksIfRight } from './goals';
@@ -28,7 +28,8 @@ import {
   answerQuestion, complexityWanted, goingAlong, has, isSolid, onComplexityTalk,
   onStuck, recordSideInfo, replyToFollowUp, tagFor,
 } from './utterance';
-import { afterWrapComplexity, askLastQuestions, finish } from './wrap';
+import { afterWrapComplexity, askLastQuestions, carryFollowUp, finish, followUpDue } from './wrap';
+import { CARRY_FOLLOW_UP, FOLLOW_UP_CARRY_SEC, NOT_QUITE_FOLLOW_UP } from './flowLines';
 import { ASK_COMPLEXITY_REACT } from './talkLines';
 import { variant } from './v3state';
 
@@ -45,6 +46,17 @@ const ASKS = /\?\s*$|^\s*(?:(?:so|and|okay|ok|um|uh)[\s,]+)*(?:what|why|how|wher
  * Wave 12, P5: on "any questions for me?" they have nothing more: "no", "no, thanks", "that's all",
  * "did we finish?", "is it over?", "are we done?". A question with content ("no, but how would…") is not.
  */
+/**
+ * The turn asks something that is owed an answer: a question, a verdict, an example (fifth replay of
+ * wave 12: a carried follow-up must not take that answer's place). "Did we finish?" is not one: its
+ * answer is the next step.
+ */
+export function wantsAnswer(effective: UtteranceCategory, text: string): boolean {
+  if (flowQuestion(text)) return false;
+  return ANSWER_WANTED.includes(effective) || asksIfRight(text) || demandsReply(text) || asksForExample(text);
+}
+const ANSWER_WANTED: readonly UtteranceCategory[] = ['question', 'codeQuestion', 'checkIdea', 'clarifyLast'];
+
 export function nothingMore(text: string): boolean {
   const p = text.trim().replace(/[‘’]/g, "'");
   if (/\b(?:did|have|are) we (?:finish|finished|done|end|ended)\b|\bis (?:it|this|that|the interview) (?:over|done|finished)\b|\bare we done\b/i.test(p)) return true;
@@ -120,6 +132,20 @@ export function onTurnRules(
     t.out.tag = 'follow-up';
     answerQuestion(s, t, false);
     return;
+  }
+  // Fourth replay of wave 12: the next follow-up is due and the candidate keeps the floor. A turn
+  // owed a reply, or any turn once it has waited FOLLOW_UP_CARRY_SEC, carries it; "did we finish?"
+  // hears "not quite" (a hold still gets its time).
+  // Fifth replay: a turn that asks something is answered first; the model's answer carries the
+  // follow-up after it (supervise.ts), and without the model's words the next turn carries it.
+  if (followUpDue(s) && !read.holding && !wantsAnswer(effective, turn.text)) {
+    const owed = read.addressed || read.answersPending || read.answersBrain || s.v3.owedReply;
+    const waited = t.at - (s.followUps.dueAt ?? t.at) >= FOLLOW_UP_CARRY_SEC;
+    if (owed || waited) {
+      t.out.tag = 'follow-up';
+      carryFollowUp(s, t, flowQuestion(turn.text) ? NOT_QUITE_FOLLOW_UP : CARRY_FOLLOW_UP);
+      return;
+    }
   }
   // Wave 9, decision 3: a question about the interview's flow never goes to the clarifier; and
   // decision 5: "it works" while coding is told how to submit it.

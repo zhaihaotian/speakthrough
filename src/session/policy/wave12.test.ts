@@ -11,6 +11,7 @@ import { LONG_60 } from './wave8-kit';
 import type { Cell } from './wave8-kit';
 import { replying, silent } from './wave7-kit';
 import { DP_INFO } from './wave9-kit';
+import { CODE_V2 } from '../fixtures/evidenceCoinChange';
 import { coded10, inFollowUp10, session10 } from './wave10-kit';
 import type { Session10 } from './wave10-kit';
 
@@ -117,15 +118,17 @@ describe('P2: the three classes of guard', () => {
     expect(r.d.unansweredWhy).toBe('repeats your last line');
   });
 
-  it('a hard guard on the final attempt: still unanswered (wave 10)', () => {
+  it('a hard guard on the final attempt: the refused words are never said; layer 1\'s line is (fifth replay)', () => {
     const c = coded10(false);
     c.wait(c.now() + 3);
     const role = say("I'll add a check for zero first.", { intent: 'answer', kind: 'question' });
     const r = c.say({ ...QUESTION, hybrid: true, final: true, cells: [role, role] });
     expect(r.attempts).toHaveLength(2);
-    expect(r.d.unanswered).toBe(true);
-    expect(r.d.unansweredWhy).toBe('speaks as the candidate');
-    expect(r.attempts[1]?.after).toEqual(r.attempts[1]?.before);
+    expect(r.attempts[0]?.d.unansweredWhy).toBe('speaks as the candidate');
+    expect(r.d.unanswered).toBeUndefined();
+    expect(r.d.words).toBe('bank');
+    expect(r.d.say ?? '').not.toMatch(/I'll add/);
+    expect(r.d.say !== null || r.d.effects.includes('answerQuestion')).toBe(true);
   });
 
   it('the candidate demands an answer while layer 1 reads it as thinking aloud: the model\'s reply is spoken', () => {
@@ -189,9 +192,20 @@ describe('P1: judge is acceptance', () => {
   });
 });
 
+/**
+ * Coding after a plan that is not the optimal one (second replay of wave 12: once the stated
+ * approach is the optimal one, no ladder hint is granted), so the ladder's hints may be granted.
+ */
+function codedBrute(): Session10 {
+  const c = session10({ hybrid: false });
+  c.say({ text: 'I would try all combinations of coins with plain recursion', cat: 'approach', info: { approach: { id: 'plain-recursion', quality: 'brute' } } });
+  c.setCode(CODE_V2, c.now() + 5);
+  return c;
+}
+
 describe('P3: a hint the model wants is granted', () => {
   it('a help request with no hint allowed: unanswered once with the rung, the next attempt gives it and it counts', () => {
-    const c = coded10(false);
+    const c = codedBrute();
     c.wait(c.now() + 3);
     const before = c.state();
     const removed: Cell = () => replying(null, { kind: 'question', intent: 'hint', guardNote: 'reads the notes out' });
@@ -213,7 +227,7 @@ describe('P3: a hint the model wants is granted', () => {
   });
 
   it('on a single (final) attempt the hint is allowed at once', () => {
-    const c = coded10(false);
+    const c = codedBrute();
     c.wait(c.now() + 3);
     const words = 'Think about what the answer for a smaller amount tells you.';
     const r = c.say({ text: 'how can I find the smallest number of coins here?', cat: 'question', gap: 1.2, hybrid: true, final: true,
@@ -223,7 +237,7 @@ describe('P3: a hint the model wants is granted', () => {
   });
 
   it('no rung left: the reason and the goal say to ask what they have tried', () => {
-    const c = coded10(false);
+    const c = codedBrute();
     c.wait(c.now() + 3);
     const s = c.state();
     c.p.dispatch({ kind: 'tick', at: c.now() + 0.1 });
@@ -372,7 +386,9 @@ describe('P6: comesNext and the goals cannot be read out as a reply', () => {
     const c = session10({ hybrid: true });
     const brute = { id: 'plain-recursion', quality: 'brute' } as const;
     c.say({ text: 'I would try every combination of coins', cat: 'approach', info: { approach: brute },
-      cells: [say('Okay, that would work. Go ahead and write it.', { kind: 'approach', intent: 'goAhead', approach: brute })] });
+      // Third replay of wave 12: a go-ahead to code a brute force is refused once (rule 10), so the
+      // model only acknowledges the plan here; they start coding it anyway.
+      cells: [say('Okay, that would work.', { kind: 'approach', intent: 'ack', approach: brute })] });
     c.setCode('def f(coins, amount):\n    return 0\n', c.now() + 5);
     c.run(true);
     const r = c.say({ text: 'hmm okay', cat: 'thinking' });

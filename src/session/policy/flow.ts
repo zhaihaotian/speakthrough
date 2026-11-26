@@ -8,8 +8,9 @@ import { bareYes, dontKnow, holdsFloor, questionSentence, sameLine, wordCount, w
 import { FOLLOW_UP_CHECK_IN, NOT_YET, PASS_NOTICED, WORKS_SHORT, followUpHintLine } from './flowLines';
 import { quietFor } from './state';
 import type { State } from './state';
-import { say } from './turn';
+import { say, spoke } from './turn';
 import type { Turn } from './turn';
+import { advance } from './pipeline';
 import { afterFollowUp, answerFollowUp, leaveFollowUp } from './wrap';
 
 /** Decision 4: a hold on the follow-up gets this much quiet before the one check-in. */
@@ -40,7 +41,12 @@ const FLOW = [
   new RegExp(String.raw`\bis that it${END}`, 'i'),
   /\bwhat (?:should|do) (?:i|we) do now\b/i,
   /\b(?:go|move) (?:on )?to the next (?:one|problem|question)\b/i,
-  new RegExp(String.raw`\b(?:the )?next (?:step|problem|question)${END}`, 'i'),
+  new RegExp(String.raw`\b(?:the )?next (?:step|problem|question)(?: (?:then|now|here|please))?${END}`, 'i'),
+  // Second replay of wave 12: "Are we done now?" in a follow-up went to the clarifier.
+  new RegExp(String.raw`\b(?:did|have) we (?:(?:already|just) )?(?:finish|finished|end|ended|complete|completed|wrap up|wrapped up)(?: (?:it|everything|the interview|already|now|for today))?${END}`, 'i'),
+  new RegExp(String.raw`\bare we (?:all )?(?:done|finished|through)(?: (?:here|now|for today|already))?${END}`, 'i'),
+  new RegExp(String.raw`\bis (?:it|this|that|the interview) (?:over|done|finished)(?: (?:now|already))?${END}`, 'i'),
+  /\bwas that the last (?:one|question)\b/i,
 ];
 
 /** "Do I need to handle anything else?": a question about the problem, not the flow (review M2). */
@@ -139,6 +145,12 @@ export function flowReply(s: State, t: Turn): boolean {
     if (asked === null) return false;
     say(s, t, 'rephraseLast', asked, 'none');
     return true;
+  }
+  // Second replay: after "I'm done" with nothing open, the next step of the pipeline (a follow-up or
+  // the wrap-up) is the answer, when it can be taken now.
+  if (s.phase === 'afterDone' && s.judge.waitingSince === null) {
+    advance(s, t, 'answer');
+    return spoke(t);
   }
   return false;
 }

@@ -8,6 +8,13 @@ import type { State } from './state';
 import { ask, say } from './turn';
 import type { Turn } from './turn';
 
+/** The problem's own rungs (levels 2 to 5) as the notes word them, also a rung too long to be said. */
+export function ladderTexts(s: State): { level: number; text: string }[] {
+  const ladder = s.problem.hidden.hints;
+  const raw = [ladder?.leading, ladder?.narrower, ladder?.technique, ladder?.keyStep];
+  return raw.flatMap((text, k) => (typeof text === 'string' && text.trim() !== '' ? [{ level: k + 2, text }] : []));
+}
+
 function rungText(s: State, level: number): string | null {
   const ladder = s.problem.hidden.hints;
   if (level === 1) return hintOnTrackLine();

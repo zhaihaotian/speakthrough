@@ -19,6 +19,15 @@ export const UP_TO_YOU_MEANT = "The problem statement doesn't say, so it's your 
 /** The "simplest reading" answer to a question the notes do not cover (written by the session). */
 export const SIMPLEST_READING = /\bsimplest reading\b/i;
 
+/**
+ * Fourth replay of wave 12: the next follow-up was offered while the candidate kept the floor; the
+ * turn that carries it leads in with these (the session adds the question). "Did we finish?": not quite.
+ */
+export const CARRY_FOLLOW_UP = 'Okay, one more question.';
+export const NOT_QUITE_FOLLOW_UP = 'Not quite, one more question.';
+/** A turn carries the follow-up once it has waited this long, owed a reply or not. */
+export const FOLLOW_UP_CARRY_SEC = 8;
+
 /** The brief's level for the follow-up hint (wave 10b): a follow-up allows one hint of its own. */
 export const FOLLOW_UP_HINT_LEVEL = 1;
 

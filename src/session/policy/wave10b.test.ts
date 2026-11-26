@@ -37,11 +37,10 @@ describe('unansweredWhy: every unanswered decision says why, in words the model 
     ['a silent verdict', () => silent('question'), SAID_NOTHING],
     ['60 words (policy guard)', () => replying(LONG_60, { intent: 'ack', kind: 'question' }), 'more than 2 sentences or 35 words'],
     ['words the ai guard removed', () => replying(null, { intent: 'answer', guardNote: 'writes code' }), 'writes code'],
-    // Wave 12, P3: a hint the model wants (its intent, or words removed as a technique or the notes)
-    // is granted for the next attempt, and the reason says so (these two were 'names a technique…'
-    // and 'gives a hint that is not allowed here' before).
-    ['words the ai guard removed as a technique', () => replying(null, { intent: 'answer', guardNote: 'names a technique first (greedy)' }), 'a hint is allowed now: the brief gives hint level 1; say it in your own words'],
-    ['a hint where none is allowed', () => replying('Think about smaller amounts first.', { intent: 'hint', kind: 'question' }), 'a hint is allowed now: the brief gives hint level 1; say it in your own words'],
+    // Wave 12, P3 granted these as hints; the second replay of wave 12: a hint is granted only on a
+    // turn that asks for help (wave12.test.ts), and a technique named first is never a hint request.
+    ['words the ai guard removed as a technique', () => replying(null, { intent: 'answer', guardNote: 'names a technique first (greedy)' }), 'names a technique the candidate has not named'],
+    ['a hint where none is allowed', () => replying('Think about smaller amounts first.', { intent: 'hint', kind: 'question' }), 'gives a hint that is not allowed here'],
   ] as [string, Cell | null, string][])('%s: unansweredWhy says so', (_name, cell, why) => {
     const c = coded10(false);
     c.wait(c.now() + 3);

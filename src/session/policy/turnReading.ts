@@ -2,8 +2,11 @@
 // speaks to, what pending question it can answer, and whether it stopped mid-sentence.
 
 import type { CandidateTurn, PendingAsk, UtteranceCategory, UtteranceInfo } from '@/contracts';
-import { claimClosesTurn, dangling, describesData, describesSteps, dontKnow, holdsFloor, isFillerOnly, trailingIntent } from './cues';
+import {
+  asksForExample, claimClosesTurn, demandsReply, dangling, describesData, describesSteps, dontKnow, holdsFloor, isFillerOnly, trailingIntent,
+} from './cues';
 import { asksHint, endsInHold, flowQuestion } from './flow';
+import { asksIfRight } from './goals';
 import { MIN_REPLY_SEC } from './state';
 import type { State } from './state';
 import { META, cleanInfo, effectiveCategory } from './utterance';
@@ -72,6 +75,9 @@ export function readTurn(s: State, turn: CandidateTurn, raw: UtteranceInfo, hear
   if (effective === 'done' && trailingIntent(turn.text)) effective = 'willRun';
   // Ask button / Ctrl+Enter: whatever it was taken as, it is addressed (answered as a question).
   if (turn.closedBy === 'ask' && !ADDRESSED.includes(effective)) effective = 'question';
+  // Second replay of wave 12: "Can you give me a test case" is a request to the interviewer, not thinking
+  // aloud; third replay: so is a demand for a verdict or a reply ("tell me whether I am right").
+  if ((asksForExample(turn.text) || demandsReply(turn.text) || asksIfRight(turn.text)) && !ADDRESSED.includes(effective)) effective = 'question';
   const answerable = filler ? null : answerableAt(s, heard);
   const typedQuestion = turn.typed && /\?\s*$/.test(turn.text);
   // "Do you have another problem?" is spoken to the interviewer whatever it was taken as (wave 9, decision 3).

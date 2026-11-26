@@ -104,6 +104,26 @@ export const TECHNIQUE_WORDS: readonly string[] = [
 ];
 
 /**
+ * The standard names for what the candidate said in other words, and for what their code shows,
+ * appended to their text (lead, retest 2 replay: "it's a double pointer" is two pointers, the way
+ * Chinese speakers say 双指针; a for loop inside a for loop is a nested loop). Without them the
+ * interviewer's "two pointers" or "nested loop" counts as a technique named before them.
+ */
+export function techniqueAliases(said: string, code = ''): string {
+  const out: string[] = [];
+  if (/\b(?:double|dual|twin|left and right|left[- ]right|two side|both side)s?[- ]pointers?\b|\bpointers? (?:from|at|on) both (?:ends|sides)\b/i.test(said)) out.push('two pointers');
+  if (/\btwo (?:for )?loops\b|\bdouble loops?\b|\b(?:loop|iterate|go|goes|going) (?:through|over)\b[^.?!]{0,40}\btwice\b|\bnested\b/i.test(said) || nestedLoop(code)) out.push('nested loop');
+  if (/\b(?:check|try|enumerate|go through) (?:every|all|each) (?:pair|pairs|combination)/i.test(said)) out.push('brute force');
+  return out.length > 0 ? `${said} \n ${out.join(' \n ')}` : said;
+}
+
+/** A for or while loop indented inside another one. */
+function nestedLoop(code: string): boolean {
+  const loops = code.split('\n').map((line) => /^(\s*)(?:for|while)\b/.exec(line)).filter((m): m is RegExpExecArray => m !== null).map((m) => (m[1] ?? '').length);
+  return loops.some((indent, i) => loops.slice(0, i).some((outer) => outer < indent));
+}
+
+/**
  * Technique terms that appear in `candidate` but not in `allowed`. `strict` also counts the
  * everyday words; use it where falling back to a fixed line costs nothing.
  */

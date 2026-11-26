@@ -216,3 +216,83 @@ and delete work. Nothing is deployed to Hosting yet.
     box's typed English ("ask how to say something") and a spoken "how do I say …" go there too:
     since wave 12 they also run `howToSay` cloud first (`src/session/coach.ts`). The report's cloud
     note and the privacy log name them ("English help").
+
+## Found in the replay of retest 2 (2026-11-26)
+The owner's second spoken interview (Container With Most Water) was replayed on 5f63609: each of
+their turns typed in its original order, as the recogniser heard it then (there is no audio, so
+hearing is not replayed), the code set and run at the same points, the real cloud model. Turns they
+said only because the old build stayed silent were left out. After the first follow-up the new
+build asked its follow-ups in another order, so from there their turns answer other questions.
+71. Fixed: a cloud reply wrote its big-O as TeX (`$O(n^2)$`), shown in the caption and given to the
+    voice. `plainMath` in `src/ai/tasks/interviewerTurn.ts` drops the delimiters.
+72. Fixed (policy): hint 3 said the key step ("pointers at both ends, move the shorter one") before
+    the candidate found it; the report then counted two hints. Guard "gives a later hint".
+73. Fixed (policy): after the brute force the model asked "can we do better?" on five turns in a
+    row in new words. Two asks, then it lets them go on.
+74. Fixed (policy): in the follow-up phase the model asked "any questions about anything we covered
+    today?"; the closing detection knew only "questions for me".
+75. Fixed: asked whether their follow-up code was right, the model said yes and recited the key
+    point ("stop when the distance drops below k") that the code did not have. The policy's goal
+    said "answer it plainly from the key points" (`goals.ts` checkFollowUp); the goal and rule 8 of
+    the cloud prompt now say to judge the code by its lines. Eval moments `follow-up-code-wrong`
+    and `follow-up-code-right`: with the old wording the wrong code was confirmed 3 of 3 times, with
+    the new wording 0 of 6 (some replies wrote the fix and were refused; a reply that judges first
+    and writes the fix after now keeps the judgement, `withoutCodeSentences`).
+76. Open: the Chinese help "每一局怎么说" was read literally ("each round"), not as 枚举; "梅居" and
+    "每句" were restored. The hold path now hears Chinese with Whisper, which may not make this
+    mistake at all: only a spoken retest can tell. **retest**
+77. Open: code written for a follow-up is never run, so "is it right?" rests on the model reading
+    it. The prompt and goal change (75) stopped most false yeses, but a later replay still got
+    "Yes, line 6 checks `r - l > k`" for code that counts pairs closer than k: naming a line is not
+    checking it. A per-follow-up checker (a reference solution for each codeable follow-up in the
+    problem bank, run against theirs on generated inputs in Pyodide) would make the verdict a fact
+    that the existing "agrees with a value that differs" guard enforces. Not started.
+78. Open: a replay cannot re-hear a session (no audio is kept). A dev-only option to keep each
+    turn's audio on this computer (through the local speech server, never uploaded) would let a
+    replay test hearing too.
+79. Fixed: a second replay after 71-75 found that a refusal for "names a technique first" was
+    followed by a granted hint, so "Is it correct?" and a complexity answer got hint rungs 2 and 4
+    instead of an answer, and the report counted three hints. The technique was their own:
+    "nested loop" (a for loop inside a for loop in their code) and "two pointers" (they said "double
+    pointer", as Chinese speakers say 双指针). `techniqueAliases` in `src/ai/text.ts` counts both as
+    named; the policy grants a hint only to a turn that asks for help (policy fix).
+80. Fixed: "Can you give me a test case?" was answered twice with `heights = [...]` and refused as
+    code, then the candidate got "no answer yet". A literal for the function's own parameter, or a
+    bare list, is a test input (`isInput` in `brainGuard.ts`); its numbers are not invented facts,
+    while a result the reply states still is checked.
+81. Fixed (policy): "did we finish?" during the follow-ups got a goodbye-like praise and the
+    interview went nowhere; the closing words now include praise with "today", and the question
+    moves the interview to its next step.
+82. Fixed (policy): a third replay left "Tell me whether I am right." in silence: layer 1 read it as
+    thinking aloud (may not speak), and the model's verdict was then refused as a repeat. Demands
+    for a verdict or a reply ("tell me if I'm right", "is it right now", "just answer me", "give me
+    a response", "hello?") are addressed questions owed a reply in every phase; on the final
+    attempt an owed repeat is said as "As I said: …".
+83. Fixed (policy): the next follow-up's line was dropped when the candidate spoke first, and the
+    follow-up stayed "about to be asked" for ever, so "did we finish?" went nowhere. A dropped
+    follow-up line takes the offer back and the turn takes the next step.
+84. Fixed (policy): "any questions about this solution?" in a follow-up is the wrap-up's ask.
+85. Fixed (policy, CLAUDE.md rule 10): after the brute force the model said "How would you
+    implement that?". Soft guard "asks to code the brute force"; it lets a go-ahead through after
+    two optimise asks, when layer 1 itself gives it, or when time is short.
+86. Open: `src/session/policy/supervise.ts` is 486 lines (rule 11 asks for about 400).
+87. Open: a question about whether their explanation was right, misheard by the recogniser, was
+    answered about the code ("your code passes the visible examples"). Hearing with Whisper should remove the
+    mishearing; the model's reading of such a question is not checked. **retest**
+88. Fixed: in a fourth replay the second follow-up's line waited for the floor for two minutes
+    while the candidate kept talking, so "did we finish?" got only "Great job." The policy now
+    carries a waiting follow-up into the next reply that is owed (or after 8 s); "did we finish?"
+    with one on its way is "Not quite, one more question." plus the question; praise alone never
+    ends an owed turn. The outbox takes back the older follow-up line when a newer one is queued
+    (`withdraw`), and a follow-up never said is no longer listed in the report as asked.
+89. Fixed (policy, changes wave 10's "the final attempt never says layer 1's line"): on the final
+    attempt of a turn owed a reply, when no model words are left (refused by a guard or the AI
+    layer, silent, or a miss), layer 1's own line is said; the "no answer yet" line is left only
+    when layer 1 has no words either. A turn that asks something while a follow-up is due is
+    answered first; the follow-up rides after the answer or on the next turn.
+90. Open, design (2026-11-26, the owner asked whether this many rules can be robust): the policy
+    is 47 files and about 8,900 lines, with 40 kinds of refusal and 131 regexes reading speech;
+    in six replays of retest 2 the rules caused about 10 of 16 failures and every silence. Proposal
+    to the owner: a model-led interviewer (the cloud model decides the reply and the next action;
+    code runs the tests, keeps the facts and four hard checks), behind a switch, compared with this
+    one on the same replays by an LLM judge. Waiting for the owner's decision.

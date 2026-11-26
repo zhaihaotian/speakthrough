@@ -52,6 +52,12 @@ export interface Outbox {
    * before the brief.
    */
   dropWaiting(): Extract<PolicyEvent, { kind: 'spoken' }>[];
+  /**
+   * Lead (retest 2 replay): lines of this move that have not started are taken back without a
+   * 'spoken' event (their push resolves 'dropped'): a newer line of the same move replaces them, and
+   * the policy already moved on. Returns how many were taken back.
+   */
+  withdraw(move: InterviewerMove): number;
   /** Something the gate reads changed: try to play. */
   pump(): void;
   /**

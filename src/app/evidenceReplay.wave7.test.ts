@@ -25,7 +25,7 @@ import { EVIDENCE_SEGMENTS } from '@/session/fixtures/evidenceCoinChange';
 import { GO_ON, GO_ON_SHORT } from '@/session/policy/talkLines';
 import { interviewerLines, replayEvidence } from './evidenceReplayDriver';
 import type { Replay, TurnStep } from './evidenceReplayDriver';
-import { bankReactions, heldOver, heldProblems, isHeldOver, turnsById } from './evidenceReplayHeld';
+import { bankReactions, endsWithLastWord, heldOver, heldProblems, isHeldOver, turnsById } from './evidenceReplayHeld';
 import type { TurnAttempts } from './evidenceReplayHeld';
 
 /** Decision 1: a reply owed by layer 1 starts within this many seconds of the end of the speech. */
@@ -106,6 +106,16 @@ function replyProblems(r: Replay, turn: TurnAttempts, label: string): { problems
     const from = Math.max(end, r.closedAt.get(turn.id) ?? end);
     if (line && line.t > from + REPLY_SEC) problems.push(`${said}: system line at ${line.t}`);
     return { problems, checked: true };
+  }
+  if (endsWithLastWord(r, turn.id)) {
+    // Fifth replay of wave 12 (silence is the worse failure): layer 1's line on the final attempt
+    // stands in for the held-over system line, and is timed like it: from the turn's close, or its
+    // first dispatch when a line of the interviewer's was still playing then.
+    const from = Math.max(end, r.closedAt.get(turn.id) ?? end, step.clockSec);
+    const word = r.playback.find((p) => p.from >= from - 0.01);
+    if (!word && next < from + REPLY_SEC) return { problems: [], checked: false };
+    if (!word || word.from > from + REPLY_SEC) return { problems: [`${said}: layer 1's line ${word ? `at ${word.from}` : 'missing'}`], checked: true };
+    return { problems: [], checked: true };
   }
   const last = must(turn.attempts.at(-1), turn.id);
   if (turn.attempts.length > 1 && last.decision.say === null && last.event.brain?.verdict.act === 'silent') {

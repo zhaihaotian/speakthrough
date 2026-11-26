@@ -3,7 +3,7 @@
 // never asked, its cooldown never started, and a reply it carried is still owed.
 
 import type { Decision, InterviewPhase, InterviewerMove, PolicyEvent } from '@/contracts';
-import { markActivity, setPending } from './state';
+import { AFTER_ACK_SEC, markActivity, setPending } from './state';
 import type { State } from './state';
 import { PARK_AFTER_REPHRASE, PARK_LINES } from './talkLines';
 import type { MarkChange, Marks, SaidEntry } from './v3state';
@@ -65,6 +65,22 @@ export function onSpoken(s: State, at: number, move: string, line: string, outco
   }
   if (outcome !== 'dropped' || !entry) return;
   undoDropped(s, entry);
+  if (entry.move === 'followUp') followUpNotAsked(s, at);
+}
+
+/**
+ * Third replay of wave 12: the next follow-up's line (its lead-in and question) was dropped because
+ * the candidate spoke ("Are we done now?"); the controller then never reports it as asked, and the
+ * follow-up stayed "about to be asked" for ever: no follow-up, no wrap-up until End. It was never
+ * offered: the next step comes again after the usual pause (or at once, for the turn that dropped it).
+ */
+function followUpNotAsked(s: State, at: number): void {
+  if (s.phase !== 'followUp' || !s.followUps.awaitingAsk) return;
+  // Fourth replay: a turn carried the follow-up again; its line is still on its way.
+  if (s.v3.said.some((e) => e.move === 'followUp')) return;
+  s.followUps.awaitingAsk = false;
+  s.followUps.offered = Math.max(0, s.followUps.offered - 1);
+  s.followUps.nextAt = at + AFTER_ACK_SEC;
 }
 
 /** The played line asked the pending question: it set it, or said it again on purpose. */

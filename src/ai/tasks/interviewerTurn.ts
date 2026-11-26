@@ -129,6 +129,35 @@ function plainAnswer(input: In, kind: UtteranceCategory, also: readonly Utteranc
   return PLAIN_ASKS.includes(kind) && also.every((c) => PLAIN_ASKS.includes(c));
 }
 
+/**
+ * Lead (retest 2 replay, 2026-11-26): the cloud model wrote "$O(n^2)$". The line is a caption and
+ * a voice line, never rendered math: the TeX delimiters go, the notation inside stays ("O(n^2)",
+ * which the voice reads as "O of n squared").
+ */
+export function plainMath(text: string): string {
+  return text
+    .replace(/\$\$([^$\n]{1,60}?)\$\$/g, '$1')
+    // Pandoc's rule, so prices stay: no space inside the dollars, no digit right after the closing one.
+    .replace(/\$(?!\s)([^$\n]{1,60}?)(?<!\s)\$(?!\d)/g, '$1')
+    .replace(/\\\(([^\n]{1,60}?)\\\)/g, '$1')
+    .replace(/\^\{([^{}\n]{1,8})\}/g, '^$1')
+    .replace(/\\(?:log|cdot|times)\b/g, (m) => ({ '\\log': 'log', '\\cdot': '*', '\\times': '*' })[m] ?? m);
+}
+
+/**
+ * The sentences before the first one that writes code, when they are a reply of their own (at
+ * least four words, no finding of their own); null otherwise, and the whole reply is refused. What
+ * follows the fix ("Then run it.", "Does it still crash?") is about the fix, so it goes too.
+ */
+function withoutCodeSentences(say: string, input: In, answerValue: string | null, leg: BrainLeg): string | null {
+  const sentences = say.match(/[^.!?]+(?:[.!?]+(?=\s|$)|$)/g)?.map((x) => x.trim()).filter(Boolean) ?? [];
+  const first = sentences.findIndex((x) => contentFinding(x, input, answerValue, leg)?.note === 'writes code');
+  if (first <= 0) return null;
+  const text = sentences.slice(0, first).join(' ');
+  if (words(text).length < 4 || contentFinding(text, input, answerValue, leg) !== null) return null;
+  return text;
+}
+
 /** `leg`: which prompt the words answer ('cloud' never saw a non-mandatory safety-net line). */
 export function parseBrain(rawText: string, input: In, leg: BrainLeg = 'device'): BrainVerdict {
   const raw = extractObject(rawText);
@@ -141,7 +170,7 @@ export function parseBrain(rawText: string, input: In, leg: BrainLeg = 'device')
   const edgeIds = textList(raw.edgeIds).filter((id, i, all) => input.notes.edgeCases.some((e) => e.id === id) && all.indexOf(id) === i);
   const answerValue = normaliseValue(looseText(raw.answerValue));
   // "Good question." is removed everywhere (decisions.md); what follows it is the reply.
-  const written = capitalised(looseText(raw.say).replace(GOOD_QUESTION, '').trim());
+  const written = capitalised(plainMath(looseText(raw.say)).replace(GOOD_QUESTION, '').trim());
   // JSON pieces are checked on the words as written, before anything is cut from them.
   const spilled = swallowsJson(written);
   const answersPending = input.brief.pending !== null && (raw.answersPending === true || raw.answers === true);
@@ -167,6 +196,10 @@ export function parseBrain(rawText: string, input: In, leg: BrainLeg = 'device')
     const finding = spilled ? { note: JSON_NOTE, hard: true } : contentFinding(verdict.say, input, answerValue, leg);
     // Wave 12: on the last attempt a soft finding keeps the words (the note says what it was).
     if (finding && !finding.hard && input.final === true) return { ...verdict, guardNote: finding.note };
+    // Lead (retest 2 replay): "Line 6 … but lines 7 and 9 still count closer pairs. Use `while …`."
+    // Only the sentence with the fix goes; the judgement before it is said.
+    const kept = finding?.note === 'writes code' ? withoutCodeSentences(verdict.say, input, answerValue, leg) : null;
+    if (kept !== null) return { ...verdict, say: kept, guardNote: 'writes code (that sentence cut)' };
     if (finding) return { ...verdict, say: null, guardNote: finding.note };
   }
   return verdict;

@@ -7,7 +7,7 @@
 //   decision left unchanged.
 
 import type {
-  BrainTurn, CandidateTurn, CodeFacts, Decision, PolicyEvent, TurnBrief, UtteranceCategory, UtteranceInfo,
+  BrainTurn, CandidateTurn, CodeFacts, Decision, PolicyEvent, PolicyInit, TurnBrief, UtteranceCategory, UtteranceInfo,
 } from '@/contracts';
 import { CODE_V2 } from '../fixtures/evidenceCoinChange';
 import { createEngine } from './engine';
@@ -34,13 +34,18 @@ export interface Turn10 {
 
 export interface Attempt { d: Decision; before: State; after: State; brief: TurnBrief }
 
-export function session10(opts: { hybrid: boolean; cell?: Cell | null }) {
+/** `init`: another problem or config than the evidence session's (coin change). */
+export function session10(opts: { hybrid: boolean; cell?: Cell | null; init?: PolicyInit }) {
   let state: State | null = null;
-  const p = createEngine(evidenceInit(), { inspect: (s) => { state = structuredClone(s as State); } });
+  const init = opts.init ?? evidenceInit();
+  const p = createEngine(init, { inspect: (s) => { state = structuredClone(s as State); } });
   const snapshot = (): State => structuredClone(state as unknown as State);
   const lines: Said[] = [];
   const decisions: { at: number; kind: PolicyEvent['kind']; d: Decision }[] = [];
   const playing: { end: number; d: Decision }[] = [];
+  /** Unprompted lines held back while `holding` (as the outbox holds them until the floor is quiet). */
+  const held: Decision[] = [];
+  let holding = false;
   let now = 0;
   let voiceFree = 0;
   let code: string | null = null;
@@ -49,6 +54,10 @@ export function session10(opts: { hybrid: boolean; cell?: Cell | null }) {
   const dispatch = (ev: PolicyEvent): Decision => {
     const d = p.dispatch(ev);
     decisions.push({ at: ev.at, kind: ev.kind, d });
+    if (holding && d.unprompted === true && d.say !== null) {
+      held.push(d);
+      return d;
+    }
     if (d.say !== null && d.move !== 'silent') {
       const start = Math.max(ev.at, voiceFree);
       const end = start + Math.max(1, d.say.split(/\s+/).length * 0.35);
@@ -125,16 +134,26 @@ export function session10(opts: { hybrid: boolean; cell?: Cell | null }) {
     out.push(dispatch({ kind: 'reviewed', at: now, version, review: REVIEW }));
     return out;
   };
+  /** The session drops a decided line that has not finished playing (a turn closed before it played). */
+  const drop = (move: string): Decision | null => {
+    const k = playing.findIndex((x) => x.d.move === move);
+    const gone = k >= 0 ? playing.splice(k, 1)[0] : undefined;
+    if (!gone) return null;
+    voiceFree = playing.reduce((end, x) => Math.max(end, x.end), now);
+    return dispatch({ kind: 'spoken', at: now, move: gone.d.move, line: gone.d.say ?? '', outcome: 'dropped' });
+  };
   const askFollowUp = (index: number): void => {
     wait(Math.max(now, voiceFree) + 0.5);
-    const ask = evidenceInit().problem.hidden.followUps[index]?.ask ?? '';
+    const ask = init.problem.hidden.followUps[index]?.ask ?? '';
     const end = now + Math.max(1, ask.split(/\s+/).length * 0.35);
     lines.push({ at: now, move: 'followUp', say: ask, words: 'bank' });
     wait(Math.ceil(end));
     dispatch({ kind: 'followUpAsked', at: now, index });
   };
   return {
-    p, lines, decisions, say, wait, setCode, run, submit, askFollowUp, dispatch, state: snapshot,
+    p, lines, decisions, say, wait, setCode, run, submit, askFollowUp, drop, dispatch, state: snapshot, held,
+    /** From now on unprompted lines wait (never played) until this is switched off. */
+    holdUnprompted: (on: boolean): void => { holding = on; },
     now: () => now, last: (): Said | undefined => lines.at(-1),
     since: (from: number): Said[] => lines.filter((l) => l.at > from),
   };

@@ -10,6 +10,8 @@ import { sameValue } from './numbers';
 import { isComplexityAsk } from './state';
 import type { State } from './state';
 import { ENCOURAGE_COOLDOWN_SEC, valueOf } from './talk';
+import { givesLaterHint } from './laterHint';
+import { asksToCodeBrute, optimizeAskedTwice } from './optimizeAsks';
 
 export const MAX_SENTENCES = 2;
 export const MAX_WORDS = 35;
@@ -88,6 +90,10 @@ export const GUARD_REASONS = [
   'walkthrough covered', 'edge cases covered', 'yes before a no', 'repeats a recent line',
   'repeats a recent question', 'encourage cooldown', 'mandatory facts missing', 'too long',
   'asks a new question where none is wanted', 'ends the interview too early',
+  // Wave 12 replay fixes: the key step said as "hint 3"; "can it be faster?" asked turn after turn.
+  'gives a later hint', 'optimize asked twice',
+  // Third replay: "How would you implement that?" to a brute force (CLAUDE.md rule 10).
+  'asks to code the brute force',
 ] as const;
 export type GuardReason = (typeof GUARD_REASONS)[number];
 
@@ -106,6 +112,10 @@ export const SOFT_GUARDS: readonly GuardReason[] = [
   'turn cut off mid-sentence', 'tests already ran', 'quizzes a crash the edit removed', 'asks for the fix they stated',
   'complexity covered', 'walkthrough covered', 'edge cases covered', 'repeats a recent line', 'repeats a recent question',
   'too long',
+  // Replay fix: a third "can it be faster?" while they go on with their approach is refused once.
+  'optimize asked twice',
+  // Third replay: a brute force sent to be coded before any push is refused once.
+  'asks to code the brute force',
   // P3: a hint the model wants is granted for the next attempt (supervise.ts); with no rung left it
   // is refused once (ask what they have tried) and used on the final attempt.
   'hint not allowed',
@@ -116,10 +126,41 @@ export const HARD_GUARDS: readonly GuardReason[] = [
   // great job today!") and asked for the candidate's questions; the follow-up and the wrap-up then
   // came anyway. Only the wrap-up may close or ask for their questions.
   'ends the interview too early',
+  // Replay fix: the brief allowed hint 3 and the words said the key step (the answer).
+  'gives a later hint',
 ];
 
 /** Goodbye words, or the wrap-up's "any questions for me?", in a line. */
 const CLOSING_WORDS = /\b(?:(?:great|nice|good) (?:job|work)(?: on [^.!?]{1,40})? today|thank(?:s| you)(?: so much)? for (?:your time|joining|coming|walking (?:me )?through)|(?:have a|enjoy (?:the|your)) (?:great|good|nice|wonderful) (?:rest of (?:your|the) )?(?:day|evening)|good ?bye|bye\b|(?:we(?:'re| are)|that'?s|you(?:'re| are)) (?:all )?(?:done|finished|set|wrapped up)(?: for today| here| with (?:the|this) (?:problem|interview))?\s*[.!]|that'?s all for today|questions for me|anything you(?:'d| would) like to ask me)/i;
+
+/**
+ * Replay fix: after the code passed, the model asked for their questions in new words ("any questions
+ * about anything we covered today?", "any further questions about our discussion?"), and in the
+ * third replay "do you have any questions about this solution?". Only in the phases after the code
+ * passed: before it, "Any questions about the problem?" is a real question.
+ */
+const LATE_QUESTIONS = new RegExp([
+  String.raw`\bany (?:(?:further|other|more|final|last|remaining|additional) )?questions?\b[^.!?]{0,60}?(?:\babout anything\b|\banything (?:else )?(?:we(?:'ve)?|i(?:'ve)?) (?:covered|discussed|talked about|went over|went through|did)\b|\b(?:we(?:'ve)?|i(?:'ve)?) (?:covered|discussed|talked about|went over|went through)\b|\b(?:our|the|this|today'?s) (?:discussion|interview|conversation|session|chat)\b|\btoday\b|\bso far\b|\bbefore we (?:finish|wrap|end|close|stop)\b)`,
+  String.raw`\bany (?:further|other|more|final|last|remaining|additional) questions?(?: (?:at all|for now|at this point))?\s*\?`,
+  String.raw`\banything (?:else )?(?:you(?:'d| would) like|you want|you wish) to (?:ask|know)\b`,
+  // Third replay: "Do you have any questions about this solution?" after "Okay, cool.": whatever follows.
+  String.raw`\b(?:do you have|have you got|are there|you have) any (?:(?:further|other|more|final|last|remaining|additional) )?questions?\b`,
+].join('|'), 'i');
+
+/**
+ * Second replay: "Great job solving this and walking through it today!" after "we are all done" is a
+ * goodbye too. Praise in the same sentence as "today", anywhere in it, closes (before the wrap-up).
+ */
+const PRAISE_WORDS = /\b(?:great|nice|good|excellent|amazing|fantastic|wonderful|awesome|solid|terrific) (?:job|work|effort)\b|\b(?:well|nicely) done\b/i;
+
+function praisesToday(line: string): boolean {
+  return line.split(/(?<=[.!?])\s+/).some((x) => PRAISE_WORDS.test(x) && /\btoday\b/i.test(x));
+}
+
+/** A goodbye or the wrap-up's questions step in a line, for the phase the interview is in. */
+function closes(phase: State['phase'], line: string): boolean {
+  return CLOSING_WORDS.test(line) || praisesToday(line) || ((phase === 'afterDone' || phase === 'followUp') && LATE_QUESTIONS.test(line));
+}
 
 /** The praise in a goodbye ("Great job", "Well done"), kept when nothing else is left. */
 const PRAISE = /\b(?:great|nice|good) (?:job|work)\b|\bwell done\b|\bthat(?:'s| is) (?:right|correct)\b/i;
@@ -131,31 +172,54 @@ const PRAISE = /\b(?:great|nice|good) (?:job|work)\b|\bwell done\b|\bthat(?:'s| 
  * are dropped and the rest is kept (intent close becomes ack, or probe when a question is left);
  * in the wrap-up, a "close" that still asks something is the questions step, not the end.
  * Returns the verdict unchanged when nothing is to be done or nothing would be left.
+ * `next` (second replay): the fixed line the words stand in for (the self-assessment after "did we
+ * finish?"): when the cut leaves no question and that line asks one, it is said after what is left.
+ * `phase`: where the interview was when the turn came; a turn that layer 1 itself takes into the
+ * wrap-up was still answered before it, so its goodbye is cut too (it would end the interview).
+ * `owed` (fourth replay): layer 1's line for a turn owed a reply; a goodbye cut down to its praise
+ * alone is followed by it, so a turn that owes the next step never ends on "Great job." alone.
  */
-export function tidyClosing(s: State, v: BrainVerdict): BrainVerdict {
+export function tidyClosing(
+  s: State, v: BrainVerdict, next: string | null = null, phase: State['phase'] = s.phase, owed: string | null = null,
+): BrainVerdict {
   const words = v.say;
   if (words === null) return v;
-  if (s.phase === 'wrapUp') return v.intent === 'close' && words.includes('?') ? { ...v, intent: 'probe' } : v;
-  if (s.phase === 'ended') return v;
+  if (phase === 'wrapUp') return v.intent === 'close' && words.includes('?') ? { ...v, intent: 'probe' } : v;
+  if (phase === 'ended') return v;
   const sentences = words.split(/(?<=[.!?])\s+/).filter((x) => x.trim() !== '');
-  const kept = sentences.filter((x) => !CLOSING_WORDS.test(x));
+  const kept = sentences.filter((x) => !closes(phase, x));
   if (kept.length === 0) {
     // Only a goodbye: the candidate is done with this step. Keep its praise (or a plain "Okay."),
     // and the supervisor's next step (one more follow-up, the wrap-up) follows it.
     const praise = PRAISE.exec(words)?.[0];
     const say = praise ? `${praise.charAt(0).toUpperCase()}${praise.slice(1).toLowerCase()}.` : 'Okay.';
-    return { ...v, say, intent: 'ack' };
+    // A fixed step that asks nothing itself (the next follow-up's lead-in, "Not quite, one more
+    // question."): the goodbye's praise would contradict it, so the step is the line.
+    if (next !== null && questionSentence(next) === null) return { ...v, say: next, intent: 'ack' };
+    return withNext({ ...v, say, intent: 'ack' }, next ?? owed, true);
   }
   if (kept.length === sentences.length && v.intent !== 'close') return v;
   const say = kept.join(' ');
   const intent = v.intent === 'close' ? (say.includes('?') ? 'probe' : 'ack') : v.intent;
-  return { ...v, say, intent };
+  return withNext({ ...v, say, intent }, next, kept.length < sentences.length);
+}
+
+/**
+ * What is left of a cut goodbye, followed by the fixed line it stands in for: that line's question
+ * (the self-assessment), or (third replay) the whole line when it asks nothing (the lead-in to the
+ * next follow-up, whose question the session adds), so the turn still takes its step.
+ */
+function withNext(v: BrainVerdict, next: string | null, cut: boolean): BrainVerdict {
+  if (next === null || v.say === null || v.say.includes('?')) return v;
+  const asked = questionSentence(next);
+  if (asked !== null) return { ...v, say: `${v.say} ${asked}`, intent: 'probe' };
+  return cut && !sameLine(v.say, next) ? { ...v, say: `${v.say} ${next}` } : v;
 }
 
 /** A line that ends the interview or opens the wrap-up while the interview is not in the wrap-up. */
 export function endsTooEarly(s: State, v: BrainVerdict, words: string): boolean {
   if (s.phase === 'wrapUp' || s.phase === 'ended') return false;
-  return v.intent === 'close' || CLOSING_WORDS.test(words);
+  return v.intent === 'close' || closes(s.phase, words);
 }
 
 export interface GuardMode {
@@ -220,12 +284,15 @@ function checks(
       const value = valueOf(ctx.text, v.answerValue);
       return brief.failing.crashed || value === null || !sameValue(value, brief.failing.expected);
     }],
+    ['gives a later hint', () => givesLaterHint(s, brief, v, words)],
     ['hint not allowed', () => v.intent === 'hint' && brief.hint === null],
     ['asks a new question where none is wanted', () => closing && questionSentence(words) !== null],
     ['complexity covered', () => v.intent === 'askComplexity' && s.claims.time !== null && s.claims.space !== null],
     // Rephrasing the open complexity question asks it again too.
     ['complexity asked twice', () => complexityBlocked(s)
       && (v.intent === 'askComplexity' || (v.intent === 'rephraseLast' && isComplexityAsk(s.pending)) || asksAboutComplexity(words))],
+    ['optimize asked twice', () => optimizeAskedTwice(s, words, ctx.text)],
+    ['asks to code the brute force', () => asksToCodeBrute(s, brief, v, words)],
     ['go-ahead without a time claim', () => praisesUnstatedComplexity(s, v, words)],
     // "Go ahead" is about coding: in the follow-up or the wrap-up there is nothing to go ahead with.
     ['go-ahead out of place', () => v.intent === 'goAhead' && s.phase !== 'discussing' && s.phase !== 'coding'],

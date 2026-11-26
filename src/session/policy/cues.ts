@@ -275,6 +275,39 @@ export function shortYes(text: string): boolean {
     && !/\b(?:no|not|don't|wait)\b/i.test(plain);
 }
 
+/**
+ * "Can you give me a test case", "can you show me an example?" (second replay of wave 12): a request
+ * to the interviewer, whatever the classifier took it for. Only for an example, a test case or an
+ * input: "give me the answer" is not one.
+ */
+export function asksForExample(text: string): boolean {
+  const plain = text.replace(/[‘’]/g, "'");
+  return /\b(?:give|show|tell) me (?:a|an|another|one more|some|one|the) (?:(?:small|simple|concrete|quick|specific|different|new|bigger|larger|harder|tricky) )?(?:test(?: case)?s?|examples?|inputs?|cases?|samples?)\b/i.test(plain)
+    || /\b(?:can|could) (?:i|we) (?:get|have|see) (?:a|an|another|one more|some) (?:(?:small|simple|concrete|specific|different) )?(?:test(?: case)?|example|input)s?\b/i.test(plain);
+}
+
+/**
+ * Third replay of wave 12: "Tell me whether I am right." on a follow-up was read as thinking aloud and
+ * left in silence. A demand for a verdict, whatever the classifier took it for (`asksIfRight` in
+ * goals.ts reads "am I right", "is it correct", "did I code it right" too).
+ */
+export function demandsVerdict(text: string): boolean {
+  const plain = text.replace(/[‘’]/g, "'");
+  return /\btell me (?:if |whether )?(?:i'?m|i am|it'?s|it is|this is|that'?s|that is|my (?:code|answer|idea|solution) is) (?:right|correct|wrong)\b/i.test(plain)
+    || /\b(?:right|correct) or (?:not|wrong)\b/i.test(plain)
+    || /\bis (?:it|this|that|my (?:code|answer|idea|solution)) (?:right|correct)(?: now)?\s*[?.!]*\s*$/i.test(plain);
+}
+
+/** "Just answer me", "give me a response", "say something", "are you there?", "hello?": they wait for a reply. */
+export function demandsReply(text: string): boolean {
+  const plain = text.replace(/[‘’]/g, "'");
+  return demandsVerdict(plain)
+    || /\bjust (?:answer|tell|reply)(?: me| the question)?\b/i.test(plain)
+    || /\b(?:give|send) me (?:some |a |an |your )?(?:response|answer|reply|feedback)\b/i.test(plain)
+    || /\bsay something\b|\bare you (?:still )?there\b|\bcan you hear me\b|\bplease (?:respond|reply|answer)\b/i.test(plain)
+    || /^\W*(?:hello|hey|hi)(?:\W+(?:hello|hey|hi))*\W*$/i.test(plain);
+}
+
 /** "I will add a check", "I'll fix": the interviewer speaking as if it wrote the code. */
 export function roleConfusion(text: string): boolean {
   return /\bI(?:'ll| will| am going to|'m going to) (?:add|fix|change|write|implement|code)\b/i.test(text);

@@ -234,10 +234,18 @@ export function createEffects(core: SessionCore, deps: EffectsDeps): Effects {
     const text = [leadIn, chosen.ask.trim(), verbalOnly ? VERBAL_ONLY : ''].filter(Boolean).join(' ');
 
     if (outbox) {
+      // Lead (retest 2 replay): an older follow-up line still waiting for the floor is replaced by
+      // this one (the policy carried the follow-up into a reply), so the candidate never hears two.
+      outbox.withdraw('followUp');
       memory.followUpsAsked.push(index);
       const outcome = out({ ...plainLine('followUp', text), source, latencyMs });
       pendingOut.push(outcome);
       void outcome.then((how) => {
+        // A line never said was never asked: the report lists only follow-ups the candidate heard.
+        if (how === 'dropped') {
+          const at = memory.followUpsAsked.lastIndexOf(index);
+          if (at >= 0) memory.followUpsAsked.splice(at, 1);
+        }
         if (how !== 'dropped' && core.live()) ports.enqueue(() => ({ kind: 'followUpAsked', at: core.eventAt(), index }), followOn(origin));
       });
       return;

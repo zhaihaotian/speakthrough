@@ -77,17 +77,22 @@ describe('M1: the answer to "Which part are you unsure about?" is not an attempt
   }
 });
 
-describe('M1, wave 10: in hybrid mode an answer with no usable words is held over, never held as an attempt', () => {
+describe('M1, wave 10 and the retest 2 replay: in hybrid mode an answer with no usable words gets layer 1\'s line on the final attempt', () => {
+  // Lead (2026-11-26, the owner's rule "silence is the worse failure"): after two attempts without
+  // usable model words, an owed turn hears layer 1's own line instead of the "no answer" system
+  // line. Still never a "Go on.", and still within the reply time.
   for (const [label, o, line] of HELD_OVER) {
-    it(`${label}: the answer gets no line and no "Go on.", after two attempts; the system line comes once within the reply time`, async () => {
+    it(`${label}: the answer gets layer 1's question after two attempts, no "Go on." and no system line`, async () => {
       const r = await which(o, ANSWER);
       expect(r.gate).toMatch(/approach/i);
       expect(r.asked).toMatch(/Which part are you unsure about\?$/);
-      expect(r.after).toEqual([]);
       expect(r.answerCalls).toBe(2);
-      const later = r.system.filter((l) => l.at > r.end);
-      expect(later.map((l) => l.text)).toEqual([line]);
-      expect(later[0]!.at - r.end).toBeLessThanOrEqual(REPLY_WITHIN_SEC);
+      expect(r.after.map((p) => p.text)).toHaveLength(1);
+      const first = r.after[0]!;
+      expect(GO_ONS).not.toContain(first.text);
+      expect(first.text).toMatch(/\?$/);
+      expect(first.from - r.end).toBeLessThanOrEqual(REPLY_WITHIN_SEC);
+      expect(r.system.filter((l) => l.at > r.end).map((l) => l.text)).not.toContain(line);
     }, 60_000);
   }
 });

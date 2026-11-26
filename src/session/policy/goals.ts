@@ -4,6 +4,7 @@
 
 import type { Decision, PendingAsk, UtteranceCategory } from '@/contracts';
 import { leaveFollowUpLine } from '../lines';
+import { asksForExample, demandsReply, demandsVerdict } from './cues';
 import { flowQuestion } from './flow';
 import { NOT_YET, PASS_NOTICED, WORKS_SHORT } from './flowLines';
 import type { State } from './state';
@@ -14,7 +15,7 @@ export const GOAL = {
   leaveFollowUp: 'They say they cannot answer this follow-up. Reassure them briefly and leave it: no hint, no answer, no new question. The next step comes from you afterwards.',
   // Wave 12, P4: honest, against the key points in the facts.
   closeFollowUp: 'Say plainly whether their idea works. If it misses a key point, say which in one sentence or ask one question that shows the gap.',
-  checkFollowUp: 'They ask whether their follow-up answer or their code is right: answer it plainly from the key points; never deflect.',
+  checkFollowUp: 'They ask whether their follow-up answer or their code is right: answer plainly, their code from what its lines do (name the line), an idea against the key points; never deflect.',
   hint: 'Give the allowed hint in your own words.',
   discussFollowUp: 'Talk the follow-up through with them: react to their idea or answer their question about it, honestly. It is discussed, not coded.',
   nextFollowUp: 'Lead into the next follow-up question in a few words; the question itself is chosen for you.',
@@ -28,6 +29,17 @@ export const GOAL = {
   approachFirst: 'Ask them to explain their approach before they write code.',
   // Wave 12, P6: the process is never recited (comesNext is notes, not a line).
   flow: 'Tell them their next step in your own words; never recite the process.',
+  // Second replay of wave 12: "did we finish?" after the code passed is answered with the next step.
+  flowOneMore: 'They ask whether the interview is over: not yet. Say plainly that you have one more question and lead into it; the question itself is chosen for you.',
+  flowWrapUp: 'They ask whether the interview is over: the problem part is done. Say so plainly, then ask how they think the interview went; no goodbye yet.',
+  flowStillOpen: 'They ask whether the interview is over: not yet. Say so plainly and ask your question in a few words.',
+  // Second replay: "give me a test case" on a follow-up is a request, not thinking aloud.
+  example: 'They ask you for an example or a test case: give one plainly in a few words, from the problem.',
+  // Third replay: a demand for a verdict or for any reply is never met with silence.
+  verdict: 'They want a plain verdict now: say whether it is right, their code from what its lines do (name the line), an idea from the facts; never deflect.',
+  respond: 'They are waiting for your reply: answer what they asked last, plainly, in a few words.',
+  // Fourth replay: the next follow-up rides on the reply to a turn that kept the floor.
+  carryFollowUp: 'React to what they said in a few words (answer it if they asked something), then lead into the next follow-up question; the question itself is chosen for you.',
   checkIdea: 'Judge the idea they just explained, not the code or the last run: say plainly whether it works, or ask one question that shows the gap.',
   tried: 'They asked for help and no hint is left: ask what they have tried so far.',
   meaning: 'They did not follow your last line: say its point in simpler words, without repeating it.',
@@ -86,6 +98,18 @@ export function asksIfRight(text: string): boolean {
     || /\b(?:right|correct) or (?:not|wrong)\b/i.test(text);
 }
 
+/**
+ * "Did we finish?" after the code passed (second replay): the next step layer 1 took is the answer:
+ * one more follow-up, the wrap-up's first question, or the question still open.
+ */
+function flowGoal(out: Decision, before: State): string {
+  if (before.phase !== 'afterDone' && before.phase !== 'followUp') return GOAL.flow;
+  if (out.move === 'followUp') return GOAL.flowOneMore;
+  if (out.move === 'selfAssess') return GOAL.flowWrapUp;
+  if (out.move === 'rephraseLast' || /\?\s*$/.test(out.say ?? '')) return GOAL.flowStillOpen;
+  return GOAL.flow;
+}
+
 /** The wrap-up's goal by its step (wave 12, P5): how it went, then their questions, then goodbye. */
 export function wrapGoal(s: State): string {
   if (s.pending === 'selfAssess') return GOAL.afterSelfAssess;
@@ -127,7 +151,11 @@ function decisionGoal(
   if (out.move === 'ackFollowUp') return GOAL.closeFollowUp;
   if (out.move === 'hint') return GOAL.hint;
   if (out.move === 'repeat' || out.replayRate !== null) return GOAL.replay;
-  if (flowQuestion(text) && out.move !== 'silent') return GOAL.flow;
+  if (flowQuestion(text) && out.move !== 'silent') return flowGoal(out, before);
+  if (asksForExample(text) && out.effects.includes('answerQuestion')) return GOAL.example;
+  if (out.move === 'followUp' && before.phase === 'followUp') return GOAL.carryFollowUp;
+  if (out.effects.includes('answerQuestion') && (asksIfRight(text) || demandsVerdict(text))) return GOAL.verdict;
+  if (out.effects.includes('answerQuestion') && demandsReply(text)) return GOAL.respond;
   const onFollowUp = before.phase === 'followUp' && after.phase === 'followUp' && after.pending === 'followUp';
   // A question the line asks (or asks again) says what the line is for.
   const asks = after.v3.pendingSeq !== before.v3.pendingSeq || /\?\s*$/.test(out.say ?? '');

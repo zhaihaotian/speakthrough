@@ -51,7 +51,7 @@ describe('wave 12: the cloud prompt (A1)', () => {
     expect(BRAIN_SYSTEM).toMatch(/Asked for help when none is allowed \("how do I find X\?", "I am stuck"\): intent hint and one question about what they have tried or noticed/);
     expect(BRAIN_SYSTEM).toMatch(/"How do I find X\?" asks for help, not a fact\./);
     expect(BRAIN_SYSTEM).toMatch(/judge it honestly against the key points in FACTS/);
-    expect(BRAIN_SYSTEM).toMatch(/Answer a question about their own code; never deflect it\./);
+    expect(BRAIN_SYSTEM).toMatch(/Asked about their own code, answer \(never deflect\)/);
     expect(BRAIN_SYSTEM).toMatch(/an idea just explained: judge the idea, not the last run/);
   });
 
@@ -64,7 +64,11 @@ describe('wave 12: the cloud prompt (A1)', () => {
     expect(BRAIN_SYSTEM).toMatch(/At most 2 short sentences and 35 words, at most one question\./);
     expect(BRAIN_SYSTEM).toMatch(/Quote facts exactly/);
     expect(BRAIN_SYSTEM).toMatch(/If their answer differs from the facts, do not agree/);
-    expect(BRAIN_SYSTEM.length).toBeLessThanOrEqual(5200);
+    expect(BRAIN_SYSTEM.length).toBeLessThanOrEqual(5350);
+  });
+
+  it('judges a question about their own code from the code, not from the key points (retest 2 replay)', () => {
+    expect(BRAIN_SYSTEM).toMatch(/from what the code does, not the key points: agree only if you can name the line that does it, else name the line that misses it \(no fix\)/);
   });
 
   it('the device leg is unchanged: its prompt has no close, no supervisor\'s notes', () => {
@@ -158,8 +162,8 @@ describe('wave 12: a hint is not "reading the notes" (A2)', () => {
 });
 
 describe('wave 12: the retest moments (A5), generic words', () => {
-  it('are seven, with their own turns, in the eval set, half held out overall', () => {
-    expect(WAVE12_MOMENTS.map((m) => m.id)).toEqual(['finished-asks', 'idea-check', 'next-after-brute', 'help-no-hint', 'wrong-follow-up', 'wrap-up-close', 'angry-demand']);
+  it('are nine, with their own turns, in the eval set, half held out overall', () => {
+    expect(WAVE12_MOMENTS.map((m) => m.id)).toEqual(['finished-asks', 'idea-check', 'next-after-brute', 'help-no-hint', 'wrong-follow-up', 'wrap-up-close', 'angry-demand', 'follow-up-code-wrong', 'follow-up-code-right']);
     for (const m of WAVE12_MOMENTS) {
       expect(m.ownTurn, m.id).toBe(true);
       expect(BRAIN_MOMENTS.some((b) => b.id === m.id), m.id).toBe(true);

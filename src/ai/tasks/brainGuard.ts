@@ -9,7 +9,7 @@
 // line holds is the cloud model's own invention otherwise; the device leg still sees it (YOUR LINE).
 
 import type { TaskIO } from '@/contracts';
-import { TECHNIQUE_NAMES, flat, termsNamed, words } from '../text';
+import { flat, TECHNIQUE_NAMES, techniqueAliases, termsNamed, words } from '../text';
 import { comesNextOf, timeLeft } from './brainPrompt';
 import { timeClaimProblem } from './timeClaim';
 import type { BrainLeg } from './brainPrompt';
@@ -51,6 +51,8 @@ interface Allowed {
   numbers: Set<string>;
   codeLines: number;
   candidate: string;
+  /** The function's parameter names (the entry and their code): `heights = [1, 1]` names an input. */
+  params: Set<string>;
 }
 
 function squashSpaces(text: string): string {
@@ -79,7 +81,43 @@ function allowedOf(input: In, leg: BrainLeg): Allowed {
   ];
   const text = squashSpaces(parts.join(' \n '));
   const codeLines = code.replace(/\s+$/, '').split('\n').length;
-  return { text, numbers: new Set(numbers(text)), codeLines, candidate };
+  return { text, numbers: new Set(numbers(text)), codeLines, candidate, params: paramsOf(`${notes.entry}\n${code}`) };
+}
+
+function paramsOf(source: string): Set<string> {
+  const out = new Set<string>();
+  for (const m of source.matchAll(/\bdef\s+\w+\s*\(([^)]*)\)/g)) {
+    for (const part of (m[1] ?? '').split(',')) {
+      const name = /^\s*([A-Za-z_]\w*)/.exec(part)?.[1];
+      if (name && name !== 'self') out.add(name);
+    }
+  }
+  return out;
+}
+
+/** A Python literal: a number, a string, or a list or tuple of them (nested), True, False, None. */
+function isLiteral(value: string): boolean {
+  const json = value.trim().replace(/'/g, '"').replace(/\(/g, '[').replace(/\)/g, ']')
+    .replace(/\bTrue\b/g, 'true').replace(/\bFalse\b/g, 'false').replace(/\bNone\b/g, 'null').replace(/,\s*\]/g, ']');
+  try {
+    const plain = (v: unknown): boolean => v === null || ['number', 'string', 'boolean'].includes(typeof v) || (Array.isArray(v) && v.every(plain));
+    return plain(JSON.parse(json));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A test input, not code (lead, retest 2 replay: "give me a test case" was answered twice with
+ * `heights = [...]` and refused as writing code): literals, or `param = literal` for the function's
+ * own parameters, separated by commas.
+ */
+function isInput(text: string, allowed: Allowed): boolean {
+  const parts = text.trim().replace(/[.;]+$/, '').split(/,\s*(?=[A-Za-z_]\w*\s*=(?!=))/);
+  return parts.every((part) => {
+    const named = /^\s*([A-Za-z_]\w*)\s*=(?!=)\s*([\s\S]+)$/.exec(part);
+    return named ? allowed.params.has(named[1] ?? '') && isLiteral(named[2] ?? '') : isLiteral(part);
+  });
 }
 
 /** Backticked text that is a line of their code or a fact, quoted exactly: allowed, and set aside. */
@@ -87,7 +125,7 @@ function withoutQuotes(say: string, allowed: Allowed): { rest: string; badQuote:
   let badQuote = false;
   const rest = say.replace(BACKTICKS, (_whole, inner: string) => {
     const quoted = squashSpaces(inner);
-    if (!allowed.text.includes(quoted) && /[=()[\]:+]/.test(quoted)) badQuote = true;
+    if (!allowed.text.includes(quoted) && !isInput(quoted, allowed) && /[=()[\]:+]/.test(quoted)) badQuote = true;
     return ' ';
   });
   return { rest, badQuote };
@@ -101,7 +139,7 @@ function writesCode(say: string, allowed: Allowed): boolean {
   for (const m of rest.matchAll(ASSIGNMENT)) {
     // "coins = [2], amount = 3" names an input the facts give: that is quoting, not writing code.
     const piece = squashSpaces(m[0]).replace(/[.\s]+$/, '');
-    if (!allowed.text.includes(piece)) return true;
+    if (!allowed.text.includes(piece) && !isInput(piece, allowed)) return true;
   }
   return false;
 }
@@ -111,7 +149,13 @@ function newTechnique(say: string, input: In, allowed: Allowed, leg: BrainLeg): 
   const { notes } = input;
   const names = [...TECHNIQUE_NAMES, ...notes.approaches.map((a) => a.name.toLowerCase())];
   const sayText = say.replace(BACKTICKS, ' ');
-  const allowedSource = [allowed.candidate, input.code, ...input.brief.facts, shownNet(input, leg), input.brief.hint?.rung ?? '', input.brief.nextGoal ?? ''].join(' ');
+  const theirs = techniqueAliases(allowed.candidate, input.code);
+  // Lead (retest 2 replay): a brute force they described ("go through the list twice", two loops in
+  // their code) is the notes' brute-force approach by its name ("every pair of lines"); and a term
+  // the interviewer already said in this conversation reveals nothing new when said again.
+  const bruteNames = /\b(?:nested loop|brute force)\b/.test(theirs) ? notes.approaches.filter((a) => a.tier === 'brute').map((a) => a.name) : [];
+  const saidBefore = input.recent.filter((t) => t.who === 'interviewer').map((t) => t.text);
+  const allowedSource = [theirs, ...bruteNames, ...saidBefore, input.code, ...input.brief.facts, shownNet(input, leg), input.brief.hint?.rung ?? '', input.brief.nextGoal ?? ''].join(' ');
   // Stemming makes "tried" and "try" look like "trie": that name counts only when the word itself is there.
   const named = termsNamed(sayText, names, allowedSource).filter((term) => term !== 'trie' || /\btries?\b(?! to\b| every\b| each\b| all\b)/i.test(sayText.replace(/\b(?:it|that|this|which|code|loop|function|he|she|one)\s+tries\b/gi, ' ')));
   return named[0] ?? null;
@@ -119,7 +163,11 @@ function newTechnique(say: string, input: In, allowed: Allowed, leg: BrainLeg): 
 
 function inventsNumber(say: string, allowed: Allowed): string | null {
   // Digits in a big-O ("O(n^2)") are notation, not a value.
-  const rest = say.replace(BACKTICKS, ' ').replace(BIG_O, ' ');
+  // A test input it offers ("try heights = [2, 3, 4]", "[1, 1]") is made up on purpose; what it
+  // says the result is stays checked.
+  const rest = say.replace(BACKTICKS, ' ').replace(BIG_O, ' ')
+    .replace(/(?:\b[A-Za-z_]\w*\s*=\s*)?\[[-\d,.\s]*\]/g, (m) => (isInput(m, allowed) ? ' ' : m))
+    .replace(/\b([A-Za-z_]\w*)\s*=\s*-?\d+\b/g, (m, name: string) => (allowed.params.has(name) ? ' ' : m));
   for (const n of numbers(rest)) {
     if (allowed.numbers.has(n) || allowed.numbers.has(n.replace(/^-/, ''))) continue;
     // A line of their code may be named even when no fact names it.

@@ -25,7 +25,7 @@ import { GUARD_WHY, NO_ANSWER, SAID_NOTHING } from '@/session/policy/unansweredW
 import { WORD_SEC, interviewerLines, replayEvidence, spokenSteps, turnSteps } from './evidenceReplayDriver';
 import type { Playback, Replay, ReplayOptions, Track, TurnStep } from './evidenceReplayDriver';
 import {
-  SOFT_WHY, bankReactions, decidedSteps, earlierAttemptProblems, expectHeldOver, expectSilenceStands, isHeldOver, turnsById, viewBefore,
+  SOFT_WHY, bankReactions, decidedSteps, earlierAttemptProblems, endsWithLastWord, expectHeldOver, expectLastWord, expectSilenceStands, isHeldOver, turnsById, viewBefore,
 } from './evidenceReplayHeld';
 
 type Input = TaskIO['interviewerTurn']['in'];
@@ -211,10 +211,18 @@ describe('decision 1: a verdict without usable words gives nothing (track S hybr
     // An unanswered turn leaves the policy as it was.
     for (const s of turnSteps(r).filter((x) => x.decision.unanswered === true)) expect(s.view, `${s.at}`).toEqual(viewBefore(r, s));
     let held = 0;
+    let lastWord = 0;
     for (const { id, attempts } of turnsById(r)) {
       if (isHeldOver(r, id)) {
         held += 1;
         expectHeldOver(r, id, 'noAnswer');
+        continue;
+      }
+      // Fifth replay of wave 12 (silence is the worse failure): an owed turn's final attempt says
+      // layer 1's line when the model's words are gone; never the model's words.
+      if (endsWithLastWord(r, id)) {
+        lastWord += 1;
+        expectLastWord(r, id);
         continue;
       }
       const first = attempts[0];
@@ -232,7 +240,8 @@ describe('decision 1: a verdict without usable words gives nothing (track S hybr
         }
       } else expect(attempts.map((a) => a.decision.say), `${id}: one attempt, no line`).toEqual([null]);
     }
-    expect(held, 'turns held over').toBeGreaterThan(5);
+    expect(held + lastWord, 'owed turns held over or ended with layer 1\'s line').toBeGreaterThan(5);
+    expect(lastWord, 'owed turns ended with layer 1\'s line').toBeGreaterThan(0);
   });
 
   // Wave 12, P2: "too long" is a soft guard. The model's 60 words are refused once with the reason,
@@ -257,9 +266,11 @@ describe('decision 1: a verdict without usable words gives nothing (track S hybr
         expect([last.decision.words, last.decision.say], `${id}: the final attempt says the words`).toEqual(['brain', LONG]);
         spoken += 1;
       } else {
-        expect(last.decision.say, `${id}: nothing said`).toBeNull();
+        // Not the model's words; fifth replay of wave 12: an owed turn gets layer 1's line instead.
+        expect(last.decision.words, `${id}: never the model's words`).not.toBe('brain');
         if (last.decision.unanswered === true) expect(notSaid, `${id}: why`).toContain(last.decision.unansweredWhy);
         if (isHeldOver(r, id)) expectHeldOver(r, id, 'noAnswer');
+        else if (last.decision.say !== null) expectLastWord(r, id);
       }
     }
     expect(spoken).toBeGreaterThanOrEqual(4);

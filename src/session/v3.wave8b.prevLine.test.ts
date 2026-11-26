@@ -124,8 +124,9 @@ describe('B1: a reply that repeats the previous line is refused; the turn is lay
     }
   }
 
-  // Wave 10: the refused words are no longer replaced by layer 1's fact. The turn is asked again
-  // (the model is told its refused words), refused again, and ends with the "no answer yet" line.
+  // Wave 10: the turn is asked again (the model is told its refused words) and refused again. Since
+  // the retest 2 replay (lead, 2026-11-26) an owed turn then hears layer 1's own line, in bank words,
+  // instead of the "no answer yet" system line: never the repeated line, never silence.
   it('guard: the cell really reaches the brain and its words are the line the candidate heard last', async () => {
     const seen: (string | null)[] = [];
     const retries: (string | null | undefined)[] = [];
@@ -142,8 +143,10 @@ describe('B1: a reply that repeats the previous line is refused; the turn is lay
     expect(retries[0]).toBeUndefined();
     expect(retries[1]).toBe(seen[0]);
     const lines = k.h.view().lines.filter((l) => l.who === 'interviewer');
-    expect(lines).toHaveLength(1);
+    expect(lines).toHaveLength(2);
     expect(lines[0]?.text).toMatch(/^Hi, thanks for joining/);
-    expect(k.h.systemLines()).toContain(NO_ANSWER_LINE);
+    expect(lines[1]?.text).not.toBe(lines[0]?.text);
+    expect(lines[1]?.words).toBe('bank');
+    expect(k.h.systemLines()).not.toContain(NO_ANSWER_LINE);
   }, 60_000);
 });

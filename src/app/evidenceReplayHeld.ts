@@ -158,15 +158,57 @@ export function expectHeldOver(
   return heldOver(r, turnId).next;
 }
 
+// ---- fifth replay of wave 12 -----------------------------------------------------------------
+// The owner: silence is the worse failure. A turn owed a reply that got no usable model words on
+// any attempt is held over only when layer 1 has no words for it either; otherwise the final attempt
+// (`finalAttempt: true`) says layer 1's own line (or hands the turn to the clarifier), never the
+// model's refused words, and no system line follows.
+
+/** The turn ended with layer 1's word on its final attempt, after earlier attempts left it unanswered. */
+export function endsWithLastWord(r: Replay, turnId: string): boolean {
+  const attempts = attemptsOf(r, turnId);
+  const last = attempts.at(-1);
+  return last !== undefined && last.event.finalAttempt === true && last.decision.unanswered !== true && last.decision.words !== 'brain'
+    && (last.decision.say !== null || last.decision.effects.includes('answerQuestion'))
+    && attempts.slice(0, -1).every((a) => a.decision.unanswered === true);
+}
+
+/** What differs from that expectation for a turn (empty when the turn ended with layer 1's word). */
+export function lastWordProblems(r: Replay, turnId: string, label = turnId, attempts = DEFAULT_ROUTING.brain.attempts): string[] {
+  const all = attemptsOf(r, turnId);
+  const out: string[] = [];
+  if (all.length !== attempts) out.push(`${label}: ${all.length} attempts`);
+  for (const a of all.slice(0, -1)) {
+    if (a.decision.unanswered !== true || a.decision.say !== null || a.decision.effects.length > 0) out.push(`${label}: attempt at ${a.at} answered`);
+    if (JSON.stringify(a.view) !== JSON.stringify(viewBefore(r, a))) out.push(`${label}: attempt at ${a.at} changed the policy's view`);
+  }
+  if (!endsWithLastWord(r, turnId)) {
+    const last = all.at(-1)?.decision;
+    out.push(`${label}: the final attempt ${last ? `${last.unanswered === true ? 'unanswered' : `${last.words ?? 'bank'}: ${last.say ?? ''}`}` : 'missing'}`);
+  }
+  const shown = heldOver(r, turnId).systemLines.map((l) => l.text);
+  if (shown.length > 0) out.push(`${label}: system lines ${JSON.stringify(shown)}`);
+  return out;
+}
+
+/** `lastWordProblems` as an assertion. Returns the final attempt. */
+export function expectLastWord(r: Replay, turnId: string, label = turnId, attempts = DEFAULT_ROUTING.brain.attempts): TurnStep | undefined {
+  expect(lastWordProblems(r, turnId, label, attempts)).toEqual([]);
+  return attemptsOf(r, turnId).at(-1);
+}
+
 /**
  * Lines layer 1 worded as a reaction to a turn in hybrid mode: a turn decision that says a line in
- * bank words, other than the exceptions (the judge, a mandatory line by layer 1's own brief, a replay).
+ * bank words, other than the exceptions (the judge, a mandatory line by layer 1's own brief, a replay,
+ * and, since the fifth replay of wave 12, the final attempt of a turn whose model words were gone:
+ * layer 1's line then stands in for silence).
  */
 export function bankReactions(r: Replay): string[] {
   return turnSteps(r).filter((s) => {
     const d = s.decision;
     if (d.say === null || d.words === 'brain') return false;
     if (d.effects.includes('judge') || d.move === 'repeat' || d.replayRate !== null) return false;
+    if (s.event.finalAttempt === true) return false;
     const brief = r.briefs.find((b) => b.at === s.event.at && b.turnText === s.event.turn.text)?.brief;
     return brief?.mandatory !== true;
   }).map((s) => `${s.event.at}: "${s.event.turn.text}" → ${s.decision.move}: ${s.decision.say ?? ''}`);
