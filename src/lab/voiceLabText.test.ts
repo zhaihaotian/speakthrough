@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { diffWords, downloadPct, isMixedItem, LAB_ITEMS, latencyLabel, normaliseWords, pcmToFloat, score, summarise, whisperCallOptions } from './voiceLabText';
+import { diffWords, isMixedItem, LAB_ITEMS, normaliseWords, score, summarise } from './voiceLabText';
 
 describe('normaliseWords', () => {
   it('lowercases and strips punctuation', () => {
@@ -60,39 +60,15 @@ describe('summarise', () => {
       { hasRef: false, out: { a: { text: 'free', ms: 200 } } },
     ];
     expect(summarise(['a', 'b', 'c'], rows)).toEqual([
-      { engine: 'a', avgWer: 0.3, scored: 2, avgMs: 200, answered: 3, errors: 0, firstMs: null, laterMs: 200 },
-      { engine: 'b', avgWer: 0, scored: 1, avgMs: 50, answered: 1, errors: 1, firstMs: null, laterMs: 50 },
-      { engine: 'c', avgWer: null, scored: 0, avgMs: null, answered: 0, errors: 0, firstMs: null, laterMs: null },
+      { engine: 'a', avgWer: 0.3, scored: 2, avgMs: 200, answered: 3, errors: 0 },
+      { engine: 'b', avgWer: 0, scored: 1, avgMs: 50, answered: 1, errors: 1 },
+      { engine: 'c', avgWer: null, scored: 0, avgMs: null, answered: 0, errors: 0 },
     ]);
   });
 });
 
-describe('local model helpers', () => {
-  it('splits first-run latency from later runs', () => {
-    const rows = [
-      { hasRef: true, out: { w: { text: 'a', wer: 0, ms: 5000, first: true } } },
-      { hasRef: true, out: { w: { text: 'b', wer: 0, ms: 300 } } },
-      { hasRef: true, out: { w: { text: 'c', wer: 0, ms: 500 } } },
-    ];
-    const [row] = summarise(['w'], rows);
-    expect(row).toMatchObject({ firstMs: 5000, laterMs: 400, avgMs: 1933 });
-    expect(latencyLabel(row!, true)).toBe('首次 5000 ms / 之后 400 ms');
-    expect(latencyLabel(row!, false)).toBe('1933 ms');
-    expect(latencyLabel({ avgMs: null, firstMs: null, laterMs: null }, true)).toBe('—');
-  });
+describe('items', () => {
   it('marks only the Chinese-English items as mixed', () => {
     expect(LAB_ITEMS.filter(isMixedItem).map((i) => i.id)).toEqual(['mix1', 'mix2']);
-  });
-  it('converts PCM and builds Whisper options', () => {
-    expect([...pcmToFloat(Int16Array.from([0, -32768, 16384]))]).toEqual([0, -1, 0.5]);
-    expect(whisperCallOptions(false, 5000)).toEqual({ task: 'transcribe', language: 'english' });
-    expect(whisperCallOptions(true, 5000)).toEqual({ task: 'transcribe' });
-    expect(whisperCallOptions(false, 30_200)).toEqual({ task: 'transcribe', language: 'english', chunk_length_s: 30, stride_length_s: 5 });
-  });
-  it('caps the download percentage below 100', () => {
-    expect(downloadPct(0, 100)).toBe(0);
-    expect(downloadPct(50 * 1024 * 1024, 100)).toBe(50);
-    expect(downloadPct(500 * 1024 * 1024, 100)).toBe(99);
-    expect(downloadPct(10, 0)).toBeNull();
   });
 });

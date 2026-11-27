@@ -3,9 +3,9 @@ import type { JudgeResult, JudgeTestResult } from '@/contracts';
 import {
   CODE_V1, CODE_V2, CRASH_V1, CRASH_V2, JUDGE_V1, JUDGE_V2, SUMMARY_V1, SUMMARY_V2,
 } from './fixtures/evidenceCoinChange';
-import { judgeResult, runResult, TEST_PROBLEM } from './testkit/problem';
+import { judgeResult, TEST_PROBLEM } from './testkit/problem';
 import {
-  approachLabel, firstFailLabel, makeVersion, parseCrash, prettyBigO, reviewLabel, runOk, summarizeJudge,
+  approachLabel, firstFailLabel, makeVersion, parseCrash, prettyBigO, reviewLabel, summarizeJudge,
 } from './versions';
 
 describe('versions', () => {
@@ -64,17 +64,6 @@ describe('versions', () => {
     expect(approachLabel(TEST_PROBLEM, { id: null, quality: 'unclear' }, false)).toBeNull();
     expect(approachLabel(TEST_PROBLEM, null, false)).toBeNull();
     expect(prettyBigO('O(n^3)')).toBe('O(n³)');
-  });
-
-  it('decides whether a Run was clean', () => {
-    expect(runOk(runResult())).toBe(true);
-    expect(runOk(runResult(false))).toBe(false);
-    expect(runOk({ ...runResult(), fatal: 'SyntaxError' })).toBe(false);
-    expect(runOk({ ...runResult(), timedOut: true })).toBe(false);
-    const raised = runResult();
-    const second = raised.cases[1];
-    if (second) second.error = 'ZeroDivisionError';
-    expect(runOk(raised)).toBe(false);
   });
 
   describe('v0.3 crash facts', () => {

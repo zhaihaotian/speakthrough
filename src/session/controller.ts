@@ -8,54 +8,36 @@ import { createCoach } from './coach';
 import { createCodeWork } from './codeWork';
 import { QUIET_MS, createCore } from './core';
 import { createEffects } from './effects';
+import { createLeadActor } from './lead/actor';
+import { openingLine } from './lines';
 import { createMic } from './mic';
-import { startLines } from './prefetch';
+import { createPipeline } from './pipeline';
+import type { Pipeline } from './pipeline';
 import { createQueue } from './queue';
 import { createReportFlow } from './reportFlow';
 import { createStore, initialView } from './store';
 import { createTimers } from './timers';
 import { UNPROMPTED } from './types';
-import type { Origin, Ports, Step } from './types';
-import { createClassifier, createPipeline } from './utterances';
-import type { Pipeline } from './utterances';
-import { createV3, isV3 } from './v3';
-import type { V3 } from './v3';
+import type { Origin } from './types';
+import { createV3 } from './v3';
 import { createVoice } from './voice';
-import { createLeadActor } from './lead/actor';
-import type { LeadActor } from './lead/actor';
-import { isMostlyChinese } from './coach';
+import { isMostlyChinese } from './zhFlow';
 
 const TICK_MS = 1000;
 /** The policy hears about edits at most this often. */
 const CODE_EVENT_GAP_MS = 2000;
-/**
- * Start waits this long at most for the microphone (wave 4, decision 5). An unanswered permission
- * question held the overlay for more than 35 s on the device: after this the interview starts in
- * typed mode, and the microphone joins when the permission arrives.
- */
-export const MIC_WAIT_MS = 6000;
-const MIC_PROMPT_POLL_MS = 250;
-export const TYPED_MODE_NOTE = 'The microphone is not ready yet, so you can type your answers. If the browser asks, allow the microphone and it turns on.';
 // The clock is held back from the policy while the candidate talks, but never for longer than
-// this many seconds (background noise must not stop time). It has to stay above the recogniser's
-// long-speech flush (about 45 s), so that even an unbroken monologue reaches the policy first.
+// this many seconds (background noise must not stop time). It has to stay above the 45 s turn
+// cap, so that even an unbroken monologue reaches the policy first.
 const MAX_HELD_TICKS = 60;
 
 /** A button was pressed: answer as soon as the candidate is not mid-sentence. */
-const PRESSED: Origin = { lineId: null, text: null, quietMs: 0 };
+const PRESSED: Origin = { lineId: null, quietMs: 0 };
 
 export interface ControllerOptions {
   createPolicy: CreatePolicy;
   /** Epoch clock for the record's start time (default Date.now). */
   wallClock?: () => number;
-}
-
-function safely(what: string, fn: () => void): void {
-  try {
-    fn();
-  } catch (err) {
-    console.warn(`[session] could not ${what}`, err);
-  }
 }
 
 function inBackground(what: string, fn: () => Promise<unknown>): void {
@@ -81,45 +63,26 @@ export function createController(deps: SessionDeps, options: ControllerOptions):
   });
   const store = createStore(initialView(deps, uid('session')));
   const timers = createTimers(deps);
-  // v0.3 (interviewMode 'hybrid'): the turn path. Otherwise the iteration-1 path, unchanged.
-  const v3on = isV3(deps.interviewMode);
-  const core = createCore({ deps, store, timers, policy, precise: v3on });
+  const core = createCore({ deps, store, timers, policy });
   const { memory } = core;
   const queue = createQueue((err) => { console.error('[session] an event could not be handled', err); });
-  // v0.3: the echo filter drops words only while a line is actually playing.
-  const voice = createVoice(core, v3on ? { echoTailMs: 0 } : {});
-  const coach = createCoach(core, voice);
-  // Lead mode (SessionDeps.interviewer 'lead', v0.3 path only): the model interviewer.
-  const lead: LeadActor | null = v3on && deps.interviewer === 'lead'
-    ? createLeadActor(core, (make, origin) => ports.enqueue(make, origin))
-    : null;
-  const v3: V3 | null = v3on
-    ? createV3(core, { voice, coach, queue, classifier: createClassifier(core), dispatch: (event, origin) => pipeline.dispatch(event, origin), lead })
-    : null;
-
-  // The pipeline and the effects need each other: effects feed results back as new events.
-  const ports: Ports = {
-    dispatch: (event, origin) => pipeline.dispatch(event, origin),
-    // v0.3: late results wait for the turn in flight (Ordering 3).
-    enqueue: (make, origin) => (v3 ? v3.flow.deliver(make, origin) : pipeline.enqueue(make, origin)),
-  };
+  const voice = createVoice(core);
+  const coach = createCoach(core);
+  // Late results (judged, acted) wait for the turn in flight (Ordering 3).
+  const enqueue = (make: Parameters<Pipeline['enqueue']>[0], origin: Origin) => v3.flow.deliver(make, origin);
+  const lead = createLeadActor(core, enqueue);
+  const v3 = createV3(core, { voice, coach, queue, dispatch: (event, origin) => pipeline.dispatch(event, origin), lead });
   const flow = createReportFlow(core, { stopLive: () => stopLive(true) });
-  const code = createCodeWork(core, ports, { background: v3on });
-  const effects = createEffects(core, {
-    voice, code, ports, finish: flow.finish, silenceTip: coach.silenceTip, ...(v3 ? { outbox: v3.outbox } : {}),
-    ...(lead ? { act: (step: Step) => lead.act(step) } : {}),
-  });
-  const pipeline: Pipeline = createPipeline({ core, queue, coach, effects: () => effects });
+  const code = createCodeWork(core, { enqueue });
+  const effects = createEffects(core, { voice, code, outbox: v3.outbox, finish: flow.finish, act: (step) => lead.act(step) });
+  const pipeline: Pipeline = createPipeline({ core, queue, effects: () => effects });
 
   const unsubs: (() => void)[] = [
     deps.meter.subscribe(() => { if (core.alive()) core.syncMeter(); }),
     deps.runner.onStatus((status) => { if (core.alive()) store.patch({ runner: status }); }),
   ];
   core.syncMeter();
-  const mic = createMic(core, voice, (text) => {
-    flushCode();
-    pipeline.utterance(text, false);
-  }, { turns: v3on });
+  const mic = createMic(core, voice);
 
   let stopTick: (() => void) | null = null;
   let cancelCodeTimer: (() => void) | null = null;
@@ -170,9 +133,9 @@ export function createController(deps: SessionDeps, options: ControllerOptions):
     cancelCodeTimer = null;
     queue.clear();
     voice.stop();
-    v3?.closing(keepLastWords);
-    mic.shutdown(keepLastWords);
-    v3?.stop();
+    v3.closing(keepLastWords);
+    mic.shutdown();
+    v3.stop();
     coach.shutdown();
   }
 
@@ -182,14 +145,12 @@ export function createController(deps: SessionDeps, options: ControllerOptions):
       store.patch({ status: 'preparing' });
       try {
         // The opening is spoken as soon as the microphone has answered: fetch its audio meanwhile.
-        voice.prefetch(startLines(deps.problem, totalSec));
+        voice.prefetch([openingLine(deps.problem.spoken ?? '', totalSec)]);
         mic.listen();
-        if (!v3) safely('set the speech phrases', () => deps.speech.setPhrases(deps.problem.speechPhrases));
 
-        // Called inside the click itself: the browser only opens the microphone from a user gesture.
-        // It goes before everything else that wants the gesture (v3.start warms up Chinese help,
-        // whose install() can use up the click's activation: seen in the v0.3 end-to-end run, where
-        // the en-US pack install then failed with NotAllowedError).
+        // Called inside the click itself: the browser only opens the microphone and starts audio
+        // from a user gesture, so they go before everything else.
+        voice.unlock();
         let listening: Promise<void>;
         try {
           listening = deps.speech.start();
@@ -198,33 +159,25 @@ export function createController(deps: SessionDeps, options: ControllerOptions):
         }
         inBackground('load Python', () => deps.runner.preload());
         inBackground('warm up the on-device model', () => deps.ai.warmUp());
-        if (v3) v3.start();
+        v3.start();
         core.refreshMic();
-        // Everything above uses the click; nothing that needs it may move below this wait.
-        const waitUntil = timers.now() + MIC_WAIT_MS;
-        const started = await timers.withTimeout(listening, MIC_WAIT_MS);
+        // Everything above uses the click; nothing that needs it may move below this wait. Setup
+        // has the microphone allowed already, so this is the time getUserMedia takes.
+        await listening.catch((err: unknown) => { console.warn('[session] the microphone did not start', err); });
         if (!core.alive() || store.get().status !== 'preparing') return;
-        // Denied or unsupported is not an error here: the pill says so and typing still works.
-        if (!started.ok && started.reason === 'error') console.warn('[session] the microphone did not start', started.error);
-        // start() can settle before the permission question is answered: the state says so.
-        while (deps.speech.state === 'starting' && timers.now() < waitUntil) {
-          await timers.sleep(MIC_PROMPT_POLL_MS);
-          if (!core.alive() || store.get().status !== 'preparing') return;
-        }
-        if (deps.speech.state === 'starting') core.addLine({ who: 'system', text: TYPED_MODE_NOTE });
 
         memory.startMs = timers.now();
         memory.startedAt = (options.wallClock ?? Date.now)();
         store.patch({ status: 'live', elapsedSec: 0, offline: !deps.online() });
-        mic.noteSpeech();
         core.refreshMic();
+        mic.report();
         stopTick = timers.every(TICK_MS, onTick);
         pipeline.enqueue(() => ({ kind: 'start', at: core.eventAt() }), PRESSED);
       } catch (err) {
         // Something unexpected broke before the interview began: back to the Start button, so
         // the user can try again, and let the screen show what happened.
         if (core.alive() && store.get().status === 'preparing') {
-          mic.shutdown(false);
+          mic.shutdown();
           store.patch({ status: 'idle', mic: 'off' });
         }
         throw err;
@@ -236,7 +189,7 @@ export function createController(deps: SessionDeps, options: ControllerOptions):
       if (!core.alive() || status === 'finishing' || status === 'ended' || current === next) return;
       store.patch({ code: next });
       if (!core.live()) return;
-      v3?.codeChanged();
+      v3.codeChanged();
       codeDirty = true;
       if (cancelCodeTimer) return;
       const wait = lastCodeEventAt + CODE_EVENT_GAP_MS - timers.now();
@@ -271,27 +224,22 @@ export function createController(deps: SessionDeps, options: ControllerOptions):
       });
     },
 
-    ask(lineId) {
+    ask() {
       flushCode();
-      // v0.3: Ask / Ctrl+Enter closes the open turn at once (closedBy 'ask').
-      if (v3 && lineId === undefined && v3.turns.ask()) return;
-      pipeline.ask(lineId);
+      // Ask / Ctrl+Enter closes the open turn at once (closedBy 'ask').
+      v3.turns.ask();
     },
 
     say(text) {
       flushCode();
-      if (v3) {
-        const typed = text.trim();
-        if (typed === '' || !core.live()) return;
-        // Chinese in the message box is a request for English help, as in iteration 1.
-        if (isMostlyChinese(typed)) {
-          coach.zhText(typed).catch((err: unknown) => { console.warn('[session] English help failed', err); });
-          return;
-        }
-        v3.turns.typed(typed);
+      const typed = text.trim();
+      if (typed === '' || !core.live()) return;
+      // Chinese typed is a request for English help.
+      if (isMostlyChinese(typed)) {
+        v3.zh.card(typed);
         return;
       }
-      pipeline.utterance(text, true);
+      v3.turns.typed(typed);
     },
 
     replay(lineId, rate) {
@@ -299,28 +247,15 @@ export function createController(deps: SessionDeps, options: ControllerOptions):
     },
 
     zhBegin() {
-      if (v3) v3.zh.begin();
-      else coach.zhBegin();
+      v3.zh.begin();
     },
 
     zhEnd() {
-      const ending = v3 ? v3.zh.end() : coach.zhEnd();
-      ending.catch((err: unknown) => { console.warn('[session] Chinese help failed', err); });
+      v3.zh.end().catch((err: unknown) => { console.warn('[session] Chinese help failed', err); });
     },
 
     zhText(text) {
-      coach.zhText(text).catch((err: unknown) => { console.warn('[session] English help failed', err); });
-    },
-
-    toggleMic() {
-      mic.toggle();
-    },
-
-    setVoiceMuted(muted) {
-      if (!core.alive()) return;
-      safely('mute the voice', () => deps.speaker.setMuted(muted));
-      if (muted) voice.stop();
-      store.patch({ voiceMuted: muted });
+      v3.zh.card(text);
     },
 
     end() {
@@ -336,14 +271,6 @@ export function createController(deps: SessionDeps, options: ControllerOptions):
       }
       flushCode();
       void queue.push(() => pipeline.dispatch({ kind: 'endPressed', at: core.eventAt() }, PRESSED));
-    },
-
-    confirmReport() {
-      flow.confirm();
-    },
-
-    declineReport() {
-      flow.decline();
     },
 
     retryReport() {

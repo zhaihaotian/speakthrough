@@ -5,36 +5,24 @@ import { render } from '@testing-library/react';
 import type { RenderResult } from '@testing-library/react';
 import { vi } from 'vitest';
 import type { Mock } from 'vitest';
-import type { SessionActions, SessionView } from '@/contracts';
-import type { MicPermission } from './micText';
-import type { PermissionsLike } from './micPermission';
+import type { SessionActions, SessionView, SpeechEngine } from '@/contracts';
+import type { PermissionAnswer, PermissionsLike } from '@/ui/components/permissions';
 import { RoomView } from './RoomView';
 
 export type SpyActions = { [K in keyof SessionActions]: Mock<SessionActions[K]> };
 
+/** One spy per action, made on first use; start and run resolve. */
 export function spyActions(): SpyActions {
-  return {
+  const spies: Record<string, Mock> = {
     start: vi.fn(() => Promise.resolve()),
-    setCode: vi.fn(),
     run: vi.fn(() => Promise.resolve()),
-    addCustomInput: vi.fn(),
-    removeCustomInput: vi.fn(),
-    done: vi.fn(),
-    ask: vi.fn(),
-    say: vi.fn(),
-    replay: vi.fn(),
-    zhBegin: vi.fn(),
-    zhEnd: vi.fn(),
-    zhText: vi.fn(),
-    toggleMic: vi.fn(),
-    setVoiceMuted: vi.fn(),
-    end: vi.fn(),
-    confirmReport: vi.fn(),
-    declineReport: vi.fn(),
-    retryReport: vi.fn(),
-    setDebug: vi.fn(),
-    dispose: vi.fn(),
   };
+  return new Proxy(spies, {
+    get(target, key: string) {
+      target[key] ??= vi.fn();
+      return target[key];
+    },
+  }) as unknown as SpyActions;
 }
 
 export interface RoomHarness extends RenderResult {
@@ -48,27 +36,29 @@ export interface RenderRoomOptions {
   actions?: SpyActions;
   /** The browser's microphone permission source. Default: none, so the room sees 'unknown'. */
   permissions?: PermissionsLike | null;
+  speechEngine?: SpeechEngine | null;
 }
 
-export function renderRoom(view: SessionView, options: SpyActions | RenderRoomOptions = {}): RoomHarness {
-  const opts: RenderRoomOptions = 'start' in options ? { actions: options } : options;
+export function renderRoom(view: SessionView, opts: RenderRoomOptions = {}): RoomHarness {
   const actions = opts.actions ?? spyActions();
   const permissions = opts.permissions ?? null;
   const onLeave = vi.fn<() => void>();
-  const ui = (v: SessionView) => <RoomView view={v} actions={actions} onLeave={onLeave} permissions={permissions} />;
+  const ui = (v: SessionView) => (
+    <RoomView view={v} actions={actions} onLeave={onLeave} permissions={permissions} speechEngine={opts.speechEngine ?? null} />
+  );
   const result = render(ui(view));
   return { ...result, actions, onLeave, show: (next) => result.rerender(ui(next)) };
 }
 
 export interface FakePermissions extends PermissionsLike {
   /** Changes the state and fires `change`, as the browser does when the user answers the question. */
-  set(state: MicPermission): void;
+  set(state: PermissionAnswer): void;
   /** Listeners still attached to the status object. */
   listeners(): number;
 }
 
 /** A stand-in for `navigator.permissions` that answers the microphone query with `initial`. */
-export function fakePermissions(initial: MicPermission): FakePermissions {
+export function fakePermissions(initial: PermissionAnswer): FakePermissions {
   const listeners = new Set<() => void>();
   const status = {
     state: initial as string,

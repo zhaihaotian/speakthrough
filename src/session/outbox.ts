@@ -8,28 +8,24 @@
 //   that turn's brief (dropWaiting);
 // - a turn the VAD opened that has no words yet (a cough, a click) holds a reply for
 //   WORDLESS_HOLD_MS of quiet, at most WORDLESS_HOLD_CAP_MS in all, and drops nothing: it is most
-//   often not speech at all, but voice still going on may be words the recogniser is late with
-//   (N-m3);
+//   often not speech at all, but voice still going on may be words not captioned yet (N-m3);
 // - the closing line waits for a turn with words that is open now, and like a reply for a turn
 //   without words (N-m4); any turn after it is ended by it, so neither the pipeline nor dropWaiting
 //   holds it back. An unprompted closing line (the clock ran out) also waits for the quiet, but
-//   never past unpromptedGiveUpMs and is never dropped. When the candidate cuts it off, the
-//   interview ends only once their turn has closed and been handed on (bounded), so their words
-//   reach the transcript whole;
+//   never past unpromptedGiveUpMs and is never dropped. When it is cut off (stop(): Chinese help,
+//   End), the interview ends only once the candidate's turn has closed and been handed on
+//   (bounded), so their words reach the transcript whole;
 // - an unprompted line also waits while a closed turn is being decided (its reply may be on the way);
 // - a line already playing is never dropped by the gate; a yielding line (a reply to an
-//   explanation, a "Go on.") that the candidate talks into within the onset window ends as
-//   'dropped' (wave 7, decision 3), and a waiting "Go on." is dropped by any newer line;
+//   explanation) that the candidate was talking into when it ended counts as 'dropped' (wave 7,
+//   decision 3);
 // - lines play in order, except that a reply always goes before an unprompted line: the
 //   candidate's turn is answered first (wave 4, N-m1);
 // - nothing starts after the closing line: when it ends, the lines still waiting end as at
-//   shutdown (wave 4, N-m2);
-// - a line a bare voice onset stopped (a cough) is said again once when no words follow
-//   (outboxRetry.ts, wave 8 decision 5); its one 'spoken' event is the final outcome.
+//   shutdown (wave 4, N-m2).
 
 import type { PolicyEvent } from '@/contracts';
 import type { SessionCore } from './core';
-import { speakThrough } from './outboxRetry';
 import type { OpenTurn, Outbox, OutboxDeps, OutLine, Outcome } from './outboxTypes';
 import type { Voice } from './voice';
 
@@ -46,12 +42,7 @@ const HOLD_QUIET_MS = 300;
  * the reply for ever; after this the usual gate alone decides.
  */
 export const QUIET_WAIT_CAP_MS = 10_000;
-/**
- * Quiet after a "Go on." before any other line (wave-7 session review M2): the candidate was just
- * invited to go on and may think a few seconds first. The quiet before the "Go on." does not count.
- */
-export const GO_ON_REST_MS = 4500;
-/** Longest wait, after the candidate cut off the closing line, for their turn before the end. */
+/** Longest wait, after the closing line was cut off, for the candidate's turn before the end. */
 export const CLOSING_TURN_WAIT_MS = 20_000;
 
 interface Waiting {
@@ -83,18 +74,6 @@ export function createOutbox(core: SessionCore, voice: Voice, deps: OutboxDeps):
   let sawOpened = false;
   /** A yielding line was talked into since the last takeYielded(). */
   let yielded = false;
-  /** When a "Go on." last ended; `goOnRest` holds other lines until the next real turn is briefed. */
-  let goOnEndedAt: number | null = null;
-  let goOnRest = false;
-
-  const retryDeps = {
-    timers,
-    live: () => !closed && core.live(),
-    openTurn: () => deps.openTurn(),
-    inPipeline: () => deps.inPipeline(),
-    quietMs: () => deps.quietMs(),
-    addNote: (text: string) => { core.addLine({ who: 'system', text }); },
-  };
 
   function tell(item: Waiting, outcome: Outcome): void {
     item.done(outcome);
@@ -129,7 +108,6 @@ export function createOutbox(core: SessionCore, voice: Voice, deps: OutboxDeps):
       if (turn === 'words' || (turn === 'wordless' && !wordlessHeldEnough(item))) return false;
       return !item.line.unprompted || deps.quietMs() >= floor.unpromptedQuietMs || now - item.queuedAt >= floor.unpromptedGiveUpMs;
     }
-    if (goOnRest && goOnEndedAt !== null && now - goOnEndedAt < GO_ON_REST_MS && now - item.queuedAt < QUIET_WAIT_CAP_MS) return false;
     if (item.line.unprompted) {
       return turn === 'none' && !deps.inPipeline() && deps.deciding?.() !== true && deps.quietMs() >= floor.unpromptedQuietMs;
     }
@@ -182,19 +160,12 @@ export function createOutbox(core: SessionCore, voice: Voice, deps: OutboxDeps):
   async function play(item: Waiting): Promise<void> {
     playing = item;
     const { line } = item;
-    if (!line.replay) {
-      core.addLine({
-        who: 'interviewer', text: line.text, source: line.source, latencyMs: line.latencyMs, hintLevel: line.hintLevel,
-        words: line.words,
-      });
-      if (line.move === 'hint') store.update((view) => ({ ...view, hints: { ...view.hints, lastText: line.text } }));
-    }
-    // Decision 5: a line a cough stopped is said again; the policy hears of it once, below.
-    const result = await speakThrough(voice, line.text, {
-      localOnly: line.localOnly, protect: line.protect, ...(line.wordsOnly === true ? { wordsOnly: true } : {}),
-      ...(line.rate !== undefined ? { rate: line.rate } : {}),
-      ...(line.yields === true ? { yields: true } : {}),
-    }, retryDeps);
+    core.addLine({
+      who: 'interviewer', text: line.text, source: line.source, latencyMs: line.latencyMs, hintLevel: line.hintLevel,
+      words: line.words,
+    });
+    if (line.move === 'hint') store.update((view) => ({ ...view, hints: { ...view.hints, lastText: line.text } }));
+    const result = await voice.speak(line.text, line.yields === true ? { yields: true } : {});
     if (line.closing) {
       // The interview ends with this line: a line still waiting (an unprompted one, or a reply to
       // a turn that closed while it played) would start before finish() runs a few microtasks
@@ -217,10 +188,6 @@ export function createOutbox(core: SessionCore, voice: Voice, deps: OutboxDeps):
     }
     playing = null;
     if (result.talkedInto === true) yielded = true;
-    else if (line.goOn === true) {
-      goOnEndedAt = timers.now();
-      goOnRest = true;
-    }
     tell(item, result.talkedInto === true ? 'dropped' : result.interrupted ? 'interrupted' : 'played');
     for (const wake of afterPlay.splice(0)) wake();
     pump();
@@ -272,8 +239,6 @@ export function createOutbox(core: SessionCore, voice: Voice, deps: OutboxDeps):
   return {
     push(line) {
       if (closed || !core.live()) return Promise.resolve('dropped');
-      // Something newer to say (the cut-off turn's own reply, a result): the "Go on." is stale.
-      if (!line.protect) for (const item of waiting.filter((w) => w.line.goOn === true)) drop(item);
       return new Promise<Outcome>((done) => {
         waiting.push({ line, queuedAt: timers.now(), done, wordlessMs: 0, wordlessQuietMs: 0, wordlessAt: null });
         pump();
@@ -290,7 +255,6 @@ export function createOutbox(core: SessionCore, voice: Voice, deps: OutboxDeps):
       // Unprompted lines are not replies: they wait for the quiet after this turn (or are dropped
       // by the next turn opening, or by the give-up time).
       const events: Extract<PolicyEvent, { kind: 'spoken' }>[] = [];
-      goOnRest = false;
       for (const item of [...waiting]) {
         if (item.line.protect || item.line.unprompted || item.line.closing) continue;
         waiting.splice(waiting.indexOf(item), 1);
@@ -334,7 +298,6 @@ export function createOutbox(core: SessionCore, voice: Voice, deps: OutboxDeps):
       yielded = false;
       return was;
     },
-    goOnEndedMs: () => goOnEndedAt,
     get idle() {
       return waiting.length === 0 && playing === null;
     },

@@ -57,7 +57,7 @@ export interface CloudSchema {
 
 /**
  * JSON schema → the cloud `responseSchema` dialect: no `additionalProperties` (the cloud API
- * rejects unknown schema fields), `nullable` instead of a type union, and `propertyOrdering` so
+ * rejects unknown schema fields), `nullable` for a null type union, and `propertyOrdering` so
  * the cloud model writes keys in the order the prompt shows them.
  */
 export function toCloudSchema(schema: JsonSchema): CloudSchema {

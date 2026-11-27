@@ -1,6 +1,6 @@
-// Fetches the cloud voice for lines that will probably be spoken soon, so that their first play
-// starts at once. Strictly best effort: a line the candidate is waiting for always goes first,
-// and a cloud voice that is failing is left alone.
+// Fetches the voice for lines that will probably be spoken soon, so that their first play starts
+// at once. Strictly best effort: a line the candidate is waiting for always goes first, and a
+// voice model that is failing is left alone.
 
 import { AiAbortedError } from '@/contracts';
 import { noop } from './env';
@@ -8,8 +8,6 @@ import type { VoiceStore } from './voiceStore';
 
 export interface PrefetchDeps {
   store: Pick<VoiceStore, 'get' | 'peek'>;
-  /** False while the cloud voice must not be asked: muted, offline, or the browser voice is chosen. */
-  allowed: () => boolean;
   /** True while a line that is being spoken now still waits for its audio. */
   busy: () => boolean;
   /** Fetches started here that may run at the same time. */
@@ -21,7 +19,7 @@ export interface PrefetchDeps {
 export interface Prefetcher {
   /** Queues the lines, most likely first. Lines already cached, being fetched or queued are skipped. */
   add(texts: readonly string[]): void;
-  /** Starts what can start now. Call when `allowed` or `busy` may have changed. */
+  /** Starts what can start now. Call when `busy` may have changed. */
   pump(): void;
   /** Lines waiting for a free slot. */
   readonly queued: number;
@@ -41,27 +39,14 @@ export function createPrefetcher(deps: PrefetchDeps): Prefetcher {
   let queue: string[] = [];
   let active = 0;
 
-  function allowed(): boolean {
-    try {
-      return deps.allowed();
-    } catch {
-      return false;
-    }
-  }
-
   function pump(): void {
-    if (!allowed()) {
-      // Whatever made the cloud voice unwanted also makes this list stale.
-      queue = [];
-      return;
-    }
     while (active < maxActive && queue.length > 0 && !deps.busy()) {
       const text = queue.shift();
       // Spoken (and so fetched) in the meantime.
       if (text === undefined || deps.store.peek(text) !== null) continue;
       const job = deps.store.get(text);
       if (job.status === 'failed') {
-        // The cloud voice cannot even be asked: the rest would fail the same way.
+        // The voice cannot even be asked: the rest would fail the same way.
         queue = [];
         return;
       }
@@ -86,7 +71,6 @@ export function createPrefetcher(deps: PrefetchDeps): Prefetcher {
     get active() { return active; },
 
     add(texts) {
-      if (!allowed()) return;
       for (const text of texts) {
         if (queue.length >= maxQueued) break;
         if (!text || queue.includes(text) || deps.store.peek(text) !== null) continue;

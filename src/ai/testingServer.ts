@@ -6,6 +6,9 @@ import type { FetchLike } from './speechServer';
 export interface ServerCall {
   url: string;
   method: 'GET' | 'POST';
+  mode: 'cors';
+  targetAddressSpace: 'loopback';
+  cache?: 'no-store';
   body?: Blob;
   headers?: Record<string, string>;
   signal?: AbortSignal;

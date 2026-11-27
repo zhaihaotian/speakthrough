@@ -1,19 +1,21 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { MeterSnapshot, PrivacyEntry } from '@/contracts';
+import type { MeterSnapshot, PrivacyEntry, SpeechEngine } from '@/contracts';
 import { mmss } from '@/shared/format';
-import { meterText, taskRows, voiceNote } from './format';
+import { ENGINE_LABEL, meterText, taskRows, voiceNote } from './format';
 
 export interface HybridMeterProps {
   meter: MeterSnapshot;
-  privacyLog: PrivacyEntry[];
+  /** The session's call log (SessionView.privacyLog). */
+  calls: PrivacyEntry[];
+  speechEngine: SpeechEngine | null;
 }
 
 /**
  * The ⚡ / ☁ / 🔊 counter in the app bar and its "Where the AI ran" panel. Every number and every
- * device / cloud label is read from telemetry (the snapshot and the privacy log). The voice has a
+ * device / cloud label is read from telemetry (the snapshot and the call log). The voice has a
  * badge of its own: lines read aloud are not model inference and must not inflate the cloud count.
  */
-export function HybridMeter({ meter, privacyLog }: HybridMeterProps) {
+export function HybridMeter({ meter, calls, speechEngine }: HybridMeterProps) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -55,7 +57,7 @@ export function HybridMeter({ meter, privacyLog }: HybridMeterProps) {
         <span className="badge cloud">{text.cloud}<Average value={text.cloudAvg} /></span>
         <span className="badge plain voice">{text.voice}</span>
       </button>
-      {open && <MeterPanel id={panelId} meter={meter} privacyLog={privacyLog} onClose={() => setOpen(false)} />}
+      {open && <MeterPanel id={panelId} meter={meter} calls={calls} speechEngine={speechEngine} onClose={() => setOpen(false)} />}
     </div>
   );
 }
@@ -66,10 +68,10 @@ function Average({ value }: { value: string | null }) {
   return <>{' · '}<span className="avgword">avg </span>{value}</>;
 }
 
-function MeterPanel({ id, meter, privacyLog, onClose }: HybridMeterProps & { id: string; onClose(): void }) {
+function MeterPanel({ id, meter, calls, speechEngine, onClose }: HybridMeterProps & { id: string; onClose(): void }) {
   const rows = taskRows(meter);
   // Newest first, so the latest entry is visible without scrolling the small panel.
-  const log = privacyLog.slice().reverse();
+  const log = calls.slice().reverse();
   return (
     <div className="aipanel card" id={id} role="dialog" aria-label="Where the AI ran">
       <div className="aipanel-head">
@@ -77,8 +79,9 @@ function MeterPanel({ id, meter, privacyLog, onClose }: HybridMeterProps & { id:
         <button type="button" className="aipanel-close" aria-label="Close" onClick={onClose}>×</button>
       </div>
       <p className="aipanel-sum">
-        AI inference: {meter.onDevice} on this device · {meter.cloud} in the cloud · {meter.rule} by fixed rules, no model
+        AI inference: {meter.onDevice} on this device · {meter.cloud} in the cloud
       </p>
+      {speechEngine !== null && <p className="aipanel-engine">Speech recognition: {ENGINE_LABEL[speechEngine]}</p>}
       {rows.length === 0 ? (
         <p className="muted">No AI calls yet.</p>
       ) : (
@@ -88,7 +91,6 @@ function MeterPanel({ id, meter, privacyLog, onClose }: HybridMeterProps & { id:
               <th scope="col">Task</th>
               <th scope="col" title="On this device">⚡</th>
               <th scope="col" title="In the cloud">☁</th>
-              <th scope="col">Rules</th>
             </tr>
           </thead>
           <tbody>
@@ -97,7 +99,6 @@ function MeterPanel({ id, meter, privacyLog, onClose }: HybridMeterProps & { id:
                 <th scope="row">{row.label}</th>
                 <td>{row.onDevice}</td>
                 <td>{row.cloud}</td>
-                <td>{row.rule}</td>
               </tr>
             ))}
           </tbody>
@@ -105,7 +106,7 @@ function MeterPanel({ id, meter, privacyLog, onClose }: HybridMeterProps & { id:
       )}
       <h3>Interviewer's voice</h3>
       <p className="aipanel-voice">{voiceNote(meter)}</p>
-      <h3>What happened to your data</h3>
+      <h3>Calls this session</h3>
       {log.length === 0 ? (
         <p className="muted">Nothing yet.</p>
       ) : (
@@ -114,8 +115,8 @@ function MeterPanel({ id, meter, privacyLog, onClose }: HybridMeterProps & { id:
             <li key={`${log.length - i}-${entry.t}-${entry.what}`}>
               <span className="mono muted">{mmss(entry.t)}</span>
               {entry.where === 'cloud'
-                ? <span className="badge cloud">cloud</span>
-                : <span className="badge local">this device</span>}
+                ? <span className="badge cloud">☁ cloud</span>
+                : <span className="badge local">⚡ on device</span>}
               <span className="what">{entry.what}</span>
               <span className="muted">{entry.data}</span>
             </li>

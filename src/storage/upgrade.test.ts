@@ -33,7 +33,6 @@ describe('upgradeMeter', () => {
     expect(upgraded.voice).toBe(9);
     expect(upgraded.cloud).toBe(2);
     expect(upgraded.onDevice).toBe(21);
-    expect(upgraded.rule).toBe(4);
     expect(upgraded.byTask).toEqual(OLD_METER.byTask);
   });
 
@@ -54,7 +53,7 @@ describe('upgradeMeter', () => {
 
   it('returns a meter that already has the split untouched, as the same object', () => {
     const current: MeterSnapshot = {
-      ...EMPTY_METER, cloud: 2, voice: 9, avgVoiceMs: 800, byTask: { speak: { onDevice: 0, cloud: 9, rule: 0 } },
+      ...EMPTY_METER, cloud: 2, voice: 9, avgVoiceMs: 800, byTask: { speak: { onDevice: 0, cloud: 9 } },
     };
     expect(upgradeMeter(current)).toBe(current);
     expect(upgradeMeter(EMPTY_METER)).toBe(EMPTY_METER);

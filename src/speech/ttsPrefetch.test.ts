@@ -5,6 +5,7 @@ import { flushMicrotasks } from './testing/fakeClock';
 import { voiceDown } from './testing/fakeVoiceAi';
 import { createSpeakerHarness } from './testing/speakerHarness';
 import type { SpeakerHarness } from './testing/speakerHarness';
+import { RETRY_AFTER_MS } from './voiceStore';
 
 let h: SpeakerHarness;
 
@@ -28,7 +29,6 @@ describe('speaker: prefetch', () => {
 
     // Nothing was played and nothing was announced: this is background work.
     expect(h.ctx.sources).toHaveLength(0);
-    expect(h.synth.spoken).toHaveLength(0);
     expect(h.states).toEqual([]);
     expect(h.contextsCreated).toBe(0);
   });
@@ -97,62 +97,23 @@ describe('speaker: prefetch', () => {
     expect(h.voice.calls).toEqual(['One.', 'Two.', 'Right now.']);
   });
 
-  it.each([
-    ['muted', (s: SpeakerHarness) => { s.speaker.setMuted(true); }],
-    ['offline', (s: SpeakerHarness) => { s.online = false; }],
-    ['in browser-voice mode', (s: SpeakerHarness) => { s.speaker.setVoice('browser'); }],
-  ])('does nothing when %s', async (_name, arrange) => {
-    arrange(h);
-    h.speaker.prefetch(['One.', 'Two.']);
-    await h.clock.advanceAsync(5000);
-    expect(h.voice.calls).toEqual([]);
-
-    // Nothing was kept for later either: the list is forgotten, not postponed.
-    h.online = true;
-    h.speaker.setMuted(false);
-    h.speaker.setVoice('cloud');
-    await h.clock.advanceAsync(5000);
-    expect(h.voice.calls).toEqual([]);
-  });
-
-  it.each([
-    ['muting', (s: SpeakerHarness) => { s.speaker.setMuted(true); }],
-    ['going offline', (s: SpeakerHarness) => { s.online = false; }],
-    ['choosing the browser voice', (s: SpeakerHarness) => { s.speaker.setVoice('browser'); }],
-  ])('%s drops the lines not yet requested and lets the running requests finish', async (_name, act) => {
-    h.speaker.prefetch(['One.', 'Two.', 'Three.', 'Four.']);
-    await h.clock.advanceAsync(100);
-    act(h);
-    await h.clock.advanceAsync(5000);
-    expect(h.voice.calls).toEqual(['One.', 'Two.']);
-    expect(h.voice.signals.every((signal) => signal?.aborted === false)).toBe(true);
-
-    // The two that were already paid for are in the cache.
-    h.online = true;
-    h.speaker.setMuted(false);
-    h.speaker.setVoice('cloud');
-    h.say('One.');
-    await flushMicrotasks();
-    expect(h.voice.calls).toHaveLength(2);
-    expect(h.speaker.state).toBe('speaking');
-  });
-
-  it('leaves a failing cloud voice alone: the rest of the list is not requested', async () => {
+  it('leaves a failing voice alone: once a line failed (its retry too), the rest of the list is not requested', async () => {
     h.voice.scripts.set('Two.', [{ afterMs: 100, error: voiceDown() }]);
     h.speaker.prefetch(['One.', 'Two.', 'Three.', 'Four.']);
     await h.clock.advanceAsync(5000);
-    expect(h.voice.calls).toEqual(['One.', 'Two.']);
+    // 'One.' is done at 500 ms and makes room for 'Three.'; 'Two.' fails again at 700 ms.
+    expect(h.voice.calls).toEqual(['One.', 'Two.', 'Three.', 'Two.']);
 
     // A later list is a fresh attempt.
-    h.speaker.prefetch(['Three.']);
-    expect(h.voice.calls).toEqual(['One.', 'Two.', 'Three.']);
+    h.speaker.prefetch(['Four.']);
+    expect(h.voice.calls.at(-1)).toBe('Four.');
   });
 
-  it('stops at once when the cloud voice cannot even be asked', async () => {
+  it('stops when the voice cannot even be asked: the lines being fetched are retried once, nothing more', async () => {
     h.voice.throwOnCall = voiceDown();
     h.speaker.prefetch(['One.', 'Two.', 'Three.']);
     await h.clock.advanceAsync(5000);
-    expect(h.voice.calls).toEqual(['One.']);
+    expect(h.voice.calls).toEqual(['One.', 'Two.', 'One.', 'Two.']);
   });
 
   it('takes the first eight of a long list and drops the rest', async () => {
@@ -182,20 +143,21 @@ describe('speaker: prefetch', () => {
     expect(h.voice.calls).toEqual(['Fine.']);
   });
 
-  it('falls back to the browser voice when the prefetch of the line being spoken fails', async () => {
+  it('a line spoken while its prefetch is failing waits for that request and its one retry, then fails', async () => {
     h.voice.scripts.set('Unlucky.', [{ afterMs: 600, error: voiceDown() }]);
     h.speaker.prefetch(['Unlucky.']);
     await h.clock.advanceAsync(500);
     const line = h.say('Unlucky.');
-    await h.clock.advanceAsync(100);
-    expect(h.synth.texts).toEqual(['Unlucky.']);
-    await h.clock.advanceAsync(1000);
-    expect(line.result()).toEqual({ voice: 'browser', interrupted: false });
+    await h.clock.advanceAsync(100 + RETRY_AFTER_MS + 599);
+    expect(line.result()).toBeNull();
+    await h.clock.advanceAsync(1);
+    expect(line.result()).toEqual({ voice: 'none', interrupted: false, failed: true });
+    expect(h.voice.calls).toEqual(['Unlucky.', 'Unlucky.']);
   });
 });
 
 describe('speaker: a cancelled cloud request', () => {
-  it('is a stop, not a failure: the browser voice does not take the line over', async () => {
+  it('is a stop, not a failure: no retry, and the line ends as interrupted', async () => {
     h.voice.fallback = [{ afterMs: 200, error: new AiAbortedError('speak') }];
     const line = h.say('Cancelled.');
     await h.clock.advanceAsync(200);
@@ -203,17 +165,16 @@ describe('speaker: a cancelled cloud request', () => {
     expect(h.speaker.state).toBe('idle');
 
     await h.clock.advanceAsync(5000);
-    expect(h.synth.spoken).toHaveLength(0);
+    expect(h.voice.calls).toHaveLength(1);
     expect(h.ctx.sources).toHaveLength(0);
     expect(h.clock.timerCount).toBe(0);
   });
 
-  it('after some audio, lets what was received play out and still does not fall back', async () => {
+  it('after some audio, plays what was received and ends as interrupted, not failed', async () => {
     h.voice.fallback = [{ afterMs: 400, chunk: pcmChunk(200) }, { afterMs: 50, error: new AiAbortedError('speak') }];
     const line = h.say('Half, then cancelled.');
     await h.clock.advanceAsync(700);
-    expect(line.result()).toEqual({ voice: 'cloud', interrupted: false });
-    expect(h.synth.spoken).toHaveLength(0);
+    expect(line.result()).toEqual({ voice: 'cloud', interrupted: true });
   });
 
   it('does not cache the cancelled line: the next request for it asks the cloud again', async () => {

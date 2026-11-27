@@ -3,7 +3,6 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BusyButton } from './BusyButton';
-import { CheckField } from './CheckField';
 import { ChoiceGroup } from './ChoiceGroup';
 import { useAsyncAction, usePolling } from './hooks';
 import { Notice } from './Notice';
@@ -66,7 +65,7 @@ describe('Tabs', () => {
   });
 });
 
-describe('ChoiceGroup and CheckField', () => {
+describe('ChoiceGroup', () => {
   it('is a labelled radio group that reports the chosen value', () => {
     const onChange = vi.fn();
     render(
@@ -86,13 +85,6 @@ describe('ChoiceGroup and CheckField', () => {
   it('checks nothing when the value matches no option', () => {
     render(<ChoiceGroup legend="Format" value={null} onChange={() => {}} options={[{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }]} />);
     expect(screen.getAllByRole<HTMLInputElement>('radio').some((radio) => radio.checked)).toBe(false);
-  });
-
-  it('CheckField reports the new checked state and reads label and hint', () => {
-    const onChange = vi.fn();
-    render(<CheckField label="Headphones" hint="Talk over the interviewer" checked={false} onChange={onChange} />);
-    fireEvent.click(screen.getByRole('checkbox', { name: /Headphones/ }));
-    expect(onChange).toHaveBeenCalledWith(true);
   });
 });
 
@@ -133,6 +125,8 @@ describe('ProgressBar, StatusIcon, Notice, SourceBadge', () => {
     expect(container.textContent).toBe('⚡ on-device · 0.8s');
     rerender(<SourceBadge source="cloud" />);
     expect(container.textContent).toBe('☁');
+    rerender(<SourceBadge source="bank" />);
+    expect(container.textContent).toBe('bank');
     rerender(<SourceBadge source={null} />);
     expect(container.textContent).toBe('');
   });

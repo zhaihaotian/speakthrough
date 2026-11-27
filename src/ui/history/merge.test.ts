@@ -25,7 +25,7 @@ describe('mergeHistory', () => {
       durationSec: 1320,
       scores: { clarify: 4, solve: 3, code: 3, verify: 3, communicate: 3 },
       hintsUsed: 1,
-      hybrid: { onDevice: 23, cloud: 2, avgOnDeviceMs: 600 },
+      hybrid: { onDevice: 22, cloud: 16, avgOnDeviceMs: 600 },
       source: 'cloud',
       synced: true,
     });

@@ -2,8 +2,7 @@
 // Imported by *.test.ts files only (here and in other workstreams); never by production code.
 
 import { DEFAULT_ROUTING, EMPTY_METER } from '@/contracts';
-import type { AiDeps, CallRecord, InferenceModeName, Meter, RoutingPolicy, TaskIO, TaskName } from '@/contracts';
-import { APPROACHES, AVOID, EXAMPLES, FACTS, FOLLOW_UPS, HINT_LEADING, STATEMENT } from './fixtures';
+import type { AiDeps, CallRecord, CloudTaskName, DeviceTaskName, Meter, RoutingPolicy, TaskIO } from '@/contracts';
 import { ModelError } from './port';
 import type { GenerateRequest, GenerateResult, ModelPort, Timers, TtsChunk, TtsRequest } from './port';
 
@@ -52,10 +51,7 @@ export const NEVER = new Promise<never>(() => {});
 
 type Reply = string | Promise<string>;
 
-/**
- * A ModelPort that behaves like the SDK's hybrid modes: ONLY_ON_DEVICE never reaches the cloud,
- * PREFER_ON_DEVICE uses the device when the model is available and the cloud otherwise.
- */
+/** A ModelPort that behaves like the SDK's two modes: ONLY_ON_DEVICE never reaches the cloud, ONLY_IN_CLOUD never the device. */
 export class FakePort implements ModelPort {
   availability: AvailabilityStatus | 'unsupported' = 'available';
   /** Every generate() request, in order. */
@@ -76,8 +72,7 @@ export class FakePort implements ModelPort {
 
   async generate(req: GenerateRequest): Promise<GenerateResult> {
     this.calls.push(req);
-    const onDevice = req.mode === 'ONLY_ON_DEVICE' || (req.mode === 'PREFER_ON_DEVICE' && this.availability === 'available');
-    if (onDevice) {
+    if (req.mode === 'ONLY_ON_DEVICE') {
       this.deviceAsked += 1;
       return { text: await this.device(req), source: 'on_device' };
     }
@@ -123,28 +118,25 @@ export function recordingMeter(): RecordingMeter {
   };
 }
 
-export function routingWith(patch: Partial<RoutingPolicy> = {}, modes: Partial<Record<TaskName, InferenceModeName>> = {}): RoutingPolicy {
-  const tasks = { ...DEFAULT_ROUTING.tasks };
-  for (const [task, mode] of Object.entries(modes) as [TaskName, InferenceModeName][]) tasks[task] = { mode };
-  return { ...DEFAULT_ROUTING, ...patch, tasks };
+export function routingWith(patch: Partial<RoutingPolicy> = {}, models: Partial<Record<CloudTaskName, string>> = {}): RoutingPolicy {
+  return { ...DEFAULT_ROUTING, ...patch, models: { ...DEFAULT_ROUTING.models, ...patch.models, ...models } };
 }
 
 export interface TestWorld {
   deps: AiDeps;
   meter: RecordingMeter;
   /** Mutable switches read by the deps. */
-  state: { online: boolean; cloudAllowed: boolean; routing: RoutingPolicy; clock: number; getAiCalls: number };
+  state: { online: boolean; routing: RoutingPolicy; clock: number; getAiCalls: number };
 }
 
 export function testWorld(initial: Partial<TestWorld['state']> = {}): TestWorld {
   const meter = recordingMeter();
-  const state = { online: true, cloudAllowed: false, routing: routingWith(), clock: 0, getAiCalls: 0, ...initial };
+  const state = { online: true, routing: routingWith(), clock: 0, getAiCalls: 0, ...initial };
   const deps: AiDeps = {
     getAi: () => { state.getAiCalls += 1; return {}; },
     routing: () => state.routing,
     meter,
     online: () => state.online,
-    cloudAllowedForPrivate: () => state.cloudAllowed,
     sessionClock: () => state.clock,
   };
   return { deps, meter, state };
@@ -155,18 +147,24 @@ export const json = (value: unknown): string => JSON.stringify(value);
 
 // ---- ready-made inputs --------------------------------------------------------------------------
 
-// Wave 12: howToSay left PRIVATE_TASKS (it is a SPOKEN_TEXT_TASKS task: below) and coachTurns joined it.
-type PrivateTask = 'classifyUtterance' | 'classifyApproach' | 'answerClarification' | 'interviewerReply' | 'pickHint' | 'polishEnglish' | 'pickFollowUp' | 'coachTurns' | 'refineTurn';
-
-/** One valid input per on-device task that no prefilter answers, so a model is really needed. */
-export const PRIVATE_INPUTS: { [K in PrivateTask]: TaskIO[K]['in'] } = {
-  classifyUtterance: { utterance: 'so the window keeps growing while the letters are new', recent: [], pending: null, coding: false, edgeCases: [] },
-  classifyApproach: { utterance: 'I move two ends over the string', recent: [], approaches: APPROACHES },
-  answerClarification: { question: 'Can the string be empty?', recent: [], statement: STATEMENT, examples: EXAMPLES, facts: FACTS, avoid: AVOID, secLeft: 600 },
-  interviewerReply: { move: 'askComplexity', canonical: "What's the time complexity?", recent: [{ who: 'you', text: 'then I return the best length' }], strictness: 'strict' },
-  pickHint: { level: 2, rung: HINT_LEADING, recent: [{ who: 'you', text: 'I do not know what to do with the left side' }], code: '' },
+/** One valid input per Gemini Nano task. */
+export const DEVICE_INPUTS: { [K in DeviceTaskName]: TaskIO[K]['in'] } = {
   polishEnglish: { utterance: 'I will use a set to remember the chars I already see' },
-  pickFollowUp: { followUps: FOLLOW_UPS, secLeft: 1200, summary: 'optimal solution, complexity discussed' },
+  refineTurn: { text: 'I will use a hash mat for the window', vocabulary: ['hash map', 'sliding window'] },
+};
+
+/** A well-formed model answer for each of those inputs. */
+export const DEVICE_REPLIES: Record<DeviceTaskName, string> = {
+  polishEnglish: json({ improve: true, said: 'the chars I already see', better: "the characters I've already seen", why: 'verb tense' }),
+  refineTurn: json({ text: 'I will use a hash map for the window' }),
+};
+
+export const DEVICE_TASK_NAMES = Object.keys(DEVICE_INPUTS) as DeviceTaskName[];
+
+/** The candidate's words go to the cloud only through these text tasks (the voice reads the interviewer's). */
+type WordsTask = 'howToSay' | 'coachTurns';
+export const CLOUD_INPUTS: { [K in WordsTask]: TaskIO[K]['in'] } = {
+  howToSay: { zh: '左边界只能往右移', recent: [], problemTitle: 'Longest Substring Without Repeating Characters', vocabulary: ['sliding window'] },
   coachTurns: {
     problemTitle: 'Longest Substring Without Repeating Characters',
     turns: [
@@ -174,30 +172,8 @@ export const PRIVATE_INPUTS: { [K in PrivateTask]: TaskIO[K]['in'] } = {
       { id: 't2', text: 'okay', before: 'Sounds good. Go ahead and code it.' },
     ],
   },
-  refineTurn: { text: 'I will use a hash mat for the window', vocabulary: ['hash map', 'sliding window'] },
 };
-
-/** A well-formed model answer for each of those inputs. */
-export const MODEL_REPLIES: Record<PrivateTask, string> = {
-  classifyUtterance: json({ category: 'approach', also: [], edgeIds: [] }),
-  classifyApproach: json({ id: 'window-set', verdict: 'match' }),
-  answerClarification: json({ answer: 'Yes, it can be empty. Return 0 in that case.' }),
-  interviewerReply: json({ text: "And what's the time complexity of that?" }),
-  pickHint: json({ text: "Let's stay with that moment: when you see a character that's already in your window, what has to happen to the window?" }),
-  polishEnglish: json({ improve: true, said: 'the chars I already see', better: "the characters I've already seen", why: 'verb tense' }),
-  pickFollowUp: json({ index: 1 }),
+export const CLOUD_REPLIES: Record<WordsTask, string> = {
+  howToSay: json({ meant: '左边界只能往右移', say: 'The left edge only moves forward.', alts: ['Left never moves backwards.'] }),
   coachTurns: json({ items: [{ id: 't1', meant: 'I will keep the characters I have already seen in a set.', better: "I'll use a set to remember the characters I've already seen.", why: 'verb tense' }] }),
-  refineTurn: json({ text: 'I will use a hash map for the window' }),
 };
-
-export const PRIVATE_TASK_NAMES = Object.keys(PRIVATE_INPUTS) as PrivateTask[];
-
-/** Wave 12: SPOKEN_TEXT_TASKS (the text of what was just said; the cloud first on any machine). */
-type SpokenTextTask = 'howToSay';
-export const SPOKEN_TEXT_INPUTS: { [K in SpokenTextTask]: TaskIO[K]['in'] } = {
-  howToSay: { english: 'The left boundary can only move to the right', recent: [] },
-};
-export const SPOKEN_TEXT_REPLIES: Record<SpokenTextTask, string> = {
-  howToSay: json({ say: 'The left edge only moves forward.', alts: ['Left never moves backwards.'] }),
-};
-export const SPOKEN_TEXT_TASK_NAMES = Object.keys(SPOKEN_TEXT_INPUTS) as SpokenTextTask[];

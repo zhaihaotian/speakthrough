@@ -1,17 +1,17 @@
 // One on-device prompt at a time. Gemini Nano answers prompts one after another anyway; started
 // together, two prompts only make each other slow (a live session measured 1.5–1.8 s per call,
-// against 0.9 s for the same calls run alone). The interviewer's own tasks go first. The English
-// coach waits for a quiet moment, gives way when an interviewer task arrives (it is stopped and
-// queued again), and is dropped once it has waited too long for its tip to still be useful.
+// against 0.9 s for the same calls run alone). Hearing goes first. The background tasks (the
+// turn's clean-up, the English tip) wait for a quiet moment, give way when hearing arrives (they are
+// stopped and queued again), and are dropped once they have waited too long to still be useful.
 
 import { ModelError } from './port';
 import type { Timers } from './port';
 
 /**
- * 'interactive': the interviewer is waiting on it. 'speculative': hearing started before the turn
- * closed (v0.3); ahead of everything but interactive work, and it gives way to interactive work
- * (it is stopped and queued again) so it never blocks the brain. 'warmUp': loads the model; never
- * interrupted. 'background': nobody is waiting (the English coach); interrupted and dropped as needed.
+ * 'interactive': someone is waiting on it (the turn's final hearing). 'speculative': a caption
+ * heard while the turn is still open; ahead of everything but interactive work, and it gives way
+ * to interactive work (it is stopped and queued again). 'warmUp': loads the model; never
+ * interrupted. 'background': nobody is waiting (refineTurn, polishEnglish); interrupted and dropped as needed.
  */
 export type QueuePriority = 'interactive' | 'speculative' | 'warmUp' | 'background';
 

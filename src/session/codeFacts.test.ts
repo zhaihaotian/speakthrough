@@ -2,10 +2,8 @@ import { describe, expect, it } from 'vitest';
 import problemJson from '@/content/problems/coin-change.json';
 import type { Problem } from '@/contracts';
 import { toPublic } from '@/contracts';
-import { buildCodeFacts, buildVocabulary, MAX_VOCABULARY, numberWord, parseLineRefs } from './codeFacts';
-import {
-  CODE_AT_464_NO_COLON, CODE_AT_464_PARSES, CODE_V1, EVIDENCE_SEGMENTS, SYNTAX_AT_464_NO_COLON, turnText,
-} from './fixtures/evidenceCoinChange';
+import { buildVocabulary, MAX_VOCABULARY, numberWord, parseLineRefs } from './codeFacts';
+import { CODE_AT_464_PARSES, EVIDENCE_SEGMENTS, turnText } from './fixtures/evidenceCoinChange';
 
 const coinChange = toPublic(problemJson as unknown as Problem);
 
@@ -48,42 +46,6 @@ describe('parseLineRefs', () => {
 
   it('spells line numbers the way they are said', () => {
     expect([1, 11, 20, 23, 40, 41].map(numberWord)).toEqual(['one', 'eleven', 'twenty', 'twenty three', 'forty', '41']);
-  });
-});
-
-describe('buildCodeFacts', () => {
-  const text = turnText(34, 'draft');
-
-  it('A12a (runner part): CODE_AT_464_PARSES: line 11 as it is in the editor now, syntax as given', () => {
-    const syntax = { ok: true, line: null, message: null };
-    expect(buildCodeFacts({ text, code: CODE_AT_464_PARSES, judgedCode: CODE_V1, syntax })).toEqual({
-      lines: [{ line: 11, text: '    if dp[amount] == 999999 :' }],
-      missingLines: [],
-      syntax,
-      codeLines: 13,
-      changedSinceJudge: true,
-    });
-  });
-
-  it('A12b (runner part): CODE_AT_464_NO_COLON: line 11 without its colon, the syntax check passed through', () => {
-    const facts = buildCodeFacts({ text, code: CODE_AT_464_NO_COLON, judgedCode: null, syntax: SYNTAX_AT_464_NO_COLON });
-    expect(facts.lines).toEqual([{ line: 11, text: '    if dp[amount] == 999999' }]);
-    expect(facts.syntax).toEqual({ ok: false, line: 11, message: "expected ':'" });
-    expect(facts.changedSinceJudge).toBe(true);
-  });
-
-  it('A12a (runner part): lines past the end are missing; unchanged code; no syntax result', () => {
-    const facts = buildCodeFacts({ text: 'lines 2 and 40', code: CODE_V1, judgedCode: CODE_V1, syntax: null });
-    expect(facts).toEqual({
-      lines: [{ line: 2, text: '    dp = [999999] * amount' }],
-      missingLines: [40],
-      syntax: null,
-      codeLines: 11,
-      changedSinceJudge: false,
-    });
-    expect(buildCodeFacts({ text: 'line 1', code: '', judgedCode: null, syntax: null })).toMatchObject({ lines: [], missingLines: [1], codeLines: 0 });
-    const long = `x = ${'1 + '.repeat(50)}1`;
-    expect(buildCodeFacts({ text: 'line 1', code: long, judgedCode: null, syntax: null }).lines[0]?.text).toHaveLength(120);
   });
 });
 

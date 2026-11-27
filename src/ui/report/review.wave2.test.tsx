@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 // Wave 2 outsider review: each test here was written to fail against the first version of the module.
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { SessionView, SolutionVersion } from '@/contracts';
-import { CLOUD_REPORT_A, CLOUD_REPORT_B, LINES_A, LINES_B, LOCAL_REPORT_A, PAYLOAD_A, at, viewFor } from './fixtures';
+import type { SolutionVersion } from '@/contracts';
+import { CLOUD_REPORT_A, CLOUD_REPORT_B, LINES_A, LINES_B, PAYLOAD_A, at, viewFor } from './fixtures';
 import { testsLine, versionPassed } from './format';
 import { reportToMarkdown } from './markdown';
 import { ReportScreen } from './ReportScreen';
@@ -33,33 +33,6 @@ describe('review: versions the hidden tests never ran on', () => {
   });
 });
 
-describe('review: one approval, one upload', () => {
-  const deferred = (): SessionView => viewFor({ state: 'deferred', report: LOCAL_REPORT_A, payload: PAYLOAD_A, offline: true });
-  const dialog = () => screen.getByRole('dialog');
-  const generate = () => screen.getByRole('button', { name: 'Generate the full report' });
-
-  it('forgets an approval the session never used once the user answers "keep"', () => {
-    const session = fakeSession(deferred());
-    const fake = fakeServices({ online: true });
-    render(<Provide services={fake.services}><ReportScreen session={session.store} onAgain={() => {}} onHistory={() => {}} /></Provide>);
-
-    // First round: approved, but the session does not move (it ignores the retry).
-    fireEvent.click(generate());
-    fireEvent.click(within(dialog()).getByRole('button', { name: 'Send and generate my report' }));
-    expect(session.actions.retryReport).toHaveBeenCalledTimes(1);
-
-    // Second round: the user changes their mind.
-    fireEvent.click(generate());
-    fireEvent.click(within(dialog()).getByRole('button', { name: 'Keep my report on this device' }));
-    expect(screen.queryByRole('dialog')).toBeNull();
-
-    // The session now asks to confirm the same payload: the last answer was "keep", so it must ask.
-    act(() => session.set(viewFor({ state: 'confirm', payload: structuredClone(PAYLOAD_A) })));
-    expect(session.actions.confirmReport).not.toHaveBeenCalled();
-    expect(screen.getByRole('dialog')).toBeTruthy();
-  });
-});
-
 describe('review: the report does not claim more than the session recorded', () => {
   it('does not say a follow-up was discussed when the checklist says it was not', () => {
     // End pressed right after the follow-up question: it was asked, never discussed.
@@ -80,36 +53,13 @@ describe('review: the report does not claim more than the session recorded', () 
   });
 });
 
-describe('review: a busy cloud is never a trap', () => {
-  // The AI layer may retry the report for two minutes and more. The session lets the user stop
-  // waiting (declineReport while generating); the screen must offer it, not only after a failure.
-  const mount = (view: SessionView) => {
-    const session = fakeSession(view);
+describe('review: a busy cloud is waited for, never swapped', () => {
+  it('shows the retry note and no way to a different report', () => {
+    const session = fakeSession(viewFor({ state: 'generating', payload: PAYLOAD_A, note: 'The cloud model is busy. Trying again (2 of 3)…' }));
     const { services } = fakeServices();
     render(<Provide services={services}><ReportScreen session={session.store} onAgain={() => {}} onHistory={() => {}} /></Provide>);
-    return session;
-  };
-
-  it('offers the on-device report while the cloud is still writing, and says what stopping cannot undo', () => {
-    const session = mount(viewFor({ state: 'generating', payload: PAYLOAD_A, note: 'The cloud model is busy. Trying again (2 of 3)…' }));
-    const stop = screen.getByRole('button', { name: 'Use the on-device report instead' });
-    // Honest: the approved upload may already be on its way.
-    expect(document.body.textContent).toContain('may already have been sent');
-    // The button is not inside the live region that announces progress.
-    expect(screen.getByRole('status').contains(stop)).toBe(false);
-    fireEvent.click(stop);
-    expect(session.actions.declineReport).toHaveBeenCalledTimes(1);
-    expect(session.actions.confirmReport).not.toHaveBeenCalled();
-    expect(session.actions.retryReport).not.toHaveBeenCalled();
-  });
-
-  it('does not offer it before the session has started the upload, nor while wrapping up', () => {
-    const session = mount(viewFor({ state: 'none' }));
-    expect(screen.queryByRole('button', { name: 'Use the on-device report instead' })).toBeNull();
-    act(() => session.set(viewFor({ state: 'generating', payload: PAYLOAD_A })));
-    expect(screen.getByRole('button', { name: 'Use the on-device report instead' })).toBeTruthy();
-    act(() => session.set(viewFor({ state: 'ready', report: LOCAL_REPORT_A })));
-    expect(screen.queryByRole('button', { name: 'Use the on-device report instead' })).toBeNull();
+    expect(screen.getByRole('status').textContent).toContain('Trying again (2 of 3)');
+    expect(screen.queryAllByRole('button')).toHaveLength(0);
   });
 });
 

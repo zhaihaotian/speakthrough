@@ -4,18 +4,20 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { OnDeviceState } from '@/contracts';
 import { deferred } from '../fakeServices';
 import { flush, renderSetup } from '../renderSetup';
+import { NANO_TITLE } from './NanoRow';
 import { MODEL_CHECK_TIMEOUT_MS } from './useOnDeviceModel';
 
 afterEach(cleanup);
 
 const startButton = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Start interview' });
-const row = (title: string) => {
-  const item = screen.getByText(title).closest('li');
-  if (!item) throw new Error(`no checklist row titled ${title}`);
+const row = (title = NANO_TITLE) => {
+  const item = screen.getByText(title, { selector: '.ready-title' }).closest('li');
+  if (!item) throw new Error(`no requirement row titled ${title}`);
   return item;
 };
+const DOWNLOAD = 'Download Gemini Nano (about 4 GB)';
 
-describe('Get ready: on-device model', () => {
+describe('Requirements: Gemini Nano in Chrome', () => {
   it('downloads with live progress, then reports the model ready and unlocks Start', async () => {
     const { controls } = await renderSetup({ onDevice: 'downloadable', settings: { lastProblemId: 'two-sum' } });
     const download = deferred<void>();
@@ -23,17 +25,17 @@ describe('Get ready: on-device model', () => {
     controls.handlers.download = (onProgress) => { report = onProgress; return download.promise; };
 
     expect(startButton().disabled).toBe(true);
-    const button = screen.getByRole('button', { name: 'Download (about 4 GB, one time)' });
+    const button = screen.getByRole('button', { name: DOWNLOAD });
     fireEvent.click(button);
     fireEvent.click(button);
     expect(controls.calls.download).toBe(1);
-    expect(screen.queryByRole('button', { name: 'Download (about 4 GB, one time)' })).toBeNull();
-    const bar = screen.getByRole('progressbar', { name: 'On-device model download' });
+    expect(screen.queryByRole('button', { name: DOWNLOAD })).toBeNull();
+    const bar = screen.getByRole('progressbar', { name: 'Gemini Nano download' });
     expect(bar.getAttribute('aria-valuenow')).toBeNull();
 
     act(() => report(0.42));
     expect(bar.getAttribute('aria-valuenow')).toBe('42');
-    expect(row('On-device model').textContent).toContain('Downloading the on-device model… 42%');
+    expect(row().textContent).toContain('Downloading Gemini Nano… 42%');
 
     act(() => report(7));
     expect(bar.getAttribute('aria-valuenow')).toBe('100');
@@ -42,12 +44,8 @@ describe('Get ready: on-device model', () => {
     download.resolve();
     await flush();
 
-    expect(row('On-device model').textContent).toContain('The on-device model is ready');
-    // Wave 11, decision 4: what the model does now, and no Private mode.
-    expect(row('On-device model').textContent).toContain('It listens to each turn on this laptop when the laptop supports that, helps with Chinese and coaches your English.');
-    expect(row('On-device model').textContent).not.toContain('Private');
-    expect(screen.queryByRole('progressbar', { name: 'On-device model download' })).toBeNull();
-    expect(screen.queryByRole('checkbox', { name: /sent to Gemini in the cloud/ })).toBeNull();
+    expect(row().textContent).toContain('Gemini Nano is ready, with audio input.');
+    expect(screen.queryByRole('progressbar', { name: 'Gemini Nano download' })).toBeNull();
     expect(controls.calls.warmUp).toBe(1);
     expect(startButton().disabled).toBe(false);
   });
@@ -56,11 +54,11 @@ describe('Get ready: on-device model', () => {
     const { controls } = await renderSetup({ onDevice: 'downloadable' });
     controls.handlers.download = async () => { throw new Error('Not enough disk space'); };
 
-    fireEvent.click(screen.getByRole('button', { name: 'Download (about 4 GB, one time)' }));
+    fireEvent.click(screen.getByRole('button', { name: DOWNLOAD }));
     await flush();
 
     expect(screen.getByRole('alert').textContent).toContain('The download did not finish (Not enough disk space)');
-    expect(screen.getByRole('button', { name: 'Download (about 4 GB, one time)' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: DOWNLOAD })).toBeTruthy();
     expect(controls.calls.warmUp).toBe(0);
   });
 
@@ -71,13 +69,12 @@ describe('Get ready: on-device model', () => {
       controls.handlers.refreshOnDevice = () => probe.promise;
     });
 
-    expect(row('On-device model').textContent).toContain('Checking for the on-device model…');
+    expect(row().textContent).toContain('Checking for Gemini Nano in Chrome…');
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
-    expect(screen.queryByRole('checkbox', { name: /sent to Gemini in the cloud/ })).toBeNull();
 
     probe.resolve('available');
     await flush();
-    expect(row('On-device model').textContent).toContain('The on-device model is ready');
+    expect(row().textContent).toContain('Gemini Nano is ready');
   });
 
   it('drops an old download error once the model turns out to be ready', async () => {
@@ -85,13 +82,13 @@ describe('Get ready: on-device model', () => {
     controls.handlers.download = async () => { controls.setOnDevice('downloading'); throw new Error('The tab lost its connection'); };
     vi.useFakeTimers();
     try {
-      fireEvent.click(screen.getByRole('button', { name: 'Download (about 4 GB, one time)' }));
+      fireEvent.click(screen.getByRole('button', { name: DOWNLOAD }));
       await flush();
       expect(screen.getByRole('alert').textContent).toContain('The download did not finish');
 
       controls.setOnDevice('available');
       await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
-      expect(row('On-device model').textContent).toContain('The on-device model is ready');
+      expect(row().textContent).toContain('Gemini Nano is ready');
       expect(screen.queryByRole('alert')).toBeNull();
     } finally {
       vi.useRealTimers();
@@ -105,11 +102,13 @@ describe('Get ready: on-device model', () => {
       { lastKnownOnDevice: 'not_responding', onDevice: 'available', settings: { lastProblemId: 'two-sum' } },
       (c) => { c.handlers.refreshOnDevice = () => probe.promise; },
     );
-    expect(row('On-device model').textContent).toContain('Checking for the on-device model…');
+    expect(row().textContent).toContain('Checking for Gemini Nano in Chrome…');
     expect(startButton().disabled).toBe(true);
 
     act(() => controls.pushOnDevice('available'));
-    expect(row('On-device model').textContent).toContain('The on-device model is ready');
+    expect(row().textContent).toContain('Gemini Nano is ready');
+    // The Nano engine also waits for its audio input check.
+    await flush();
     expect(startButton().disabled).toBe(false);
   });
 
@@ -132,7 +131,7 @@ describe('Get ready: on-device model', () => {
       // The app keeps the answer that arrived last, and that is what an interview would run on:
       // the row must not say "ready" while the app believes otherwise.
       expect(services.onDevice()).toBe('downloading');
-      expect(row('On-device model').textContent).toContain('The browser is downloading the on-device model');
+      expect(row().textContent).toContain('Chrome is downloading Gemini Nano');
     } finally {
       vi.useRealTimers();
     }
@@ -143,30 +142,34 @@ describe('Get ready: on-device model', () => {
     await renderSetup({ lastKnownOnDevice: 'downloadable', onDevice: 'downloadable' }, (c) => {
       c.handlers.refreshOnDevice = () => probe.promise;
     });
-    // Wave 11, decision 4: the row says what the model does now; it does not run the interviewer.
-    expect(row('On-device model').textContent).toContain('This laptop can run the on-device model, which can listen to each turn, help with Chinese and coach your English. It is a one-time download.');
-    expect(row('On-device model').textContent).not.toContain('Private');
-    expect(screen.getByRole('button', { name: 'Download (about 4 GB, one time)' })).toBeTruthy();
-    // The cloud-mode consent is the checkbox under "How the interviewer runs".
-    expect(screen.getByRole('checkbox', { name: /Cloud mode/ }).closest('label')?.textContent).toMatch(/sent to Gemini in the cloud/);
+    expect(row().textContent).toContain('Gemini Nano runs inside Chrome on this laptop. It is a one-time download.');
+    expect(screen.getByRole('button', { name: DOWNLOAD })).toBeTruthy();
+  });
+
+  it('a machine without Gemini Nano gets a red row and cannot start', async () => {
+    await renderSetup({ onDevice: 'unsupported', settings: { lastProblemId: 'two-sum' } });
+    expect(row().textContent).toContain('Speakthrough needs Chrome with Gemini Nano. This browser does not have it.');
+    expect(row().querySelector('.tone-error')).not.toBeNull();
+    expect(startButton().disabled).toBe(true);
+    expect(screen.queryByText(/cloud mode|runs in the cloud/i)).toBeNull();
   });
 
   it('lets the user check again when the browser says this device cannot run the model', async () => {
     // Chrome can answer "unavailable" for a moment right after it starts.
     const { controls } = await renderSetup({ onDevice: 'unavailable', settings: { lastProblemId: 'two-sum' } });
-    expect(row('On-device model').textContent).toContain('This device cannot run the on-device model');
-    expect(screen.getByRole('checkbox', { name: /Cloud mode/ }).closest('label')?.textContent).toMatch(/sent to Gemini in the cloud/);
+    expect(row().textContent).toContain('Speakthrough needs Chrome with Gemini Nano. This device cannot run it.');
+    expect(startButton().disabled).toBe(true);
 
     controls.setOnDevice('available');
     fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
     await flush();
-    expect(row('On-device model').textContent).toContain('The on-device model is ready');
+    expect(row().textContent).toContain('Gemini Nano is ready');
     expect(startButton().disabled).toBe(false);
   });
 
   it('retries a model that did not answer', async () => {
     const { controls } = await renderSetup({ onDevice: 'not_responding' });
-    expect(row('On-device model').textContent).toContain('did not answer');
+    expect(row().textContent).toContain('did not answer');
     const before = controls.calls.refreshOnDevice;
 
     controls.setOnDevice('available');
@@ -174,23 +177,22 @@ describe('Get ready: on-device model', () => {
     await flush();
 
     expect(controls.calls.refreshOnDevice).toBe(before + 1);
-    expect(row('On-device model').textContent).toContain('The on-device model is ready');
+    expect(row().textContent).toContain('Gemini Nano is ready');
   });
 
-  it('stops waiting for a model probe that never answers, so a start in cloud mode stays possible', async () => {
+  it('stops waiting for a model probe that never answers, and offers Retry', async () => {
     vi.useFakeTimers();
     try {
       const { controls } = await renderSetup(
         { lastKnownOnDevice: 'not_responding', onDevice: 'not_responding', settings: { lastProblemId: 'two-sum' } },
         (c) => { c.handlers.refreshOnDevice = () => new Promise<OnDeviceState>(() => {}); },
       );
-      expect(row('On-device model').textContent).toContain('Checking for the on-device model…');
+      expect(row().textContent).toContain('Checking for Gemini Nano in Chrome…');
       expect(startButton().disabled).toBe(true);
 
       await act(async () => { await vi.advanceTimersByTimeAsync(MODEL_CHECK_TIMEOUT_MS); });
-      expect(row('On-device model').textContent).toContain('did not answer');
-      fireEvent.click(screen.getByRole('checkbox', { name: /Cloud mode/ }));
-      expect(startButton().disabled).toBe(false);
+      expect(row().textContent).toContain('did not answer');
+      expect(startButton().disabled).toBe(true);
 
       // Retry hangs the same way: its spinner must not stay for good either.
       fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -200,7 +202,9 @@ describe('Get ready: on-device model', () => {
 
       // A late answer still counts: the screen follows what the app knows.
       act(() => controls.pushOnDevice('available'));
-      expect(row('On-device model').textContent).toContain('The on-device model is ready');
+      await flush();
+      expect(row().textContent).toContain('Gemini Nano is ready');
+      expect(startButton().disabled).toBe(false);
     } finally {
       vi.useRealTimers();
     }
@@ -210,12 +214,12 @@ describe('Get ready: on-device model', () => {
     vi.useFakeTimers();
     try {
       const { controls } = await renderSetup({ onDevice: 'downloading' });
-      expect(row('On-device model').textContent).toContain('The browser is downloading the on-device model');
-      expect(screen.getByRole('progressbar', { name: 'On-device model download' }).getAttribute('aria-valuenow')).toBeNull();
+      expect(row().textContent).toContain('Chrome is downloading Gemini Nano');
+      expect(screen.getByRole('progressbar', { name: 'Gemini Nano download' }).getAttribute('aria-valuenow')).toBeNull();
 
       controls.setOnDevice('available');
       await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
-      expect(row('On-device model').textContent).toContain('The on-device model is ready');
+      expect(row().textContent).toContain('Gemini Nano is ready');
 
       const settled = controls.calls.refreshOnDevice;
       await act(async () => { await vi.advanceTimersByTimeAsync(20000); });
@@ -223,5 +227,50 @@ describe('Get ready: on-device model', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('Requirements: Gemini Nano audio input', () => {
+  it('is asked once the model is there, and downloads in a click with progress', async () => {
+    const { controls } = await renderSetup({ onDeviceAudio: 'downloadable', settings: { lastProblemId: 'two-sum' } });
+    expect(row().textContent).toContain('To use it as the speech engine, download its audio input too.');
+    // The requirement itself is met; only the Nano engine waits for its audio input.
+    expect(screen.getByText('Waiting for: Gemini Nano audio input.')).toBeTruthy();
+
+    const download = deferred<void>();
+    let report: (fraction: number) => void = () => {};
+    controls.handlers.downloadAudio = (onProgress) => { report = onProgress; return download.promise; };
+    fireEvent.click(screen.getByRole('button', { name: 'Download audio input' }));
+    expect(controls.calls.downloadAudio).toBe(1);
+    act(() => report(0.5));
+    expect(screen.getByRole('progressbar', { name: 'Audio input download' }).getAttribute('aria-valuenow')).toBe('50');
+
+    controls.setOnDeviceAudio('available');
+    download.resolve();
+    await flush();
+    expect(row().textContent).toContain('Gemini Nano is ready, with audio input.');
+    expect(startButton().disabled).toBe(false);
+  });
+
+  it('says why an audio download failed', async () => {
+    const { controls } = await renderSetup({ onDeviceAudio: 'downloadable' });
+    controls.handlers.downloadAudio = async () => { throw new Error('Not enough disk space'); };
+    fireEvent.click(screen.getByRole('button', { name: 'Download audio input' }));
+    await flush();
+    expect(screen.getByRole('alert').textContent).toContain('The download did not finish (Not enough disk space)');
+  });
+
+  it('is not asked before the model is available', async () => {
+    const { controls } = await renderSetup({ onDevice: 'downloadable' });
+    expect(controls.calls.onDeviceAudio).toBe(0);
+    fireEvent.click(screen.getByRole('button', { name: DOWNLOAD }));
+    await flush();
+    expect(controls.calls.onDeviceAudio).toBe(1);
+  });
+
+  it('a device whose Nano takes no audio still meets the requirement: Whisper is the engine there', async () => {
+    await renderSetup({ onDeviceAudio: 'unavailable', settings: { lastProblemId: 'two-sum', speechEngine: 'whisper' } });
+    expect(row().textContent).toContain('It cannot take audio on this device, so Whisper is the speech engine here.');
+    expect(row().querySelector('.tone-ok')).not.toBeNull();
   });
 });

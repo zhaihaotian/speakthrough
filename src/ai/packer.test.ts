@@ -1,10 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { TaskIO, Turn } from '@/contracts';
-import { APPROACHES, EDGE_CASES, EXAMPLES, FACTS, FOLLOW_UPS, HINT_LEADING, STATEMENT } from './fixtures';
-import { COACH_DEVICE_BATCH } from './client';
 import { CLOUD_TOKEN_CAP, HARD_TOKEN_CAP, SOFT_TOKEN_BUDGET, clipEnd, clipMiddle, estimateTokens, fitPrompt, packCode, packTurns, sections } from './packer';
 import { TASKS } from './tasks';
-import { PRIVATE_INPUTS, PRIVATE_TASK_NAMES, SPOKEN_TEXT_INPUTS } from './testing';
+import { CLOUD_INPUTS, DEVICE_INPUTS, DEVICE_TASK_NAMES } from './testing';
 
 const turns = (n: number, length = 60): Turn[] =>
   Array.from({ length: n }, (_, i): Turn => ({ who: i % 2 ? 'you' : 'interviewer', text: `turn ${i} ${'word '.repeat(Math.ceil(length / 5))}`.trim() }));
@@ -82,34 +80,24 @@ describe('packCode', () => {
   });
 });
 
-describe('prompt budgets, every on-device task', () => {
-  const total = (name: (typeof PRIVATE_TASK_NAMES)[number], input: unknown): number => {
+describe('prompt budgets, every Gemini Nano task', () => {
+  const total = (name: (typeof DEVICE_TASK_NAMES)[number], input: unknown): number => {
     const spec = TASKS[name] as unknown as { system: string; buildPrompt(input: unknown): string };
     return estimateTokens(spec.system) + estimateTokens(fitPrompt(spec.system, spec.buildPrompt(input)));
   };
 
-  it.each(PRIVATE_TASK_NAMES)('%s: a typical call stays near 1–2k tokens', (name) => {
-    expect(total(name, PRIVATE_INPUTS[name])).toBeLessThanOrEqual(SOFT_TOKEN_BUDGET);
+  it.each(DEVICE_TASK_NAMES)('%s: a typical call stays near 1–2k tokens', (name) => {
+    expect(total(name, DEVICE_INPUTS[name])).toBeLessThanOrEqual(SOFT_TOKEN_BUDGET);
   });
 
   const HUGE = 'so I think the window should keep growing '.repeat(2_000);
   const recent = turns(300, 2_000);
-  const code = Array.from({ length: 5_000 }, (_, i) => `    value_${i} = compute(${i})`).join('\n');
-  const manyEdges = Array.from({ length: 60 }, (_, i) => ({ ...EDGE_CASES[0]!, id: `edge-${i}`, label: `a very long edge case label number ${i} `.repeat(4) }));
-  const worst: { [K in (typeof PRIVATE_TASK_NAMES)[number]]: TaskIO[K]['in'] } = {
-    classifyUtterance: { utterance: HUGE, recent, pending: 'followUp', coding: true, edgeCases: manyEdges },
-    classifyApproach: { utterance: HUGE, recent, approaches: Array.from({ length: 40 }, (_, i) => ({ ...APPROACHES[0]!, id: `a${i}`, summary: HUGE })) },
-    answerClarification: { question: HUGE, recent, statement: HUGE, examples: Array.from({ length: 50 }, () => HUGE), facts: Array.from({ length: 200 }, (_, i) => ({ fact: `${FACTS[0]!.fact} ${i} ${HUGE}`, keywords: [HUGE] })), avoid: Array.from({ length: 300 }, () => HUGE), secLeft: 60 },
-    interviewerReply: { move: 'pushOptimize', canonical: HUGE, recent, strictness: 'collaborative' },
-    pickHint: { level: 3, rung: `${HINT_LEADING} ${HUGE}`, recent, code },
+  const worst: { [K in (typeof DEVICE_TASK_NAMES)[number]]: TaskIO[K]['in'] } = {
     polishEnglish: { utterance: HUGE },
-    pickFollowUp: { followUps: Array.from({ length: 200 }, (_, i) => ({ ...FOLLOW_UPS[0]!, index: i, ask: HUGE })), secLeft: 30, summary: HUGE },
-    // Wave 12: the device leg gets one batch of COACH_DEVICE_BATCH turns (the cloud leg, the whole list, has the cloud cap).
     refineTurn: { text: HUGE, vocabulary: Array.from({ length: 500 }, () => HUGE) },
-    coachTurns: { problemTitle: HUGE, turns: Array.from({ length: COACH_DEVICE_BATCH }, (_, i) => ({ id: `t${i}`, text: HUGE, before: HUGE })) },
   };
 
-  it.each(PRIVATE_TASK_NAMES)('%s: the worst input stays under the hard cap', (name) => {
+  it.each(DEVICE_TASK_NAMES)('%s: the worst input stays under the hard cap', (name) => {
     const spec = TASKS[name] as unknown as { system: string; buildPrompt(input: unknown): string };
     const raw = estimateTokens(spec.system) + estimateTokens(spec.buildPrompt(worst[name]));
     // The task's own trimming does the work; fitPrompt is only the last line of defence.
@@ -117,11 +105,11 @@ describe('prompt budgets, every on-device task', () => {
     expect(total(name, worst[name])).toBeLessThanOrEqual(HARD_TOKEN_CAP);
   });
 
-  it('howToSay (wave 12: a spoken-text task, Gemini Nano is its fallback): the worst input stays under the hard cap', () => {
-    const worstHow: TaskIO['howToSay']['in'] = { english: HUGE, recent, zh: '\u679a'.repeat(20_000), problemTitle: HUGE, vocabulary: Array.from({ length: 500 }, () => HUGE) };
+  it('howToSay: a typical call is small, and the worst input stays under the cloud cap', () => {
+    const worstHow: TaskIO['howToSay']['in'] = { zh: '\u679a'.repeat(20_000), recent, problemTitle: HUGE, vocabulary: Array.from({ length: 500 }, () => HUGE) };
     const spec = TASKS.howToSay;
-    expect(estimateTokens(spec.system) + estimateTokens(spec.buildPrompt(worstHow))).toBeLessThanOrEqual(HARD_TOKEN_CAP);
-    expect(estimateTokens(spec.system) + estimateTokens(spec.buildPrompt(SPOKEN_TEXT_INPUTS.howToSay))).toBeLessThanOrEqual(SOFT_TOKEN_BUDGET);
+    expect(estimateTokens(spec.system) + estimateTokens(spec.buildPrompt(worstHow))).toBeLessThanOrEqual(CLOUD_TOKEN_CAP);
+    expect(estimateTokens(spec.system) + estimateTokens(spec.buildPrompt(CLOUD_INPUTS.howToSay))).toBeLessThanOrEqual(SOFT_TOKEN_BUDGET);
   });
 
   it('coachTurns: a whole interview (60 turns, clipped) fits the cloud cap in one call', () => {
@@ -130,8 +118,8 @@ describe('prompt budgets, every on-device task', () => {
   });
 
   it('a long prompt still ends with the utterance being asked about', () => {
-    const prompt = TASKS.classifyUtterance.buildPrompt({ utterance: 'is the input sorted', recent, pending: null, coding: false, edgeCases: manyEdges });
-    expect(prompt.endsWith('"is the input sorted" ->')).toBe(true);
+    const prompt = TASKS.polishEnglish.buildPrompt({ utterance: `${HUGE} is the input sorted` });
+    expect(prompt.endsWith('is the input sorted" ->')).toBe(true);
   });
 
   it('fitPrompt cuts the middle and keeps the question at the end', () => {
@@ -140,19 +128,5 @@ describe('prompt budgets, every on-device task', () => {
     expect(fitted.startsWith('HEADER')).toBe(true);
     expect(fitted.endsWith('the question ->')).toBe(true);
     expect(fitPrompt('system', 'short prompt')).toBe('short prompt');
-  });
-
-  it('classifyApproach keeps keywords out of the prompt', () => {
-    const prompt = TASKS.classifyApproach.buildPrompt({ utterance: 'x', recent: [], approaches: [{ id: 'a', name: 'n', summary: 's', tier: 'brute', keywords: ['secret keyword phrase'] }] });
-    expect(prompt).not.toContain('secret keyword phrase');
-  });
-
-  it('answerClarification is given facts, the statement and examples only', () => {
-    const prompt = TASKS.answerClarification.buildPrompt({ question: 'q?', recent: [], statement: STATEMENT, examples: EXAMPLES, facts: FACTS, avoid: ['sliding window'], secLeft: null });
-    for (const { fact } of FACTS) expect(prompt).toContain(fact);
-    // The bank's keywords feed the rule only; the off-limits terms are named so the model avoids them.
-    expect(prompt).not.toContain('what should i return');
-    expect(prompt).toContain('Off limits: sliding window');
-    expect(prompt).not.toMatch(/Time left/);
   });
 });

@@ -15,5 +15,3 @@ export function getProblem(id: string): Problem | undefined {
   return PROBLEMS.find((p) => p.id === id);
 }
 
-/** The problem used in the walkthrough and the demo video. */
-export const FEATURED_PROBLEM_ID = 'longest-substring-without-repeating';

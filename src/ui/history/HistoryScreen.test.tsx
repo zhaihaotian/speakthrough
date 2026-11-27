@@ -81,7 +81,7 @@ describe('HistoryScreen: the list', () => {
     expect(b.textContent).toContain('Communicate 3 of 4.');
     expect(within(b).getByText('1 hint')).toBeTruthy();
     expect(b.querySelector('.hs-avg')!.textContent).toBe('3.2 avg');
-    expect(within(b).getByText('⚡ 92% on-device')).toBeTruthy();
+    expect(within(b).getByText('⚡ 58% on-device')).toBeTruthy();
     expect(within(b).queryByText('Scores only')).toBeNull();
 
     const elsewhere = row('session-elsewhere');
@@ -93,7 +93,8 @@ describe('HistoryScreen: the list', () => {
     expect(within(elsewhere).getByRole('button', { name: /^Delete the synced scores of Two Sum/ })).toBeTruthy();
     expect(within(b).getByRole('button', { name: /^Delete Longest Substring/ })).toBeTruthy();
 
-    expect(within(row('session-a-local')).getByText('Short report')).toBeTruthy();
+    // A report an earlier version made without the cloud opens as a plain one.
+    expect(within(row('session-a-local')).queryByText('Short report')).toBeNull();
     expect(within(row('session-a-local')).getByText('⚡ 94% on-device')).toBeTruthy();
   });
 

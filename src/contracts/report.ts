@@ -63,7 +63,7 @@ export interface SolutionVersion {
 }
 
 export interface HowToSayEntry {
-  /** The Chinese as understood (wave 12: the model's reading when it gave one, else the recogniser's text). */
+  /** The Chinese as the speech engine heard it (or as typed). */
   zh: string;
   en: string;
   alts: string[];
@@ -97,7 +97,7 @@ export interface Report extends ReportAi {
   startedAt: number;
   durationSec: number;
   style: InterviewerStyle;
-  /** 'cloud' = full report; 'local' = offline short report built from rules. */
+  /** Always 'cloud' since wave 13; 'local' only in reports saved by earlier versions (their offline short report). */
   source: 'cloud' | 'local';
   checklist: ChecklistRow[];
   hintsUsed: number;
@@ -108,7 +108,8 @@ export interface Report extends ReportAi {
   /**
    * Wave 12: every substantive turn with what it meant and a better way to say it, in the order
    * said. Absent in reports saved before wave 12 and while it is still being written; [] when the
-   * model found nothing to improve or could not be asked. `coachingSource` says who wrote it.
+   * model found nothing to improve. `coachingSource` says who wrote it: 'cloud' since wave 13
+   * ('on_device' only in reports saved by earlier versions).
    */
   turnCoaching?: CoachedTurn[];
   coachingSource?: 'cloud' | 'on_device' | null;

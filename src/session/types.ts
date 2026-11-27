@@ -5,10 +5,8 @@ import { QUIET_MS } from './core';
 
 /** Where a policy event came from, as far as carrying out its decision is concerned. */
 export interface Origin {
-  /** The candidate line that caused the event: it gets the decision's tag and chip. */
+  /** The candidate line that caused the event: it gets the decision's tag. */
   lineId: string | null;
-  /** The words to answer when the decision asks for effect 'answerQuestion'. */
-  text: string | null;
   /** How long the candidate must have been quiet before a resulting line is spoken. */
   quietMs: number;
   /**
@@ -19,26 +17,19 @@ export interface Origin {
   joined?: boolean;
   /** The longest pause the candidate took inside the turn as read (wave 8, decision 6). Absent = 0. */
   pauseMs?: number;
-  /** The turn follows the candidate's offer to explain (wave 8, decision 6). Absent = false. */
-  afterOffer?: boolean;
 }
 
 /** The candidate just finished saying (or typing) this: reply as soon as they are not mid-sentence. */
-export function prompted(lineId: string, text: string, joined = false, explain: { pauseMs?: number; afterOffer?: boolean } = {}): Origin {
-  return {
-    lineId, text, quietMs: 0,
-    ...(joined ? { joined: true } : {}),
-    ...(explain.pauseMs !== undefined && explain.pauseMs > 0 ? { pauseMs: explain.pauseMs } : {}),
-    ...(explain.afterOffer === true ? { afterOffer: true } : {}),
-  };
+export function prompted(lineId: string, joined = false, pauseMs = 0): Origin {
+  return { lineId, quietMs: 0, ...(joined ? { joined: true } : {}), ...(pauseMs > 0 ? { pauseMs } : {}) };
 }
 
-/** Clock, editor, runner, cloud review: nobody is waiting for a reply, so do not talk over them. */
-export const UNPROMPTED: Origin = { lineId: null, text: null, quietMs: QUIET_MS };
+/** Clock, editor, runner: nobody is waiting for a reply, so do not talk over them. */
+export const UNPROMPTED: Origin = { lineId: null, quietMs: QUIET_MS };
 
-/** Origin for an event that an effect produced (judged, followUpAsked): same timing, no line to tag. */
+/** Origin for an event that an effect produced (judged, acted): same timing, no line to tag. */
 export function followOn(origin: Origin): Origin {
-  return { lineId: null, text: null, quietMs: origin.quietMs };
+  return { lineId: null, quietMs: origin.quietMs };
 }
 
 /** One policy decision together with what led to it. */

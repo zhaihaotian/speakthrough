@@ -10,7 +10,7 @@ export interface TraceEntry {
   at: string;
   task: string;
   ms: number;
-  /** 'device' | 'cloud' | 'rule' when the call answered. */
+  /** 'on_device' | 'cloud' when the call answered. */
   source?: string;
   /** The cloud model that answered. */
   model?: string;
@@ -44,34 +44,17 @@ function pick(from: unknown, keys: readonly string[]): Bag {
 
 function summariseIn(task: string, input: unknown, opts: unknown): Bag {
   const i = bag(input);
-  const o = pick(opts, ['engines', 'deadlineMs', 'ruleOnly', 'deviceOnly', 'forceCloud', 'speculative']);
-  if (task === 'interviewerTurn') {
-    const brief = bag(i.brief);
-    return {
-      ...o,
-      turn: pick(i.turn, ['heard', 'draft', 'typed', 'lang']),
-      brief: {
-        ...pick(brief, ['phase', 'mustReply', 'maySpeak', 'addressed', 'answersPending', 'mandatory', 'lastLine', 'nextGoal', 'comesNext']),
-        pending: bag(brief.pending).ask ?? null,
-        fallback: pick(brief.fallback, ['move', 'say']),
-        // Wave 10: the hint the model may give, and (below) why an earlier attempt was not used.
-        hint: brief.hint ? pick(brief.hint, ['level', 'rung']) : null,
-      },
-      ...(i.retry ? { retry: pick(i.retry, ['say', 'why']) } : {}),
-    };
-  }
-  if (task === 'classifyUtterance') return { ...o, ...pick(i, ['utterance', 'pending', 'coding']) };
-  if (task === 'hearTurn') return { ...o, ...pick(i, ['draft', 'lang']) };
-  return { ...o, ...pick(i, ['question', 'utterance', 'text', 'pending']) };
+  const o = pick(opts, ['deadlineMs', 'speculative']);
+  // The notes, the facts and the code are left out: the turn and the note explain a reply.
+  if (task === 'interviewerAct') return { ...o, ...pick(i, ['turn', 'note']) };
+  if (task === 'hearTurn') return { ...o, ...pick(i, ['engine', 'purpose', 'durationMs']) };
+  return { ...o, ...pick(i, ['utterance', 'text', 'zh']) };
 }
 
 function summariseOut(task: string, value: unknown): Bag {
-  if (task === 'interviewerTurn') {
-    return pick(value, ['kind', 'also', 'act', 'say', 'intent', 'answersPending', 'answerValue', 'time', 'space', 'guardNote', 'heard']);
-  }
-  if (task === 'classifyUtterance') return pick(value, ['category', 'also', 'time', 'space']);
+  if (task === 'interviewerAct') return pick(value, ['reply', 'action', 'addressed', 'hintLevel', 'followUpId', 'covered', 'approachQuality']);
   if (typeof value === 'string') return { text: clip(value) };
-  return pick(value, ['text', 'heard', 'answer', 'kind', 'say', 'english', 'lang', 'guardNote']);
+  return pick(value, ['text', 'lang', 'engine', 'said', 'better', 'say']);
 }
 
 function describeError(err: unknown): string {

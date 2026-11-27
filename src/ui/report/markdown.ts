@@ -6,8 +6,8 @@ import type { CoachedTurn, Report, TranscriptLine } from '@/contracts';
 import { mmss } from '@/shared/format';
 import {
   WHO_MATTERS, avgSuffix, checklistRows, clampScore, formatDate, hybridCounts, hybridSentences, plural,
-  scoreByDimension, sourceLabel, styleLabel, taskRows, testsLine, voiceText, whoLabel,
-  FLUENT_TITLE, SAY_IT_BETTER_TITLE, coachingEmptyText, coachingSourceText,
+  scoreByDimension, styleLabel, taskRows, testsLine, voiceText, whoLabel,
+  FLUENT_TITLE, SAY_IT_BETTER_TITLE, coachingEmptyText,
 } from './format';
 
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
@@ -76,12 +76,11 @@ function hybridSection(report: Report): string[] {
   const out = ['## Where the AI ran', ''];
   out.push(`- On this device: ${plural(h.onDevice, 'call')}${avgSuffix(h.avgOnDeviceMs)}`);
   out.push(`- In the cloud: ${plural(h.cloud, 'call')}${avgSuffix(h.avgCloudMs)}`);
-  if (h.rule > 0) out.push(`- Fixed rules, no model: ${plural(h.rule, 'decision')}`);
   if (h.voice > 0) out.push(`- Interviewer's voice, not counted as cloud inference: ${voiceText(h)}`);
   const rows = taskRows(report.hybrid);
   if (rows.length > 0) {
     out.push('- Per task:');
-    for (const row of rows) out.push(`  - ${row.label}: ${row.onDevice} on-device, ${row.cloud} cloud, ${row.rule} rule`);
+    for (const row of rows) out.push(`  - ${row.label}: ${row.onDevice} on-device, ${row.cloud} cloud`);
   }
   out.push('', hybridSentences(h).join(' '));
   if (report.cloudNote.trim()) out.push('', report.cloudNote.trim());
@@ -93,8 +92,6 @@ const SAY_IT_BETTER = `## ${SAY_IT_BETTER_TITLE}`;
 /** Wave 12 (U1): every coached turn, with its time, as the report shows it (all rows, none folded). */
 function turnCoachingSection(turns: readonly CoachedTurn[], source: Report['coachingSource']): string[] {
   const out = [SAY_IT_BETTER, ''];
-  const by = coachingSourceText(source ?? null);
-  if (by) out.push(`${by}.`, '');
   if (turns.length === 0) {
     out.push(coachingEmptyText(source ?? null));
     return out;
@@ -130,7 +127,7 @@ export function reportToMarkdown(report: Report, lines: readonly TranscriptLine[
   blocks.push([
     `# Interview report: ${oneLine(report.problemTitle)}`,
     '',
-    [formatDate(report.startedAt), mmss(report.durationSec), styleLabel(report.style), sourceLabel(report.source)].join(' · '),
+    [formatDate(report.startedAt), mmss(report.durationSec), styleLabel(report.style)].join(' · '),
     '',
     'Pass mark is 2 on every dimension.',
   ]);

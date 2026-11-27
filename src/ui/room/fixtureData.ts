@@ -2,7 +2,7 @@
 // notes (demo mode only) and the small builders the scenes share. Fixture data, not UI constants.
 
 import type {
-  CheckItem, CheckState, CoachTip, JudgeResult, JudgeTestResult, MeterSnapshot, PrivacyEntry, ProblemNotes,
+  CheckState, CoachTip, JudgeResult, JudgeTestResult, MeterSnapshot, PrivacyEntry, ProblemNotes,
   PublicProblem, RunResult, TranscriptLine,
 } from '@/contracts';
 
@@ -167,52 +167,45 @@ export function tip(clock: string, said: string | null, better: string, why: str
 }
 
 export function howto(clock: string, zh: string, better: string, alts: string[]): Omit<CoachTip, 'id'> {
-  return { t: at(clock), kind: 'howto', said: null, zh, better, alts, why: null, source: 'on_device' };
+  return { t: at(clock), kind: 'howto', said: null, zh, better, alts, why: null, source: 'cloud' };
 }
 
 /**
- * A meter snapshot with a plausible per-task split that adds up to the totals. `voice` is the
- * number of lines the cloud voice read: counted apart from inference, as the telemetry does, but
- * still listed under the `speak` task.
+ * A meter snapshot with a plausible per-task split that adds up to the totals: the on-device calls
+ * are hearing, the clean-up and English tips; the cloud calls are the interviewer's replies and
+ * `reviews` complexity checks. `voice` is the number of lines the cloud voice read: counted apart
+ * from inference, as the telemetry does, but still listed under the `speak` task.
  */
-export function meterOf(
-  onDevice: number, cloud: number, source: 'device' | 'cloudOnly' = 'device', voice = 0,
-): MeterSnapshot {
-  const classify = Math.ceil(onDevice / 2);
-  const replies = Math.floor(onDevice / 3);
-  const tips = onDevice - classify - replies;
-  const split = (n: number) => (source === 'device' ? { onDevice: n, cloud: 0, rule: 0 } : { onDevice: 0, cloud: n, rule: 0 });
+export function meterOf(onDevice: number, cloud: number, voice = 0, reviews = 0): MeterSnapshot {
+  const heard = Math.ceil(onDevice / 2);
+  const refined = Math.floor(onDevice / 3);
+  const tips = onDevice - heard - refined;
   const byTask: MeterSnapshot['byTask'] = {};
-  if (classify > 0) byTask.classifyUtterance = split(classify);
-  if (replies > 0) byTask.interviewerReply = split(replies);
-  if (tips > 0) byTask.polishEnglish = split(tips);
-  if (cloud > 0) byTask.reviewCode = { onDevice: 0, cloud, rule: 0 };
-  if (voice > 0) byTask.speak = { onDevice: 0, cloud: voice, rule: 0 };
-  const avgVoiceMs = voice > 0 ? 800 : null;
-  if (source === 'cloudOnly') {
-    return { onDevice: 0, cloud: onDevice + cloud, voice, rule: 0, avgOnDeviceMs: null, avgCloudMs: 900, avgVoiceMs, byTask };
-  }
+  if (heard > 0) byTask.hearTurn = { onDevice: heard, cloud: 0 };
+  if (refined > 0) byTask.refineTurn = { onDevice: refined, cloud: 0 };
+  if (tips > 0) byTask.polishEnglish = { onDevice: tips, cloud: 0 };
+  if (cloud - reviews > 0) byTask.interviewerAct = { onDevice: 0, cloud: cloud - reviews };
+  if (reviews > 0) byTask.reviewCode = { onDevice: 0, cloud: reviews };
+  if (voice > 0) byTask.speak = { onDevice: 0, cloud: voice };
   return {
-    onDevice, cloud, voice, rule: 0,
+    onDevice, cloud, voice,
     avgOnDeviceMs: onDevice > 0 ? 620 : null,
-    avgCloudMs: cloud > 0 ? 3100 : null,
-    avgVoiceMs,
+    avgCloudMs: cloud > 0 ? 1300 : null,
+    avgVoiceMs: voice > 0 ? 800 : null,
     byTask,
   };
 }
 
-export const PRIVACY_SPEECH: PrivacyEntry = { t: 0, where: 'device', what: 'Speech → text', data: 'your voice' };
-export const PRIVACY_RUN: PrivacyEntry = { t: at('07:30'), where: 'device', what: 'Run', data: 'your code' };
-export const PRIVACY_JUDGE: PrivacyEntry = { t: at('08:10'), where: 'device', what: 'Hidden tests', data: 'your code' };
-export const PRIVACY_REVIEW: PrivacyEntry = {
+export const CALL_HEARING: PrivacyEntry = { t: 0, where: 'device', what: 'Hearing', data: 'your voice (one turn)' };
+export const CALL_RUN: PrivacyEntry = { t: at('07:30'), where: 'device', what: 'Run', data: 'your code' };
+export const CALL_JUDGE: PrivacyEntry = { t: at('08:10'), where: 'device', what: 'Hidden tests', data: 'your code' };
+export const CALL_REVIEW: PrivacyEntry = {
   t: at('17:30'), where: 'cloud', what: 'Complexity check', data: 'your code + the problem',
 };
 
 export function check(clock: string, by: CheckState['by'], detail: string): CheckState {
   return { at: at(clock), by, detail };
 }
-
-export type CheckSeed = Partial<Record<CheckItem, CheckState>>;
 
 /** The walkthrough's Run panel at 07:30: both examples and the candidate's own empty string. */
 export const RUN_EXAMPLES: RunResult = {

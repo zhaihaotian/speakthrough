@@ -6,9 +6,8 @@ import { useMountedRef, usePolling } from '@/ui/components/hooks';
 
 export interface OnDeviceModel {
   /**
-   * What the app knows right now: the same value it routes private data by and hands to the
-   * interview. Setup never keeps a copy of its own, so the screen cannot say one thing while the
-   * app does another.
+   * What the app knows right now: the same value it hands to the interview. Setup never keeps a
+   * copy of its own, so the screen cannot say one thing while the app does another.
    */
   state: OnDeviceState;
   /**
@@ -33,8 +32,8 @@ type ModelServices = Pick<Services, 'onDevice' | 'onOnDevice' | 'refreshOnDevice
 
 /**
  * A probe that has not answered after this long is treated as answered with whatever the app knows
- * ('not_responding' at start-up), so the row offers Retry and cloud mode instead of spinning. The AI
- * layer gives up sooner on its own; this only covers a probe that never settles at all.
+ * ('not_responding' at start-up), so the row offers Retry instead of spinning. The AI layer gives
+ * up sooner on its own; this only covers a probe that never settles at all.
  */
 export const MODEL_CHECK_TIMEOUT_MS = 15000;
 
@@ -75,7 +74,7 @@ export function useOnDeviceModel(services: ModelServices): OnDeviceModel {
   /** Asks the app to look again. What is shown follows the app's state, not this answer. */
   const probe = useCallback(async (): Promise<OnDeviceState> => {
     try {
-      return await withDeadline(services.refreshOnDevice(), MODEL_CHECK_TIMEOUT_MS, 'The on-device model check');
+      return await withDeadline(services.refreshOnDevice(), MODEL_CHECK_TIMEOUT_MS, 'The Gemini Nano check');
     } catch {
       // refreshOnDevice is not meant to reject or hang; if it does, the last known state stays on
       // screen, and a late answer still reaches it through onOnDevice.
@@ -128,7 +127,7 @@ export function useOnDeviceModel(services: ModelServices): OnDeviceModel {
         // The first on-device call after a download is cold; warm it before the interview starts.
         void services.ai.warmUp().catch(() => undefined);
       } else if (mounted.current) {
-        setError('The download finished, but the browser has not reported the model as ready yet. Check again in a moment.');
+        setError('The download finished, but Chrome has not reported Gemini Nano as ready yet. Check again in a moment.');
       }
     };
     void work().finally(() => {

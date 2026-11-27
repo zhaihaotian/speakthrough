@@ -1,11 +1,10 @@
-// Shared rig of the direct-runner tests (direct.test.ts, direct.hear.test.ts): a client on fake
-// device and cloud ports with manual timers, with the device brain leg turned on.
+// Shared rig of the hearing tests (direct.*.test.ts): a client on fake device and cloud ports with
+// manual timers, and a hearTurn input for the Nano engine.
 
 import { AiMissError } from '@/contracts';
-import type { AiClient, TaskIO } from '@/contracts';
+import type { AiClient, HearingNotes, TaskIO } from '@/contracts';
 import { createClient } from './client';
-import { moment } from './evidence/brainMoments';
-import { FakePort, ManualTimers, json, routingWith, testWorld } from './testing';
+import { FakePort, ManualTimers, testWorld } from './testing';
 import type { TestWorld } from './testing';
 import { FakeLanguageModel, clip } from './testingDevice';
 
@@ -20,22 +19,21 @@ export interface Rig {
 }
 
 export function rig(state: Partial<TestWorld['state']> = {}): Rig {
-  // These tests are about the device brain leg, which is off by default since wave 4
-  // (routing.deviceBrain; direct.wave4.test.ts covers the off case).
-  const world = testWorld({ routing: routingWith({ deviceBrain: true }), ...state });
+  const world = testWorld(state);
   const port = new FakePort();
   const timers = new ManualTimers();
   const lm = new FakeLanguageModel();
   return { world, port, timers, lm, client: createClient(world.deps, port, timers, lm) };
 }
 
-export const BRAIN_IN = moment('run-first').input;
-export const RUN_IT = json({
-  heard: BRAIN_IN.turn.heard, kind: 'willRun', also: [], answersPending: false, approachId: 'none', approachQuality: 'unclear', time: '', space: '',
-  edgeIds: [], answerValue: '', lineRefs: [], act: 'reply', say: 'Sure, go ahead and run it.', intent: 'ack',
-});
+export const HEAR_IN: HearIn = { engine: 'nano', audio: clip(), durationMs: 4000, vocabulary: ['coins', 'amount', 'dp of i'], purpose: 'turn' };
 
-export const HEAR_IN: HearIn = { audio: clip(), durationMs: 4000, vocabulary: ['coins', 'amount', 'dp of i'], purpose: 'turn' };
+/** What the session knows at Start: the problem and the words to listen for (the same as HEAR_IN's). */
+export const HEARING_NOTES: HearingNotes = {
+  title: 'Coin Change',
+  statement: 'You are given coins of different denominations and a total amount. Return the fewest coins that make up that amount.',
+  vocabulary: HEAR_IN.vocabulary,
+};
 
 export async function missOf(promise: Promise<unknown>): Promise<AiMissError> {
   try {

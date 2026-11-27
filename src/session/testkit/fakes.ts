@@ -1,10 +1,10 @@
 // Hand-written fakes for the AI client, the code runner and the meter. They record what was asked
 // of them and let a test decide when and how each call answers. (Speech fakes: ./speech.)
 
-import { AiMissError, AiUnavailableError, CLOUD_ONLY_TASKS, EMPTY_METER } from '@/contracts';
+import { AiMissError, AiUnavailableError, CLOUD_TASKS, EMPTY_METER } from '@/contracts';
 import type {
-  AiClient, AiResult, AiSource, BrainNotes, CallRecord, CodeRunner, JudgeResult, Meter, MeterSnapshot, PrivacyEntry,
-  Problem, ProblemValidation, ReportAi, RunOpts, RunResult, RunnerStatus, SpeechChunk, SyntaxCheck, TaskIO, TaskName,
+  AiClient, AiResult, AiSource, CallRecord, CodeRunner, HearingNotes, JudgeResult, Meter, MeterSnapshot, PrivacyEntry,
+  Problem, ProblemValidation, ReportAi, RunOpts, RunResult, RunTaskName, RunnerStatus, SpeechChunk, SyntaxCheck, TaskIO,
 } from '@/contracts';
 import { judgeResult, runResult } from './problem';
 
@@ -37,8 +37,8 @@ export function answered<O>(value: O, meta: { source?: AiSource; latencyMs?: num
   return { [ANSWERED]: true, value, ...meta };
 }
 
-type Reply<K extends TaskName> = TaskIO[K]['out'] | Answered<TaskIO[K]['out']>;
-type Handler<K extends TaskName> = (input: TaskIO[K]['in'], opts: RunOpts | undefined) => Reply<K> | Promise<Reply<K>>;
+type Reply<K extends RunTaskName> = TaskIO[K]['out'] | Answered<TaskIO[K]['out']>;
+type Handler<K extends RunTaskName> = (input: TaskIO[K]['in'], opts: RunOpts | undefined) => Reply<K> | Promise<Reply<K>>;
 
 export const CLOUD_REPORT: ReportAi = {
   scores: [
@@ -55,54 +55,47 @@ export const CLOUD_REPORT: ReportAi = {
 };
 
 export class FakeAi implements AiClient {
-  readonly calls: { task: TaskName; input: unknown; opts: RunOpts | undefined }[] = [];
+  readonly calls: { task: RunTaskName; input: unknown; opts: RunOpts | undefined }[] = [];
   /** Where the on-device tasks "run" unless a handler says otherwise. */
   source: AiSource = 'on_device';
   latencyMs = 500;
   warmUps = 0;
   /** When set, every answered call is recorded, as the real client does. */
   meter: Meter | null = null;
-  private readonly handlers = new Map<TaskName, Handler<TaskName>>();
+  private readonly handlers = new Map<RunTaskName, Handler<RunTaskName>>();
 
   constructor() {
-    this.on('classifyUtterance', () => ({ category: 'thinking', also: [], time: null, space: null, edgeIds: [] }));
-    this.on('classifyApproach', () => ({ id: null, quality: 'unclear' }));
-    this.on('answerClarification', () => ({ answer: 'Yes, it can be empty.' }));
-    this.on('interviewerReply', (input) => ({ text: input.canonical }));
-    this.on('pickHint', (input) => ({ text: input.rung }));
     this.on('polishEnglish', () => ({ said: null, better: null, why: null }));
-    this.on('howToSay', (input) => ({ say: input.english, alts: [] }));
-    this.on('pickFollowUp', (input) => ({ index: input.followUps[0]?.index ?? 0 }));
+    this.on('refineTurn', (input) => ({ text: input.text }));
     this.on('reviewCode', () => ({
       time: 'O(n)', space: 'O(k)', optimal: true, approachId: 'window', quality: [], praise: "Nice, that's clean.",
     }));
     this.on('finalReport', () => CLOUD_REPORT);
-    // v0.3 DIRECT_TASKS have no rule: by default they miss as on a machine without the engines.
-    this.on('hearTurn', () => { throw new AiMissError('hearTurn', null, 'unavailable', 'no audio model in tests'); });
-    this.on('interviewerTurn', () => { throw new AiMissError('interviewerTurn', null, 'unavailable', 'no brain in tests'); });
+    // By default hearing misses, as on a machine whose speech engine is not ready.
+    this.on('hearTurn', () => { throw new AiMissError('hearTurn', null, 'unavailable', 'no speech engine in tests'); });
   }
 
-  /** v0.3: every prepareInterview() call, in order. */
-  readonly prepared: BrainNotes[] = [];
+  /** Every prepareInterview() call, in order. */
+  readonly prepared: HearingNotes[] = [];
 
-  async prepareInterview(notes: BrainNotes): Promise<void> {
+  async prepareInterview(notes: HearingNotes): Promise<void> {
     this.prepared.push(notes);
   }
 
-  on<K extends TaskName>(task: K, handler: Handler<K>): this {
-    this.handlers.set(task, handler as unknown as Handler<TaskName>);
+  on<K extends RunTaskName>(task: K, handler: Handler<K>): this {
+    this.handlers.set(task, handler as unknown as Handler<RunTaskName>);
     return this;
   }
 
-  callsOf<K extends TaskName>(task: K): { input: TaskIO[K]['in']; opts: RunOpts | undefined }[] {
+  callsOf<K extends RunTaskName>(task: K): { input: TaskIO[K]['in']; opts: RunOpts | undefined }[] {
     return this.calls.filter((c) => c.task === task).map((c) => ({ input: c.input as TaskIO[K]['in'], opts: c.opts }));
   }
 
-  tasks(): TaskName[] {
+  tasks(): RunTaskName[] {
     return this.calls.map((c) => c.task);
   }
 
-  async run<K extends TaskName>(task: K, input: TaskIO[K]['in'], opts?: RunOpts): Promise<AiResult<TaskIO[K]['out']>> {
+  async run<K extends RunTaskName>(task: K, input: TaskIO[K]['in'], opts?: RunOpts): Promise<AiResult<TaskIO[K]['out']>> {
     this.calls.push({ task, input, opts });
     const handler = this.handlers.get(task) as Handler<K> | undefined;
     if (!handler) throw new AiUnavailableError(task, `no fake answer for ${task}`);
@@ -113,7 +106,7 @@ export class FakeAi implements AiClient {
     const result: AiResult<TaskIO[K]['out']> = {
       value: tagged ? tagged.value : reply as TaskIO[K]['out'],
       task,
-      source: tagged?.source ?? (CLOUD_ONLY_TASKS.includes(task) ? 'cloud' : this.source),
+      source: tagged?.source ?? ((CLOUD_TASKS as readonly string[]).includes(task) ? 'cloud' : this.source),
       latencyMs: tagged?.latencyMs ?? this.latencyMs,
     };
     this.meter?.record({ t: 0, task, source: result.source, latencyMs: result.latencyMs, ok: true });
@@ -179,17 +172,8 @@ export class FakeRunner implements CodeRunner {
     return { ok: true, badTests: [], error: null };
   }
 
-  // ---- v0.3: the syntax check, scriptable for the code-question tests.
-  syntax: SyntaxCheck | Error = { ok: true, line: null, message: null };
-  /** When set, check() waits for it (a busy worker). */
-  checkGate: Deferred<void> | null = null;
-  readonly checked: string[] = [];
-
-  async check(code: string): Promise<SyntaxCheck> {
-    this.checked.push(code);
-    if (this.checkGate) await this.checkGate.promise;
-    if (this.syntax instanceof Error) throw this.syntax;
-    return this.syntax;
+  async check(): Promise<SyntaxCheck> {
+    return { ok: true, line: null, message: null };
   }
 
   dispose(): void {
@@ -210,7 +194,7 @@ export class FakeMeter implements Meter {
   record(call: CallRecord): void {
     this.records.push(call);
     const key = call.source === 'on_device' ? 'onDevice' : call.source;
-    const task = this.current.byTask[call.task] ?? { onDevice: 0, cloud: 0, rule: 0 };
+    const task = this.current.byTask[call.task] ?? { onDevice: 0, cloud: 0 };
     // As the real meter: the voice is counted apart from cloud inference, but still listed by task.
     const total = call.task === 'speak' ? 'voice' : key;
     this.current = {

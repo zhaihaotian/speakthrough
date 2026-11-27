@@ -1,90 +1,83 @@
-// The interviewer's voice and turn-taking: speak a line, keep the microphone from hearing it
-// (no headphones) or let the candidate cut it off (headphones), and hold unprompted lines until
-// the candidate has stopped talking.
+// The interviewer's voice and the floor: a line plays while the microphone waits (it never hears
+// the interviewer), a line the voice could not play leaves a note under its caption, and the
+// candidate's quiet is read from the VAD.
 
 import type { SessionCore } from './core';
-import { createVoicePrefetch } from './voiceDevice';
 import { spokenText } from './spokenCode';
-import { ECHO_RUN_WORDS, isTailOf, repeatsLine, wordsInSharedRuns, wordsOf } from './voiceEcho';
-import type { SpeakOptions, SpeakOutcome, Voice, VoiceOptions } from './voiceTypes';
-import { GATE_ONSET_MS, VOICE_BARGE_MIN_MS, VOICE_BARGE_WINDOW_MS, gateOnset, watchOnset, withinWindow } from './voiceOnset';
-import type { OnsetLine } from './voiceOnset';
 
-export type { SpeakOutcome, Voice, VoiceOptions };
+/** How one line's playback ended. `interrupted`: cut off (stop(), the next line) before its end. */
+export interface SpeakOutcome {
+  interrupted: boolean;
+  /**
+   * A line that yields was talked into: voice was going on when the microphone reopened after it
+   * (wave 7, decision 3). The candidate did not take it in, so it counts as not said. Absent = false.
+   */
+  talkedInto?: boolean;
+  /** The voice could not play the line (its request is retried once first). Absent = false. */
+  failed?: boolean;
+}
 
-export { spokenText, wordsInSharedRuns, VOICE_BARGE_MIN_MS, VOICE_BARGE_WINDOW_MS };
+export interface SpeakOptions {
+  rate?: number;
+  /** A reply to an explanation: voice going on when the line ends means it was not heard. */
+  yields?: boolean;
+}
 
-/** Longest time a line may wait for the candidate to go quiet before it is said anyway. */
-const QUIET_CAP_MS = 12_000;
-const QUIET_POLL_MS = 250;
-/** An interim caption that has not changed for this long no longer counts as "still talking". */
-const INTERIM_STALE_MS = 3000;
-// Deadlock guard for playback: far longer than any voice needs for the line, so it only fires
-// when speak() never settles. Then the queue moves on instead of freezing the interview.
-const SPEAK_BASE_MS = 8000;
+export interface Voice {
+  /** Speaks one line; resolves when playback ended, was interrupted, or failed. Never rejects. */
+  speak(text: string, opts?: SpeakOptions): Promise<SpeakOutcome>;
+  stop(): void;
+  /** Creates or resumes the speaker's audio. Call it synchronously inside the Start click. */
+  unlock(): void;
+  readonly speaking: boolean;
+  /** True when the VAD has heard no voice for `minQuietMs`. */
+  isQuiet(minQuietMs: number): boolean;
+  /** Gives the microphone back if it is still held for playback (finish, dispose). */
+  release(): void;
+  /** Asks the voice for lines that will probably be spoken soon. Best effort; each line once. */
+  prefetch(texts: string[]): void;
+  /** Milliseconds since the last line with sound stopped playing (Infinity before the first). */
+  msSinceLine(): number;
+  /** When the last line started (-Infinity before the first). */
+  lastLineStartMs(): number;
+}
+
+export const VOICE_FAILED_NOTE = "The interviewer's voice could not play that line. Press ↻ Replay to hear it.";
+
+// Deadlock guard for playback: longer than the voice needs for the line, with the wait for its
+// first audio and its one retry, so it only fires when speak() never settles. Then the queue moves
+// on and the interview does not freeze.
+const SPEAK_BASE_MS = 25_000;
 const SPEAK_MS_PER_CHAR = 120;
 /**
- * Fewest words that count as the candidate taking the floor. One or two recognised words are a
- * cough, a filler or a noise the recogniser took for speech: cutting the interviewer off for
- * those loses the rest of the line (first seen on 2026-11-23: an opening that stopped mid-problem).
+ * The microphone reopened after a yielding line, and voice is heard this soon after: it was going
+ * on under the line. The VAD needs about 100 ms of voiced frames to report an onset, so voice that
+ * was going on shows up within this; an answer started after the line ended mostly comes later.
  */
-export const BARGE_IN_MIN_WORDS = 3;
-/**
- * The recogniser can deliver words it heard during a line for this long after the line ended.
- * Short on purpose: a candidate who repeats the problem back does not start within a second.
- */
-const ECHO_TAIL_MS = 1500;
-/**
- * The speech layer turns an interim that stopped changing into a final about 800 ms later, so the
- * echo of a line's last words can arrive as a final after the line ended. A final that repeats
- * the words already flagged as echo within this long after the line counts as echo too.
- */
-const ECHO_PROMOTE_MS = 1500;
-/**
- * A wordless turn heard into words this soon after a line ended may be the loudspeaker's tail
- * (no headphones: the microphone is open again right after the line).
- */
-const TAIL_ECHO_MS = 2000;
-/** Lines whose echo was heard before the session stops trusting "I'm wearing headphones". */
-const ECHO_LINES_BEFORE_FALLBACK = 2;
+const GATE_ONSET_MS = 300;
+/** A voiced frame this recent counts as voice still going on. */
+const STILL_VOICED_MS = 100;
 
-export const BARGE_IN_NOTE = 'You started talking, so the interviewer stopped. Press ↻ Replay to hear that line again.';
-export const ECHO_NOTE = "The microphone is hearing the interviewer's voice, so from now on it waits while the interviewer speaks. With headphones on it can stay open.";
-
-/** The line being spoken, as the barge-in rules read and mark it. */
-type Playing = { text: string; words: string[]; retryOnset: boolean; onsetStopAt: number | null } & OnsetLine;
-
-export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voice {
+export function createVoice(core: SessionCore): Voice {
   const { deps, timers } = core;
-  const echoTailMs = options.echoTailMs ?? ECHO_TAIL_MS;
-  // The privacy rule for the interviewer's voice lives here and only here (CLAUDE.md rule 8,
-  // fixwave decision 1). The v0.3 path (hybrid, and cloud mode): one cloud voice for the whole
-  // interview, whatever a line quotes. The iteration-1 path keeps its per-line flag.
-  const v3 = deps.interviewMode === 'hybrid';
   // A replay can start while a line is still playing, so playback is counted, not flagged.
   let active = 0;
   let heldForTts = false;
-  /** When the VAD last reported a voice onset. */
-  let onsetAt = Number.NEGATIVE_INFINITY;
-  let lastVoiceAt = Number.NEGATIVE_INFINITY;
-  let interimOpen = false;
-  /** "I'm wearing headphones", until the microphone proves otherwise (see noteEcho). */
-  let headphones = deps.headphones === true;
-  /** The line being spoken now. */
-  let playing: Playing | null = null;
-  /** The line that ended last, for words the recogniser delivers late. */
-  let justPlayed: { text: string; words: string[]; endedAt: number; intoOpenMic: boolean } | null = null;
-  /** When the last line started, with sound or muted. */
   let lastLineStartMs = Number.NEGATIVE_INFINITY;
-  const device = createVoicePrefetch(core);
-  /** When playback last stopped, for whatever reason. */
+  /** When playback last stopped with sound. */
   let lastEndAt = Number.NEGATIVE_INFINITY;
-  /**
-   * The last interim flagged as echo, until the candidate's own words replace it. Kept when the
-   * next line starts: the speech layer's late final of it can arrive while that line plays.
-   */
-  let echoInterim: string[] | null = null;
-  const echoedLines = new Set<string>();
+  /** Lines already handed to the voice, prefetched or spoken: not worth asking for again. */
+  const requested = new Set<string>();
+
+  function hold(): void {
+    heldForTts = true;
+    try {
+      deps.speech.pause('tts');
+    } catch (err) {
+      heldForTts = false;
+      console.warn('[session] could not pause the microphone', err);
+    }
+  }
 
   function release(): void {
     if (!heldForTts) return;
@@ -99,16 +92,7 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
   function begin(): void {
     active += 1;
     if (active > 1) return;
-    // Without headphones the microphone would transcribe the interviewer's own voice.
-    if (!headphones) {
-      heldForTts = true;
-      try {
-        deps.speech.pause('tts');
-      } catch (err) {
-        heldForTts = false;
-        console.warn('[session] could not pause the microphone', err);
-      }
-    }
+    hold();
     core.setMic({ speaking: true });
   }
 
@@ -128,94 +112,34 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
     }
   }
 
-  /** The words of the line the microphone could be hearing right now, or null. */
-  function audibleWords(): string[] | null {
-    if (playing) return playing.words;
-    if (justPlayed && echoTailMs > 0 && timers.now() - justPlayed.endedAt <= echoTailMs) return justPlayed.words;
-    return null;
-  }
-
-  function echoes(text: string): boolean {
-    if (!headphones) return false;
-    const heardWords = wordsOf(text);
-    // One or two words cannot be told apart from the candidate's own "okay".
-    if (heardWords.length < ECHO_RUN_WORDS) return false;
-    const line = audibleWords();
-    if (line && repeatsLine(heardWords, line)) return true;
-    return promotesEcho(heardWords);
-  }
-
-  /** The speech layer's late final of words that were flagged as echo while the line played. */
-  function promotesEcho(heardWords: string[]): boolean {
-    if (!echoInterim || !justPlayed || timers.now() - justPlayed.endedAt > ECHO_PROMOTE_MS) return false;
-    return repeatsLine(heardWords, echoInterim);
-  }
-
-  /**
-   * The microphone heard the loudspeaker. Twice, on different lines, is no accident: the session
-   * stops keeping the microphone open during playback, as if headphones had not been ticked.
-   */
-  function noteEcho(): void {
-    if (!headphones) return;
-    // A late echo of the line that just ended is the same line, not a second one.
-    echoedLines.add(playing?.text ?? justPlayed?.text ?? '');
-    if (echoedLines.size < ECHO_LINES_BEFORE_FALLBACK) return;
-    headphones = false;
-    if (active > 0 && !heldForTts) {
-      heldForTts = true;
-      try {
-        deps.speech.pause('tts');
-      } catch (err) {
-        heldForTts = false;
-        console.warn('[session] could not pause the microphone', err);
-      }
+  /** The VAD's last voiced frame; 0 (never) before any voice. */
+  function voicedAt(): number {
+    try {
+      return deps.speech.lastVoiceAt();
+    } catch {
+      return 0;
     }
-    core.store.patch({ headphones: false });
-    core.addLine({ who: 'system', text: ECHO_NOTE });
-  }
-
-  /**
-   * Will this line make no sound? A muted voice. Such a line pauses no microphone and arms no echo
-   * rule (wave 5, decision 3): nobody can hear it, so nothing can echo.
-   */
-  function silent(): boolean {
-    return core.store.get().voiceMuted === true;
-  }
-
-  /** May this line go to the cloud voice? Decided here for every line, replays included. */
-  function localOnlyFor(requestedLocal: boolean | undefined): boolean {
-    if (!deps.online()) return true;
-    return v3 ? false : requestedLocal === true;
   }
 
   async function speak(raw: string, opts: SpeakOptions = {}): Promise<SpeakOutcome> {
     if (!core.alive()) return { interrupted: true };
-    let interrupted = false;
     const rate = opts.rate ?? 1;
     const text = spokenText(raw);
-    device.requested(text);
+    requested.add(text.trim());
     lastLineStartMs = timers.now();
-    if (silent()) return { interrupted: false };
     begin();
-    const mine: Playing = {
-      text, words: wordsOf(text), protect: opts.protect === true, wordsOnly: opts.wordsOnly === true, yields: opts.yields === true,
-      talkedInto: false, retryOnset: opts.retryOnset === true, onsetStopAt: null,
-    };
-    let audible = true;
+    let interrupted = false;
+    let failed = false;
+    let audible = false;
     let gatedEnd = false;
-    playing = mine;
     try {
       const capMs = SPEAK_BASE_MS + (text.length * SPEAK_MS_PER_CHAR) / Math.min(1, Math.max(0.5, rate));
-      const playback = Promise.resolve().then(() => deps.speaker.speak(text, {
-        ...(rate !== 1 ? { rate } : {}),
-        ...(localOnlyFor(opts.localOnly) ? { localOnly: true } : {}),
-      }));
+      const playback = Promise.resolve().then(() => deps.speaker.speak(text, rate !== 1 ? { rate } : {}));
       const result = await timers.withTimeout(playback, capMs);
-      // Cut off by barge-in or stop(): the line was not heard to its end.
-      if (playing !== mine || (result.ok && result.value.interrupted === true)) interrupted = true;
-      // A voice that played nothing (muted meanwhile, no voice after all) left nothing to echo.
-      audible = !result.ok || result.value.voice !== 'none';
       if (result.ok) {
+        interrupted = result.value.interrupted;
+        failed = result.value.failed === true;
+        audible = result.value.voice !== 'none';
         if (result.value.voice === 'cloud') {
           core.memory.cloudVoiceLines += 1;
           core.noteCloudVoice();
@@ -223,86 +147,60 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
       } else if (result.reason === 'timeout') {
         stop();
         interrupted = true;
+        audible = true;
       } else if (result.reason === 'error') {
-        // The line is already in the transcript; a silent voice must not stop the interview.
+        failed = true;
         console.warn('[session] the voice failed', result.error);
       }
     } finally {
-      if (playing === mine) playing = null;
-      if (audible) {
-        justPlayed = { text: mine.text, words: mine.words, endedAt: timers.now(), intoOpenMic: !heldForTts };
-      } else if (justPlayed?.text === mine.text) {
-        justPlayed = null;
-      }
       gatedEnd = heldForTts && active === 1;
       end(audible);
     }
-    if (gatedEnd && audible && mine.yields && !mine.talkedInto && !interrupted && core.live()) {
-      const endedAt = timers.now();
+    if (failed && core.live()) core.addLine({ who: 'system', text: VOICE_FAILED_NOTE });
+    let talkedInto = false;
+    if (gatedEnd && audible && opts.yields === true && !interrupted && core.live()) {
+      const reopenedAt = timers.now();
       await timers.sleep(GATE_ONSET_MS);
-      if (gateOnset(onsetAt, endedAt, speechVoicedAt(), timers.now())) mine.talkedInto = true;
+      const voiced = voicedAt();
+      talkedInto = voiced >= reopenedAt && voiced >= timers.now() - STILL_VOICED_MS;
     }
-    return {
-      interrupted,
-      ...(mine.talkedInto ? { talkedInto: true } : {}),
-      ...(mine.onsetStopAt !== null ? { onsetStopAt: mine.onsetStopAt } : {}),
-    };
-  }
-
-  function speechVoicedAt(): number {
-    try {
-      return deps.speech.lastVoiceAt();
-    } catch {
-      return Number.NEGATIVE_INFINITY;
-    }
-  }
-
-  /**
-   * Stops the playing line. The note says why, except for a line that counts as not said (talked
-   * into: wave 8, m6) and for a bare onset on a line whose caller waits to see if words follow
-   * (decision 5: a cough is not the candidate taking the floor).
-   */
-  function bargeIn(by: 'onset' | 'words'): void {
-    const line = playing;
-    playing = null;
-    stop();
-    if (!line) return;
-    if (by === 'onset' && line.retryOnset) {
-      line.onsetStopAt = timers.now();
-      return;
-    }
-    if (!line.talkedInto) core.addLine({ who: 'system', text: BARGE_IN_NOTE });
-  }
-
-  const onsetDeps = {
-    timers,
-    playing: () => playing,
-    lineStartMs: () => lastLineStartMs,
-    headphones: () => headphones,
-    live: () => core.live(),
-    voicedAt: speechVoicedAt,
-    bargeIn: () => bargeIn('onset'),
-  };
-
-  function isQuiet(minQuietMs: number): boolean {
-    const since = timers.now() - lastVoiceAt;
-    if (interimOpen && since < INTERIM_STALE_MS) return false;
-    return since >= minQuietMs;
-  }
-
-  async function waitForQuiet(minQuietMs: number): Promise<void> {
-    const deadline = timers.now() + QUIET_CAP_MS;
-    while (core.live() && !isQuiet(minQuietMs) && timers.now() < deadline) {
-      await timers.sleep(QUIET_POLL_MS);
-    }
+    return { interrupted, ...(talkedInto ? { talkedInto: true } : {}), ...(failed ? { failed: true } : {}) };
   }
 
   return {
     speak,
     stop,
-    prefetch: device.prefetch,
+    unlock() {
+      try {
+        deps.speaker.unlock();
+      } catch (err) {
+        console.warn('[session] could not start the audio for the voice', err);
+      }
+    },
     get speaking() {
       return active > 0;
+    },
+    isQuiet(minQuietMs) {
+      const at = voicedAt();
+      return at <= 0 || timers.now() - at >= minQuietMs;
+    },
+    release,
+    prefetch(texts) {
+      const status = core.store.get().status;
+      if (!core.alive() || (status !== 'preparing' && status !== 'live')) return;
+      const fresh: string[] = [];
+      for (const raw of texts) {
+        const text = spokenText(raw).trim();
+        if (text === '' || requested.has(text)) continue;
+        requested.add(text);
+        fresh.push(text);
+      }
+      if (fresh.length === 0) return;
+      try {
+        deps.speaker.prefetch(fresh);
+      } catch (err) {
+        console.warn('[session] could not prefetch the voice', err);
+      }
     },
     msSinceLine() {
       return active > 0 ? 0 : timers.now() - lastEndAt;
@@ -310,44 +208,5 @@ export function createVoice(core: SessionCore, options: VoiceOptions = {}): Voic
     lastLineStartMs() {
       return lastLineStartMs;
     },
-    tailEcho(text, atMs) {
-      // Wave 5, decision 4: only a line whose sound played into an open microphone (headphones)
-      // can leave a tail in it. Without headphones the microphone was paused for the whole line.
-      if (!justPlayed || !justPlayed.intoOpenMic || atMs - justPlayed.endedAt > TAIL_ECHO_MS) return false;
-      return isTailOf(wordsOf(text), justPlayed.words);
-    },
-    heard(kind, text = '') {
-      if (kind === 'final') {
-        interimOpen = false;
-        if (echoes(text)) noteEcho();
-        return;
-      }
-      if (kind === 'interim') {
-        if (echoes(text)) {
-          // The loudspeaker, not the candidate: it does not count as them talking.
-          echoInterim = wordsOf(text);
-          noteEcho();
-          return;
-        }
-        interimOpen = text.trim() !== '';
-        if (!interimOpen) return;
-        echoInterim = null;
-        // Barge-in: with headphones the microphone stays open, and a candidate who really starts
-        // talking has the floor. A word or two is not that, and the opening is never cut.
-        if (headphones && playing && !playing.protect && wordsOf(text).length >= BARGE_IN_MIN_WORDS) {
-          if (playing.yields && withinWindow(onsetDeps)) playing.talkedInto = true;
-          bargeIn('words');
-        }
-      }
-      if (kind === 'start') {
-        onsetAt = timers.now();
-        watchOnset(onsetDeps);
-      }
-      lastVoiceAt = timers.now();
-    },
-    echoes,
-    isQuiet,
-    waitForQuiet,
-    release,
   };
 }

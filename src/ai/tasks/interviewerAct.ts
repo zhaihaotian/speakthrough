@@ -1,12 +1,13 @@
 // interviewerAct (lead mode): the model IS the interviewer. It reads the notes, the facts the app
 // computed, the code, the recent transcript and the new turn (or a session moment), and decides:
-// what to say and which action the session should carry out. Cloud only (config.ts); no rule, so a
-// miss rejects and the session retries once, then says a short neutral line.
+// what to say and which action the session should carry out. Cloud Gemini on its one model
+// (config.ts); a miss rejects, and the session asks the same call once more before it shows the
+// failure.
 // The system prompt is static and the notes come first in the prompt: both form a prefix that stays
 // the same for the whole interview, which the cloud caches implicitly.
 
 import { LEAD_ACTIONS, LEAD_COVERABLE } from '@/contracts';
-import type { ApproachQuality, CheckItem, LeadNotes, TaskIO } from '@/contracts';
+import type { ApproachQuality, CheckItem, LeadNotes } from '@/contracts';
 import { extractObject, list, looseText } from '../json';
 import { sections } from '../packer';
 import { arr, bool, int, obj, oneOf, str } from '../schema';
@@ -117,4 +118,3 @@ export const interviewerAct: TaskSpec<'interviewerAct'> = {
   },
 };
 
-export type InterviewerActInput = TaskIO['interviewerAct']['in'];

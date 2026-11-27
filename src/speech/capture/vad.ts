@@ -69,7 +69,7 @@ export class EnergyVad {
   }
 
   /**
-   * While gated (the interviewer is speaking without headphones, or the Chinese hold), frames still
+   * While gated (the interviewer is speaking), frames still
    * teach the floor but never count as voice: no lastVoiceAt update, no events. Entering the gate
    * ends an open voice first.
    */

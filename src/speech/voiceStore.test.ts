@@ -5,7 +5,7 @@ import { pcmChunk } from './testing/audioFixtures';
 import { FakeClock, flushMicrotasks } from './testing/fakeClock';
 import { createFakeVoiceAi, voiceDown } from './testing/fakeVoiceAi';
 import type { FakeVoiceAi } from './testing/fakeVoiceAi';
-import { createVoiceStore } from './voiceStore';
+import { createVoiceStore, RETRY_AFTER_MS } from './voiceStore';
 import type { VoiceStore } from './voiceStore';
 
 let clock: FakeClock;
@@ -14,6 +14,7 @@ let store: VoiceStore;
 let decodeEncoded: ReturnType<typeof vi.fn<(data: ArrayBuffer) => Promise<PcmAudio | null>>>;
 
 beforeEach(() => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
   clock = new FakeClock();
   voice = createFakeVoiceAi(clock, [{ afterMs: 100, chunk: pcmChunk(50) }, { afterMs: 100, chunk: pcmChunk(50) }]);
   decodeEncoded = vi.fn<(data: ArrayBuffer) => Promise<PcmAudio | null>>(() => Promise.resolve(null));
@@ -38,7 +39,7 @@ describe('voice store', () => {
     expect(store.has('hello')).toBe(true);
   });
 
-  it('returns the running fetch for the same text instead of starting another', async () => {
+  it('returns the running fetch for the same text, not a second one', async () => {
     const a = store.get('hello');
     await clock.advanceAsync(100);
     const b = store.get('hello');
@@ -77,10 +78,13 @@ describe('voice store', () => {
     voice.scripts.set('broken', [{ afterMs: 50, error: voiceDown() }]);
     store.get('broken');
     await clock.advanceAsync(50);
+    // Waiting for its one retry.
+    expect(store.peek('broken')).toBe('loading');
+    await clock.advanceAsync(RETRY_AFTER_MS + 50);
     expect(store.peek('broken')).toBeNull();
   });
 
-  it('keeps the error of a cancelled request, so the caller can tell a stop from a failure', async () => {
+  it('keeps the error of a cancelled request, so the caller can tell a stop from a failure; no retry', async () => {
     const cancelled = new AiAbortedError('speak');
     voice.scripts.set('cancelled', [{ afterMs: 50, chunk: pcmChunk(50) }, { afterMs: 50, error: cancelled }]);
     const job = store.get('cancelled');
@@ -90,6 +94,42 @@ describe('voice store', () => {
     expect(ends).toEqual([cancelled]);
     expect(job.status).toBe('failed');
     expect(store.has('cancelled')).toBe(false);
+    expect(voice.calls).toEqual(['cancelled']);
+  });
+
+  it('makes a request that failed before any audio once more, and plays that one', async () => {
+    voice.scripts.set('busy', [{ afterMs: 50, error: voiceDown() }]);
+    const job = store.get('busy');
+    const parts: unknown[] = [];
+    const ends: unknown[] = [];
+    job.subscribe({ part: (a) => { parts.push(a); }, end: (e) => { ends.push(e); } });
+    await clock.advanceAsync(50);
+    expect(job.status).toBe('loading');
+    expect(ends).toEqual([]);
+
+    voice.scripts.delete('busy');
+    await clock.advanceAsync(RETRY_AFTER_MS);
+    expect(voice.calls).toEqual(['busy', 'busy']);
+    await clock.advanceAsync(200);
+    expect(parts).toHaveLength(2);
+    expect(ends).toEqual([null]);
+    expect(store.has('busy')).toBe(true);
+  });
+
+  it('fails the line when the retry fails too, with the second error', async () => {
+    const first = voiceDown();
+    voice.scripts.set('down', [{ afterMs: 50, error: first }]);
+    const job = store.get('down');
+    const ends: unknown[] = [];
+    job.subscribe({ part: () => {}, end: (e) => { ends.push(e); } });
+    await clock.advanceAsync(50);
+    const second = voiceDown();
+    voice.scripts.set('down', [{ afterMs: 50, error: second }]);
+    await clock.advanceAsync(RETRY_AFTER_MS + 50);
+    expect(voice.calls).toEqual(['down', 'down']);
+    expect(ends).toEqual([second]);
+    expect(job.status).toBe('failed');
+    expect(clock.timerCount).toBe(0);
   });
 
   it('an unsubscribed listener hears nothing more, and the fetch still completes', async () => {
@@ -103,7 +143,7 @@ describe('voice store', () => {
     expect(store.has('hello')).toBe(true);
   });
 
-  it('does not cache a line whose stream failed, and reports the error', async () => {
+  it('does not cache a line whose stream failed after its first audio, and reports the error without a retry', async () => {
     const down = voiceDown();
     voice.scripts.set('broken', [{ afterMs: 50, chunk: pcmChunk(50) }, { afterMs: 50, error: down }]);
     const job = store.get('broken');
@@ -118,14 +158,19 @@ describe('voice store', () => {
     expect(voice.calls).toEqual(['broken', 'broken']);
   });
 
-  it('fails a stream that had no audio, and one that throws when opened', async () => {
+  it('fails a stream that had no audio, and one that throws when opened, each after its one retry', async () => {
     voice.scripts.set('empty', []);
     const empty = store.get('empty');
     await flushMicrotasks();
+    expect(empty.status).toBe('loading');
+    await clock.advanceAsync(RETRY_AFTER_MS);
     expect(empty.status).toBe('failed');
 
     voice.throwOnCall = voiceDown();
-    expect(store.get('throws').status).toBe('failed');
+    const thrown = store.get('throws');
+    await clock.advanceAsync(RETRY_AFTER_MS);
+    expect(thrown.status).toBe('failed');
+    expect(voice.calls).toEqual(['empty', 'empty', 'throws', 'throws']);
     expect(store.size).toBe(0);
   });
 

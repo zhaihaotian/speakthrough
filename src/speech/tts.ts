@@ -1,41 +1,30 @@
-// The interviewer's voice. The natural cloud voice (Gemini TTS, streamed) is tried first; when it
-// is not there in time the same line is spoken by the browser's own voice, so the interviewer
-// always answers promptly, online or not.
+// The interviewer's voice: Gemini TTS, streamed and played through Web Audio. It is the only
+// voice. A line it cannot speak (voiceStore already retried the request once) ends as `failed`:
+// the caption stands and the session says the voice failed.
 
 import { AiAbortedError } from '@/contracts';
 import type { CreateSpeaker, SpeakOpts, Speaker, SpeakerState, SpokenInfo } from '@/contracts';
 import { Emitter } from '@/shared/emitter';
-import { browserSynth, speakWithBrowser } from './browserVoice';
-import type { SynthLike } from './browserVoice';
 import { fromAudioBuffer, playVoice } from './cloudPlayer';
 import type { AudioContextLike, CloudPlayback } from './cloudPlayer';
-import { createDeviceVoiceProbe } from './deviceVoice';
 import { noop, realTimers } from './env';
 import type { Timers } from './env';
-import { cleanLine, restAfter } from './sentences';
 import { createPrefetcher } from './voicePrefetch';
 import { createVoiceStore } from './voiceStore';
 
 export interface TtsEnv extends Timers {
   /** Creates the AudioContext. null when this browser has no Web Audio. */
   audioContext: () => AudioContextLike | null;
-  /** The browser voice. null when this browser has no speechSynthesis. */
-  synth: () => SynthLike | null;
 }
 
 type SpeakerDeps = Parameters<CreateSpeaker>[0];
 
 /**
- * The cloud voice has this long to produce its first audio before the browser voice takes the
- * line. Measured on the dev machine (Chrome 158, 2026-11-23): 0.8 s to the first audio.
+ * How long a suspended AudioContext gets to start running once a line's audio is ready. A context
+ * created in the click needs a moment to open the audio device (long with a Bluetooth headset);
+ * one still suspended after this has no user gesture behind it, and the line fails.
  */
-export const FIRST_AUDIO_MS = 1500;
-/**
- * The least time a suspended AudioContext gets to start running once a line's audio is ready. It
- * always has until the line's first-audio deadline: a context that was only just created needs a
- * moment to open the audio device, and a line whose audio was prefetched is ready at once.
- */
-const RESUME_WAIT_MS = 250;
+export const RESUME_WAIT_MS = 1500;
 const MIN_RATE = 0.5;
 const MAX_RATE = 2;
 
@@ -45,12 +34,18 @@ function createAudioContext(): AudioContextLike | null {
   return Ctor ? new Ctor({ latencyHint: 'interactive' }) : null;
 }
 
+/** A line as it is spoken and cached: runs of spaces collapsed, blank lines dropped. */
+function cleanLine(text: string): string {
+  return text.split(/[\r\n]+/).map((part) => part.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n');
+}
+
 interface Line {
   /** What has actually been heard of this line so far. */
   spoke: SpokenInfo['voice'];
   /** env.now() when speak() was called: the start of its time to first audio. */
   askedAt: number;
   done: boolean;
+  failed: boolean;
   /** Silence whatever is playing; run only when the line is cut off. */
   halt: () => void;
   /** Timers and subscriptions of the line; run whenever it ends. */
@@ -59,15 +54,11 @@ interface Line {
 }
 
 export function createSpeakerWith(deps: SpeakerDeps, overrides: Partial<TtsEnv> = {}): Speaker {
-  const env: TtsEnv = { ...realTimers, audioContext: createAudioContext, synth: browserSynth, ...overrides };
+  const env: TtsEnv = { ...realTimers, audioContext: createAudioContext, ...overrides };
   const emitter = new Emitter<{ state: (state: SpeakerState) => void }>();
 
   let state: SpeakerState = 'idle';
-  let muted = false;
-  let mode: 'cloud' | 'browser' = 'cloud';
   let ctx: AudioContextLike | null = null;
-  /** This browser turned out to have no usable Web Audio: cloud audio could not be played. */
-  let audioMissing = false;
   let current: Line | null = null;
 
   function setState(next: SpeakerState): void {
@@ -78,7 +69,7 @@ export function createSpeakerWith(deps: SpeakerDeps, overrides: Partial<TtsEnv> 
     if (state !== 'loading') prefetcher.pump();
   }
 
-  /** The shared AudioContext, created on first use (Chrome wants a user gesture before audio). */
+  /** The shared AudioContext: created on first use, and asked to run every time. */
   function audio(): AudioContextLike | null {
     if (!ctx || ctx.state === 'closed') {
       try {
@@ -87,30 +78,30 @@ export function createSpeakerWith(deps: SpeakerDeps, overrides: Partial<TtsEnv> 
         console.warn('[speech] Web Audio is not usable', err);
         ctx = null;
       }
-      audioMissing = ctx === null;
     }
-    // Asked on every line: a context created before the first gesture starts suspended.
     if (ctx && ctx.state !== 'running') void resume(ctx).catch(noop);
     return ctx;
   }
 
-  /** resume() as a promise that also carries a synchronous throw. */
+  /** resume(), called at once (inside the click that unlocks audio), as a promise that also carries a throw. */
   function resume(context: AudioContextLike): Promise<void> {
-    return Promise.resolve().then(() => context.resume());
+    try {
+      return context.resume();
+    } catch (err) {
+      return Promise.reject(err);
+    }
   }
 
-  /**
-   * True once the context is running; false when it is still suspended after `waitMs` (no gesture
-   * yet). The wait belongs to `line`: when the line is stopped first, nothing is left behind.
-   */
-  function whenRunning(context: AudioContextLike, waitMs: number, line: Line): Promise<boolean> {
+  /** True once the context is running; false when it is still suspended after RESUME_WAIT_MS. */
+  function whenRunning(context: AudioContextLike, line: Line): Promise<boolean> {
     if (context.state === 'running') return Promise.resolve(true);
     return new Promise<boolean>((resolve) => {
       const settle = (): void => {
         env.clearTimeout(timer);
         resolve(context.state === 'running');
       };
-      const timer = env.setTimeout(settle, waitMs);
+      const timer = env.setTimeout(settle, RESUME_WAIT_MS);
+      // The wait belongs to the line: stopped first, it leaves nothing behind.
       line.cleanup = () => { env.clearTimeout(timer); };
       resume(context).then(settle, settle);
     });
@@ -127,10 +118,7 @@ export function createSpeakerWith(deps: SpeakerDeps, overrides: Partial<TtsEnv> 
     },
   });
 
-  /**
-   * One cloud voice line was heard: the Hybrid meter counts it under `voice`, apart from cloud
-   * inference. Browser-voice lines and prefetched lines nobody heard are never recorded.
-   */
+  /** One line was heard: the Hybrid meter counts it under `voice`. Prefetched lines nobody heard are not. */
   function recordVoiceLine(line: Line): void {
     if (!deps.meter) return;
     try {
@@ -156,28 +144,7 @@ export function createSpeakerWith(deps: SpeakerDeps, overrides: Partial<TtsEnv> 
     }
   }
 
-  function isOnline(): boolean {
-    try {
-      return deps.online();
-    } catch {
-      return true;
-    }
-  }
-
-  const prefetcher = createPrefetcher({
-    store,
-    allowed: () => !muted && mode === 'cloud' && !audioMissing && isOnline(),
-    busy: () => state === 'loading',
-  });
-
-  const deviceVoices = createDeviceVoiceProbe(() => env.synth(), env);
-
-  // Chrome loads its voice list in the background and answers [] until asked once.
-  try {
-    env.synth()?.getVoices();
-  } catch {
-    // The voice is looked up again for every line.
-  }
+  const prefetcher = createPrefetcher({ store, busy: () => state === 'loading' });
 
   function finish(line: Line, interrupted: boolean, keepState = false): void {
     if (line.done) return;
@@ -190,130 +157,83 @@ export function createSpeakerWith(deps: SpeakerDeps, overrides: Partial<TtsEnv> 
       current = null;
       if (!keepState) setState('idle');
     }
-    line.resolve({ voice: line.spoke, interrupted });
+    line.resolve({ voice: line.spoke, interrupted, ...(line.failed ? { failed: true } : {}) });
   }
 
-  function startBrowser(line: Line, text: string, rate: number, localOnly = false): void {
+  function fail(line: Line, why: string, error?: unknown): void {
     if (line.done) return;
-    let synth: SynthLike | null = null;
-    try {
-      synth = env.synth();
-    } catch {
-      synth = null;
-    }
-    if (!synth) {
-      // No voice at all in this browser: the caption is all there is.
-      finish(line, false);
-      return;
-    }
-    // A localOnly line must not reach a speech service: Chrome's network voices send the text to
-    // one, so such a line picks a voice on this device first, as offline (rule 8).
-    const playback = speakWithBrowser(synth, text, rate, isOnline() && !localOnly, env, {
-      started: () => {
-        if (line.done) return;
-        // A line the cloud voice began stays a cloud line; the browser voice only finishes it.
-        if (line.spoke === 'none') line.spoke = 'browser';
-        setState('speaking');
-      },
-      ended: () => { finish(line, false); },
-    });
-    line.halt = () => { playback.stop(); };
-    // A state listener may have stopped the line before `halt` existed.
-    if (line.done) playback.stop();
+    console.warn(`[speech] the interviewer's voice failed: ${why}`, error ?? '');
+    line.failed = true;
+    finish(line, false);
   }
 
-  function startCloud(line: Line, text: string, rate: number): void {
+  function play(line: Line, context: AudioContextLike, job: ReturnType<typeof store.get>, rate: number): void {
+    void whenRunning(context, line).then((running) => {
+      if (line.done) return;
+      if (!running) {
+        fail(line, 'audio is still suspended (no click has started it)');
+        return;
+      }
+      // Set before playing: `ended` can fire inside playVoice.
+      let playback: CloudPlayback | null = null;
+      line.halt = () => { playback?.stop(); };
+      playback = playVoice(context, job, rate, env, {
+        started: () => {
+          if (line.done) return;
+          line.spoke = 'cloud';
+          recordVoiceLine(line);
+          // A meter subscriber may have stopped the line, or spoken the next one.
+          if (!line.done) setState('speaking');
+        },
+        ended: (played, detail) => {
+          // A request cancelled on purpose is a stop, not a failing voice.
+          if (detail.error instanceof AiAbortedError) finish(line, true);
+          else if (!played) fail(line, 'no audio could be played', detail.error);
+          else if (!detail.complete) fail(line, 'the stream broke off in the middle of the line', detail.error);
+          else finish(line, false);
+        },
+      });
+      // A state listener may have stopped the line while its first audio was being scheduled.
+      if (line.done) playback.stop();
+    }).catch((err: unknown) => {
+      fail(line, 'the audio could not be played', err);
+    });
+  }
+
+  function start(line: Line, text: string, rate: number): void {
     const context = audio();
     if (!context) {
-      startBrowser(line, text, rate);
+      fail(line, 'this browser has no Web Audio');
       return;
     }
     const job = store.get(text);
-    const deadline = env.now() + FIRST_AUDIO_MS;
-    let decided = false;
+    if (job.parts.length > 0) {
+      play(line, context, job, rate);
+      return;
+    }
+    if (job.status === 'failed') {
+      fail(line, 'the voice request failed');
+      return;
+    }
     let unsubscribe: () => void = noop;
-    const stopWaiting = (): void => {
-      env.clearTimeout(timer);
-      unsubscribe();
-    };
-
-    const fallBack = (): void => {
-      if (decided || line.done) return;
-      decided = true;
-      stopWaiting();
-      startBrowser(line, text, rate);
-    };
-
-    const streamOver = (error: unknown): void => {
-      if (!(error instanceof AiAbortedError)) {
-        fallBack();
-        return;
-      }
-      // The request was cancelled on purpose, which is a stop, not a failing cloud voice: the
-      // line ends here and the browser voice does not take it over.
-      if (decided || line.done) return;
-      decided = true;
-      finish(line, true);
-    };
-
-    const play = (): void => {
-      if (decided || line.done) return;
-      decided = true;
-      stopWaiting();
-      void whenRunning(context, Math.max(RESUME_WAIT_MS, deadline - env.now()), line).then((running) => {
-        if (line.done) return;
-        if (!running) {
-          // No user gesture has unlocked audio yet; the browser voice may still be allowed.
-          startBrowser(line, text, rate);
-          return;
-        }
-        // Set before playing: `ended` can fire inside playVoice and hand the line (and its halt)
-        // to the browser voice.
-        let playback: CloudPlayback | null = null;
-        line.halt = () => { playback?.stop(); };
-        playback = playVoice(context, job, rate, env, {
-          started: () => {
-            if (line.done) return;
-            line.spoke = 'cloud';
-            recordVoiceLine(line);
-            // A meter subscriber may have stopped the line, or spoken the next one.
-            if (!line.done) setState('speaking');
-          },
-          ended: (played, detail) => {
-            if (!played) {
-              startBrowser(line, text, rate);
-              return;
-            }
-            // The cloud voice stopped in the middle (the stream failed or went silent): the
-            // browser voice says the rest, from the sentence that was cut. A line is never left half said.
-            // A request cancelled on purpose is a stop, not a failing voice: nothing takes over.
-            const cancelled = detail.error instanceof AiAbortedError;
-            const rest = detail.complete || cancelled ? '' : restAfter(text, detail.heardSec);
-            if (rest) startBrowser(line, rest, rate);
-            else finish(line, false);
-          },
-        });
-        // A state listener may have stopped the line while its first audio was being scheduled.
-        if (line.done) playback.stop();
-      }).catch((err: unknown) => {
-        console.error('[speech] the cloud voice could not be played', err);
-        finish(line, false);
-      });
-    };
-
-    const timer = env.setTimeout(fallBack, FIRST_AUDIO_MS);
-    line.cleanup = stopWaiting;
-
-    if (job.parts.length > 0) play();
-    else if (job.status !== 'loading') fallBack();
-    else unsubscribe = job.subscribe({ part: play, end: streamOver });
+    line.cleanup = () => { unsubscribe(); };
+    unsubscribe = job.subscribe({
+      part: () => {
+        unsubscribe();
+        play(line, context, job, rate);
+      },
+      end: (error) => {
+        if (error instanceof AiAbortedError) finish(line, true);
+        else fail(line, 'the voice request failed', error);
+      },
+    });
   }
 
   function speak(text: string, opts: SpeakOpts = {}): Promise<SpokenInfo> {
     // The previous line is cut off; the state goes straight to this line's, without an idle blip.
     if (current) finish(current, true, true);
     const clean = cleanLine(text);
-    if (muted || !clean) {
+    if (!clean) {
       setState('idle');
       return Promise.resolve({ voice: 'none', interrupted: false });
     }
@@ -321,19 +241,18 @@ export function createSpeakerWith(deps: SpeakerDeps, overrides: Partial<TtsEnv> 
     const rate = Number.isFinite(requested) ? Math.min(MAX_RATE, Math.max(MIN_RATE, requested)) : 1;
 
     return new Promise<SpokenInfo>((resolve) => {
-      const line: Line = { spoke: 'none', askedAt: env.now(), done: false, halt: noop, cleanup: noop, resolve };
+      const line: Line = {
+        spoke: 'none', askedAt: env.now(), done: false, failed: false, halt: noop, cleanup: noop, resolve,
+      };
       current = line;
       setState('loading');
       // A state listener may already have stopped the speaker again.
       if (line.done) return;
       try {
-        // A line that is already in the cache needs no network: it keeps its voice offline too.
-        if (mode === 'cloud' && !opts.localOnly && (isOnline() || store.has(clean))) startCloud(line, clean, rate);
-        else startBrowser(line, clean, rate, opts.localOnly === true);
+        start(line, clean, rate);
       } catch (err) {
-        // speak() never rejects: a voice that fails leaves the caption, which is always shown.
-        console.error('[speech] could not speak the line', err);
-        finish(line, false);
+        // speak() never rejects: the caller shows the failure next to the caption.
+        fail(line, 'the line could not be started', err);
       }
     });
   }
@@ -346,17 +265,9 @@ export function createSpeakerWith(deps: SpeakerDeps, overrides: Partial<TtsEnv> 
     get state() { return state; },
     speak,
     stop,
-    setMuted(value) {
-      muted = value;
-      if (muted) stop();
-      // Drops the lines still waiting to be prefetched: nobody is going to hear them.
-      prefetcher.pump();
+    unlock() {
+      audio();
     },
-    setVoice(next) {
-      mode = next;
-      prefetcher.pump();
-    },
-    deviceVoice: () => deviceVoices.check(),
     prefetch(texts) {
       // Best effort all the way: a bad list must never break the caller's start.
       try {

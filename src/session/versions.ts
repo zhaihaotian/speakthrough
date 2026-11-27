@@ -2,7 +2,7 @@
 // code version is described in the report.
 
 import type {
-  ApproachMatch, CodeReview, CrashInfo, JudgeResult, JudgeSummary, JudgeTestResult, Problem, RunResult, SolutionVersion,
+  ApproachMatch, CodeReview, CrashInfo, JudgeResult, JudgeSummary, JudgeTestResult, Problem, SolutionVersion,
 } from '@/contracts';
 
 /** 'O(n^2)' → 'O(n²)': the canonical form is for comparing, this one is for reading. */
@@ -122,7 +122,7 @@ export function reviewLabel(problem: Problem, review: CodeReview): string | null
 }
 
 /**
- * A label from the approach the candidate described, used until (or instead of) the cloud review.
+ * A label from the approach the interviewer model recognised, shown until the cloud review names one.
  * Skipped when the test run contradicts it: a version that is too slow is not the optimal approach,
  * whatever was said out loud.
  */
@@ -159,10 +159,4 @@ export function makeVersion(args: {
     firstFail: firstFailLabel(result),
     label,
   };
-}
-
-/** Whether a Run counts as "it works on what I tried" for the policy. */
-export function runOk(result: RunResult): boolean {
-  if (result.fatal !== null || result.timedOut) return false;
-  return result.cases.every((c) => c.error === null && c.ok !== false);
 }

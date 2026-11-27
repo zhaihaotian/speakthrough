@@ -1,15 +1,13 @@
-// Lead mode, the session's side of the model interviewer: what the model is told (notes, facts
-// computed by code, the transcript, the turn), the cloud call with one retry, the Brain the turn
-// path calls for each closed turn, the 'act' effect for session moments (hidden tests finished, a
-// long silence), and refineTurn: Gemini Nano cleans the turn's recognised text on the device, in
-// parallel, and the transcript line takes its words.
+// The session's side of the model interviewer: what the model is told (notes, facts computed by
+// code, the transcript, the turn), the cloud call with one retry of the same call, the call the
+// turn path makes for each closed turn, the 'act' effect for session moments (hidden tests
+// finished, a long silence), and refineTurn: Gemini Nano cleans the turn's recognised text on the
+// device, in parallel, and the transcript line takes its words.
 
 import { MAX_REPLY_WORDS, cleanReply } from './reply';
 import type {
-  BrainTurn, CandidateTurn, InterviewerAct, LeadNotes, PolicyEvent, PolicyView, Problem, RunResult, TaskIO, Turn,
+  CandidateTurn, InterviewerAct, LeadNotes, PolicyEvent, PolicyView, Problem, RunResult, TaskIO, Turn,
 } from '@/contracts';
-import type { Brain } from '../brain';
-import { brainNotes } from '../brain';
 import { buildVocabulary } from '../codeFacts';
 import type { SessionCore } from '../core';
 import { hintOnTrackLine } from '../lines';
@@ -65,20 +63,18 @@ function judgeFact(last: PolicyView['lastJudge'], changed: boolean): string {
   return `Hidden tests (code version ${version}): passed ${s.passed} of ${s.total}${s.tooSlow ? ', but the large input is far too slow' : ''}${fail}.${since}`;
 }
 
-function shell(act: InterviewerAct, latencyMs: number): BrainTurn {
-  const say = act.reply.trim();
-  return {
-    verdict: {
-      heard: '', kind: 'thinking', also: [], answersPending: false, approach: null, time: act.time, space: act.space, edgeIds: [],
-      answerValue: null, lineRefs: [], act: say ? 'reply' : 'silent', say: say || null, intent: null, guardNote: null,
-    },
-    engine: 'cloud', latencyMs, act,
-  };
+/** The model's decision and how long the call took. */
+export interface TurnAct {
+  act: InterviewerAct;
+  latencyMs: number;
 }
 
 export interface LeadActor {
-  /** The turn path's brain in lead mode: one interviewerAct call (plus one retry) per closed turn. */
-  readonly brain: Brain;
+  /**
+   * One interviewerAct call (plus one retry) for a closed turn; null when both failed or `signal`
+   * stopped it. `turn.text` is what the turn is read as (a joined turn holds the part before it).
+   */
+  turn(args: { turn: CandidateTurn; code: string; signal?: AbortSignal }): Promise<TurnAct | null>;
   /** Effect 'act': asks the model about a session moment, then queues an 'acted' event. */
   act(step: Step): void;
 }
@@ -100,11 +96,11 @@ export function createLeadActor(core: SessionCore, enqueue: (make: () => PolicyE
     const out = [
       left === null ? 'Practice mode: no time limit.' : `Time left: ${Math.floor(left / 60)} min ${left % 60} s.`,
       runFact(now.runResult),
-      judgeFact(view.lastJudge ?? null, view.lastJudge != null && memory.judgedCodeSeen !== now.code),
+      judgeFact(view.lastJudge, view.lastJudge !== null && memory.judgedCodeSeen !== now.code),
       view.checklist.hintsUsed > 0 ? `Hints given so far: ${view.checklist.hintsUsed}, up to level ${view.hintLevel} of 5.` : 'Hints given so far: none.',
       // Only the next rung is shown (the owner, 2026-11-26): a model that holds the whole ladder and
       // the solution's steps tends to say them; one that holds only the next hint cannot leak more.
-      nextHint(view.hintLevel ?? 0),
+      nextHint(view.hintLevel),
       view.followUpsAsked.length > 0 ? `Follow-ups asked: ${view.followUpsAsked.map((i) => `f${i + 1}`).join(', ')}.` : 'Follow-ups asked: none.',
       `Checklist covered: ${covered.length > 0 ? covered.join(', ') : 'nothing yet'}.`,
     ];
@@ -125,13 +121,14 @@ export function createLeadActor(core: SessionCore, enqueue: (make: () => PolicyE
   }
 
   /**
-   * The model's decision, asked again once when the call failed or (`needWords`, or the model says
-   * the candidate addressed it) when it left no usable words. null when both calls failed.
+   * The model's decision, asked again once when the call failed (the same request) or (`needWords`,
+   * or the model says the candidate addressed it) when it left no usable words (then the model is
+   * told why). null when both calls failed or `signal` stopped them.
    */
-  async function ask(input: Omit<ActInput, 'note'>, note: string | null, needWords: boolean, signal?: AbortSignal): Promise<{ act: InterviewerAct; latencyMs: number } | null> {
-    let last: { act: InterviewerAct; latencyMs: number } | null = null;
+  async function ask(input: Omit<ActInput, 'note'>, note: string | null, needWords: boolean, signal?: AbortSignal): Promise<TurnAct | null> {
+    let last: TurnAct | null = null;
+    let retry: string | null = null;
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      const retry = attempt > 0 ? RETRY_NOTE : null;
       const result = await core.call('interviewerAct', { ...input, note: [note, retry].filter(Boolean).join(' ') || null }, {
         capMs: ACT_CAP_MS, ...(signal ? { signal } : {}),
       });
@@ -140,6 +137,7 @@ export function createLeadActor(core: SessionCore, enqueue: (make: () => PolicyE
       if (!result.ok) continue;
       last = { act: result.value.value, latencyMs: result.value.latencyMs };
       if (cleanReply(last.act.reply, reference) !== '' || !(needWords || last.act.addressed)) return last;
+      retry = RETRY_NOTE;
     }
     return last;
   }
@@ -162,24 +160,12 @@ export function createLeadActor(core: SessionCore, enqueue: (make: () => PolicyE
     core.patchLine(turn.id, { text, heardLocal: heard, heardBy: result.source });
   }
 
-  const brain: Brain = {
-    engine: 'cloud',
-    nextFor: () => 'cloud',
-    modelAskable: () => true,
-    offlineOnly: () => false,
-    notes: brainNotes(problem, core.deps.style),
-    // No device brain in lead mode (nothing to prepare at Start).
-    deviceMayRun: false,
-    async call(args) {
-      void refine(args.turn).catch((err: unknown) => { console.warn('[session] refineTurn failed', err); });
-      const own = store.get().lines.find((l) => l.id === args.turn.id)?.text ?? args.turn.text;
-      const { lines, earlier } = transcript(args.turn.id, args.turn.text, own);
-      const got = await ask(
-        { notes, facts: facts(), code: args.code, transcript: lines, earlier, turn: args.turn.text }, null, false, args.signal,
-      );
-      return got ? shell(got.act, got.latencyMs) : null;
-    },
-  };
+  async function turn(args: { turn: CandidateTurn; code: string; signal?: AbortSignal }): Promise<TurnAct | null> {
+    void refine(args.turn).catch((err: unknown) => { console.warn('[session] refineTurn failed', err); });
+    const own = store.get().lines.find((l) => l.id === args.turn.id)?.text ?? args.turn.text;
+    const { lines, earlier } = transcript(args.turn.id, args.turn.text, own);
+    return ask({ notes, facts: facts(), code: args.code, transcript: lines, earlier, turn: args.turn.text }, null, false, args.signal);
+  }
 
   function act(step: Step): void {
     const request = step.decision.act;
@@ -187,7 +173,7 @@ export function createLeadActor(core: SessionCore, enqueue: (make: () => PolicyE
     const askedAt = step.event.at;
     void (async () => {
       const done = core.thinking();
-      let got: { act: InterviewerAct; latencyMs: number } | null = null;
+      let got: TurnAct | null = null;
       try {
         const { lines, earlier } = transcript(null);
         got = await ask(
@@ -203,5 +189,5 @@ export function createLeadActor(core: SessionCore, enqueue: (make: () => PolicyE
     })().catch((err: unknown) => { console.warn('[session] the interviewer could not act', err); });
   }
 
-  return { brain, act };
+  return { turn, act };
 }

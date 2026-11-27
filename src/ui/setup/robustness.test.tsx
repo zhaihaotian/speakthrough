@@ -22,11 +22,13 @@ describe('Setup: double clicks', () => {
   it('fires each one-shot action once', async () => {
     const { controls } = await renderSetup({
       runnerStatus: 'error',
-      speech: { supported: true, onDevice: 'downloadable' },
+      permissions: { microphone: 'prompt' },
+      settings: { speechEngine: 'whisper' },
       ownProblems: [makeProblem({ id: 'own-islands', title: 'Count Islands', source: 'pasted' })],
     });
     const hold = deferred<never>();
-    controls.handlers.speechInstall = () => hold.promise;
+    controls.handlers.requestMicrophone = () => hold.promise;
+    controls.handlers.speechServer = () => hold.promise;
     controls.handlers.preload = () => hold.promise;
     controls.handlers.signInWithGoogle = () => hold.promise;
     controls.handlers.deleteProblem = () => hold.promise;
@@ -37,14 +39,16 @@ describe('Setup: double clicks', () => {
       fireEvent.click(button);
       fireEvent.click(button);
     };
-    twice('Install the English speech pack');
+    twice('Allow microphone');
+    twice('Connect');
     twice('Retry');
     twice('Sign in with Google to sync your history');
     fireEvent.click(screen.getByRole('button', { name: 'Remove Count Islands' }));
     twice('Remove');
     await flush();
 
-    expect(controls.calls.speechInstall).toBe(1);
+    expect(controls.calls.requestMicrophone).toBe(1);
+    expect(controls.calls.speechServer).toBe(1);
     expect(controls.calls.preload).toBe(preloadsBefore + 1);
     expect(controls.calls.signIn).toBe(1);
     expect(controls.calls.deleted).toEqual(['own-islands']);
@@ -55,18 +59,20 @@ describe('Setup: answers that arrive after the screen is gone', () => {
   it('finishes quietly, and still warms up a model whose download completed', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { controls, view, services } = await renderSetup({
-      onDevice: 'downloadable',
-      speech: { supported: true, onDevice: 'downloadable' },
+      onDevice: 'downloadable', permissions: { microphone: 'prompt' }, settings: { speechEngine: 'whisper' },
     });
     const download = deferred<void>();
-    const speech = deferred<boolean>();
+    const mic = deferred<'granted'>();
+    const health = deferred<{ model: string; device: string | null }>();
     const writing = deferred<Problem>();
     controls.handlers.download = () => download.promise;
-    controls.handlers.speechInstall = () => speech.promise;
+    controls.handlers.requestMicrophone = () => mic.promise;
+    controls.handlers.speechServer = () => health.promise;
     controls.handlers.generate = () => writing.promise;
 
-    fireEvent.click(screen.getByRole('button', { name: 'Download (about 4 GB, one time)' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Install the English speech pack' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Download Gemini Nano (about 4 GB)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Allow microphone' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
     paste();
     fireEvent.click(screen.getByRole('button', { name: 'Prepare this problem' }));
     await flush();
@@ -74,7 +80,8 @@ describe('Setup: answers that arrive after the screen is gone', () => {
     view.unmount();
     controls.setOnDevice('available');
     download.resolve();
-    speech.resolve(true);
+    mic.resolve('granted');
+    health.resolve({ model: 'large-v3-turbo', device: 'cuda' });
     writing.resolve(written());
     await flush();
 
@@ -99,18 +106,6 @@ describe('Setup: bad data from this browser’s storage', () => {
     expect(screen.getAllByRole('radio').filter((el) => el.closest('.problem-row'))).toHaveLength(2);
   });
 
-  it('survives saved topics that are not words, and offers only real ones in the topic menu', async () => {
-    const odd = makeProblem({ id: 'own-odd', title: 'Odd Topics', source: 'pasted' });
-    await renderSetup({}, (c) => {
-      c.handlers.listProblems = async () => [{ ...odd, topics: [null, 3, '  ', 'grids'] }] as unknown as Problem[];
-    });
-    expect(screen.getByRole('radio', { name: /Odd Topics/ })).toBeTruthy();
-    const menu = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Topic' });
-    expect([...menu.options].map((o) => o.value)).toEqual(['', 'arrays', 'grids', 'hash map']);
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Show topics' }));
-    expect(screen.getByRole('radio', { name: /Odd Topics/ }).closest('label')?.textContent).toBe('Odd TopicsEasygridspasted');
-  });
-
   it('treats an answer that is not a list as no saved problems', async () => {
     await renderSetup({}, (c) => { c.handlers.listProblems = async () => ({ length: 3 }) as unknown as Problem[]; });
     expect(screen.queryByText('Your problems')).toBeNull();
@@ -122,7 +117,7 @@ describe('Setup: bad data from this browser’s storage', () => {
     const listing = deferred<Problem[]>();
     const { onStart } = await renderSetup({ settings: { lastProblemId: 'own-islands' } }, (c) => { c.handlers.listProblems = () => listing.promise; });
     expect(startButton().disabled).toBe(true);
-    expect(screen.getByText('Loading your saved problems…')).toBeTruthy();
+    expect(screen.getByText('Waiting for: your saved problems.')).toBeTruthy();
     fireEvent.click(startButton());
     expect(onStart).not.toHaveBeenCalled();
 

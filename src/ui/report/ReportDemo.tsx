@@ -1,45 +1,32 @@
-// Manual review page: every stage of the report flow and the history, driven by fixtures and
-// fakes that behave like the session controller. Not part of the app's own flow; mount it from a
-// dev route to click through the screens without running an interview.
+// Manual review page (dev only): every stage of the report flow and the history, driven by
+// fixtures and fakes that behave like the session controller. Not part of the app's own flow.
 
 import { useEffect, useMemo, useState } from 'react';
 import { DEFAULT_SETTINGS } from '@/contracts';
 import type {
-  BackendUser, PrivacyEntry, Services, SessionActions, SessionRecord, SessionStore, SessionSummary, SessionView,
-  Settings, Speaker, SpeakerState, SpokenInfo,
+  BackendUser, Services, SessionActions, SessionRecord, SessionStore, SessionSummary, SessionView, Settings, Speaker,
+  SpeakerState, SpokenInfo,
 } from '@/contracts';
 import { ServicesProvider } from '@/app/context';
 import { HistoryScreen } from '@/ui/history/HistoryScreen';
 import {
-  CLOUD_REPORT_A, CLOUD_REPORT_B, LINES_A, LINES_B, LOCAL_REPORT_A, PAYLOAD_A, RECORD_A, RECORD_A_LOCAL,
-  RECORD_B, SUMMARY_ELSEWHERE, summaryFor, viewFor,
+  CLOUD_REPORT_A, CLOUD_REPORT_B, LINES_A, LINES_B, PAYLOAD_A, RECORD_A, RECORD_A_LOCAL, RECORD_B, SUMMARY_ELSEWHERE,
+  summaryFor, viewFor,
 } from './fixtures';
 import { ReportScreen } from './ReportScreen';
 
-const SCENES = [
-  'confirm', 'generating', 'busy cloud', 'error', 'offline', 'report A', 'report B', 'short report', 'history', 'empty history',
-] as const;
+const SCENES = ['generating', 'busy cloud', 'error', 'report A', 'report B', 'history', 'empty history'] as const;
 type Scene = (typeof SCENES)[number];
 
 const BUSY_NOTE = 'The cloud model is busy. Trying again (2 of 3)…';
 
-/** What a real session has logged by the time it asks: speech on the device, one complexity check in the cloud. */
-const PRIVACY_LOG: PrivacyEntry[] = [
-  { t: 5, where: 'device', what: 'Speech → text', data: 'your voice (recognised on this computer)' },
-  { t: 460, where: 'device', what: 'Hidden tests', data: 'your code' },
-  { t: 461, where: 'cloud', what: 'Complexity check', data: 'your code + the problem' },
-];
-
 function firstView(scene: Scene): SessionView {
   switch (scene) {
-    case 'generating': return viewFor({ state: 'generating', payload: PAYLOAD_A });
     case 'busy cloud': return viewFor({ state: 'generating', payload: PAYLOAD_A, note: BUSY_NOTE });
     case 'error': return viewFor({ state: 'error', error: 'The cloud model is not available right now.', payload: PAYLOAD_A });
-    case 'offline': return viewFor({ state: 'deferred', report: LOCAL_REPORT_A, payload: PAYLOAD_A, offline: true });
     case 'report A': return viewFor({ state: 'ready', report: CLOUD_REPORT_A, lines: LINES_A });
     case 'report B': return viewFor({ state: 'ready', report: CLOUD_REPORT_B, lines: LINES_B });
-    case 'short report': return viewFor({ state: 'ready', report: LOCAL_REPORT_A, lines: LINES_A });
-    default: return { ...viewFor({ state: 'confirm', payload: PAYLOAD_A }), privacyLog: PRIVACY_LOG };
+    default: return viewFor({ state: 'generating', payload: PAYLOAD_A });
   }
 }
 
@@ -65,18 +52,10 @@ function demoSession(scene: Scene): { store: SessionStore; dispose(): void } {
       setTimeout(() => set(viewFor({ state: 'ready', report: CLOUD_REPORT_A, lines: LINES_A })), 4000),
     ];
   };
-  const nothing = () => {};
-  const actions: SessionActions = {
-    start: async () => {}, setCode: nothing, run: async () => {}, addCustomInput: nothing, removeCustomInput: nothing,
-    done: nothing, ask: nothing, say: nothing, replay: nothing, zhBegin: nothing, zhEnd: nothing, zhText: nothing,
-    toggleMic: nothing, setVoiceMuted: nothing, end: nothing, setDebug: nothing, dispose: nothing,
-    confirmReport: generate,
-    declineReport: () => set(viewFor({ state: 'ready', report: LOCAL_REPORT_A, lines: LINES_A })),
-    retryReport: () => {
-      if (view.report.state === 'deferred') set(viewFor({ state: 'confirm', payload: PAYLOAD_A }));
-      else generate();
-    },
-  };
+  // The report screen calls only retryReport; every other action does nothing here.
+  const actions = new Proxy({ retryReport: generate } as Partial<SessionActions>, {
+    get: (target, key: string) => target[key as keyof SessionActions] ?? (() => undefined),
+  }) as SessionActions;
   return {
     store: {
       getState: () => view,
@@ -93,50 +72,38 @@ function demoSession(scene: Scene): { store: SessionStore; dispose(): void } {
   };
 }
 
-/** The browser's own voice, enough to hear the Listen button work. */
+/** A pretend voice: "plays" for two seconds, so the Listen buttons can be clicked through without a model. */
 function demoSpeaker(): Speaker {
   let state: SpeakerState = 'idle';
-  let muted = false;
   let settle: ((info: SpokenInfo) => void) | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
   const listeners = new Set<(s: SpeakerState) => void>();
   const setState = (next: SpeakerState) => {
     state = next;
     for (const cb of [...listeners]) cb(next);
   };
-  const end = (info: SpokenInfo) => {
+  const end = (interrupted: boolean) => {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
     const done = settle;
     settle = null;
     if (!done) return;
     setState('idle');
-    done(info);
-  };
-  const stop = () => {
-    if (!settle) return;
-    window.speechSynthesis.cancel();
-    end({ voice: 'browser', interrupted: true });
+    done({ voice: 'cloud', interrupted });
   };
   return {
     get state() { return state; },
-    speak(text, opts) {
-      stop();
-      if (muted || !('speechSynthesis' in window)) return Promise.resolve({ voice: 'none', interrupted: false });
+    speak() {
+      end(true);
+      setState('speaking');
       return new Promise<SpokenInfo>((resolve) => {
-        const utterance = new SpeechSynthesisUtterance(text);
-        utterance.lang = 'en-US';
-        utterance.rate = opts?.rate ?? 1;
-        utterance.onend = () => end({ voice: 'browser', interrupted: false });
-        // No installed voice, or the engine failed: nothing was spoken.
-        utterance.onerror = () => end({ voice: 'none', interrupted: false });
         settle = resolve;
-        setState('speaking');
-        window.speechSynthesis.speak(utterance);
+        timer = setTimeout(() => end(false), 2000);
       });
     },
-    stop,
-    setMuted(value) { muted = value; },
-    setVoice() {},
+    stop: () => end(true),
+    unlock() {},
     prefetch() {},
-    deviceVoice: () => Promise.resolve(true),
     on(_event, cb) {
       listeners.add(cb);
       return () => { listeners.delete(cb); };
@@ -178,7 +145,7 @@ function demoServices(): DemoServices {
       deleteSession: async (id) => { records.delete(id); },
       saveSession: async (record) => { records.set(record.id, record); },
     },
-    meter: unused(), ai: unused(), readiness: unused(), speech: unused(), zh: unused(), runner: unused(),
+    meter: unused(), ai: unused(), readiness: unused(), runner: unused(),
     speaker,
     problems: [],
     online: () => online,
@@ -189,7 +156,6 @@ function demoServices(): DemoServices {
     settings: () => settings,
     updateSettings(patch) {
       settings = { ...settings, ...patch };
-      speaker.setMuted(settings.voiceMuted);
       for (const cb of [...settingsListeners]) cb(settings);
     },
     onSettings(cb) {
@@ -200,7 +166,7 @@ function demoServices(): DemoServices {
     refreshOnDevice: async () => 'available',
     onOnDevice: () => () => {},
     createSession: () => { throw new Error('The demo has no interview room.'); },
-    createMicCheck: () => { throw new Error('The demo has no mic check.'); }, // v0.3: the report never runs a mic check.
+    createMicCheck: () => { throw new Error('The demo has no mic check.'); },
   };
 
   const seed = (full: boolean) => {
@@ -223,21 +189,18 @@ function demoServices(): DemoServices {
 function ReportScene({ scene, onScene }: { scene: Scene; onScene: (scene: Scene) => void }) {
   const session = useMemo(() => demoSession(scene), [scene]);
   useEffect(() => () => session.dispose(), [session]);
-  return <ReportScreen session={session.store} onAgain={() => onScene('confirm')} onHistory={() => onScene('history')} />;
+  return <ReportScreen session={session.store} onAgain={() => onScene('generating')} onHistory={() => onScene('history')} />;
 }
 
 export function ReportDemo() {
   const demo = useMemo(demoServices, []);
-  const [scene, setScene] = useState<Scene>('confirm');
+  const [scene, setScene] = useState<Scene>('generating');
   const [online, setOnline] = useState(true);
   // A fresh mount per pick, so choosing the scene that is already showing starts it over.
   const [round, setRound] = useState(0);
   const [menu, setMenu] = useState(false);
 
   const pick = (next: Scene) => {
-    const nowOnline = next !== 'offline';
-    demo.setOnline(nowOnline);
-    setOnline(nowOnline);
     demo.seed(next !== 'empty history');
     setScene(next);
     setRound((n) => n + 1);
@@ -247,7 +210,7 @@ export function ReportDemo() {
   return (
     <ServicesProvider services={demo.services}>
       {scene === 'history' || scene === 'empty history'
-        ? <HistoryScreen key={round} onBack={() => pick('confirm')} />
+        ? <HistoryScreen key={round} onBack={() => pick('generating')} />
         : <ReportScene key={round} scene={scene} onScene={pick} />}
       {/* Tucked into a corner and closed by default, so it never covers what is being reviewed. */}
       <nav className="rp-demobar" aria-label="Demo scenes">

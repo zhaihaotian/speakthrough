@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { ALLOWED_MODELS, CLOUD_ONLY_TASKS, DEFAULT_ROUTING, DIRECT_TASKS, ON_DEVICE_TASKS } from '@/contracts';
-import type { InferenceModeName, RoutingPolicy } from '@/contracts';
+import { ALLOWED_MODELS, CLOUD_TASKS, DEFAULT_ROUTING } from '@/contracts';
+import type { RoutingPolicy } from '@/contracts';
 import { mergeRouting, ROUTING_GROUP_LIMITS, ROUTING_LIMITS, validateRouting } from './routing';
 
-const MODES: InferenceModeName[] = ['PREFER_ON_DEVICE', 'ONLY_ON_DEVICE', 'ONLY_IN_CLOUD', 'PREFER_IN_CLOUD'];
+const TEXT_TASKS = CLOUD_TASKS.filter((task) => task !== 'speak');
 
 /** Asserts that `remote` is refused at exactly `paths` and changes nothing. */
 function expectRejected(remote: unknown, paths: string[]): void {
@@ -33,8 +33,7 @@ describe('mergeRouting: nothing to merge', () => {
     const policy = mergeRouting(DEFAULT_ROUTING, { cloudTimeoutMs: 20_000 });
 
     expect(policy).not.toBe(DEFAULT_ROUTING);
-    policy.cloudModelChain.push('x');
-    policy.tasks.pickHint.mode = 'ONLY_IN_CLOUD';
+    policy.models.reviewCode = 'x';
     policy.interviewer.warnAtSecLeft.length = 0;
     policy.english.enabled = false;
 
@@ -51,7 +50,7 @@ describe('mergeRouting: the root value', () => {
     ['broken JSON', '{"tasks": '],
     ['a JSON array', '[1, 2]'],
     ['a JSON number', '42'],
-    ['a JSON string', '"PREFER_ON_DEVICE"'],
+    ['a JSON string', '"ONLY_IN_CLOUD"'],
     ['JSON null', 'null'],
     ['an array', []],
     ['a number', 7],
@@ -65,8 +64,8 @@ describe('mergeRouting: the root value', () => {
       .toEqual({ ...DEFAULT_ROUTING, cloudTimeoutMs: 15_000 });
   });
 
-  it('does not read task modes from the top level (the shape is RoutingPolicy)', () => {
-    expect(merged({ polishEnglish: { mode: 'ONLY_IN_CLOUD' } })).toEqual(DEFAULT_ROUTING);
+  it('does not read model names from the top level (the shape is RoutingPolicy)', () => {
+    expect(merged({ reviewCode: 'gemini-3.5-flash-lite' })).toEqual(DEFAULT_ROUTING);
   });
 
   it('accepts a JSON string and an already parsed object alike', () => {
@@ -77,127 +76,79 @@ describe('mergeRouting: the root value', () => {
   });
 
   it('is not fooled by prototype keys', () => {
-    const policy = merged('{"__proto__": {"cloudTimeoutMs": 1}, "constructor": {"x": 1}, "tasks": {"__proto__": {"mode": "ONLY_IN_CLOUD"}, "toString": {"mode": "ONLY_IN_CLOUD"}}}');
+    const policy = merged('{"__proto__": {"cloudTimeoutMs": 1}, "constructor": {"x": 1}, "models": {"__proto__": "gemini-3.8-flash", "toString": "gemini-3.8-flash"}}');
     expect(policy).toEqual(DEFAULT_ROUTING);
     expect(({} as Record<string, unknown>).cloudTimeoutMs).toBeUndefined();
   });
 });
 
-describe('mergeRouting: tasks', () => {
-  it.each(MODES)('lets an on-device task be set to %s', (mode) => {
-    for (const task of ON_DEVICE_TASKS) {
-      expect(merged({ tasks: { [task]: { mode } } }).tasks[task]).toEqual({ mode });
+describe('mergeRouting: models', () => {
+  it.each(TEXT_TASKS)('%s: takes any allowed text model, as its one model', (task) => {
+    for (const model of ALLOWED_MODELS.text) {
+      expect(merged({ models: { [task]: model } }).models).toEqual({ ...DEFAULT_ROUTING.models, [task]: model });
     }
   });
 
-  it('changes only the tasks that are named', () => {
-    const policy = merged({ tasks: { polishEnglish: { mode: 'ONLY_IN_CLOUD' } } });
-    expect(policy.tasks).toEqual({ ...DEFAULT_ROUTING.tasks, polishEnglish: { mode: 'ONLY_IN_CLOUD' } });
-  });
-
-  it.each(CLOUD_ONLY_TASKS.flatMap((task) => MODES.filter((m) => m !== 'ONLY_IN_CLOUD').map((mode) => [task, mode] as const)))(
-    'never moves the cloud-only task %s to %s',
-    (task, mode) => {
-      expectRejected({ tasks: { [task]: { mode } } }, [`tasks.${task}.mode`]);
-    },
-  );
-
-  it.each(DIRECT_TASKS.flatMap((task) => MODES.filter((m) => m !== 'ONLY_ON_DEVICE').map((mode) => [task, mode] as const)))(
-    'never lets the remote route the v0.3 direct task %s as %s',
-    (task, mode) => {
-      expectRejected({ tasks: { [task]: { mode } } }, [`tasks.${task}.mode`]);
-    },
-  );
-
-  it('accepts ONLY_IN_CLOUD for a cloud-only task', () => {
-    for (const task of CLOUD_ONLY_TASKS) {
-      expect(merged({ tasks: { [task]: { mode: 'ONLY_IN_CLOUD' } } }).tasks[task]).toEqual({ mode: 'ONLY_IN_CLOUD' });
-    }
+  it('speak takes an allowed voice model', () => {
+    expect(merged({ models: { speak: 'gemini-3.8-flash-tts' } }).models.speak).toBe('gemini-3.8-flash-tts');
   });
 
   it.each([
-    ['an unknown mode', { mode: 'ON_DEVICE' }],
-    ['a lower-case mode', { mode: 'only_in_cloud' }],
-    ['a numeric mode', { mode: 1 }],
-    ['a missing mode', {}],
-    ['a bare string', 'ONLY_IN_CLOUD'],
+    ['a model that is not on the allowlist', 'gpt-oss'],
+    ['an old model name', 'gemini-1.5-flash'],
+    ['a voice model', 'gemini-3.8-flash-tts'],
+    ['a chain', ['gemini-3.8-flash', 'gemini-3.5-flash-lite']],
+    ['an empty string', ''],
+    ['a number', 3],
     ['null', null],
-    ['an array', ['ONLY_IN_CLOUD']],
-  ])('refuses %s for a task', (_label, entry) => {
-    expectRejected({ tasks: { pickHint: entry } }, ['tasks.pickHint.mode']);
+  ])('refuses %s for a text task', (_label, model) => {
+    expectRejected({ models: { reviewCode: model } }, ['models.reviewCode']);
   });
 
-  it('ignores task names it does not know', () => {
-    expect(merged({ tasks: { summariseEverything: { mode: 'ONLY_IN_CLOUD' } } })).toEqual(DEFAULT_ROUTING);
+  it.each([['a text model', 'gemini-3.8-flash'], ['an unknown voice model', 'gemini-9-tts'], ['a list', ['gemini-3.8-flash-tts']]])(
+    'refuses %s for the voice', (_label, model) => {
+      expectRejected({ models: { speak: model } }, ['models.speak']);
+    },
+  );
+
+  it('every allowed model is usable somewhere: text models for text tasks, voice models for speak', () => {
+    for (const model of [...ALLOWED_MODELS.text, ...ALLOWED_MODELS.voice]) {
+      const asText = validateRouting(DEFAULT_ROUTING, { models: { reviewCode: model } }).rejected;
+      const asVoice = validateRouting(DEFAULT_ROUTING, { models: { speak: model } }).rejected;
+      expect(asText.length + asVoice.length, model).toBe(1);
+    }
+  });
+
+  it('ignores task names it does not know, and a model for a Gemini Nano task', () => {
+    expect(merged({ models: { summariseEverything: 'gemini-3.8-flash', polishEnglish: 'gemini-3.8-flash' } })).toEqual(DEFAULT_ROUTING);
   });
 
   it.each([['a string', 'x'], ['an array', []], ['null', null], ['a number', 3]])(
-    'refuses tasks given as %s', (_label, tasks) => {
-      expectRejected({ tasks }, ['tasks']);
+    'refuses models given as %s', (_label, models) => {
+      expectRejected({ models }, ['models']);
     },
   );
 
-  it('keeps the valid tasks when another one is invalid', () => {
-    const result = validateRouting(DEFAULT_ROUTING, {
-      tasks: { pickHint: { mode: 'nope' }, howToSay: { mode: 'PREFER_IN_CLOUD' }, reviewCode: { mode: 'ONLY_ON_DEVICE' } },
-    });
-    expect(result.rejected).toEqual(['tasks.pickHint.mode', 'tasks.reviewCode.mode']);
-    expect(result.policy.tasks).toEqual({ ...DEFAULT_ROUTING.tasks, howToSay: { mode: 'PREFER_IN_CLOUD' } });
+  it('keeps the valid model when another one is invalid', () => {
+    const result = validateRouting(DEFAULT_ROUTING, { models: { finalReport: 'gemini-4-hydrogen', reviewCode: 'made-up' } });
+    expect(result.rejected).toEqual(['models.reviewCode']);
+    expect(result.policy.models).toEqual({ ...DEFAULT_ROUTING.models, finalReport: 'gemini-4-hydrogen' });
+  });
+
+  it('an older published value cannot bring back modes, chains, the device brain or the brain limits', () => {
+    const old = {
+      tasks: { polishEnglish: { mode: 'PREFER_ON_DEVICE' }, finalReport: { mode: 'PREFER_ON_DEVICE' } },
+      cloudModelChain: ['gemini-3.5-flash-lite', 'gemini-3.8-flash'],
+      strongModelChain: ['gemini-3.5-flash-lite', 'gemini-4-hydrogen'],
+      ttsModel: 'gemini-3.8-flash-tts',
+      deviceBrain: true,
+      brain: { attempts: 3, missesBeforeSwitch: 1 },
+    };
+    expect(merged(old)).toEqual(DEFAULT_ROUTING);
   });
 });
 
-describe.each(['cloudModelChain', 'strongModelChain'] as const)('mergeRouting: %s', (key) => {
-  it('accepts a chain of allowed text models, in the given order', () => {
-    const chain = ['gemini-3.8-flash', 'gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
-    expect(merged({ [key]: chain })[key]).toEqual(chain);
-    expect(merged({ [key]: ['gemini-4-hydrogen'] })[key]).toEqual(['gemini-4-hydrogen']);
-  });
-
-  it('drops repeated models', () => {
-    expect(merged({ [key]: ['gemini-3.8-flash', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'] })[key])
-      .toEqual(['gemini-3.8-flash', 'gemini-3.5-flash-lite']);
-  });
-
-  it.each([
-    ['a model that is not on the allowlist', ['gemini-3.5-flash-lite', 'gpt-oss']],
-    ['an old model name', ['gemini-1.5-flash']],
-    ['an empty chain', []],
-    ['a chain that is too long', ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-3.8-flash']],
-    ['a speech model in a text chain', ['gemini-3.5-flash-lite', 'gemini-3.8-flash-tts']],
-    ['a non-string entry', ['gemini-3.5-flash-lite', 7]],
-    ['a null entry', [null]],
-    ['a single string', 'gemini-3.5-flash-lite'],
-    ['an object', { 0: 'gemini-3.5-flash-lite' }],
-    ['null', null],
-  ])('refuses %s', (_label, chain) => {
-    expectRejected({ [key]: chain }, [key]);
-  });
-});
-
-describe('mergeRouting: speech model and voice', () => {
-  it('accepts an allowed speech model', () => {
-    expect(merged({ ttsModel: 'gemini-3.8-flash-tts' }).ttsModel).toBe('gemini-3.8-flash-tts');
-  });
-
-  it.each([
-    ['a model that is not on the allowlist', 'gemini-9-tts'],
-    ['a text model', 'gemini-3.8-flash'],
-    ['a number', 3],
-    ['an array', ['gemini-3.8-flash-tts']],
-    ['null', null],
-    ['an empty string', ''],
-  ])('refuses %s as the speech model', (_label, ttsModel) => {
-    expectRejected({ ttsModel }, ['ttsModel']);
-  });
-
-  it('every allowed model is usable somewhere: text models in chains, speech models as ttsModel', () => {
-    for (const model of ALLOWED_MODELS) {
-      const asChain = validateRouting(DEFAULT_ROUTING, { cloudModelChain: [model] }).rejected;
-      const asSpeech = validateRouting(DEFAULT_ROUTING, { ttsModel: model }).rejected;
-      expect(asChain.length + asSpeech.length).toBe(1);
-    }
-  });
-
+describe('mergeRouting: voice', () => {
   it('accepts a plain voice name', () => {
     expect(merged({ ttsVoice: 'Puck' }).ttsVoice).toBe('Puck');
   });
@@ -323,15 +274,15 @@ describe('mergeRouting: interviewer', () => {
   );
 });
 
-const GROUP_FIELDS = (['brain', 'hearing', 'floor'] as const).flatMap((group) =>
+const GROUP_FIELDS = (['hearing', 'floor'] as const).flatMap((group) =>
   Object.entries(ROUTING_GROUP_LIMITS[group]).map(([key, range]) => [`${group}.${key}`, group, key, range] as const));
 
 /** A value inside `range` that is not a limit and keeps the default floor in order. */
-function within(range: readonly [number, number], fallback: number): number {
-  return fallback > range[0] && fallback < range[1] ? fallback + 1 : Math.round((range[0] + range[1]) / 2);
+function within(range: readonly [number, number], current: number): number {
+  return current > range[0] && current < range[1] ? current + 1 : Math.round((range[0] + range[1]) / 2);
 }
 
-describe('mergeRouting: v0.3 brain, hearing and floor', () => {
+describe('mergeRouting: hearing and floor', () => {
   it.each(GROUP_FIELDS)('%s: accepts a value inside its range on its own', (_path, group, key, range) => {
     const value = within(range, (DEFAULT_ROUTING[group] as Record<string, number>)[key]!);
     const policy = merged({ [group]: { [key]: value } });
@@ -354,11 +305,7 @@ describe('mergeRouting: v0.3 brain, hearing and floor', () => {
 
   it('the ranges are the ones the lead brief names', () => {
     expect(ROUTING_GROUP_LIMITS).toEqual({
-      brain: {
-        cloudDeadlineMs: [1000, 10_000], hedgeAfterMs: [500, 10_000], attempts: [1, 4], deviceDeadlineMs: [1000, 10_000], missesBeforeSwitch: [1, 5],
-        cloudRetryAfterMs: [10_000, 600_000], recentLines: [4, 20],
-      },
-      hearing: { deadlineMs: [1000, 10_000], speculativeAfterMs: [300, 1500], maxClipMs: [5000, 30_000], padMs: [0, 600] },
+      hearing: { deadlineMs: [1000, 10_000], maxClipMs: [5000, 30_000], padMs: [0, 600] },
       floor: {
         addressedMs: [500, 10_000], completeMs: [500, 10_000], danglingMs: [500, 10_000], maxTurnMs: [15_000, 90_000],
         unpromptedQuietMs: [500, 10_000], unpromptedGiveUpMs: [5000, 60_000],
@@ -366,23 +313,15 @@ describe('mergeRouting: v0.3 brain, hearing and floor', () => {
     });
   });
 
-  it.each([['brain.missesBeforeSwitch', 'brain', 'missesBeforeSwitch', 1.5], ['brain.recentLines', 'brain', 'recentLines', 9.5]] as const)(
-    'refuses a fraction for the count %s', (path, group, key, value) => {
-      expectRejected({ [group]: { [key]: value } }, [path]);
-    },
-  );
-
-  it.each(['brain', 'hearing', 'floor'] as const)('refuses %s given as something other than an object', (group) => {
+  it.each(['hearing', 'floor'] as const)('refuses %s given as something other than an object', (group) => {
     for (const value of [3, 'x', null, [1]]) expectRejected({ [group]: value }, [group]);
   });
 
   it('keeps the valid fields of a group when another one is invalid, and ignores unknown keys', () => {
     const result = validateRouting(DEFAULT_ROUTING, {
-      brain: { cloudDeadlineMs: 3000, missesBeforeSwitch: 0, model: 'x' },
-      hearing: { padMs: 0, maxClipMs: 60_000 },
+      hearing: { padMs: 0, maxClipMs: 60_000, model: 'x' },
     });
-    expect(result.rejected).toEqual(['brain.missesBeforeSwitch', 'hearing.maxClipMs']);
-    expect(result.policy.brain).toEqual({ ...DEFAULT_ROUTING.brain, cloudDeadlineMs: 3000 });
+    expect(result.rejected).toEqual(['hearing.maxClipMs']);
     expect(result.policy.hearing).toEqual({ ...DEFAULT_ROUTING.hearing, padMs: 0 });
   });
 
@@ -397,10 +336,10 @@ describe('mergeRouting: v0.3 brain, hearing and floor', () => {
     ['quiet longer than the give-up', { unpromptedQuietMs: 9000, unpromptedGiveUpMs: 6000 },
       ['floor.unpromptedQuietMs', 'floor.unpromptedGiveUpMs']],
   ])('refuses the remote values of the out-of-order chain: %s', (_label, floor, paths) => {
-    const result = validateRouting(DEFAULT_ROUTING, { floor, brain: { recentLines: 12 } });
+    const result = validateRouting(DEFAULT_ROUTING, { floor, hearing: { padMs: 200 } });
     expect(result.rejected).toEqual(paths);
     expect(result.policy.floor).toEqual(DEFAULT_ROUTING.floor);
-    expect(result.policy.brain.recentLines).toBe(12);
+    expect(result.policy.hearing.padMs).toBe(200);
   });
 
   it('keeps valid floor values outside the broken chain (an inverted addressed/complete leaves maxTurnMs and the unprompted pair)', () => {
@@ -421,31 +360,17 @@ describe('mergeRouting: v0.3 brain, hearing and floor', () => {
     expect(result.policy.floor).toEqual({ ...DEFAULT_ROUTING.floor, completeMs: 2000 });
   });
 
-  it('A18 (lead part): whatever Remote Config sends, hearTurn and interviewerTurn keep a fixed route and no group field moves them', () => {
-    const hostile = {
-      tasks: Object.fromEntries(DIRECT_TASKS.map((task) => [task, { mode: 'ONLY_IN_CLOUD' }])),
-      brain: { cloudDeadlineMs: 0, engines: ['cloud'] },
-      hearing: { deadlineMs: 999_999, cloud: true },
-    };
-    const result = validateRouting(DEFAULT_ROUTING, hostile);
-    for (const task of DIRECT_TASKS) expect(result.policy.tasks[task].mode).toBe('ONLY_ON_DEVICE');
-    expect(result.policy.tasks.hearTurn.mode).toBe('ONLY_ON_DEVICE');
+  it('A18 (lead part): no group field can name an engine or a mode for hearing', () => {
+    const result = validateRouting(DEFAULT_ROUTING, { hearing: { deadlineMs: 999_999, cloud: true, engine: 'cloud' } });
     expect(result.policy).toEqual(DEFAULT_ROUTING);
-    expect(result.rejected).toEqual([
-      ...DIRECT_TASKS.map((task) => `tasks.${task}.mode`), 'brain.cloudDeadlineMs', 'hearing.deadlineMs',
-    ]);
+    expect(result.rejected).toEqual(['hearing.deadlineMs']);
   });
 });
 
 describe('mergeRouting: a realistic override', () => {
   it('applies every valid field and keeps the default for each invalid one', () => {
     const result = validateRouting(DEFAULT_ROUTING, JSON.stringify({
-      tasks: {
-        polishEnglish: { mode: 'ONLY_IN_CLOUD' },
-        finalReport: { mode: 'PREFER_ON_DEVICE' },
-      },
-      cloudModelChain: ['gemini-3.8-flash', 'gemini-3.5-flash-lite'],
-      strongModelChain: ['made-up-model'],
+      models: { finalReport: 'gemini-4-hydrogen', interviewerAct: 'made-up-model' },
       ttsVoice: 'Zephyr',
       onDeviceTimeoutMs: 6_000,
       cloudTimeoutMs: 999_999,
@@ -454,13 +379,10 @@ describe('mergeRouting: a realistic override', () => {
       somethingNew: { a: 1 },
     }));
 
-    expect(result.rejected).toEqual([
-      'tasks.finalReport.mode', 'strongModelChain', 'cloudTimeoutMs', 'interviewer.maxHintLevel',
-    ]);
+    expect(result.rejected).toEqual(['models.interviewerAct', 'cloudTimeoutMs', 'interviewer.maxHintLevel']);
     expect(result.policy).toEqual({
       ...DEFAULT_ROUTING,
-      tasks: { ...DEFAULT_ROUTING.tasks, polishEnglish: { mode: 'ONLY_IN_CLOUD' } },
-      cloudModelChain: ['gemini-3.8-flash', 'gemini-3.5-flash-lite'],
+      models: { ...DEFAULT_ROUTING.models, finalReport: 'gemini-4-hydrogen' },
       ttsVoice: 'Zephyr',
       onDeviceTimeoutMs: 6_000,
       english: { enabled: false, minShowIntervalSec: 20 },
@@ -468,20 +390,16 @@ describe('mergeRouting: a realistic override', () => {
     });
   });
 
-  it('whatever comes in, cloud-only tasks stay cloud-only and every model is on the allowlist', () => {
+  it('whatever comes in, every task keeps exactly one model, from the allowlist', () => {
     const hostile = {
-      tasks: Object.fromEntries(Object.keys(DEFAULT_ROUTING.tasks).map((task) => [task, { mode: 'ONLY_ON_DEVICE' }])),
-      cloudModelChain: ['evil-model'],
-      strongModelChain: ['gemini-3.8-flash-tts'],
-      ttsModel: 'evil-tts',
+      models: Object.fromEntries(CLOUD_TASKS.map((task) => [task, ['evil-model', 'gemini-3.8-flash']])),
+      tasks: Object.fromEntries(CLOUD_TASKS.map((task) => [task, { mode: 'ONLY_ON_DEVICE' }])),
     };
     const policy = mergeRouting(DEFAULT_ROUTING, hostile);
-
-    for (const task of CLOUD_ONLY_TASKS) expect(policy.tasks[task].mode).toBe('ONLY_IN_CLOUD');
-    for (const model of [...policy.cloudModelChain, ...policy.strongModelChain, policy.ttsModel]) {
-      expect(ALLOWED_MODELS).toContain(model);
+    expect(policy.models).toEqual(DEFAULT_ROUTING.models);
+    for (const task of CLOUD_TASKS) {
+      expect(typeof policy.models[task]).toBe('string');
+      expect([...ALLOWED_MODELS.text, ...ALLOWED_MODELS.voice]).toContain(policy.models[task]);
     }
-    expect(policy.cloudModelChain).toEqual(DEFAULT_ROUTING.cloudModelChain);
-    expect(policy.strongModelChain).toEqual(DEFAULT_ROUTING.strongModelChain);
   });
 });

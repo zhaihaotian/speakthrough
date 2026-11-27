@@ -4,7 +4,7 @@ import type { JudgeResult, RunCaseResult, RunResult, SessionView } from '@/contr
 import { caseStatus, runSeconds, runnerNote } from './format';
 
 export interface OutputPanelProps {
-  view: Pick<SessionView, 'runner' | 'running' | 'runResult' | 'customInputs' | 'style' | 'version' | 'debug'>;
+  view: Pick<SessionView, 'runner' | 'running' | 'runResult' | 'customInputs' | 'version' | 'debug'>;
   live: boolean;
   /** A rejected `actions.run()`, shown until the next run. */
   runError: string | null;
@@ -14,20 +14,11 @@ export interface OutputPanelProps {
 
 /** Under the editor: runner state, the last Run, the candidate's own inputs. Hidden tests only in demo mode. */
 export function OutputPanel({ view, live, runError, onAddInput, onRemoveInput }: OutputPanelProps) {
-  const { style, debug } = view;
+  const { debug } = view;
   return (
     <section className="out mono" aria-label="Output">
-      {style.allowRun ? (
-        <>
-          <RunOutput view={view} runError={runError} />
-          <CustomInputs inputs={view.customInputs} disabled={!live} onAdd={onAddInput} onRemove={onRemoveInput} />
-        </>
-      ) : (
-        <div className="empty">
-          Running code is off for this interview, as in a shared document. Trace your code by hand and say what
-          you see.
-        </div>
-      )}
+      <RunOutput view={view} runError={runError} />
+      <CustomInputs inputs={view.customInputs} disabled={!live} onAdd={onAddInput} onRemove={onRemoveInput} />
       {debug.enabled && debug.lastJudge !== null && <HiddenTests judge={debug.lastJudge} version={view.version} />}
     </section>
   );

@@ -1,151 +1,138 @@
-// v0.3 session: Chinese help (the hold key and Mandarin spoken inside a turn).
+// Chinese help on the one speech path: the hold key's Mandarin is captioned live and heard by the
+// interview's speech engine (purpose 'zhHold'), and howToSay gets the Chinese for the card. Mandarin
+// inside a turn, and Chinese typed, get the same card.
 
 import { describe, expect, it } from 'vitest';
-import { AiMissError } from '@/contracts';
-import { EVIDENCE_ZH_HOLD, turnText } from './fixtures/evidenceCoinChange';
-import { answered, defer } from './testkit/fakes';
-import { candidateLines, goTo, segment, setupV3, speak } from './testkit/v3';
-import { ENGLISH_PENDING } from './zhFlow';
+import type { PolicyEvent } from '@/contracts';
+import { EVIDENCE_ZH_HOLD } from './fixtures/evidenceCoinChange';
+import { defer } from './testkit/fakes';
+import { goTo, setupV3, talk } from './testkit/v3';
+import { ENGLISH_PENDING, NOT_CAUGHT, NO_ENGLISH, ZH_MAX_HOLD_MS } from './zhFlow';
 
-const { sample } = EVIDENCE_ZH_HOLD;
-const NOT_AVAILABLE = /English help is not available/;
+type TurnEvent = Extract<PolicyEvent, { kind: 'turn' }>;
+const turnsOf = (events: PolicyEvent[]): TurnEvent[] => events.filter((e): e is TurnEvent => e.kind === 'turn');
+const SAMPLE = EVIDENCE_ZH_HOLD.sample;
 
-async function hold(h: ReturnType<typeof setupV3>): Promise<void> {
-  await goTo(h, EVIDENCE_ZH_HOLD.startedAt);
-  h.actions.zhBegin();
-  await goTo(h, EVIDENCE_ZH_HOLD.endedAt);
-  h.actions.zhEnd();
-  await h.settle();
-}
-
-describe('A3 (session part): the Chinese hold 112-127', () => {
-  it('A3: audio machine: hearTurn zhHold gives the how-to-say card (original + English)', async () => {
-    const h = setupV3('S');
-    const clip = new Blob(['hold'], { type: 'audio/wav' });
-    h.zh.hold = { zh: sample.zh, en: null, clip, durationMs: 15_000 };
-    h.ai.on('hearTurn', (input) => {
-      expect(input.purpose).toBe('zhHold');
-      return answered({ text: sample.en, lang: 'zh', original: sample.zh }, { source: 'on_device' });
-    });
+describe('A3 (session part): the Chinese hold', () => {
+  it.each(['whisper', 'nano'] as const)('%s: the held Mandarin is captioned live, heard as zhHold, and howToSay gets the Chinese', async (speechEngine) => {
+    const h = setupV3({ speechEngine });
+    h.ai.on('howToSay', () => ({ say: SAMPLE.en, alts: ['First I build an array.'] }));
     await h.start();
-    await hold(h);
-    await goTo(h, 128);
-    const call = h.ai.callsOf('hearTurn')[0];
-    expect(call?.opts).toMatchObject({ engines: ['device'] });
-    expect(call?.input.audio).toBe(clip);
-    const card = h.view().tips.find((t) => t.kind === 'howto');
-    expect(card).toMatchObject({ zh: sample.zh, better: sample.en });
-    expect(h.systemLines().some((l) => NOT_AVAILABLE.test(l))).toBe(false);
-    // Held speech never reaches the interviewer.
+    await goTo(h, EVIDENCE_ZH_HOLD.startedAt);
+    h.actions.zhBegin();
+    expect(h.view().mic).toBe('zh');
+    h.speech.voiceOn();
+    for (const ch of [...SAMPLE.zh]) {
+      h.engine.said.push({ at: h.clock.now() + 150, word: ch });
+      await h.clock.advance(300);
+    }
+    expect(h.view().liveCaption).not.toBe('');
+    h.speech.voiceOff();
+    await goTo(h, EVIDENCE_ZH_HOLD.endedAt);
+    h.actions.zhEnd();
+    await goTo(h, EVIDENCE_ZH_HOLD.endedAt + 1);
+    const holdCalls = h.ai.callsOf('hearTurn');
+    expect(holdCalls.length).toBeGreaterThan(0);
+    expect(holdCalls.every((c) => c.input.purpose === 'zhHold' && c.input.engine === speechEngine)).toBe(true);
+    const zh = [...SAMPLE.zh].join(' ');
+    expect(h.ai.callsOf('howToSay')[0]?.input).toMatchObject({ zh, problemTitle: h.deps.problem.title });
+    expect(h.view().tips).toEqual([expect.objectContaining({ kind: 'howto', zh, better: SAMPLE.en, alts: ['First I build an array.'] })]);
+    expect(h.view().mic).toBe('listening');
+    expect(h.view().liveCaption).toBe('');
+    // The held speech never reaches the interviewer.
     expect(h.policy.count('turn')).toBe(0);
-    expect(candidateLines(h)).toHaveLength(0);
   });
 
-  it('A3: a zhHold miss shows hold.zh at once, then the Translator\'s English when it resolves', async () => {
-    const h = setupV3('S');
-    h.zh.hold = { zh: sample.zh, en: null, clip: new Blob(['hold']), durationMs: 15_000 };
-    h.ai.on('hearTurn', () => { throw new AiMissError('hearTurn', 'device', 'timeout', 'deadline'); });
-    h.zh.translateGate = defer<void>();
-    h.zh.translations[sample.zh] = sample.en;
+  it('the card shows the Chinese at once and the English when howToSay answers; `meant` replaces the heard Chinese', async () => {
+    const h = setupV3();
+    const answer = defer<{ say: string; alts: string[]; meant: string }>();
+    h.ai.on('howToSay', () => answer.promise);
     await h.start();
-    await hold(h);
-    await goTo(h, 127.5);
-    expect(h.view().tips.find((t) => t.kind === 'howto')).toMatchObject({ zh: sample.zh, better: ENGLISH_PENDING });
-    h.zh.translateGate.resolve();
-    await goTo(h, 128);
-    expect(h.view().tips.find((t) => t.kind === 'howto')).toMatchObject({ zh: sample.zh, better: sample.en });
-    expect(h.systemLines().some((l) => NOT_AVAILABLE.test(l))).toBe(false);
+    await goTo(h, 10);
+    h.actions.zhBegin();
+    await talk(h, h.engine, '指针 往右');
+    h.actions.zhEnd();
+    await goTo(h, 14);
+    expect(h.view().tips).toEqual([expect.objectContaining({ zh: '指针 往右', better: ENGLISH_PENDING })]);
+    answer.resolve({ say: 'The pointer moves right.', alts: [], meant: '指针往右移' });
+    await goTo(h, 15);
+    expect(h.view().tips).toEqual([expect.objectContaining({ zh: '指针往右移', better: 'The pointer moves right.' })]);
   });
 
-  it('A3: no audio model, Translator downloading: the Chinese in the card on release, the English once the Translator is ready', async () => {
-    const h = setupV3('R');
-    h.zh.ready = { state: 'downloading', fraction: 0.3 };
-    h.zh.hold = { zh: sample.zh, en: null, clip: null, durationMs: 15_000 };
-    h.zh.translateError = new Error('Translator is downloading');
+  it('a hold with no words says so; nothing goes to howToSay', async () => {
+    const h = setupV3();
     await h.start();
-    await hold(h);
-    expect(h.view().tips.find((t) => t.kind === 'howto')).toMatchObject({ zh: sample.zh, better: ENGLISH_PENDING });
-    expect(h.ai.callsOf('hearTurn')).toHaveLength(0);
-    h.zh.translateError = null;
-    h.zh.translations[sample.zh] = sample.en;
-    h.zh.setReadiness({ state: 'ready' });
-    await h.settle();
-    expect(h.view().tips.find((t) => t.kind === 'howto')).toMatchObject({ zh: sample.zh, better: sample.en });
-    expect(h.systemLines().some((l) => NOT_AVAILABLE.test(l))).toBe(false);
+    await goTo(h, 10);
+    h.actions.zhBegin();
+    await goTo(h, 12);
+    h.actions.zhEnd();
+    await goTo(h, 14);
+    expect(h.systemLines()).toEqual([NOT_CAUGHT]);
+    expect(h.ai.callsOf('howToSay')).toHaveLength(0);
+    expect(h.view().tips).toEqual([]);
   });
 
-  it('A3: the hold has the Translator\'s English already: shown at once', async () => {
-    const h = setupV3('R');
-    h.zh.hold = { zh: sample.zh, en: sample.en, clip: null, durationMs: 15_000 };
+  it('howToSay failing removes the card and says so plainly', async () => {
+    const h = setupV3();
     await h.start();
-    await hold(h);
-    expect(h.view().tips.find((t) => t.kind === 'howto')).toMatchObject({ zh: sample.zh, better: sample.en });
+    await goTo(h, 10);
+    h.actions.zhBegin();
+    await talk(h, h.engine, '数组');
+    h.actions.zhEnd();
+    await goTo(h, 14);
+    expect(h.view().tips).toEqual([]);
+    expect(h.systemLines()).toEqual([NO_ENGLISH]);
+  });
+
+  it(`a release that never comes ends the hold after ${ZH_MAX_HOLD_MS / 1000} s`, async () => {
+    const h = setupV3();
+    h.ai.on('howToSay', () => ({ say: 'an array', alts: [] }));
+    await h.start();
+    await goTo(h, 10);
+    h.actions.zhBegin();
+    await talk(h, h.engine, '数组');
+    await goTo(h, 10 + ZH_MAX_HOLD_MS / 1000 + 1);
+    expect(h.view().mic).toBe('listening');
+    expect(h.view().tips).toEqual([expect.objectContaining({ zh: '数组', better: 'an array' })]);
   });
 });
 
-describe('A13 (session part): Mandarin inside a turn (35-36)', () => {
-  // Wave 12, S4: this evidence turn's draft has four Latin words ("line And something wrong"), so
-  // it is English by the new rule although hearing labelled it 'mixed': the draft stands, no card.
-  it('A13: S (wave 12, S4): a draft with three or more Latin words stands as English, whatever hearing labels it', async () => {
-    const h = setupV3('S');
-    h.policy.onTurn((e) => ({ move: 'answerCode', say: e.brain?.verdict.say ?? 'Which part are you unsure about?', words: e.brain ? 'brain' : 'bank', askChip: false }));
+describe('A13 (session part): Mandarin inside a turn, and Chinese typed', () => {
+  it('Mandarin the engine wrote down: the line shows it with its lang, the interviewer reads it, and a card asks howToSay', async () => {
+    const h = setupV3();
+    h.ai.on('howToSay', () => ({ say: 'Is there a problem with this line?', alts: [] }));
     await h.start();
-    await speak(h, segment(35));
-    await speak(h, segment(36));
-    await goTo(h, 482);
-    const turn = h.policy.events.find((e) => e.kind === 'turn');
-    expect(turn).toMatchObject({ turn: { text: turnText(36, 'draft'), lang: 'en', draft: turnText(36, 'draft') } });
-    expect(candidateLines(h)[0]?.lang).toBe('en');
-    expect(h.view().tips.filter((t) => t.kind === 'howto')).toEqual([]);
-    expect(h.interviewerLines()).toHaveLength(1);
+    await goTo(h, 35);
+    await talk(h, h.engine, '这一行 有 问题 吗');
+    await goTo(h, 42);
+    const [turn] = turnsOf(h.policy.events);
+    expect(turn?.turn).toMatchObject({ text: '这一行 有 问题 吗', lang: 'zh' });
+    expect(h.view().lines.find((l) => l.who === 'you')).toMatchObject({ text: '这一行 有 问题 吗', lang: 'zh', stage: 'heard' });
+    expect(h.ai.callsOf('howToSay')[0]?.input.zh).toBe('这一行 有 问题 吗');
+    expect(h.view().tips).toEqual([expect.objectContaining({ kind: 'howto', better: 'Is there a problem with this line?' })]);
   });
 
-  it('A13: S: Han in hearing and a draft of fewer than three Latin words: the line shows the English with lang, heardAs keeps the draft, a card, the English goes to the policy', async () => {
-    const h = setupV3('S');
-    const DRAFT = '你 的 line';
-    const ENGLISH = 'Is something wrong with your line?';
-    h.ai.on('hearTurn', () => answered({ text: ENGLISH, lang: 'mixed', original: '你的 line 有问题吗' }, { source: 'on_device' }));
-    h.policy.onTurn(() => ({ move: 'answerCode', say: 'Which part are you unsure about?', askChip: false }));
+  it('an English turn gets no card', async () => {
+    const h = setupV3();
     await h.start();
-    await speak(h, { startedAt: 10, endedAt: 12, draft: DRAFT });
-    await goTo(h, 20);
-    expect(candidateLines(h)[0]).toMatchObject({ text: ENGLISH, lang: 'mixed', heardAs: DRAFT, heardBy: 'on_device', askChip: false });
-    const turn = h.policy.events.find((e) => e.kind === 'turn');
-    expect(turn).toMatchObject({ turn: { text: ENGLISH, lang: 'mixed', draft: DRAFT } });
-    expect(h.view().tips.find((t) => t.kind === 'howto')).toMatchObject({ zh: '你的 line 有问题吗', better: ENGLISH });
-    // No live phrasing tip on a Chinese turn.
-    expect(h.ai.callsOf('polishEnglish')).toHaveLength(0);
+    await goTo(h, 10);
+    await talk(h, h.engine, 'so I would use a hash map');
+    await goTo(h, 16);
+    expect(h.ai.callsOf('howToSay')).toHaveLength(0);
   });
 
-  it('A13: R: no audio model, Han in the draft: the Translator path; the turn still reaches the interviewer', async () => {
-    const h = setupV3('R');
-    const draft = turnText(36, 'draft');
-    h.zh.translations[draft] = 'Your line, and something is wrong';
+  it('typed Chinese (the message box, or the help field) goes to howToSay with the Chinese, title and vocabulary', async () => {
+    const h = setupV3();
+    h.ai.on('howToSay', () => ({ say: 'the left boundary', alts: [] }));
     await h.start();
-    await speak(h, segment(35));
-    await speak(h, segment(36));
-    await goTo(h, 482);
-    expect(h.zh.log).toContain(`translate:${draft}`);
-    const turn = h.policy.events.find((e) => e.kind === 'turn');
-    expect(turn).toMatchObject({ turn: { text: 'Your line, and something is wrong', lang: 'mixed', draft } });
-    expect(candidateLines(h)[0]).toMatchObject({ text: 'Your line, and something is wrong', lang: 'mixed', heardAs: draft });
-    expect(h.view().tips.find((t) => t.kind === 'howto')).toMatchObject({ zh: draft });
-  });
-
-  it('A13: R: a Translator slower than 3 s: the draft goes to the policy, the card is filled later; the Chinese is kept', async () => {
-    const h = setupV3('R');
-    const draft = turnText(36, 'draft');
-    h.zh.translations[draft] = 'Your line, and something is wrong';
-    h.zh.translateGate = defer<void>();
-    await h.start();
-    await speak(h, segment(35));
-    await speak(h, segment(36));
-    await goTo(h, 482);
-    const turn = h.policy.events.find((e) => e.kind === 'turn');
-    expect(turn).toMatchObject({ turn: { text: draft, lang: 'mixed' } });
-    expect(h.view().tips.find((t) => t.kind === 'howto')).toMatchObject({ zh: draft, better: ENGLISH_PENDING });
-    h.zh.translateGate.resolve();
-    await h.settle();
-    expect(h.view().tips.find((t) => t.kind === 'howto')).toMatchObject({ zh: draft, better: 'Your line, and something is wrong' });
+    await goTo(h, 5);
+    h.actions.zhText('左边界');
+    h.actions.say('右边界');
+    await goTo(h, 6);
+    const inputs = h.ai.callsOf('howToSay').map((c) => c.input);
+    expect(inputs.map((i) => i.zh)).toEqual(['左边界', '右边界']);
+    expect(inputs[0]?.problemTitle).toBe(h.deps.problem.title);
+    expect(inputs[0]?.vocabulary.length).toBeGreaterThan(0);
+    expect(h.policy.count('turn')).toBe(0);
   });
 });

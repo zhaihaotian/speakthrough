@@ -1,8 +1,6 @@
-// Stand-ins for Web Audio and speechSynthesis, driven by the FakeClock: audio "plays" as the
-// test moves time forward.
+// A stand-in for Web Audio, driven by the FakeClock: audio "plays" as the test moves time forward.
 
 import type { AudioBufferLike, AudioContextLike, AudioSourceLike } from '../cloudPlayer';
-import type { SynthLike, UtteranceSpec, VoiceLike } from '../browserVoice';
 import type { FakeClock } from './fakeClock';
 
 export class FakeAudioBuffer implements AudioBufferLike {
@@ -119,70 +117,5 @@ export class FakeAudioContext implements AudioContextLike {
   /** Sources that are audible now or scheduled to be. */
   get playing(): FakeSource[] {
     return this.sources.filter((s) => s.startedAt !== null && !s.stopped && !s.ended);
-  }
-}
-
-export const VOICES = {
-  usLocal: { name: 'US local', lang: 'en-US', localService: true },
-  usNetwork: { name: 'US network', lang: 'en-US', localService: false },
-  gbLocal: { name: 'GB local', lang: 'en-GB', localService: true },
-  gbNetwork: { name: 'GB network', lang: 'en_GB', localService: false },
-  zhLocal: { name: 'Mandarin', lang: 'zh-CN', localService: true },
-} satisfies Record<string, VoiceLike>;
-
-export class FakeSynth implements SynthLike {
-  voices: VoiceLike[] = [VOICES.zhLocal, VOICES.gbLocal, VOICES.usNetwork, VOICES.usLocal];
-  readonly spoken: UtteranceSpec[] = [];
-  cancelCalls = 0;
-  /** 'speak' plays each utterance for msPerChar per character; the others never start or fail at once. */
-  behaviour: 'speak' | 'silent' | 'error' | 'throw' = 'speak';
-  msPerChar = 50;
-  private current: { spec: UtteranceSpec; timers: unknown[] } | null = null;
-
-  constructor(private readonly clock: FakeClock) {}
-
-  get speaking(): boolean { return this.current !== null; }
-  get pending(): boolean { return false; }
-  getVoices(): VoiceLike[] { return this.voices; }
-
-  speak(spec: UtteranceSpec): void {
-    if (this.behaviour === 'throw') throw new Error('speechSynthesis is broken');
-    this.spoken.push(spec);
-    if (this.behaviour === 'silent') return;
-    if (this.behaviour === 'error') {
-      this.clock.setTimeout(() => { spec.onerror('synthesis-failed'); }, 0);
-      return;
-    }
-    const entry = { spec, timers: [] as unknown[] };
-    this.current = entry;
-    entry.timers.push(this.clock.setTimeout(() => { spec.onstart(); }, 10));
-    entry.timers.push(this.clock.setTimeout(() => {
-      if (this.current === entry) this.current = null;
-      spec.onend();
-    }, 10 + (spec.text.length * this.msPerChar) / spec.rate));
-  }
-
-  cancel(): void {
-    this.cancelCalls += 1;
-    const entry = this.current;
-    if (!entry) return;
-    this.current = null;
-    for (const t of entry.timers) this.clock.clearTimeout(t);
-    // Chrome reports the cut-off utterance asynchronously.
-    this.clock.setTimeout(() => { entry.spec.onerror('interrupted'); }, 0);
-  }
-
-  get texts(): string[] { return this.spoken.map((s) => s.text); }
-
-  private readonly voicesListeners = new Set<() => void>();
-
-  onVoicesChanged(cb: () => void): () => void {
-    this.voicesListeners.add(cb);
-    return () => { this.voicesListeners.delete(cb); };
-  }
-
-  /** Chrome's `voiceschanged`: the voice list has (finally) loaded. */
-  fireVoicesChanged(): void {
-    for (const cb of [...this.voicesListeners]) cb();
   }
 }

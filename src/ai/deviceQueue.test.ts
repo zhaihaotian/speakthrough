@@ -18,7 +18,7 @@ function gate(log: string[], name: string) {
   return { job, done: (value = name) => finish(value), runs: () => runs };
 }
 
-describe('device queue: v0.3 speculative hearing', () => {
+describe('device queue: speculative hearing', () => {
   it('keeps hearing ahead of polishEnglish: a waiting hearing goes first, a running polish gives way', async () => {
     const queue = createDeviceQueue(new ManualTimers());
     const log: string[] = [];
@@ -37,7 +37,7 @@ describe('device queue: v0.3 speculative hearing', () => {
     expect(log).toEqual(['start polish', 'stop polish', 'start hearing', 'start polish']);
   });
 
-  it('a speculative hearing never blocks the brain: it is stopped for an interactive job and runs again after it', async () => {
+  it('a speculative hearing never blocks interactive work: it is stopped for it and runs again after it', async () => {
     const queue = createDeviceQueue(new ManualTimers());
     const log: string[] = [];
     const hearing = gate(log, 'hearing');

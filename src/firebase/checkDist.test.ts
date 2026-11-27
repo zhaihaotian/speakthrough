@@ -58,6 +58,15 @@ afterEach(() => {
 });
 
 describe('scripts/check-dist.mjs', () => {
+  it('fails when the end-to-end test hook reached the build, also with no token configured', () => {
+    const p = project();
+    p.file('dist/assets/index-abc123.js', 'const model=window.__e2eModel;');
+    const result = p.run();
+    expect(result.code).toBe(1);
+    expect(result.err).toContain('the end-to-end test hook is in 1 file(s) of the build');
+    expect(result.err).toContain(path.join('dist', 'assets', 'index-abc123.js'));
+  });
+
   it('passes a build that does not contain the token', () => {
     const result = cleanBuild().run();
     expect(result.code).toBe(0);

@@ -1,8 +1,7 @@
-// v0.3 code facts for one turn and the hearing/recogniser vocabulary. Pure functions: no clock, no
-// runner calls. The runner package owns this file this iteration; the session controller calls it.
+// Line references in what the candidate said, and the hearing vocabulary. Pure functions: no
+// clock, no runner calls.
 
-import type { CodeFacts, PublicProblem, SyntaxCheck } from '@/contracts';
-import { clipLine } from './versions';
+import type { PublicProblem } from '@/contracts';
 
 /** At most this many line references per turn. */
 export const MAX_LINE_REFS = 3;
@@ -124,35 +123,6 @@ export function parseLineRefs(text: string): number[] {
   return found;
 }
 
-function codeRows(code: string): string[] {
-  const body = code.replace(/\r\n?/g, '\n').replace(/\n$/, '');
-  return body === '' ? [] : body.split('\n');
-}
-
-/**
- * CodeFacts for one turn: the named lines as they are in `code` NOW (trimmed of trailing spaces,
- * at most 120 characters), the named lines that do not exist, the syntax check the session ran
- * (null when it took over 300 ms or the runner was not ready), the line count, and whether `code`
- * differs from the last judged code (true when nothing was judged yet).
- */
-export function buildCodeFacts(args: { text: string; code: string; judgedCode: string | null; syntax: SyntaxCheck | null }): CodeFacts {
-  const rows = codeRows(args.code);
-  const lines: CodeFacts['lines'] = [];
-  const missingLines: number[] = [];
-  for (const line of parseLineRefs(args.text)) {
-    const row = rows[line - 1];
-    if (row === undefined) missingLines.push(line);
-    else lines.push({ line, text: clipLine(row.trimEnd()) });
-  }
-  return {
-    lines,
-    missingLines,
-    syntax: args.syntax,
-    codeLines: rows.length,
-    changedSinceJudge: args.judgedCode === null || args.judgedCode !== args.code,
-  };
-}
-
 // ---- vocabulary --------------------------------------------------------------------------------
 
 const PYTHON_WORDS = new Set([
@@ -250,7 +220,7 @@ export function buildVocabulary(problem: PublicProblem, code: string): string[] 
     out.push(text);
   };
 
-  // Single letters ("s", "i") and Python's own words ("True") only bias the recogniser.
+  // Single letters ("s", "i") and Python's own words ("True") only bias the speech engine.
   const addName = (name: string): void => {
     if (name.length >= 2 && !PYTHON_WORDS.has(name)) add(name);
   };

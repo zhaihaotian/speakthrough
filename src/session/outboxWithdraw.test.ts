@@ -29,7 +29,7 @@ function setup() {
 }
 
 const line = (move: OutLine['move'], text: string, unprompted: boolean): OutLine => ({
-  move, text, words: 'bank', source: 'bank', latencyMs: null, hintLevel: null, unprompted, localOnly: false, protect: false,
+  move, text, words: 'bank', source: 'bank', latencyMs: null, hintLevel: null, unprompted, protect: false,
 });
 
 describe('outbox.withdraw', () => {

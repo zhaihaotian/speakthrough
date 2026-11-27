@@ -1,7 +1,7 @@
-// refineTurn (lead mode, Gemini Nano on the device): the turn as recognised, with obvious
-// recognition errors fixed from the problem's and the code's vocabulary, nothing else changed.
-// It runs beside the cloud interviewer call and never delays a reply; its text replaces the
-// transcript line, so the report and the English coaching read the cleaner words.
+// refineTurn (Gemini Nano, background): the turn as heard, with obvious recognition errors fixed
+// from the problem's and the code's vocabulary, nothing else changed. It runs beside the cloud
+// interviewer call and never delays a reply; its text replaces the transcript line, so the report
+// and the English coaching read the cleaner words.
 
 import { extractObject, text } from '../json';
 import { clipEnd, sections } from '../packer';
@@ -29,7 +29,4 @@ export const refineTurn: TaskSpec<'refineTurn'> = {
   parse(raw) {
     return { text: text(extractObject(raw).text, 'text') };
   },
-
-  // No model: the heard text stands (the session then changes nothing).
-  rule: (input) => ({ text: input.text }),
 };

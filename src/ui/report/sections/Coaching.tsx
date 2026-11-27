@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { CoachedTurn, HowToSayEntry, Report, SayItBetter } from '@/contracts';
 import { useServices } from '@/app/context';
-import { COACHING_OPEN_ROWS, FLUENT_TITLE, SAY_IT_BETTER_TITLE, coachingEmptyText, coachingSourceText } from '../format';
+import { COACHING_OPEN_ROWS, FLUENT_TITLE, SAY_IT_BETTER_TITLE, coachingEmptyText } from '../format';
 import type { Jump } from '../format';
 import { TimeLink } from '../TimeLink';
 
@@ -15,13 +15,11 @@ export function TurnCoachingCard({ turns, source, onJump }: {
   onJump: Jump | null;
 }) {
   const [all, setAll] = useState(false);
-  const by = coachingSourceText(source);
   const shown = all ? turns : turns.slice(0, COACHING_OPEN_ROWS);
   const more = turns.length > COACHING_OPEN_ROWS;
   return (
     <section className="card" aria-labelledby="rp-sayit">
       <h3 id="rp-sayit">{SAY_IT_BETTER_TITLE}</h3>
-      {by && <p className="rp-coachby"><span className={`badge ${source === 'cloud' ? 'cloud' : 'local'}`}>{by}</span></p>}
       <div>
         {turns.length === 0 && <p className="rp-empty">{coachingEmptyText(source)}</p>}
         {shown.map((turn) => (
@@ -51,8 +49,7 @@ export function TurnCoachingCard({ turns, source, onJump }: {
 }
 
 /** "You said → better", with the reason when there is one. Never about accent, never scored. */
-export function SayItBetterCard({ items, emptyNote }: { items: readonly SayItBetter[]; emptyNote: string | null }) {
-  if (items.length === 0 && emptyNote === null) return null;
+export function SayItBetterCard({ items, emptyNote }: { items: readonly SayItBetter[]; emptyNote: string }) {
   return (
     <section className="card" aria-labelledby="rp-sayit">
       <h3 id="rp-sayit">{SAY_IT_BETTER_TITLE}</h3>
@@ -97,21 +94,15 @@ export function PhrasesCard({ phrases, onJump }: { phrases: readonly HowToSayEnt
 }
 
 type Playing = 'normal' | 'slow';
-/** Why nothing was heard: the voice may be switched off, or (after switching it on) there is none. */
-type Silent = 'maybe-off' | 'no-voice' | 'failed';
 
-/**
- * Reads the paragraph aloud with the interviewer's voice. A switched-off voice is never switched
- * on behind the user's back: the button that does it says so.
- */
+/** Reads the paragraph aloud with the interviewer's voice. A line that did not play can be tried again. */
 function ListenButtons({ text }: { text: string }) {
-  const services = useServices();
-  const { speaker } = services;
+  const { speaker } = useServices();
   const subscribe = useCallback((cb: () => void) => speaker.on('state', cb), [speaker]);
   const voiceState = useCallback(() => speaker.state, [speaker]);
   const voice = useSyncExternalStore(subscribe, voiceState, voiceState);
   const [playing, setPlaying] = useState<Playing | null>(null);
-  const [silent, setSilent] = useState<Silent | null>(null);
+  const [failed, setFailed] = useState(false);
   const latest = useRef(0);
   const active = useRef(false);
 
@@ -121,21 +112,17 @@ function ListenButtons({ text }: { text: string }) {
     active.current = false;
   }, [speaker]);
 
-  const play = async (mode: Playing, turnOn = false) => {
+  const play = async (mode: Playing) => {
     const id = ++latest.current;
     const current = () => latest.current === id;
     active.current = true;
-    setSilent(null);
+    setFailed(false);
     setPlaying(mode);
     try {
-      if (turnOn) {
-        services.updateSettings({ voiceMuted: false });
-        speaker.setMuted(false);
-      }
       const spoken = await speaker.speak(text, { rate: mode === 'slow' ? 0.8 : 1 });
-      if (current() && spoken.voice === 'none' && !spoken.interrupted) setSilent(turnOn ? 'no-voice' : 'maybe-off');
+      if (current() && !spoken.interrupted && (spoken.failed === true || spoken.voice === 'none')) setFailed(true);
     } catch {
-      if (current()) setSilent('failed');
+      if (current()) setFailed(true);
     } finally {
       if (current()) {
         active.current = false;
@@ -156,13 +143,8 @@ function ListenButtons({ text }: { text: string }) {
       )}
       <span className="muted" role="status" aria-live="polite">
         {playing !== null && (voice === 'loading' ? 'Getting the voice ready…' : playing === 'slow' ? 'Playing at 0.8× speed' : 'Playing')}
-        {playing === null && silent === 'maybe-off' && "Nothing was played: the interviewer's voice is switched off or not available."}
-        {playing === null && silent === 'no-voice' && 'No voice is available on this device right now.'}
-        {playing === null && silent === 'failed' && 'The audio could not be played. Try again.'}
+        {playing === null && failed && 'The audio could not be played. Try again.'}
       </span>
-      {playing === null && silent === 'maybe-off' && (
-        <button type="button" className="btn ghost" onClick={() => void play('normal', true)}>Switch the voice on and listen</button>
-      )}
     </div>
   );
 }

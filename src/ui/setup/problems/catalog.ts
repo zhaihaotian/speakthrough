@@ -8,7 +8,6 @@ export interface ProblemRow {
   id: string;
   title: string;
   difficulty: Difficulty;
-  topics: readonly string[];
   /** 'bank' = built in; anything else is the user's own (pasted or generated). */
   source: Problem['source'];
 }
@@ -18,9 +17,6 @@ export function toRow(problem: Problem): ProblemRow {
     id: problem.id,
     title: problem.title,
     difficulty: problem.difficulty,
-    // Own problems come back from this browser's storage, which is not type-checked: a topic that is
-    // not a word would crash the topic menu and the search.
-    topics: problem.topics.filter((topic) => typeof topic === 'string' && topic.trim() !== ''),
     source: problem.source,
   };
 }
@@ -49,40 +45,24 @@ export function buildCatalog(bank: readonly Problem[], own: readonly Problem[]):
 export interface ProblemFilter {
   query: string;
   difficulty: Difficulty | 'all';
-  /** '' = every topic. */
-  topic: string;
 }
 
-export const NO_FILTER: ProblemFilter = { query: '', difficulty: 'all', topic: '' };
+export const NO_FILTER: ProblemFilter = { query: '', difficulty: 'all' };
 
 export function isFiltering(filter: ProblemFilter): boolean {
-  return filter.query.trim() !== '' || filter.difficulty !== 'all' || filter.topic !== '';
+  return filter.query.trim() !== '' || filter.difficulty !== 'all';
 }
 
 /**
- * Every word of the query must appear in the title. Topics are searched only when `searchTopics`
- * is set (the list is showing them): otherwise typing a word that happens to be a technique would
- * reveal which problems use it. The topic menu still filters by topic: that is a deliberate choice.
+ * Every word of the query must appear in the title. Topics are never shown or searched: they name
+ * the technique, and finding it is the first thing the interview asks of the candidate.
  */
-export function matchesFilter(row: ProblemRow, filter: ProblemFilter, searchTopics = false): boolean {
+export function matchesFilter(row: ProblemRow, filter: ProblemFilter): boolean {
   if (filter.difficulty !== 'all' && row.difficulty !== filter.difficulty) return false;
-  if (filter.topic !== '' && !row.topics.some((topic) => topic.toLowerCase() === filter.topic.toLowerCase())) return false;
   const words = filter.query.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return true;
-  const haystack = (searchTopics ? `${row.title} ${row.topics.join(' ')}` : row.title).toLowerCase();
-  return words.every((word) => haystack.includes(word));
-}
-
-/** Distinct topics, alphabetical, for the topic menu. */
-export function topicsOf(rows: readonly ProblemRow[]): string[] {
-  const seen = new Map<string, string>();
-  for (const row of rows) {
-    for (const topic of row.topics) {
-      const key = topic.toLowerCase();
-      if (!seen.has(key)) seen.set(key, topic);
-    }
-  }
-  return [...seen.values()].sort((a, b) => a.localeCompare(b));
+  const title = row.title.toLowerCase();
+  return words.every((word) => title.includes(word));
 }
 
 export const DIFFICULTY_LABEL: Record<Difficulty, string> = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };

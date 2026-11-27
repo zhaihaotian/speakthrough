@@ -1,6 +1,6 @@
 import type { MeterSnapshot } from '@/contracts';
 import { Disclosure } from '../Disclosure';
-import { avgSuffix, hybridCounts, hybridSentences, plural, taskRows, voiceText } from '../format';
+import { avgSuffix, hybridCounts, hybridSentences, taskRows, voiceText } from '../format';
 
 /**
  * Counts and latencies exactly as telemetry recorded them for this session; nothing here is a
@@ -26,9 +26,6 @@ export function HybridCard({ hybrid, cloudNote }: { hybrid: MeterSnapshot; cloud
             🔊 {voiceText(counts)}
           </span>
         )}
-        {counts.rule > 0 && (
-          <span className="badge plain" title="Decided by fixed rules, no AI model">{plural(counts.rule, 'rule decision')}</span>
-        )}
       </div>
       <p>{hybridSentences(counts).join(' ')}</p>
       {cloudNote.trim() && <p className="rp-text rp-cloudnote">{cloudNote.trim()}</p>}
@@ -40,7 +37,6 @@ export function HybridCard({ hybrid, cloudNote }: { hybrid: MeterSnapshot; cloud
                 <th scope="col">Task</th>
                 <th scope="col">⚡ On-device</th>
                 <th scope="col">☁ Cloud</th>
-                <th scope="col">Rule</th>
               </tr>
             </thead>
             <tbody>
@@ -49,7 +45,6 @@ export function HybridCard({ hybrid, cloudNote }: { hybrid: MeterSnapshot; cloud
                   <th scope="row">{row.label}</th>
                   <td>{row.onDevice}</td>
                   <td>{row.cloud}</td>
-                  <td>{row.rule}</td>
                 </tr>
               ))}
             </tbody>

@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "license": "Apache-2.0",
-  "description": "Practice English coding interviews out loud with an AI interviewer that runs on your laptop.",
+  "description": "Practice English coding interviews out loud with an AI interviewer: Gemini Nano on the device and Gemini in the cloud.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build && node scripts/check-dist.mjs",
@@ -14,20 +14,17 @@
     "test:watch": "vitest",
     "verify:problems": "python3 scripts/verify_problems.py",
     "e2e": "playwright test",
-    "postinstall": "node scripts/copy-pyodide.mjs",
-    "dev:evals": "vite --config vite.evals.config.ts"
+    "postinstall": "node scripts/copy-pyodide.mjs"
   },
   "dependencies": {
     "@codemirror/lang-python": "6.2.1",
     "@codemirror/language": "6.13.1",
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.43.15",
-    "@huggingface/transformers": "^4.3.2",
     "@lezer/highlight": "1.2.5",
     "@uiw/react-codemirror": "4.25.12",
     "firebase": "13.4.0",
     "idb": "8.0.4",
-    "parakeet.js": "^1.4.4",
     "pyodide": "314.0.8",
     "react": "19.3.1",
     "react-dom": "19.3.1"

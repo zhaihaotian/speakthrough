@@ -1,4 +1,4 @@
-// Session-level fixtures built on the report fixtures: the upload payload, saved records,
+// Session-level fixtures built on the report fixtures: the finalReport input, saved records,
 // synced summaries and SessionView snapshots for every report state.
 
 import { DEFAULT_STYLE, EMPTY_METER } from '@/contracts';
@@ -28,7 +28,7 @@ export const PROBLEM: PublicProblem = {
   speechPhrases: ['sliding window', 'hash map'],
 };
 
-/** Exactly what the session would upload for `report`: the spoken lines, the versions, the checklist. */
+/** Exactly what the session sends to finalReport for `report`: the spoken lines, the versions, the checklist. */
 export function payloadFor(report: Report, lines: readonly TranscriptLine[]): ReportInput {
   return {
     problem: { title: report.problemTitle, statement: PROBLEM.statement },
@@ -119,15 +119,13 @@ export function viewFor(options: ViewOptions): SessionView {
   const report = options.report ?? null;
   return {
     id: report?.id ?? 'session-a',
-    status: options.state === 'ready' || options.state === 'deferred' ? 'ended' : 'finishing',
+    status: options.state === 'ready' ? 'ended' : 'finishing',
     problem: PROBLEM,
     style: DEFAULT_STYLE,
     elapsedSec: report?.durationSec ?? CLOUD_REPORT_A.durationSec,
     totalSec: 45 * 60,
     mic: 'off',
     liveCaption: '',
-    speechLocal: true,
-    voiceMuted: false,
     lines,
     tips: [],
     hints: { used: report?.hintsUsed ?? 0, max: 5, lastText: null },
@@ -141,9 +139,6 @@ export function viewFor(options: ViewOptions): SessionView {
     meter: report?.hybrid ?? { ...EMPTY_METER, onDevice: 15, cloud: 1, avgOnDeviceMs: 600, avgCloudMs: 3000 },
     privacyLog: [],
     offline: options.offline ?? false,
-    onDevice: 'available',
-    cloudMode: false,
-    headphones: false,
     wrapUp: true,
     debug: { enabled: false, checklist: { hintsUsed: 0, stuckSec: 0 }, notes: null, lastJudge: null, lastMove: null },
     report: {

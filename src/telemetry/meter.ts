@@ -1,4 +1,4 @@
-// The Hybrid meter: where each AI call actually ran, and the privacy log.
+// The Hybrid meter: where each AI call actually ran, and the call log.
 //
 // Everything the UI shows about on-device vs cloud comes from the records handed to this object.
 // Counts and averages cover calls that produced an answer (`ok: true`): a failed call has no
@@ -12,19 +12,17 @@ import type {
 } from '@/contracts';
 
 /** The per-task columns of the report. */
-type Bucket = 'onDevice' | 'cloud' | 'rule';
+type Bucket = 'onDevice' | 'cloud';
 type Counts = Record<Bucket, number>;
-/** The headline totals: the three buckets, with the cloud voice split out of `cloud`. */
+/** The headline totals: the two buckets, with the cloud voice split out of `cloud`. Each has an average latency. */
 type Total = Bucket | 'voice';
-/** The totals that carry an average latency (a rule has none worth showing). */
-type Timed = Exclude<Total, 'rule'>;
 
-const BUCKET: Record<AiSource, Bucket> = { on_device: 'onDevice', cloud: 'cloud', rule: 'rule' };
+const BUCKET: Record<AiSource, Bucket> = { on_device: 'onDevice', cloud: 'cloud' };
 
-const NO_COUNTS: Counts = { onDevice: 0, cloud: 0, rule: 0 };
+const NO_COUNTS: Counts = { onDevice: 0, cloud: 0 };
 
 function isAiSource(value: unknown): value is AiSource {
-  return value === 'on_device' || value === 'cloud' || value === 'rule';
+  return value === 'on_device' || value === 'cloud';
 }
 
 function mean(sum: number, n: number): number | null {
@@ -32,10 +30,10 @@ function mean(sum: number, n: number): number | null {
 }
 
 function noTotals(): Record<Total, number> {
-  return { onDevice: 0, cloud: 0, voice: 0, rule: 0 };
+  return { onDevice: 0, cloud: 0, voice: 0 };
 }
 
-function noLatency(): Record<Timed, { sum: number; n: number }> {
+function noLatency(): Record<Total, { sum: number; n: number }> {
   return { onDevice: { sum: 0, n: 0 }, cloud: { sum: 0, n: 0 }, voice: { sum: 0, n: 0 } };
 }
 
@@ -85,7 +83,7 @@ export const createMeter: CreateMeter = (): Meter => {
       const task = perTask.get(call.task) ?? NO_COUNTS;
       perTask.set(call.task, { ...task, [bucket]: task[bucket] + 1 });
 
-      if (total !== 'rule' && Number.isFinite(call.latencyMs) && call.latencyMs >= 0) {
+      if (Number.isFinite(call.latencyMs) && call.latencyMs >= 0) {
         latency[total].sum += call.latencyMs;
         latency[total].n += 1;
       }

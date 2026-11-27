@@ -33,7 +33,7 @@ function fakeSdk(): FakeSdk {
     sdk: undefined as unknown as SdkModule,
   };
   fake.sdk = {
-    InferenceMode: { PREFER_ON_DEVICE: 'prefer_on_device', ONLY_ON_DEVICE: 'only_on_device', ONLY_IN_CLOUD: 'only_in_cloud', PREFER_IN_CLOUD: 'prefer_in_cloud' },
+    InferenceMode: { ONLY_ON_DEVICE: 'only_on_device', ONLY_IN_CLOUD: 'only_in_cloud' },
     getGenerativeModel: (_ai: unknown, params: unknown) => {
       fake.models.push(params as Params);
       return {
@@ -111,15 +111,15 @@ describe('generate: option structure', () => {
     expect(fake.prompts[0]).toEqual({ prompt: 'label this', options: { signal: req.signal, timeout: 8000 } });
   });
 
-  it('PREFER_ON_DEVICE: cloud settings live in inCloudParams, never at the top level', async () => {
+  it('ONLY_IN_CLOUD: cloud settings live in inCloudParams, never at the top level, and no on-device params at all', async () => {
     installLanguageModel();
     const fake = fakeSdk();
     fake.respond = () => ({ response: { inferenceSource: 'in_cloud', text: () => '{"ok":true}' } });
-    const result = await port(fake).generate(request({ mode: 'PREFER_ON_DEVICE', cloudModel: 'gemini-3.5-flash-lite' }));
+    const result = await port(fake).generate(request({ mode: 'ONLY_IN_CLOUD', cloudModel: 'gemini-3.5-flash-lite' }));
     expect(result).toEqual({ text: '{"ok":true}', source: 'cloud', model: 'gemini-3.5-flash-lite' });
     const params = fake.models[0];
-    expect(Object.keys(params ?? {}).sort()).toEqual(['inCloudParams', 'mode', 'onDeviceParams']);
-    expect(params?.mode).toBe('prefer_on_device');
+    expect(Object.keys(params ?? {}).sort()).toEqual(['inCloudParams', 'mode']);
+    expect(params?.mode).toBe('only_in_cloud');
     expect(params?.inCloudParams).toEqual({
       model: 'gemini-3.5-flash-lite',
       systemInstruction: 'You label things.',
@@ -134,7 +134,6 @@ describe('generate: option structure', () => {
       },
     });
     expect(JSON.stringify(params?.inCloudParams)).not.toContain('additionalProperties');
-    expect(params?.onDeviceParams?.createOptions?.expectedInputs).toEqual(TEXT_ONLY);
   });
 
   it('ONLY_IN_CLOUD: no on-device params; works without a LanguageModel API', async () => {

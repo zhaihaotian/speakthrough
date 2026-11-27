@@ -29,7 +29,7 @@ function session(id: string, startedAt: number, patch: Partial<SessionRecord> = 
       firstFail: '"abba": expected 2, got 3', label: null,
     }],
     checklist: { hintsUsed: 1, stuckSec: 30, clarify: { at: 40, by: 'candidate', detail: 'asked about empty input' } },
-    moves: [{ t: 41, move: 'answer' }],
+    moves: [{ t: 41, move: 'react' }],
     reportInput: null,
     report: null,
     ...patch,

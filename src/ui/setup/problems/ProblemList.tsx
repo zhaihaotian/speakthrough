@@ -4,7 +4,7 @@ import { BusyButton } from '@/ui/components/BusyButton';
 import { ChoiceGroup } from '@/ui/components/ChoiceGroup';
 import type { Choice } from '@/ui/components/ChoiceGroup';
 import { Notice } from '@/ui/components/Notice';
-import { DIFFICULTY_LABEL, isFiltering, matchesFilter, NO_FILTER, topicsOf } from './catalog';
+import { DIFFICULTY_LABEL, isFiltering, matchesFilter, NO_FILTER } from './catalog';
 import type { Catalog, ProblemFilter, ProblemRow } from './catalog';
 import type { OwnProblems } from './useOwnProblems';
 
@@ -15,12 +15,6 @@ interface ProblemListProps {
   own: Pick<OwnProblems, 'status' | 'error' | 'reload' | 'remove'>;
   filter: ProblemFilter;
   onFilterChange(filter: ProblemFilter): void;
-  /**
-   * Off by default: a problem's topics ("sliding window · hash map") name the technique, and
-   * finding it is the first thing the interview asks of the candidate.
-   */
-  showTopics: boolean;
-  onShowTopicsChange(show: boolean): void;
 }
 
 const DIFFICULTY_CHOICES: readonly Choice<Difficulty | 'all'>[] = [
@@ -42,23 +36,16 @@ function revealInList(list: HTMLElement, id: string): void {
   else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
 }
 
-export function ProblemList({
-  catalog, selectedId, onSelect, own, filter, onFilterChange, showTopics, onShowTopicsChange,
-}: ProblemListProps) {
+export function ProblemList({ catalog, selectedId, onSelect, own, filter, onFilterChange }: ProblemListProps) {
   const radioName = useId();
   const searchId = useId();
-  const topicId = useId();
   const listRef = useRef<HTMLDivElement>(null);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
 
   const total = catalog.own.length + catalog.bank.length;
-  const topics = topicsOf([...catalog.own, ...catalog.bank]);
-  // A topic that left the menu (its last problem was removed) must not keep filtering unseen.
-  const topicListed = topics.some((topic) => topic.toLowerCase() === filter.topic.toLowerCase());
-  const applied: ProblemFilter = topicListed ? filter : { ...filter, topic: '' };
-  const ownVisible = catalog.own.filter((row) => matchesFilter(row, applied, showTopics));
-  const bankVisible = catalog.bank.filter((row) => matchesFilter(row, applied, showTopics));
+  const ownVisible = catalog.own.filter((row) => matchesFilter(row, filter));
+  const bankVisible = catalog.bank.filter((row) => matchesFilter(row, filter));
   const visible = [...ownVisible, ...bankVisible];
 
   // Read after an await in remove(): the selection may have moved while the delete was running.
@@ -95,7 +82,6 @@ export function ProblemList({
           <span className="problem-title">{row.title}</span>
           <span className="problem-meta">
             <span className={`difficulty ${row.difficulty}`}>{DIFFICULTY_LABEL[row.difficulty] ?? row.difficulty}</span>
-            {showTopics && row.topics.length > 0 && <span className="problem-topics">{row.topics.join(' · ')}</span>}
             {sourceLabel && <span className="badge plain">{sourceLabel}</span>}
           </span>
         </label>
@@ -129,31 +115,22 @@ export function ProblemList({
     );
   };
 
-  const countText = isFiltering(applied)
+  const countText = isFiltering(filter)
     ? `${visible.length} of ${total} problems`
     : `${total} problem${total === 1 ? '' : 's'}`;
 
   return (
     <div className="problem-browser">
       <div className="problem-filters">
-        <label className="sr-only" htmlFor={searchId}>{showTopics ? 'Search problems by title or topic' : 'Search problems by title'}</label>
+        <label className="sr-only" htmlFor={searchId}>Search problems by title</label>
         <input
           id={searchId}
           type="search"
           className="field grow"
-          placeholder={showTopics ? 'Search by title or topic' : 'Search by title'}
+          placeholder="Search by title"
           value={filter.query}
           onChange={(event) => onFilterChange({ ...filter, query: event.currentTarget.value })}
         />
-        <label className="sr-only" htmlFor={topicId}>Topic</label>
-        <select
-          id={topicId}
-          value={applied.topic}
-          onChange={(event) => onFilterChange({ ...filter, topic: event.currentTarget.value })}
-        >
-          <option value="">All topics</option>
-          {topics.map((topic) => <option key={topic} value={topic}>{topic}</option>)}
-        </select>
       </div>
       <div className="problem-filters">
         <ChoiceGroup
@@ -183,7 +160,7 @@ export function ProblemList({
         {visible.length === 0 && (
           <div className="problem-empty muted">
             {total === 0 ? 'There are no problems here yet. Paste or generate one.' : 'No problem matches these filters.'}{' '}
-            {isFiltering(applied) && (
+            {isFiltering(filter) && (
               <button type="button" className="btn link" onClick={() => onFilterChange(NO_FILTER)}>Clear filters</button>
             )}
           </div>
@@ -192,11 +169,6 @@ export function ProblemList({
 
       <div className="problem-foot">
         <span className="muted problem-count" aria-live="polite">{countText}</span>
-        <span className="grow" />
-        <label className="topic-switch" title="Topics name the technique. Leave this off to practice finding it yourself.">
-          <input type="checkbox" checked={showTopics} onChange={(event) => onShowTopicsChange(event.currentTarget.checked)} />
-          Show topics
-        </label>
       </div>
     </div>
   );

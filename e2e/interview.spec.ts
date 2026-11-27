@@ -1,25 +1,32 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { NO_REPLY_NOTE } from '../src/session/lead/reply';
+import type { E2EWindow } from './app/hook';
+import { REPLIES, REPORT, TURNS, scriptedModel } from './model';
+import type { ScriptedModel } from './model';
 
-// A whole interview in the real app with the rule-only AI client (`?fake=1`): no model calls,
-// no microphone, the voice muted. v0.3: the room runs the turn path (typed turns close at once,
-// layer 1 answers every turn that needs an answer, the brain is skipped without a banner). It walks walkthrough scenario B's key beats: the classic bug is
-// caught by the hidden tests and the interviewer asks about "abba" instead of saying "wrong",
-// the fix passes, a follow-up comes, the wrap-up, the consent dialog, the on-device report.
+// A whole interview in the real app, led by the model interviewer (the lead policy) with a
+// scripted interviewerAct model and Chrome's fake microphone (`?e2e=1`, see e2e/app/hook.ts).
+// The candidate's turns go through the test API (actions.say), as spoken turns would after
+// hearing. Every line the interviewer says is either a scripted moment (the opening, the wrap-up
+// End asks for) or the model's words; when the model cannot answer, the room says so in a note.
 
-const BUGGY = `def length_of_longest_substring(s: str) -> int:
+const SOLUTION = `def length_of_longest_substring(s: str) -> int:
     last_seen = {}
     best = 0
     left = 0
     for right, ch in enumerate(s):
-        if ch in last_seen:
+        if ch in last_seen and last_seen[ch] >= left:
             left = last_seen[ch] + 1
         last_seen[ch] = right
         best = max(best, right - left + 1)
     return best
 `;
 
-const FIXED = BUGGY.replace('if ch in last_seen:', 'if ch in last_seen and last_seen[ch] >= left:');
+const OPENING = /Hi, thanks for joining\./;
+const WRAP_UP = "Okay, let's stop here. How do you think it went?";
+
+let model: ScriptedModel;
 
 async function setCode(page: Page, code: string) {
   const editor = page.locator('.cm-content').first();
@@ -31,146 +38,123 @@ async function setCode(page: Page, code: string) {
   await expect(editor).toContainText('return best');
 }
 
-async function say(page: Page, text: string, { last = false } = {}) {
-  // A person takes a few seconds to answer; the interviewer judges replies by when they were said
-  // (a line typed the instant a question appears cannot be a reply to it).
-  await page.waitForTimeout(3_500);
-  const box = page.getByPlaceholder('Type instead of speaking');
-  await box.fill(text);
-  await box.press('Enter');
-  // The closing line ends the interview, and the room gives way to the report at once.
-  if (!last) await expect(page.locator('.line', { hasText: text.slice(0, 40) }).first()).toBeVisible();
+/** Waits until the interviewer is neither working out a reply nor speaking. */
+async function quiet(page: Page) {
+  await expect.poll(() => page.evaluate(() => {
+    const view = (window as unknown as E2EWindow).__speakthroughSession?.getState();
+    return view ? view.mic !== 'speaking' && view.mic !== 'thinking' && view.interviewer?.thinking !== true : false;
+  })).toBe(true);
 }
 
-function interviewerLine(page: Page, pattern: RegExp) {
-  return page.locator('.line.ivw', { hasText: pattern }).last();
+/** One candidate turn through the test API, once the interviewer is quiet. */
+async function say(page: Page, text: string) {
+  await quiet(page);
+  await page.evaluate((t) => { (window as unknown as E2EWindow).__speakthroughSession?.actions.say(t); }, text);
+  await expect(page.locator('.line', { hasText: text.slice(0, 40) }).first()).toBeVisible();
 }
 
-// On failure, print the whole conversation: that is what explains an interviewer decision.
+function interviewerLine(page: Page, text: string | RegExp) {
+  return page.locator('.line.ivw', { hasText: text }).last();
+}
+
+function interviewerLines(page: Page): Promise<string[]> {
+  return page.locator('.line.ivw').allInnerTexts();
+}
+
+// On failure, print the whole conversation and the model calls: that is what explains a decision.
 test.afterEach(async ({ page }, info) => {
   if (info.status === info.expectedStatus) return;
   const lines = await page.locator('.line').allInnerTexts().catch(() => [] as string[]);
   console.log(`conversation at failure:\n${lines.map((l) => `  ${l.replace(/\s+/g, ' ').slice(0, 200)}`).join('\n')}`);
+  console.log(`model calls: ${model.calls.map((c) => c.task).join(', ')}`);
 });
 
 test.beforeEach(async ({ page }) => {
+  model = scriptedModel();
+  await page.exposeFunction('__e2eModel', (task: Parameters<ScriptedModel['answer']>[0], input: unknown) => model.answer(task, input));
   await page.addInitScript(() => {
     try {
-      localStorage.setItem('speakthrough.settings.v1', JSON.stringify({ voiceMuted: true, voice: 'browser' }));
+      localStorage.setItem('speakthrough.settings.v1', JSON.stringify({ speechEngine: 'nano' }));
     } catch {
-      // ignore
+      // A test without storage still chooses the engine in Setup.
     }
   });
 });
 
-test('a full interview: abba is caught, fixed, followed up, and reported on the device', async ({ page }) => {
+test('a full interview led by the model: a failed reply, the plan, Run, I\'m done, a follow-up, the end, the report', async ({ page }) => {
   test.setTimeout(180_000);
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
-  // Acceptance 25: the Start click installs the en-US speech pack with its own user activation
-  // (nothing else that needs the gesture may run before it).
-  const installFailures: string[] = [];
-  page.on('console', (msg) => { if (/speech pack failed/i.test(msg.text())) installFailures.push(msg.text()); });
 
-  await page.goto('/?fake=1');
+  // Setup: every requirement is ready (the hook), so Start is enabled once Python has loaded.
+  await page.goto('/?e2e=1');
   await page.getByLabel(/search problems/i).fill('longest');
   await page.getByText('Longest Substring Without Repeating Characters').first().click();
-  // `?fake=1` needs no agreement (the rule-only client sends nothing), and since wave 11 there is no
-  // mode to choose: Setup says how the interviewer runs, and Start is enabled at once.
-  await expect(page.getByText('How the interviewer runs')).toBeVisible();
-  await expect(page.getByRole('radio', { name: /Hybrid|Private/i })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Start interview' }).last().click();
+  const start = page.getByRole('button', { name: 'Start interview' }).last();
+  await expect(start).toBeEnabled({ timeout: 90_000 });
+  await start.click();
 
-  // The room: start from the overlay (audio and microphone need a click).
-  await page.getByRole('button', { name: 'Start interview' }).click();
-  await expect(interviewerLine(page, /Here's the problem/)).toBeVisible();
-  // No engine exists in the demo: it is skipped silently, so no engine-switch banner ever shows.
-  const banner = /is slow right now|quota is used up|back on the cloud model|so the interviewer runs on this device|If no model answers in time/i;
-  await expect(page.getByText(banner)).toHaveCount(0);
+  // The opening is a scripted moment: the problem, read out.
+  await expect(interviewerLine(page, OPENING)).toBeVisible();
 
-  await say(page, 'Can the string be empty? And is it case-sensitive?');
-  await expect(interviewerLine(page, /empty/i)).toBeVisible();
-  await expect(page.getByText(banner)).toHaveCount(0);
+  // The model cannot answer: the same request is sent twice, then a note, and nothing is spoken.
+  const spokenBefore = (await interviewerLines(page)).length;
+  await say(page, TURNS.unanswered);
+  await expect(page.locator('.line.sys', { hasText: NO_REPLY_NOTE })).toBeVisible();
+  const unanswered = model.told().filter((input) => input.turn === TURNS.unanswered);
+  expect(unanswered).toHaveLength(2);
+  expect(unanswered[1]).toEqual(unanswered[0]);
+  expect(await interviewerLines(page)).toHaveLength(spokenBefore);
 
-  await say(page, "I think a sliding window works. I keep the last index where each character appeared, and when I see a repeat, I move the left edge past it. That's O(n) time and O(k) space.");
-  await expect(interviewerLine(page, /go ahead/i)).toBeVisible();
+  // Said again, the model answers; then the plan.
+  await say(page, TURNS.clarify);
+  await expect(interviewerLine(page, REPLIES.clarify)).toBeVisible();
+  await say(page, TURNS.approach);
+  await expect(interviewerLine(page, REPLIES.approach)).toBeVisible();
+  const told = model.told().at(-1);
+  expect(told?.facts.join(' ')).toMatch(/Hidden tests: not run yet/);
+  expect(told?.notes.followUps.map((f) => f.id)).toContain('f2');
 
-  // Run the visible examples: the classic bug passes both of them.
-  await setCode(page, BUGGY);
+  // Run the visible examples in the browser's Python.
+  await setCode(page, SOLUTION);
   await page.getByRole('button', { name: /Run/ }).first().click();
   await expect(page.getByText(/abcbde/).first()).toBeVisible({ timeout: 60_000 });
 
-  // I'm done: the hidden tests catch it and the interviewer asks about the input.
-  await page.getByRole('button', { name: "I'm done" }).click();
-  const abba = interviewerLine(page, /"abba"/);
-  await expect(abba).toBeVisible({ timeout: 60_000 });
-  await expect(abba).not.toContainText(/wrong/i);
+  // I'm done: the model runs the hidden tests, is told the result, and asks a follow-up.
+  await say(page, TURNS.done);
+  await expect(interviewerLine(page, REPLIES.done)).toBeVisible();
+  await expect(interviewerLine(page, REPLIES.followUp)).toBeVisible({ timeout: 60_000 });
+  const judged = model.told().find((input) => input.turn === null && /hidden tests just finished/.test(input.note ?? ''));
+  expect(judged?.facts.join(' ')).toMatch(/Hidden tests \(code version 1\): passed 13 of 13/);
+  await say(page, TURNS.followUp);
+  await expect(interviewerLine(page, REPLIES.afterFollowUp)).toBeVisible();
 
-  // v0.3 reply-always: an answer to the interviewer's own question gets words, never silence, and
-  // never an agreement word while the value is not the expected one.
-  const before = await page.locator('.line.ivw').count();
-  await say(page, 'For abba it returns 3, because left jumps back to 1 at the last a.');
-  await expect.poll(() => page.locator('.line.ivw').count(), { timeout: 15_000 }).toBeGreaterThan(before);
-  const reply = page.locator('.line.ivw').last();
-  await expect(reply).not.toContainText(/\b(wrong|correct|right|exactly)\b/i);
+  // End: the scripted wrap-up asks for the self-assessment; the model ends the interview.
+  await quiet(page);
+  await page.getByRole('button', { name: 'End interview' }).click();
+  await expect(interviewerLine(page, WRAP_UP)).toBeVisible();
+  await say(page, TURNS.selfAssess);
 
-  // A person needs a few seconds to hear the question and change the code. Edits reported within
-  // three seconds of "I'm done" count as part of the code that was submitted (src/session/policy/done.ts).
-  await page.waitForTimeout(1_000);
-  await setCode(page, FIXED);
-  await say(page, "At the second b left jumps to 2, then at the last a it jumps back to 1. I'll only move left forward. I'm done.");
+  // The report, written by the (scripted) cloud model right after the interview.
+  await expect(page.getByRole('heading', { name: /Interview report/i })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(REPORT.summary).first()).toBeVisible();
+  expect(model.calls.filter((c) => c.task === 'finalReport')).toHaveLength(1);
+  expect(model.calls.filter((c) => c.task === 'reviewCode')).toHaveLength(1);
+  const report = model.calls.find((c) => c.task === 'finalReport')?.input as { transcript: { who: string; text: string }[] };
+  expect(report.transcript.map((l) => l.text)).toEqual(expect.arrayContaining([TURNS.clarify, REPLIES.followUp, TURNS.selfAssess]));
 
-  // All tests pass; offline review (fake client) → the interviewer moves on to a follow-up.
-  await expect(interviewerLine(page, /\?/).last()).toBeVisible();
-  await expect(page.locator('.line.ivw').last()).not.toContainText(/"abba"/, { timeout: 30_000 });
-
-  await page.getByRole('button', { name: /End interview|Stop here/ }).first().click();
-  await expect(interviewerLine(page, /how do you think it went/i)).toBeVisible({ timeout: 20_000 });
-  await say(page, 'I think it went well, but I missed the abba case at first.');
-  await expect(interviewerLine(page, /questions for me/i)).toBeVisible({ timeout: 20_000 });
-  await say(page, 'No, thank you.', { last: true });
-
-  // Consent dialog → keep the report on the device → the on-device report.
-  await page.getByRole('button', { name: /Keep my report on this device/i }).click();
-  await expect(page.getByRole('heading', { name: /Interview report/i })).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByText(/12 \/ 12|13 \/ 13/).first()).toBeVisible();
-  await expect(page.getByText(/abba/).first()).toBeVisible();
+  // Every interviewer line was a scripted moment or the model's words.
+  const said = report.transcript.filter((l) => l.who === 'interviewer').map((l) => l.text);
+  const allowed = [WRAP_UP, ...Object.values(REPLIES)];
+  for (const line of said) expect(OPENING.test(line) || allowed.includes(line), line).toBe(true);
+  expect(said.at(-1)).toBe(REPLIES.goodbye);
 
   expect(errors, `page errors: ${errors.join(' | ')}`).toEqual([]);
-  expect(installFailures).toEqual([]);
 });
 
 test('Setup never shows a problem\'s hidden notes', async ({ page }) => {
-  await page.goto('/?fake=1');
+  await page.goto('/?e2e=1');
   await expect(page.getByText(/Longest Substring Without Repeating Characters/).first()).toBeVisible();
   const body = await page.locator('body').innerText();
   expect(body).not.toMatch(/last_seen|referenceSolution|keyStep|O\(n\^2\)/);
-});
-
-// Wave 4, decision 5: Start never waits on Chrome's microphone question. Here the question is never
-// answered (getUserMedia never settles): the interview must start in typed mode within about 8 s.
-test('Start works when the microphone question is never answered: typed mode within about 8 s', async ({ page }) => {
-  await page.addInitScript(() => {
-    const never = () => new Promise<MediaStream>(() => {});
-    if (navigator.mediaDevices) {
-      Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: never, configurable: true });
-    } else {
-      Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: never }, configurable: true });
-    }
-  });
-  const errors: string[] = [];
-  page.on('pageerror', (err) => errors.push(err.message));
-  await page.goto('/?fake=1');
-  await page.getByLabel(/search problems/i).fill('longest');
-  await page.getByText('Longest Substring Without Repeating Characters').first().click();
-  await page.getByRole('button', { name: 'Start interview' }).last().click();
-  await page.getByRole('button', { name: 'Start interview' }).click();
-  const started = Date.now();
-  await expect(interviewerLine(page, /Here's the problem/)).toBeVisible({ timeout: 8_000 });
-  expect(Date.now() - started).toBeLessThan(8_500);
-  await expect(page.getByText(/so you can type your answers/i).first()).toBeVisible({ timeout: 8_000 });
-  // Typing works while the microphone question is still open.
-  await say(page, 'Can the string be empty?');
-  await expect(interviewerLine(page, /empty/i)).toBeVisible();
-  expect(errors, `page errors: ${errors.join(' | ')}`).toEqual([]);
 });

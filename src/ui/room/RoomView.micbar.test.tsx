@@ -19,52 +19,11 @@ function zhButton(): HTMLButtonElement {
 }
 
 describe('mic bar', () => {
-  it('Enter in the text box says the trimmed text and clears it', () => {
-    const { actions } = renderRoom(fixture('thinkingAloud'));
-    const input = screen.getByLabelText('Type what you want to say, then press Enter') as HTMLInputElement;
-    const form = input.closest('form') as HTMLFormElement;
-
-    fireEvent.submit(form);
-    expect(actions.say).not.toHaveBeenCalled();
-
-    fireEvent.change(input, { target: { value: '  Can the string be empty? ' } });
-    fireEvent.submit(form);
-    expect(actions.say).toHaveBeenCalledWith('Can the string be empty?');
-    expect(input.value).toBe('');
-  });
-
   it('Ask asks about the latest thing said (no line id)', () => {
     const { actions } = renderRoom(fixture('thinkingAloud'));
     fireEvent.click(screen.getByRole('button', { name: /^Ask Ctrl\+Enter$/ }));
     expect(actions.ask).toHaveBeenCalledTimes(1);
     expect(actions.ask.mock.calls[0]).toEqual([]);
-  });
-
-  it('toggles the microphone and shows its state', () => {
-    const { actions, show } = renderRoom(fixture('thinkingAloud'));
-    fireEvent.click(screen.getByRole('button', { name: 'Microphone on' }));
-    expect(actions.toggleMic).toHaveBeenCalledTimes(1);
-
-    show({ ...fixture('thinkingAloud'), mic: 'muted' });
-    fireEvent.click(screen.getByRole('button', { name: 'Microphone off' }));
-    expect(actions.toggleMic).toHaveBeenCalledTimes(2);
-    expect(document.querySelector('.pill')?.textContent).toBe('Mic off');
-  });
-
-  it('cannot turn on a microphone the browser cannot use', () => {
-    renderRoom({ ...fixture('thinkingAloud'), mic: 'unsupported' });
-    expect((screen.getByRole('button', { name: 'Microphone off' }) as HTMLButtonElement).disabled).toBe(true);
-    expect(document.querySelector('.pill')?.textContent).toBe('No speech recognition: type instead');
-  });
-
-  it('mutes and unmutes the interviewer voice', () => {
-    const { actions, show } = renderRoom(fixture('thinkingAloud'));
-    fireEvent.click(screen.getByRole('button', { name: 'Interviewer voice on' }));
-    expect(actions.setVoiceMuted).toHaveBeenLastCalledWith(true);
-
-    show({ ...fixture('thinkingAloud'), voiceMuted: true });
-    fireEvent.click(screen.getByRole('button', { name: 'Interviewer voice off' }));
-    expect(actions.setVoiceMuted).toHaveBeenLastCalledWith(false);
   });
 
   it('End interview ends; after that the same button skips to the report', () => {
@@ -80,7 +39,7 @@ describe('mic bar', () => {
   it('keeps saying "Skip to report" for the rest of the wrap-up', () => {
     const { show } = renderRoom(fixture('wrapUp'));
     const answered = fixture('wrapUp');
-    show({ ...answered, debug: { ...answered.debug, lastMove: 'answer' } });
+    show({ ...answered, debug: { ...answered.debug, lastMove: 'react' } });
     expect(screen.getByRole('button', { name: 'Skip to report' })).toBeTruthy();
   });
 
@@ -130,11 +89,10 @@ describe('mic bar', () => {
 
   it('turns every control off once the interview is over', () => {
     const { actions } = renderRoom({ ...fixture('abba'), status: 'finishing' });
-    for (const name of [/Hold to say it in Chinese/, /^Ask Ctrl\+Enter$/, /^Microphone/, /^Interviewer voice/, 'Skip to report']) {
+    for (const name of [/Hold to say it in Chinese/, /^Ask Ctrl\+Enter$/, 'Skip to report']) {
       const button = screen.getByRole('button', { name }) as HTMLButtonElement;
       expect(button.disabled, String(name)).toBe(true);
     }
-    expect((screen.getByLabelText('Type what you want to say, then press Enter') as HTMLInputElement).disabled).toBe(true);
     expect(document.querySelector('.pill')?.textContent).toBe('Interview ended');
     fireEvent.keyDown(document.body, { key: 'Enter', ctrlKey: true });
     expect(actions.ask).not.toHaveBeenCalled();
@@ -198,10 +156,10 @@ describe('"Hold to say it in Chinese" button', () => {
 });
 
 describe('hotkeys in the room', () => {
-  it('Ctrl+Enter asks, also from inside the editor and the text boxes', () => {
+  it('Ctrl+Enter asks, also from inside the editor and the coach box', () => {
     const { actions } = renderRoom(fixture('thinkingAloud'));
     fireEvent.keyDown(screen.getByTestId('code-editor'), { key: 'Enter', ctrlKey: true });
-    fireEvent.keyDown(screen.getByLabelText('Type what you want to say, then press Enter'), { key: 'Enter', metaKey: true });
+    fireEvent.keyDown(screen.getByRole('textbox', { name: /Chinese|how do you say/i }), { key: 'Enter', metaKey: true });
     fireEvent.keyDown(document.body, { key: 'Enter', ctrlKey: true });
     expect(actions.ask).toHaveBeenCalledTimes(3);
     expect(actions.ask.mock.calls.every((call) => call.length === 0)).toBe(true);
@@ -237,8 +195,8 @@ describe('hotkeys in the room', () => {
     expect(actions.zhEnd).toHaveBeenCalledTimes(1);
   });
 
-  it('are off before the start', () => {
-    const { actions } = renderRoom(fixture('start'));
+  it('are off before the interview is live', () => {
+    const { actions } = renderRoom({ ...fixture('thinkingAloud'), status: 'preparing' });
     fireEvent.keyDown(document.body, { key: 'Enter', ctrlKey: true });
     fireEvent.keyDown(document.body, CHORD);
     expect(actions.ask).not.toHaveBeenCalled();
@@ -261,18 +219,17 @@ describe('hotkeys in the room', () => {
 });
 
 describe('RoomScreen', () => {
-  it('renders the session and follows its changes', () => {
+  it('renders the session and follows its changes, with the engine Setup saved', () => {
     const store = createDemoStore(fixture('thinkingAloud'));
     const onLeave = vi.fn();
-    // Inside the services, as the app renders it (since wave 11 the room itself reads none of them).
     const { container } = render(
-      <ServicesProvider services={fakeServices().services}><RoomScreen session={store} onLeave={onLeave} /></ServicesProvider>,
+      <ServicesProvider services={fakeServices({ settings: { speechEngine: 'whisper' } }).services}>
+        <RoomScreen session={store} onLeave={onLeave} />
+      </ServicesProvider>,
     );
     expect(screen.getByRole('timer').textContent).toBe('00:40 / 45:00');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Interviewer voice on' }));
-    expect(store.getState().voiceMuted).toBe(true);
-    expect(screen.getByRole('button', { name: 'Interviewer voice off' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /AI calls so far/ }));
+    expect(screen.getByText('Speech recognition: Whisper large-v3-turbo on your GPU')).toBeTruthy();
 
     fireEvent.change(screen.getByTestId('code-editor'), { target: { value: 'x = 1' } });
     expect(store.getState().code).toBe('x = 1');

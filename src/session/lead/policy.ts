@@ -1,28 +1,19 @@
-// Lead mode: the interviewer is the model. This policy understands nothing the candidate says: the
-// model's decision (BrainTurn.act on a 'turn', or an 'acted' event) is executed as it is, and the
-// policy only keeps the facts (checklist, hints, follow-ups, hidden tests, phase) and the fixed
-// lines that are facts, not language (the opening, time, the wrap-up the End button asks for).
-// Deterministic and synchronous like every Policy: the model calls happen in the session.
+// The interviewer is the model. This policy understands nothing the candidate says: the model's
+// decision (the `act` of a 'turn' or an 'acted' event) is executed as it is, and the policy only
+// keeps the facts (checklist, hints, follow-ups, hidden tests, phase) and the scripted moments
+// (the opening, time warnings, time's up, the wrap-up the End button asks for). Every other spoken
+// word is the model's: when it gave none where some were owed, the transcript says so and nothing
+// is spoken. Deterministic and synchronous like every Policy: the model calls happen in the session.
 
-import { CHECK_ITEMS } from '@/contracts';
 import type {
-  ApproachMatch, CheckItem, Checklist, Decision, InterviewPhase, InterviewerAct, InterviewerMove, JudgeSummary,
-  LeadActReason, PendingAsk, Policy, PolicyEvent, PolicyInit, PolicyView, TurnBrief,
+  ApproachMatch, CheckItem, Checklist, Decision, InterviewPhase, InterviewerAct, InterviewerMove, LeadActReason,
+  PendingAsk, Policy, PolicyEvent, PolicyInit, PolicyView,
 } from '@/contracts';
 import { doneNote, openingLine, timeWarningLine } from '../lines';
-import { NEUTRAL_LINE, cleanReply } from './reply';
+import { NO_REPLY_NOTE, cleanReply } from './reply';
 
 export const WRAP_UP_LINE = "Okay, let's stop here. How do you think it went?";
 export const TIME_UP_LINE = "We're out of time, so let's stop here. How do you think it went?";
-export const RUN_TESTS_LINE = 'Okay, let me run the hidden tests.';
-export const GOODBYE_LINE = 'Thanks for your time. Goodbye!';
-
-/** The fact line said when the model gave no words for a finished judge. */
-export function judgeLine(result: JudgeSummary | null): string {
-  if (!result) return 'The hidden tests could not run in this browser. Please try again in a moment.';
-  if (result.allPassed) return `All ${result.total} hidden tests pass.`;
-  return `${result.passed} of ${result.total} hidden tests pass.`;
-}
 
 /** The note the model gets with a session moment. */
 export function actNote(reason: LeadActReason, quietSec = 0): string {
@@ -32,14 +23,17 @@ export function actNote(reason: LeadActReason, quietSec = 0): string {
 }
 
 function blank(): Decision {
-  return {
-    move: 'silent', words: 'bank', intent: null, say: null, rephrase: 'none', effects: [], checks: [], tag: null, note: null,
-    askChip: false, hintLevel: null, followUp: null, replayRate: null,
-  };
+  return { move: 'silent', words: 'bank', say: null, effects: [], checks: [], tag: null, note: null, hintLevel: null };
 }
 
-function line(move: InterviewerMove, say: string, words: 'bank' | 'brain' = 'bank'): Decision {
-  return { ...blank(), move, say, words };
+/** A scripted line (the opening, time, the wrap-up on End). */
+function line(move: InterviewerMove, say: string): Decision {
+  return { ...blank(), move, say };
+}
+
+/** Nothing is spoken; the transcript says the interviewer could not answer. */
+function noReply(): Decision {
+  return { ...blank(), note: NO_REPLY_NOTE };
 }
 
 export function createLeadPolicy(init: PolicyInit): Policy {
@@ -66,10 +60,10 @@ export function createLeadPolicy(init: PolicyInit): Policy {
     return config.totalSec === null ? null : Math.max(0, config.totalSec - at);
   }
 
-  function wrapUp(say: string, words: 'bank' | 'brain' = 'bank'): Decision {
+  function wrapUp(say: string): Decision {
     phase = 'wrapUp';
     pending = 'selfAssess';
-    return line('selfAssess', say, words);
+    return line('selfAssess', say);
   }
 
   function cover(item: CheckItem, at: number, detail: string, d: Decision): void {
@@ -96,21 +90,16 @@ export function createLeadPolicy(init: PolicyInit): Policy {
     else d.tag = act.addressed ? 'to the interviewer' : 'thinking aloud';
   }
 
-  /** Executes the model's decision. `reason` 'turn': a candidate turn (never left in silence when addressed). */
+  /**
+   * Executes the model's decision; null: the call and its retry failed. `reason` 'turn': a
+   * candidate turn.
+   */
   function execute(act: InterviewerAct | null, at: number, reason: 'turn' | LeadActReason): Decision {
-    if (act === null) {
-      if (reason === 'turn') return line('ack', NEUTRAL_LINE);
-      if (reason === 'judged') return line('react', judgeLine(lastJudge?.summary ?? null));
-      return blank();
-    }
+    if (act === null) return reason === 'silence' ? blank() : noReply();
     const d = blank();
     record(act, at, d);
     const reply = cleanReply(act.reply, problem.hidden.referenceSolution);
-    const say = (move: InterviewerMove, fixed: string | null = null): Decision => {
-      const words = reply !== '' ? 'brain' : 'bank';
-      const text = reply !== '' ? reply : fixed;
-      return text ? { ...d, move, say: text, words } : d;
-    };
+    const say = (move: InterviewerMove): Decision => (reply !== '' ? { ...d, move, say: reply, words: 'brain' } : d);
     let out: Decision;
     switch (act.action) {
       case 'run_hidden_tests': {
@@ -120,7 +109,7 @@ export function createLeadPolicy(init: PolicyInit): Policy {
           d.effects.push('judge');
           d.note = doneNote();
         }
-        out = say('react', RUN_TESTS_LINE);
+        out = say('react');
         break;
       }
       case 'give_hint': {
@@ -144,20 +133,26 @@ export function createLeadPolicy(init: PolicyInit): Policy {
         break;
       }
       case 'wrap_up':
-        phase = 'wrapUp';
-        pending = 'selfAssess';
-        out = say('selfAssess', "That's all I had. How do you think it went?");
+        out = say('selfAssess');
+        // The wrap-up starts when the model asks for the self-assessment, not before.
+        if (out.say !== null) {
+          phase = 'wrapUp';
+          pending = 'selfAssess';
+        }
         break;
       case 'end':
         ended = true;
         phase = 'ended';
-        out = say('wrapUp', GOODBYE_LINE);
+        out = say('wrapUp');
         out.effects = [...out.effects, 'finish'];
         break;
       default:
-        out = say(reply !== '' ? 'react' : 'silent');
+        out = say('react');
     }
-    if (out.say === null && reason === 'turn' && act.addressed) return { ...out, move: 'ack', say: NEUTRAL_LINE, words: 'bank' };
+    // Words were owed (an addressed turn, the hidden-test result) and none came, nor did anything
+    // happen that the candidate can see (the hidden tests starting, the end).
+    const owed = reason === 'judged' || (reason === 'turn' && act.addressed);
+    if (out.say === null && out.effects.length === 0 && owed) return { ...out, note: NO_REPLY_NOTE };
     if (reason === 'silence' && out.say !== null) out.unprompted = true;
     return out;
   }
@@ -198,7 +193,7 @@ export function createLeadPolicy(init: PolicyInit): Policy {
         checkedIn = false;
         const selfAssessing = pending === 'selfAssess';
         if (selfAssessing) pending = null;
-        const d = execute(event.brain?.act ?? null, event.at, 'turn');
+        const d = execute(event.act, event.at, 'turn');
         return selfAssessing ? { ...d, tag: 'self-assessment' } : d;
       }
       case 'acted':
@@ -245,29 +240,8 @@ export function createLeadPolicy(init: PolicyInit): Policy {
   }
 
   function view(): PolicyView {
-    return {
-      checklist: { ...checklist },
-      phase, pending, hintLevel, approach,
-      complexity: { ...complexity },
-      edgeIdsCovered: [],
-      followUpsAsked: [...followUpsAsked],
-      verbalOnly: false,
-      ended,
-      lastJudge,
-      floorOpen,
-    };
+    return { checklist: { ...checklist }, phase, pending, hintLevel, approach, followUpsAsked: [...followUpsAsked], ended, lastJudge };
   }
 
-  function brief(request: Parameters<Policy['brief']>[0]): TurnBrief {
-    // The session's turn path reads callBrain (ask the model) and, with mustReply and maySpeak both
-    // false, lets a newer turn stop this one's call: the two are then read as one turn.
-    return {
-      callBrain: !ended, phase, strictness: init.style.strictness, secLeft: secLeft(request.at), pending: null, lastLine: null,
-      answersPending: false, addressed: false, mustReply: false, maySpeak: false,
-      covered: CHECK_ITEMS.filter((item) => checklist[item] !== undefined),
-      missing: [], nextGoal: null, comesNext: '', hint: null, facts: [], fallback: { move: 'silent', say: null }, mandatory: false, failing: null,
-    };
-  }
-
-  return { dispatch, view, brief };
+  return { dispatch, view };
 }

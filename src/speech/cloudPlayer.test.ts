@@ -37,10 +37,10 @@ function manualJob(parts: PcmAudio[] = [], status: VoiceJob['status'] = 'loading
 let clock: FakeClock;
 let ctx: FakeAudioContext;
 let events: string[];
-let details: { complete: boolean; heardSec: number; error: unknown }[];
+let details: { complete: boolean; error: unknown }[];
 const hooks = {
   started: () => { events.push('started'); },
-  ended: (played: boolean, detail: { complete: boolean; heardSec: number; error: unknown }) => {
+  ended: (played: boolean, detail: { complete: boolean; error: unknown }) => {
     events.push(`ended:${played}`);
     details.push(detail);
   },
@@ -137,7 +137,7 @@ describe('playVoice', () => {
     clock.advance(2499);
     expect(events).toEqual([]);
     clock.advance(1);
-    // Nothing was heard: the speaker hands the line to the browser voice.
+    // Nothing was heard: the speaker fails the line.
     expect(events).toEqual(['ended:false']);
     expect(job.listenerCount).toBe(0);
     expect(clock.timerCount).toBe(0);
@@ -230,10 +230,9 @@ describe('how much of the line was played', () => {
     clock.advance(600);
     expect(events).toEqual(['started', 'ended:true']);
     expect(details[0]?.complete).toBe(true);
-    expect(details[0]?.heardSec).toBeCloseTo(0.5);
   });
 
-  it('a stream that fails midway reports the part that was played', () => {
+  it('a stream that fails midway plays what arrived and is not complete', () => {
     const job = manualJob();
     playVoice(ctx, job, 1, clock, hooks);
     job.push(tone(400));
@@ -241,7 +240,6 @@ describe('how much of the line was played', () => {
     clock.advance(500);
     expect(events).toEqual(['started', 'ended:true']);
     expect(details[0]).toMatchObject({ complete: false });
-    expect(details[0]?.heardSec).toBeCloseTo(0.4);
   });
 
   it('a stream that goes silent midway is not complete either', () => {

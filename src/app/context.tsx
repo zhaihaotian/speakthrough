@@ -1,6 +1,6 @@
 import { createContext, useContext, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
-import type { MeterSnapshot, Services, SessionStore, SessionView, Settings } from '@/contracts';
+import type { Services, SessionStore, SessionView, Settings } from '@/contracts';
 
 const ServicesContext = createContext<Services | null>(null);
 
@@ -30,7 +30,3 @@ export function useOnline(): boolean {
   return useSyncExternalStore(services.onOnline, services.online, services.online);
 }
 
-export function useMeter(): MeterSnapshot {
-  const { meter } = useServices();
-  return useSyncExternalStore(meter.subscribe, meter.snapshot, meter.snapshot);
-}

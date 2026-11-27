@@ -1,70 +1,12 @@
-// Wave 2: the English coach only comments on explanations, and only with tips worth reading.
+// Wave 2: the English coach shows only tips worth reading.
 
 import { describe, expect, it } from 'vitest';
-import type { TaskIO, UtteranceCategory } from '@/contracts';
-import { MAX_SAID_WORDS, explainsSomething, isMostlyChinese, usableTip } from './coach';
-import { defer } from './testkit/fakes';
+import type { TaskIO } from '@/contracts';
+import { MAX_SAID_WORDS, usableTip } from './coach';
+import { isMostlyChinese } from './zhFlow';
 import { setup } from './testkit/harness';
 
-type Classified = TaskIO['classifyUtterance']['out'];
 type Polished = TaskIO['polishEnglish']['out'];
-
-const taken = (category: UtteranceCategory, also: UtteranceCategory[] = []): Classified => ({
-  category, also, time: null, space: null, edgeIds: [],
-});
-
-describe('English coach: which lines get a phrasing check', () => {
-  it('only explanations: not questions, not requests to repeat, not a few words in passing', () => {
-    const line = 'I keep the last index of every character';
-    for (const category of ['approach', 'complexity', 'edgeCase', 'tracing', 'thinking', 'answer'] as const) {
-      expect(explainsSomething(line, taken(category)), category).toBe(true);
-    }
-    for (const category of ['question', 'repeat', 'slower', 'timeAsk', 'howToSay', 'smallTalk', 'startCoding', 'stuck', 'done'] as const) {
-      expect(explainsSomething(line, taken(category)), category).toBe(false);
-    }
-    // An announcement that comes with an explanation counts; a question never does.
-    expect(explainsSomething("So that's linear. I'm done.", taken('done', ['complexity']))).toBe(true);
-    expect(explainsSomething('Can I use a map, since lookups are constant?', taken('question', ['approach']))).toBe(false);
-  });
-
-  it('when the classifier is unsure, leaves anything shaped like a question alone', () => {
-    expect(explainsSomething('so this one runs in o of n log n time i think', taken('unsure'))).toBe(true);
-    expect(explainsSomething('should i return the substring or only the length', taken('unsure'))).toBe(false);
-    expect(explainsSomething('so does the string only have lowercase letters', taken('unsure'))).toBe(false);
-    expect(explainsSomething('Hmm, what if every character is the same?', taken('unsure'))).toBe(false);
-  });
-
-  it('asks the model only after the line was classified, and only for explanations', async () => {
-    const h = setup();
-    await h.start();
-    const gate = defer<Classified>();
-    const kinds: Record<string, Classified> = {
-      'Can the string be empty or not': taken('question'),
-      'Sorry could you repeat that please': taken('repeat'),
-      'How much time do we have': taken('timeAsk'),
-      'Okay thanks that sounds good': taken('smallTalk'),
-      'should i use a map for this': taken('unsure'),
-      'I move the left side past the repeat': taken('approach'),
-    };
-    let first = true;
-    h.ai.on('classifyUtterance', (input) => {
-      const kind = kinds[input.utterance] ?? taken('thinking');
-      if (!first) return kind;
-      first = false;
-      return gate.promise.then(() => kind);
-    });
-
-    for (const text of Object.keys(kinds)) h.speech.final(text);
-    await h.settle();
-    // Nothing is known about any line yet: no phrasing check has started.
-    expect(h.ai.tasks()).not.toContain('polishEnglish');
-
-    gate.resolve(taken('question'));
-    await h.settle();
-    expect(h.policy.count('utterance')).toBe(6);
-    expect(h.ai.callsOf('polishEnglish').map((c) => c.input.utterance)).toEqual(['I move the left side past the repeat']);
-  });
-});
 
 describe('English coach: which tips are worth showing', () => {
   const said = 'I will use a hash map to remember the place of every char. Then I move the left side.';
@@ -109,9 +51,9 @@ describe('English coach: which tips are worth showing', () => {
     };
     h.ai.on('polishEnglish', (input) => replies[input.utterance] ?? { said: null, better: null, why: null });
 
-    await h.hear(first);
+    await h.say(first, 1000);
     expect(h.view().tips).toEqual([]);
-    await h.hear(second);
+    await h.say(second, 1000);
     expect(h.view().tips.map((t) => t.said)).toEqual(['remember the place of every char']);
 
     h.actions.end();

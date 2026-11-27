@@ -12,11 +12,7 @@ import type { SpeechServer } from './speechServer';
 
 let localServer: SpeechServer | null = null;
 
-/**
- * Wave 12b: one cached state of the local speech server for the client and Setup's readiness, so
- * Setup's probe also refreshes what hearing uses. It asks LOCAL_SPEECH_SERVER only where
- * speechServerAllowed(location.hostname) is true.
- */
+/** One local speech server object for the client and Setup's readiness, so both see the same state. */
 function speechServer(): SpeechServer {
   localServer ??= createSpeechServer(browserSpeechServerEnv(), realTimers);
   return localServer;
@@ -27,10 +23,3 @@ export const createAiClient: CreateAiClient = (deps) =>
 
 export const createReadiness: CreateReadiness = (deps) =>
   createReadinessWith(deps, createSdkPort(deps.getAi), realTimers, browserDeviceModel(), speechServer());
-
-/**
- * Optional progress for long cloud tasks: pass `{ ...runOpts, onAttempt }` where RunOpts is
- * expected. Called before each cloud try with { task, attempt, model, reason }.
- */
-export type { AiRunOpts } from './client';
-export type { AttemptInfo } from './cloudChain';

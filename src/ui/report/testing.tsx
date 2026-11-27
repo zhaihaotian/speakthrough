@@ -11,12 +11,6 @@ import type {
 } from '@/contracts';
 import { ServicesProvider } from '@/app/context';
 
-const ACTIONS: readonly (keyof SessionActions)[] = [
-  'start', 'setCode', 'run', 'addCustomInput', 'removeCustomInput', 'done', 'ask', 'say', 'replay', 'zhBegin',
-  'zhEnd', 'zhText', 'toggleMic', 'setVoiceMuted', 'end', 'confirmReport', 'declineReport', 'retryReport',
-  'setDebug', 'dispose',
-];
-
 export interface FakeSession {
   store: SessionStore;
   actions: Mocked<SessionActions>;
@@ -27,7 +21,11 @@ export interface FakeSession {
 export function fakeSession(initial: SessionView): FakeSession {
   let state = initial;
   const listeners = new Set<() => void>();
-  const actions = Object.fromEntries(ACTIONS.map((name) => [name, vi.fn()])) as unknown as Mocked<SessionActions>;
+  // One spy per action, made on first use.
+  const spies: Record<string, ReturnType<typeof vi.fn>> = {};
+  const actions = new Proxy(spies, {
+    get: (target, key: string) => (target[key] ??= vi.fn()),
+  }) as unknown as Mocked<SessionActions>;
   return {
     actions,
     store: {
@@ -49,14 +47,11 @@ export interface FakeSpeaker {
   speaker: Mocked<Speaker>;
   /** Ends the current playback normally. */
   finish(): void;
-  muted(): boolean;
   setState(state: SpeakerState): void;
 }
 
-/** `voice` is what an unmuted speak() reports; 'none' models a device with no voice at all. */
-export function fakeSpeaker(options: { muted?: boolean; voice?: SpokenInfo['voice']; fail?: boolean } = {}): FakeSpeaker {
-  const voice = options.voice ?? 'browser';
-  let muted = options.muted ?? false;
+/** `failed`: speak() resolves with the voice's own failure; `reject`: it throws (it never should). */
+export function fakeSpeaker(options: { failed?: boolean; reject?: boolean } = {}): FakeSpeaker {
   let state: SpeakerState = 'idle';
   let settle: ((info: SpokenInfo) => void) | null = null;
   const listeners = new Set<(s: SpeakerState) => void>();
@@ -69,27 +64,26 @@ export function fakeSpeaker(options: { muted?: boolean; voice?: SpokenInfo['voic
     settle = null;
     if (!done) return;
     setState('idle');
-    done({ voice, interrupted });
+    done({ voice: 'cloud', interrupted });
   };
   const speaker = {
     get state() { return state; },
     speak: vi.fn((_text: string, _opts?: { rate?: number }) => {
-      if (options.fail) return Promise.reject(new Error('audio device lost'));
-      if (muted || voice === 'none') return Promise.resolve<SpokenInfo>({ voice: 'none', interrupted: false });
+      if (options.reject) return Promise.reject(new Error('audio device lost'));
+      if (options.failed) return Promise.resolve<SpokenInfo>({ voice: 'none', interrupted: false, failed: true });
       end(true); // a new call stops the previous one
       setState('speaking');
       return new Promise<SpokenInfo>((resolve) => { settle = resolve; });
     }),
     stop: vi.fn(() => end(true)),
-    setMuted: vi.fn((value: boolean) => { muted = value; }),
-    setVoice: vi.fn(),
+    unlock: vi.fn(),
     prefetch: vi.fn(),
     on: vi.fn((_event: 'state', cb: (s: SpeakerState) => void) => {
       listeners.add(cb);
       return () => { listeners.delete(cb); };
     }),
   } as unknown as Mocked<Speaker>;
-  return { speaker, finish: () => end(false), muted: () => muted, setState };
+  return { speaker, finish: () => end(false), setState };
 }
 
 /** Stands in for a service these screens must never touch: any use fails the test loudly. */
@@ -158,9 +152,7 @@ export function fakeServices(options: FakeServicesOptions = {}): FakeServices {
     meter: untouched('meter'),
     ai: untouched('ai'),
     readiness: untouched('readiness'),
-    speech: untouched('speech'),
     speaker: options.speaker ?? fakeSpeaker().speaker,
-    zh: untouched('zh'),
     runner: untouched('runner'),
     problems: [],
     online: () => online,
@@ -181,7 +173,7 @@ export function fakeServices(options: FakeServicesOptions = {}): FakeServices {
     refreshOnDevice: async () => 'available',
     onOnDevice: () => () => {},
     createSession: () => { throw new Error('services.createSession is not part of this fake'); },
-    createMicCheck: () => { throw new Error('services.createMicCheck is not part of this fake'); }, // v0.3: the report never runs a mic check.
+    createMicCheck: () => { throw new Error('services.createMicCheck is not part of this fake'); },
   };
 
   return {

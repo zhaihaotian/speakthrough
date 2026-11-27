@@ -1,5 +1,5 @@
 // The narrow port between the AI layer and the Firebase AI Logic SDK. Everything in src/ai except
-// sdk.ts talks to a ModelPort, so routing, fallback and privacy rules are testable with a fake.
+// sdk.ts talks to a ModelPort, so routing and retries are testable with a fake.
 
 import type { InferenceModeName, SpeechChunk } from '@/contracts';
 import type { JsonSchema } from './schema';

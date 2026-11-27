@@ -1,4 +1,4 @@
-// Test support: a fake of Chrome's LanguageModel (the direct Prompt API sessions of the v0.3 tasks).
+// Test support: a fake of Chrome's LanguageModel (the direct Prompt API session of the Nano speech engine).
 // Imported by *.test.ts files only.
 
 import type { DeviceModel } from './deviceSession';
@@ -100,10 +100,6 @@ export class FakeLanguageModel implements DeviceModel {
   /** Base sessions (not clones) created with audio input. */
   get hearingBases(): FakeSession[] {
     return this.sessions.filter((s) => s.base === null && Boolean(s.options.expectedInputs?.some((e) => e.type === 'audio')));
-  }
-
-  get brainBases(): FakeSession[] {
-    return this.sessions.filter((s) => s.base === null && !s.options.expectedInputs?.some((e) => e.type === 'audio'));
   }
 }
 

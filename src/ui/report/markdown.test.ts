@@ -14,7 +14,8 @@ describe('reportToMarkdown', () => {
       'A model explanation of the solution', 'Phrases you asked for', 'Checklist', 'Where the AI ran',
       'Next time', 'Your self-assessment', 'Transcript',
     ]);
-    expect(md).toContain('22:00 · strict interviewer · one problem in 45 minutes · Full report written in the cloud');
+    expect(md).toContain('22:00 · strict interviewer · one problem in 45 minutes\n');
+    expect(md).not.toMatch(/Full report written in the cloud|on-device report/);
     expect(md).toContain('Pass mark is 2 on every dimension.');
   });
 
@@ -47,13 +48,13 @@ describe('reportToMarkdown', () => {
   });
 
   it('reports the recorded AI calls, with the voice apart from cloud inference', () => {
-    expect(md).toContain('- On this device: 23 calls · avg 0.6s');
-    expect(md).toContain('- In the cloud: 2 calls · avg 3.2s');
-    expect(md).toContain('- Fixed rules, no model: 3 decisions');
+    expect(md).toContain('- On this device: 22 calls · avg 0.6s');
+    expect(md).toContain('- In the cloud: 16 calls · avg 1.4s');
+    expect(md).not.toContain('Fixed rules');
     expect(md).toContain("- Interviewer's voice, not counted as cloud inference: 14 voice lines · avg 0.8s to first audio");
-    expect(md).toContain('- Per task:\n  - Understanding what you said: 13 on-device, 0 cloud, 2 rule');
+    expect(md).toContain('- Per task:\n  - Hearing your words from the audio: 13 on-device, 0 cloud');
     expect(md).not.toContain('Interviewer voice: 0 on-device, 14 cloud');
-    expect(md).toContain(`92% of the AI model calls ran on this device. A cloud voice read 14 of the interviewer's lines aloud; that is counted on its own, not as cloud inference.\n\n${CLOUD_REPORT_B.cloudNote}`);
+    expect(md).toContain(`58% of the AI model calls ran on this device. A cloud voice read 14 of the interviewer's lines aloud; that is counted on its own, not as cloud inference.\n\n${CLOUD_REPORT_B.cloudNote}`);
   });
 
   it('includes the transcript with time stamps and tags', () => {
@@ -63,14 +64,14 @@ describe('reportToMarkdown', () => {
     expect(md).toContain("- `08:11` _I'm done · hidden tests ran silently in your browser_");
   });
 
-  it('leaves out what a short on-device report does not have', () => {
+  it('leaves out what a report saved without the cloud by an earlier version does not have', () => {
     const local = reportToMarkdown(LOCAL_REPORT_A, LINES_A);
     expect(headings(local)).toEqual([
       'Scores', 'Your solutions', 'Say it better · English coaching (not scored)', 'Phrases you asked for',
       'Checklist', 'Where the AI ran', 'Next time', 'Your self-assessment', 'Transcript',
     ]);
     expect(headings(reportToMarkdown({ ...LOCAL_REPORT_A, nextTime: ' ' }, LINES_A))).not.toContain('Next time');
-    expect(local).toContain('Short on-device report (fixed rules, no AI model)');
+    expect(local).not.toContain('Short on-device report');
     expect(local).toContain('| Communicate | 3 / 4 | You spoke in most minutes of the session. |  |');
     expect(local).toContain('- In the cloud: 1 call · avg 3.0s');
   });

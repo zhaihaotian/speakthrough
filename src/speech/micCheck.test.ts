@@ -1,30 +1,29 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AiMissError } from '@/contracts';
-import type { AiClient, MicCheck, RunOpts } from '@/contracts';
-import { MIC_CHECK_PROBLEMS, createMicCheckWith } from './micCheck';
+import type { AiClient, MicCheck, RunOpts, SpeechEngine } from '@/contracts';
+import { MIC_CHECK_DEADLINE_MS, MIC_CHECK_PROBLEMS, createMicCheckWith, engineProblem } from './micCheck';
 import { FakeMic } from './testing/fakeCapture';
 import type { FakeMicOptions } from './testing/fakeCapture';
 import { FakeClock, flushMicrotasks } from './testing/fakeClock';
-import { FakeRecognition } from './testing/fakeRecognition';
 
 let clock: FakeClock;
 let mic: FakeMic;
-let calls: { input: unknown; opts: RunOpts | undefined }[];
+let calls: { input: { engine: SpeechEngine; audio: Blob; vocabulary: string[]; purpose: string }; opts: RunOpts | undefined }[];
 let answer: { text: string; lang: 'en' | 'zh' | 'mixed' } | Error;
 
 const ai: AiClient = {
-  run: ((task: string, input: unknown, opts?: RunOpts) => {
+  run: ((task: string, input: never, opts?: RunOpts) => {
     calls.push({ input, opts });
     if (answer instanceof Error) return Promise.reject(answer);
-    return Promise.resolve({ value: { ...answer, original: null }, source: 'on_device', latencyMs: 400, task });
+    return Promise.resolve({ value: { ...answer, original: null, engine: 'nano' }, source: 'on_device', latencyMs: 400, task });
   }) as AiClient['run'],
   speakStream: () => { throw new Error('not used'); },
   warmUp: () => Promise.resolve(),
 };
 
-function make(opts: FakeMicOptions = {}): MicCheck {
+function make(opts: FakeMicOptions = {}, client: AiClient = ai): MicCheck {
   mic = new FakeMic(clock, opts);
-  return createMicCheckWith({ ai, vocabulary: ['coin change', 'amount'] }, {
+  return createMicCheckWith({ ai: client, vocabulary: ['coin change', 'amount'] }, {
     now: clock.now, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, capture: mic.deps(),
   });
 }
@@ -33,122 +32,81 @@ beforeEach(() => {
   clock = new FakeClock();
   calls = [];
   answer = { text: 'I would use dynamic programming.', lang: 'en' };
-  FakeRecognition.reset();
-  vi.stubGlobal('SpeechRecognition', FakeRecognition);
   vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
-
-describe('mic check (P1)', () => {
-  it('shows the draft live, then what the on-device model heard in the same audio', async () => {
+describe('Setup mic test', () => {
+  it.each(['whisper', 'nano'] as const)('the chosen engine (%s) hears the clip, and only it', async (engine) => {
     const check = make();
-    const drafts: string[] = [];
-    check.onDraft((t) => { drafts.push(t); });
-    const started = check.start();
+    const started = check.start(engine);
     expect(mic.gumCalls).toHaveLength(1); // inside the click
     await started;
-    const rec = FakeRecognition.last;
-    expect(rec.startTracks).toEqual([mic.track]);
     mic.feed(2000, 0.2, 0.001);
-    rec.fireResult({ text: 'I would use dynamic' });
-    expect(drafts.at(-1)).toBe('I would use dynamic');
-
-    const stopped = check.stop();
-    rec.fireResult({ text: 'I would use dynamic programming', final: true });
-    rec.fireEnd();
-    const result = await stopped;
-    expect(result).toEqual({ draft: 'I would use dynamic programming', heard: 'I would use dynamic programming.', lang: 'en', problem: null });
+    const result = await check.stop();
+    expect(result).toEqual({ heard: 'I would use dynamic programming.', lang: 'en', problem: null });
     expect(calls).toHaveLength(1);
-    expect(calls[0]?.opts?.engines).toEqual(['device']);
-    expect(calls[0]?.opts?.signal).toBeInstanceOf(AbortSignal);
-    // The recogniser runs on the device only (rule 8).
-    expect(rec.processLocally).toBe(true);
-    expect(calls[0]?.input).toMatchObject({ vocabulary: ['coin change', 'amount'], purpose: 'turn' });
-    expect((calls[0]?.input as { audio: Blob }).audio.type).toBe('audio/wav');
+    expect(calls[0]?.input).toMatchObject({ engine, vocabulary: ['coin change', 'amount'], purpose: 'turn' });
+    expect(calls[0]?.input.audio.type).toBe('audio/wav');
+    expect(calls[0]?.opts?.deadlineMs).toBe(MIC_CHECK_DEADLINE_MS);
     // The microphone is released as soon as the clip is cut.
     expect(mic.track.readyState).toBe('ended');
   });
 
   it('stops by itself after 10 s', async () => {
     const check = make();
-    await check.start();
+    await check.start('nano');
     mic.feed(10_000, 0.2, 0.001);
     await flushMicrotasks();
-    expect(FakeRecognition.last.stopCalls).toBe(1);
+    expect(calls).toHaveLength(1);
+    expect(mic.track.readyState).toBe('ended');
+    expect((await check.stop()).heard).toBe('I would use dynamic programming.');
   });
 
-  it('heard is null with a plain problem when the on-device model cannot hear', async () => {
-    answer = new AiMissError('hearTurn', 'device', 'unavailable', 'no audio model');
+  it('an engine that does not answer is a plain problem naming it', async () => {
+    answer = new AiMissError('hearTurn', 'whisper', 'offline', 'server down');
     const check = make();
-    await check.start();
+    await check.start('whisper');
     mic.feed(1000, 0.2, 0.001);
-    const stopped = check.stop();
-    FakeRecognition.last.fireEnd();
-    expect(await stopped).toMatchObject({ heard: null, problem: MIC_CHECK_PROBLEMS.noModel });
+    expect(await check.stop()).toEqual({ heard: null, lang: null, problem: 'Whisper is not ready.' });
+  });
+
+  it('no words heard is said as such', async () => {
+    answer = new AiMissError('hearTurn', 'nano', 'badOutput', 'empty');
+    const check = make();
+    await check.start('nano');
+    mic.feed(1000, 0.2, 0.001);
+    expect((await check.stop()).problem).toBe(MIC_CHECK_PROBLEMS.nothingHeard);
   });
 
   it('a blocked microphone is a plain problem, and nothing is heard', async () => {
     const check = make({ gum: 'deny' });
-    await check.start();
-    expect(await check.stop()).toEqual({ draft: '', heard: null, lang: null, problem: MIC_CHECK_PROBLEMS.denied });
+    await check.start('nano');
+    expect(await check.stop()).toEqual({ heard: null, lang: null, problem: MIC_CHECK_PROBLEMS.denied });
     expect(calls).toHaveLength(0);
   });
 
-  it('without its own capture it still shows the draft and says why nothing was heard', async () => {
+  it('a microphone that cannot be opened says why, and nothing is heard', async () => {
     const check = make({ gum: 'fail' });
-    await check.start();
-    const rec = FakeRecognition.last;
-    expect(rec.startTracks).toEqual([undefined]);
-    rec.fireResult({ text: 'hello', final: true });
-    const stopped = check.stop();
-    rec.fireEnd();
-    const result = await stopped;
-    expect(result.draft).toBe('hello');
+    await check.start('nano');
+    const result = await check.stop();
     expect(result.heard).toBeNull();
     expect(result.problem).toMatch(/microphone/);
     expect(calls).toHaveLength(0);
   });
 
-  it('dispose() releases the microphone and stops the recogniser', async () => {
+  it('stop() before start() says it was not started', async () => {
+    expect((await make().stop()).problem).toBe(MIC_CHECK_PROBLEMS.notStarted);
+  });
+
+  it('dispose() releases the microphone and its timer', async () => {
     const check = make();
-    await check.start();
+    await check.start('nano');
     check.dispose();
     expect(mic.track.readyState).toBe('ended');
-    expect(FakeRecognition.last.abortCalls).toBe(1);
     expect(clock.timerCount).toBe(0);
   });
-  it('installs the speech pack inside the click, then drafts on the device (new origin says downloadable)', async () => {
-    FakeRecognition.availability = 'downloadable';
-    const check = make();
-    const started = check.start();
-    // Synchronously, in the same click as getUserMedia: Chrome allows install() only in a gesture.
-    expect(mic.gumCalls).toHaveLength(1);
-    expect(FakeRecognition.installCalls).toEqual([{ langs: ['en-US'], processLocally: true }]);
-    await started;
-    expect(FakeRecognition.instances).toHaveLength(1);
-    expect(FakeRecognition.last.processLocally).toBe(true);
-    check.dispose();
-  });
 
-  it('never starts a server recogniser: without the on-device pack there is no draft, and hearing still runs', async () => {
-    FakeRecognition.availability = 'downloadable';
-    FakeRecognition.installResult = false;
-    const check = make();
-    await check.start();
-    expect(FakeRecognition.installCalls).toHaveLength(1);
-    expect(FakeRecognition.instances).toHaveLength(0);
-    mic.feed(2000, 0.2, 0.001);
-    const result = await check.stop();
-    expect(result.draft).toBe('');
-    expect(result.heard).toBe('I would use dynamic programming.');
-    expect(result.problem).toBe(MIC_CHECK_PROBLEMS.noRecogniser);
-    expect(calls[0]?.opts?.engines).toEqual(['device']);
-  });
-
-  it('dispose() during hearing cancels the on-device call', async () => {
+  it('dispose() during hearing cancels the engine call', async () => {
     let seen: RunOpts | undefined;
     const pending: AiClient = {
       ...ai,
@@ -157,18 +115,18 @@ describe('mic check (P1)', () => {
         return new Promise(() => {});
       }) as AiClient['run'],
     };
-    mic = new FakeMic(clock, {});
-    const check = createMicCheckWith({ ai: pending, vocabulary: [] }, {
-      now: clock.now, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, capture: mic.deps(),
-    });
-    await check.start();
+    const check = make({}, pending);
+    await check.start('nano');
     mic.feed(2000, 0.2, 0.001);
-    const rec = FakeRecognition.last;
     void check.stop();
-    rec.fireEnd();
     await flushMicrotasks();
     expect(seen?.signal?.aborted).toBe(false);
     check.dispose();
     expect(seen?.signal?.aborted).toBe(true);
+  });
+
+  it('engine problems in plain words', () => {
+    expect(engineProblem('nano', new AiMissError('hearTurn', 'nano', 'timeout', 'x'))).toBe('Gemini Nano did not answer in time.');
+    expect(engineProblem('whisper', new Error('boom'))).toBe('Whisper could not hear the clip.');
   });
 });

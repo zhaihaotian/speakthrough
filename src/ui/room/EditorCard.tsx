@@ -41,12 +41,9 @@ export function EditorCard({ view, actions, onAsk }: EditorCardProps) {
         <span className="mono">solution.py</span>
         <span className="ver" title="Saved each time you say you're done">{view.version > 0 ? `v${view.version}` : ''}</span>
         <span className="spacer" />
-        {view.style.allowRun && (
-          <button type="button" disabled={!live || busy || view.runner === 'loading'} onClick={run}>
-            {view.running ? 'Running…' : '▶ Run'}{' '}
-            <span className="badge local" title="Python runs in this browser. Running is not an AI call and does not upload your code.">⚡</span>
-          </button>
-        )}
+        <button type="button" disabled={!live || busy || view.runner === 'loading'} onClick={run}>
+          {view.running ? 'Running…' : '▶ Run'}
+        </button>
         <button type="button" className="submit" disabled={!live || busy} onClick={() => actions.done()}>
           I'm done
         </button>

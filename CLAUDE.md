@@ -1,20 +1,19 @@
 # Speakthrough: rules for coding agents
 
 Speakthrough is a web app (Chrome) for practicing English coding interviews out loud in Python.
-An AI interviewer runs on Gemini Nano on-device plus cloud Gemini through Firebase AI Logic
-hybrid inference. It is an entry for the Google Firebase #BuildHybridAI 2026 hackathon
+The interviewer is cloud Gemini (one `interviewerAct` call per turn); Gemini Nano on the device
+cleans each turn's text and gives the live English tips, through Firebase AI Logic hybrid
+inference; the speech engine chosen in Setup (Whisper on the user's GPU or Gemini Nano) hears. It is an entry for the Google Firebase #BuildHybridAI 2026 hackathon
 (deadline 2026-11-30). Judges score technical use of hybrid inference, design, impact and creativity.
 
 ## Read first
 
-- `docs/briefs/iter2/README.md` (iteration 2, v0.3): the three layers, the turn flow, the work
-  packages, the shared rules; then your package's brief in `docs/briefs/iter2/` and
-  `docs/briefs/iter2/acceptance.md`.
-- `docs/ARCHITECTURE.md`: stack, Firebase AI Logic gotchas (section 1), measured facts (section 5).
+- `docs/briefs/iter2/wave13.md`: the owner's final decisions (one path, no fallbacks, no needless
+  options). They win over every older brief in `docs/briefs/iter2/`.
+- `docs/ARCHITECTURE.md`: stack, Firebase AI Logic gotchas, the interview path, measured facts.
 - `docs/SPEC.md`: requirements (in Chinese). Section 4 is the interviewer's behaviour.
-- `docs/walkthrough.html`: the approved visual target. Its script holds two scripted sessions
-  (`STEPS_A`, `STEPS_B`) that the real app must reproduce.
-- `docs/interview-research.md`: what real interviewers do (the source of the rules).
+- `docs/walkthrough.html`: the approved visual target.
+- `docs/interview-research.md`: what real interviewers do (the source of the interviewer's prompt).
 - `src/contracts/`: every cross-module type. Start here before writing any code.
 
 ## Commands
@@ -22,6 +21,8 @@ hybrid inference. It is an entry for the Google Firebase #BuildHybridAI 2026 hac
 ```bash
 npx tsc --noEmit                              # typecheck (TypeScript 7, takes under a second)
 npx vitest run src/<your-dir>                 # your tests
+npx playwright test                           # e2e (its own dev server on port 5199)
+npm run build                                 # typecheck, build, secret and e2e-hook check of dist/
 python3 scripts/verify_problems.py [id ...]   # problem bank check (reference solution vs tests)
 ```
 
@@ -33,9 +34,9 @@ python3 scripts/verify_problems.py [id ...]   # problem bank check (reference so
 | `src/ai/**` | AI layer |
 | `src/speech/**` | speech |
 | `src/runner/**` (except `harness.py`); in iteration 2 also `src/session/versions.ts`, `src/session/versions.test.ts`, `src/session/codeFacts.ts`, `src/session/codeFacts.test.ts` | code runner |
-| `src/session/policy.ts`, `src/session/policy/**`, `src/session/lines.ts`, `src/session/lines.test.ts`, `src/session/clock.ts`, `src/session/clock.test.ts`, `src/session/fixtures/**` | interviewer policy |
+| `src/session/lead/**`, `src/session/lines.ts`, `src/session/lines.test.ts`, `src/session/clock.ts`, `src/session/clock.test.ts`, `src/session/fixtures/**` | interviewer policy (the lead policy) |
 | the rest of `src/session/**` | session controller |
-| `src/shared/cutOff.ts` (+ its tests in `src/session/`), from wave 6 of iteration 2 | session controller (the one cut-off rule shared by the turn assembler and the policy) |
+| `src/shared/cutOff.ts` (+ its tests in `src/session/`) | session controller (the cut-off rule of the turn assembler) |
 | `src/storage/**`, `firebase.json`, `.firebaserc`, `firestore.rules`, `firestore.indexes.json`, `scripts/check-dist.mjs` | backend |
 | `src/firebase/**`, `src/telemetry/**`, `remoteconfig.template.json` | backend; lead in iteration 2 |
 | `src/ui/setup/**`, `src/ui/components/**` | setup screen |
@@ -43,6 +44,8 @@ python3 scripts/verify_problems.py [id ...]   # problem bank check (reference so
 | `src/ui/history/**` | report and history |
 | `src/ui/report/**` | report and history; lead in iteration 2 |
 | `src/content/problems/*.json` | problem bank |
+| `tools/speech-server/**` | speech |
+| `e2e/**`, `playwright.config.ts` | lead |
 
 ## Rules
 
@@ -52,7 +55,7 @@ python3 scripts/verify_problems.py [id ...]   # problem bank check (reference so
 2. **Other agents are editing this same working tree right now.** Type errors and failing tests
    outside your paths are not yours: filter the output (`npx tsc --noEmit 2>&1 | grep '^src/<your-dir>/'`).
    Never "fix" another owner's file. No git command that changes state (commit, checkout, stash,
-   reset, clean, add). No `npm install`. No dev server on port 5173. No browser tools
+   reset, clean, add). No `npm install`. No dev server on ports 5173 or 5175 (the owner's). No browser tools
    (`mcp__claude-in-chrome__*`, `mcp__Claude_Browser__*`) unless your brief says so.
 3. **Code against the contracts.** Import types from `@/contracts`. Export exactly the factory named
    for you in `src/contracts/factories.ts` (or the component named in `src/contracts/app.ts`), from
@@ -68,30 +71,30 @@ python3 scripts/verify_problems.py [id ...]   # problem bank check (reference so
    rules in a CSS file next to your components. Light and dark both work through the tokens. Real
    buttons, labels, `aria-live` for captions. Never render `problem.hidden` unless
    `view.debug.enabled` is true.
-8. **Privacy is hard-coded, not configurable** (SPEC section 7). The microphone audio never leaves
-   the device, in any state. What the candidate says (as text), types and their code reach the cloud
-   only through: (a) `interviewerTurn`, the interviewer's reply, which Setup states before Start; (b)
-   `reviewCode` after every hidden test passes; (c) `finalReport` after the user confirms the exact
-   payload, and with that same approval `coachTurns` (`RunOpts.consented`, the report's English
-   coaching); (d) cloud mode on a machine without an on-device model, after consent; (e) `howToSay`
-   (wave 12): the text of a Chinese help or "how do I say" request, cloud first with Gemini Nano as
-   the fallback, which Setup states for the Chinese help before Start. The ⚡/☁ badges and the
-   Hybrid meter show only what telemetry recorded (`response.inferenceSource`), never constants.
-   The app never sends audio off the device itself (the optional local speech server,
-   `LOCAL_SPEECH_SERVER`, is on the same computer at 127.0.0.1 and is contacted only from a page
-   served from that computer); only where Chrome has no on-device English speech pack (install()
-   failed) does Chrome's own recogniser use its online service, as in iteration 1: Setup says so in
-   that case and the privacy log records it ("Speech → text").
-   The interviewer's voice follows the same line: the cloud voice may read every line, also one
-   that quotes the candidate's code or words, and Setup says so. (Wave 11, 2026-11-25: Private mode
-   and its device-only voice are removed; there is one way to run an interview.)
-9. **Honest copy.** Do not write UI text that is not true in every mode ("never uploaded" is false
-   in cloud mode). Do not name third-party sites or trademarks.
-10. **The interviewer never** asks the candidate to code the brute force, never re-asks a covered
-    checklist item, and never says "wrong". It asks a question instead. Since wave 12 the last two
-    are prompt rules and soft guards: the model is asked again once, and on the final attempt its
-    words are spoken rather than leaving the candidate in silence (the owner's call: silence is the
-    worse failure). Layer 1's own lines keep all three as hard rules.
+8. **One path, no fallbacks** (wave 13, the owner's decision). Every AI task runs in exactly one
+   place on exactly one model (`CLOUD_TASKS` / `DEVICE_TASKS` in `src/contracts/config.ts`;
+   `ONLY_ON_DEVICE` or `ONLY_IN_CLOUD`, never `PREFER_*`). `hearTurn` runs on the one speech engine
+   chosen in Setup (`'whisper'` or `'nano'`), for captions, turn text, Chinese help and the Setup
+   test. The voice is Gemini TTS only. Nothing switches to another engine, model, voice, mode or a
+   code-written replacement line when something is missing, slow or fails: retry the same call
+   once, then show the failure plainly (an error line, a red Setup row, Retry). Remote Config may
+   change a cloud task's model name, never add a second model or mode. Setup gets every requirement
+   ready before Start; there is no offline mode, degraded report or "type instead".
+9. **No needless options, no privacy promises.** Do not add settings, toggles or modes the owner
+   did not ask for (wave 13 removed format, strictness, voice, headphones, mute, typed answers,
+   demo mode, consent dialogs). Do not write UI copy that promises privacy ("never leaves the
+   device", "never uploaded"); the call log is a plain list of calls (⚡ on device / ☁ cloud). The
+   ⚡/☁ badges and the meter show only what telemetry recorded (`response.inferenceSource`), never
+   constants. Do not name third-party sites or trademarks. Dev-only switches (`?debug`, `?demo=…`,
+   `?lab=voice`, `?e2e`, `window.__speakthrough*`) stay behind `import.meta.env.DEV`.
+10. **The model is the interviewer** (`src/session/lead/**`). Code never reads the candidate's words
+    to decide what the interviewer says or does (only when: the turn-end silence in
+    `src/session/turnText.ts`), and never words a reaction for it: the model's decision is
+    executed, and the app keeps the facts (tests, time, hints, follow-ups) and the scripted moments
+    (opening, time warnings, time's up, the wrap-up on End). The checks on the model's words are
+    mechanical only (`lead/reply.ts`: no code, no reference-solution line, length). The interviewer
+    never asks the candidate to code the brute force, never re-asks a covered item and never says
+    "wrong": those are prompt rules.
 11. Keep files under about 400 lines; split by responsibility. Comments say why, not what.
 
 ## Final report (your last message)

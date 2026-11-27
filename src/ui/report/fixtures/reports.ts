@@ -24,35 +24,36 @@ function rows(states: Partial<Record<CheckItem, CheckState>>): ChecklistRow[] {
   }));
 }
 
-// `cloud` is cloud inference only (one complexity check and the report). The interviewer's lines
-// read by the cloud voice are counted apart, in `voice`, and still listed under `speak` in byTask.
+// `cloud` is cloud inference only: the interviewer's reply to each turn, Chinese help, the
+// coaching, one complexity check and the report. The interviewer's lines read by the cloud voice
+// are counted apart, in `voice`, and still listed under `speak` in byTask.
 const HYBRID_A: MeterSnapshot = {
-  onDevice: 15, cloud: 2, voice: 7, rule: 0, avgOnDeviceMs: 600, avgCloudMs: 3100, avgVoiceMs: 800,
+  onDevice: 14, cloud: 13, voice: 10, avgOnDeviceMs: 600, avgCloudMs: 1500, avgVoiceMs: 800,
   byTask: {
-    classifyUtterance: { onDevice: 9, cloud: 0, rule: 0 },
-    answerClarification: { onDevice: 1, cloud: 0, rule: 0 },
-    interviewerReply: { onDevice: 3, cloud: 0, rule: 0 },
-    polishEnglish: { onDevice: 1, cloud: 0, rule: 0 },
-    howToSay: { onDevice: 1, cloud: 0, rule: 0 },
-    reviewCode: { onDevice: 0, cloud: 1, rule: 0 },
-    finalReport: { onDevice: 0, cloud: 1, rule: 0 },
-    speak: { onDevice: 0, cloud: 7, rule: 0 },
+    hearTurn: { onDevice: 9, cloud: 0 },
+    refineTurn: { onDevice: 4, cloud: 0 },
+    polishEnglish: { onDevice: 1, cloud: 0 },
+    interviewerAct: { onDevice: 0, cloud: 9 },
+    howToSay: { onDevice: 0, cloud: 1 },
+    coachTurns: { onDevice: 0, cloud: 1 },
+    reviewCode: { onDevice: 0, cloud: 1 },
+    finalReport: { onDevice: 0, cloud: 1 },
+    speak: { onDevice: 0, cloud: 10 },
   },
 };
 
 const HYBRID_B: MeterSnapshot = {
-  onDevice: 23, cloud: 2, voice: 14, rule: 3, avgOnDeviceMs: 600, avgCloudMs: 3200, avgVoiceMs: 800,
+  onDevice: 22, cloud: 16, voice: 14, avgOnDeviceMs: 600, avgCloudMs: 1400, avgVoiceMs: 800,
   byTask: {
-    classifyUtterance: { onDevice: 13, cloud: 0, rule: 2 },
-    classifyApproach: { onDevice: 2, cloud: 0, rule: 0 },
-    answerClarification: { onDevice: 2, cloud: 0, rule: 0 },
-    interviewerReply: { onDevice: 3, cloud: 0, rule: 1 },
-    pickHint: { onDevice: 1, cloud: 0, rule: 0 },
-    polishEnglish: { onDevice: 1, cloud: 0, rule: 0 },
-    howToSay: { onDevice: 1, cloud: 0, rule: 0 },
-    reviewCode: { onDevice: 0, cloud: 1, rule: 0 },
-    finalReport: { onDevice: 0, cloud: 1, rule: 0 },
-    speak: { onDevice: 0, cloud: 14, rule: 0 },
+    hearTurn: { onDevice: 13, cloud: 0 },
+    refineTurn: { onDevice: 8, cloud: 0 },
+    polishEnglish: { onDevice: 1, cloud: 0 },
+    interviewerAct: { onDevice: 0, cloud: 12 },
+    howToSay: { onDevice: 0, cloud: 1 },
+    coachTurns: { onDevice: 0, cloud: 1 },
+    reviewCode: { onDevice: 0, cloud: 1 },
+    finalReport: { onDevice: 0, cloud: 1 },
+    speak: { onDevice: 0, cloud: 14 },
   },
 };
 
@@ -99,7 +100,7 @@ export const CLOUD_REPORT_A: Report = {
     { zh: '左边界只能往右移，不能往回跳', en: 'The left edge only moves forward. It never jumps back.', alts: ['Left never moves backwards.'], atSec: at('05:10') },
   ],
   hybrid: HYBRID_A,
-  cloudNote: 'Cloud calls: one complexity check, and this report. The hidden notes came with the problem bank. Your code ran in this browser, and your voice was transcribed on this computer.',
+  cloudNote: "Cloud calls: the interviewer's reply to each of your turns, one Chinese help request, the English coaching, one complexity check, and this report.",
   selfAssessment: 'I think it went well. I explained my idea before coding and checked the tricky case.',
 };
 
@@ -149,13 +150,13 @@ export const CLOUD_REPORT_B: Report = {
     { zh: '一旦遇到重复的字符，就停止往右扩展', en: 'As soon as I hit a repeated character, I stop extending to the right.', alts: ['I stop expanding once I see a duplicate.'], atSec: at('04:20') },
   ],
   hybrid: HYBRID_B,
-  cloudNote: 'Cloud calls: one complexity check of v3, and this report. The hidden notes came with the problem bank. Your code ran in this browser, and your voice was transcribed on this computer.',
+  cloudNote: "Cloud calls: the interviewer's reply to each of your turns, one Chinese help request, the English coaching, one complexity check of v3, and this report.",
   selfAssessment: 'I got there in the end, but I needed one hint, and I missed "abba" at first.',
 };
 
 /**
- * Scenario A as the short on-device report (the upload was declined, or the machine was offline):
- * scores from fixed rules, tips collected during the session, nothing the cloud would have written.
+ * Scenario A as an earlier version saved it without the cloud (source 'local'). Such records still
+ * open in History, as plain reports.
  */
 export const LOCAL_REPORT_A: Report = {
   ...CLOUD_REPORT_A,
@@ -169,18 +170,15 @@ export const LOCAL_REPORT_A: Report = {
     score('verify', 4, 'You traced an example before saying you were done.', '07:00'),
     score('communicate', 3, 'You spoke in most minutes of the session.', null),
   ],
-  summary: 'Scored by fixed rules from the checklist and the hidden tests.',
+  summary: 'Scored from the checklist and the hidden tests.',
   sayItBetter: [
     { said: 'remember the place of every char', better: 'store the last index of each character', why: null },
   ],
-  // Only the cloud model writes the walkthrough; "next time" comes from a fixed rule.
   nativeWalkthrough: '',
   nextTime: 'Keep narrating while you code: say what the next few lines will do before you type them.',
   hybrid: {
-    ...HYBRID_A,
-    cloud: 1,
-    avgCloudMs: 3000,
-    byTask: { ...HYBRID_A.byTask, finalReport: undefined },
+    onDevice: 15, cloud: 1, voice: 7, avgOnDeviceMs: 600, avgCloudMs: 3000, avgVoiceMs: 800,
+    byTask: { hearTurn: { onDevice: 15, cloud: 0 }, reviewCode: { onDevice: 0, cloud: 1 }, speak: { onDevice: 0, cloud: 7 } },
   },
-  cloudNote: 'Cloud calls: one complexity check. This report was made on this device by fixed rules; your transcript was not sent for it.',
+  cloudNote: 'Cloud calls: one complexity check.',
 };

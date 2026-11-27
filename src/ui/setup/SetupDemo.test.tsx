@@ -11,13 +11,20 @@ afterEach(() => {
 
 describe('SetupDemo', () => {
   it('opens the scene the address bar asks for, on the real problem bank', async () => {
-    window.history.replaceState(null, '', '/?model=unsupported&picked&python=error');
+    window.history.replaceState(null, '', '/?model=unsupported&picked&python=error&engine=whisper&whisper=blocked');
     render(<SetupDemo />);
     await flush();
-    expect(screen.getByRole('checkbox', { name: /Cloud mode/ }).closest('label')?.textContent).toMatch(/This browser has no on-device model/);
+    expect(screen.getByText('Speakthrough needs Chrome with Gemini Nano. This browser does not have it.')).toBeTruthy();
     expect(screen.getByText(/Python did not load \(The Python files could not be downloaded\)/)).toBeTruthy();
     expect(screen.getAllByRole('radio').filter((el) => el.closest('.problem-row')).length).toBeGreaterThan(5);
-    // A problem is picked, so only the cloud-mode agreement is missing.
-    expect(screen.getByText('To start: agree to cloud mode under “How the interviewer runs”.')).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Start interview' }).disabled).toBe(true);
+    expect(screen.getByText('Waiting for: Gemini Nano, Python and the Whisper server.')).toBeTruthy();
+  });
+
+  it('with every requirement ready, the picked problem can start', async () => {
+    window.history.replaceState(null, '', '/?picked&engine=nano');
+    render(<SetupDemo />);
+    await flush();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Start interview' }).disabled).toBe(false);
   });
 });

@@ -45,22 +45,16 @@ describe('store', () => {
     expect(view).toMatchObject({
       id: 's1', status: 'idle', elapsedSec: 0, totalSec: 45 * 60, mic: 'off', liveCaption: '', lines: [], tips: [],
       hints: { used: 0, max: 5, lastText: null }, code: h.deps.problem.starterCode, version: 0, runner: 'ready',
-      offline: false, onDevice: 'available', cloudMode: false, speechLocal: true,
-      voiceMuted: false, headphones: false, wrapUp: false,
+      offline: false, wrapUp: false,
       report: { state: 'none', payload: null, report: null, error: null, note: null },
     });
     expect('hidden' in view.problem).toBe(false);
     expect(JSON.stringify(view)).not.toContain('referenceSolution');
     expect(view.debug).toMatchObject({ enabled: false, notes: null, lastJudge: null });
 
-    const demo = initialView({
-      ...h.deps, debug: true, style: { ...h.deps.style, format: 'practice' }, cloudMode: true, voiceMuted: true, headphones: true,
-    }, 's2');
+    const demo = initialView({ ...h.deps, debug: true, style: { ...h.deps.style, format: 'practice' } }, 's2');
     expect(demo.debug.notes).toBe(h.deps.problem.hidden);
     expect(demo.totalSec).toBeNull();
-    // What the app declared, exactly: nothing here is guessed from the model state.
-    expect(demo).toMatchObject({ cloudMode: true, voiceMuted: true, headphones: true });
-    expect(initialView({ ...h.deps, onDevice: 'unavailable' }, 's3').cloudMode).toBe(false);
   });
 
   it('adds and patches transcript lines immutably', () => {
@@ -83,27 +77,24 @@ describe('store', () => {
 });
 
 describe('microphone pill', () => {
-  const flags = { zh: false, speaking: false, userMuted: false };
+  const flags = { zh: false, speaking: false };
 
   it('shows the most specific state', () => {
     const live = { status: 'live' as const, speech: 'listening' as const, flags, thinking: false };
     expect(micView(live)).toBe('listening');
-    expect(micView({ ...live, flags: { ...flags, userMuted: true } })).toBe('muted');
     expect(micView({ ...live, thinking: true })).toBe('thinking');
     expect(micView({ ...live, thinking: true, flags: { ...flags, speaking: true } })).toBe('speaking');
-    expect(micView({ ...live, thinking: true, flags: { zh: true, speaking: true, userMuted: true } })).toBe('zh');
-    // Paused for playback or Chinese help is still "the microphone is on" once those are over.
+    expect(micView({ ...live, thinking: true, flags: { zh: true, speaking: true } })).toBe('zh');
+    // Paused while the interviewer speaks is still "the microphone is on" once the line is over.
     expect(micView({ ...live, speech: 'paused' })).toBe('listening');
   });
 
   it('says why there is no microphone, but still shows the interviewer speaking', () => {
     const live = { status: 'live' as const, flags, thinking: false };
     expect(micView({ ...live, speech: 'denied' })).toBe('denied');
-    expect(micView({ ...live, speech: 'unsupported' })).toBe('unsupported');
     expect(micView({ ...live, speech: 'error' })).toBe('off');
     expect(micView({ ...live, speech: 'starting' })).toBe('off');
     expect(micView({ ...live, speech: 'denied', flags: { ...flags, speaking: true } })).toBe('speaking');
-    expect(micView({ ...live, speech: 'denied', flags: { ...flags, userMuted: true } })).toBe('denied');
   });
 
   it('is off outside the interview', () => {

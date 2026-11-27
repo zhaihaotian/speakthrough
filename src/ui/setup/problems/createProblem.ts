@@ -171,7 +171,7 @@ export async function createProblem(deps: CreateDeps, request: CreateRequest, op
       throwIfAborted(signal);
       throw new ProblemCreationError(
         'runner',
-        `The tests could not be checked because Python did not run on this device (${errorText(err)}). Wait until Python is ready under "Get ready", then try again.`,
+        `The tests could not be checked because Python did not run on this device (${errorText(err)}). Wait until Python is ready under Requirements, then try again.`,
       );
     }
     throwIfAborted(signal);

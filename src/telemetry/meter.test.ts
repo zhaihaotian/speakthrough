@@ -4,7 +4,7 @@ import type { CallRecord, PrivacyEntry } from '@/contracts';
 import { createMeter } from './meter';
 
 function call(patch: Partial<CallRecord> = {}): CallRecord {
-  return { t: 0, task: 'classifyUtterance', source: 'on_device', latencyMs: 800, ok: true, ...patch };
+  return { t: 0, task: 'refineTurn', source: 'on_device', latencyMs: 800, ok: true, ...patch };
 }
 
 const VOICE: PrivacyEntry = { t: 3, where: 'device', what: 'Speech → text', data: 'your voice' };
@@ -19,26 +19,25 @@ describe('createMeter', () => {
   it('counts calls by where they ran', () => {
     const meter = createMeter();
     meter.record(call());
-    meter.record(call({ task: 'pickHint' }));
-    meter.record(call({ task: 'reviewCode', source: 'cloud', model: 'gemini-3.5-flash-lite' }));
-    meter.record(call({ source: 'rule', latencyMs: 0 }));
+    meter.record(call({ task: 'polishEnglish' }));
+    meter.record(call({ task: 'reviewCode', source: 'cloud', model: 'gemini-3.8-flash' }));
 
     const snap = meter.snapshot();
     expect(snap.onDevice).toBe(2);
     expect(snap.cloud).toBe(1);
-    expect(snap.rule).toBe(1);
   });
 
   it('keeps per-task counts', () => {
     const meter = createMeter();
     meter.record(call());
-    meter.record(call({ source: 'rule' }));
-    meter.record(call({ source: 'cloud', fellBack: true }));
+    meter.record(call({ task: 'hearTurn' }));
+    meter.record(call({ task: 'hearTurn' }));
     meter.record(call({ task: 'finalReport', source: 'cloud' }));
 
     expect(meter.snapshot().byTask).toEqual({
-      classifyUtterance: { onDevice: 1, cloud: 1, rule: 1 },
-      finalReport: { onDevice: 0, cloud: 1, rule: 0 },
+      refineTurn: { onDevice: 1, cloud: 0 },
+      hearTurn: { onDevice: 2, cloud: 0 },
+      finalReport: { onDevice: 0, cloud: 1 },
     });
   });
 
@@ -52,7 +51,6 @@ describe('createMeter', () => {
     meter.record(call({ latencyMs: 8000, ok: false }));
     meter.record(call({ source: 'cloud', latencyMs: 1500 }));
     meter.record(call({ source: 'cloud', latencyMs: 42000, ok: false }));
-    meter.record(call({ source: 'rule', latencyMs: 1 }));
 
     const snap = meter.snapshot();
     expect(snap.avgOnDeviceMs).toBe(900);
@@ -87,7 +85,6 @@ describe('createMeter', () => {
       expect(snap.voice).toBe(9);
       expect(snap.cloud).toBe(2);
       expect(snap.onDevice).toBe(1);
-      expect(snap.rule).toBe(0);
     });
 
     it('has its own average (time to first audio), kept out of the cloud average', () => {
@@ -112,8 +109,8 @@ describe('createMeter', () => {
       meter.record(call({ task: 'reviewCode', source: 'cloud' }));
 
       expect(meter.snapshot().byTask).toEqual({
-        speak: { onDevice: 0, cloud: 2, rule: 0 },
-        reviewCode: { onDevice: 0, cloud: 1, rule: 0 },
+        speak: { onDevice: 0, cloud: 2 },
+        reviewCode: { onDevice: 0, cloud: 1 },
       });
     });
 
@@ -133,13 +130,11 @@ describe('createMeter', () => {
 
     it('only means the cloud: a speak record from any other source stays in that source\'s count', () => {
       const meter = createMeter();
-      meter.record(line({ source: 'rule', latencyMs: 0 }));
       meter.record(line({ source: 'on_device' }));
 
       const snap = meter.snapshot();
       expect(snap.voice).toBe(0);
       expect(snap.cloud).toBe(0);
-      expect(snap.rule).toBe(1);
       expect(snap.onDevice).toBe(1);
       expect(snap.avgVoiceMs).toBeNull();
     });
@@ -173,14 +168,14 @@ describe('createMeter', () => {
   it('adds up to the number of answered calls: every record lands in exactly one total', () => {
     const meter = createMeter();
     const records: CallRecord[] = [
-      call(), call({ source: 'rule' }), call({ source: 'cloud' }), call({ task: 'speak', source: 'cloud' }),
+      call(), call({ task: 'hearTurn' }), call({ source: 'cloud' }), call({ task: 'speak', source: 'cloud' }),
       call({ task: 'speak', source: 'cloud', ok: false }), call({ task: 'finalReport', source: 'cloud', ok: false }),
     ];
     for (const record of records) meter.record(record);
 
     const snap = meter.snapshot();
-    expect(snap.onDevice + snap.cloud + snap.voice + snap.rule).toBe(records.filter((r) => r.ok).length);
-    const listed = Object.values(snap.byTask).reduce((n, c) => n + (c ? c.onDevice + c.cloud + c.rule : 0), 0);
+    expect(snap.onDevice + snap.cloud + snap.voice).toBe(records.filter((r) => r.ok).length);
+    const listed = Object.values(snap.byTask).reduce((n, c) => n + (c ? c.onDevice + c.cloud : 0), 0);
     expect(listed).toBe(records.filter((r) => r.ok).length);
   });
 
@@ -232,7 +227,7 @@ describe('createMeter', () => {
     meter.record(call({ source: 'cloud' }));
 
     expect(first.onDevice).toBe(1);
-    expect(first.byTask).toEqual({ classifyUtterance: { onDevice: 1, cloud: 0, rule: 0 } });
+    expect(first.byTask).toEqual({ refineTurn: { onDevice: 1, cloud: 0 } });
   });
 
   it('does not share state with EMPTY_METER or other meters', () => {

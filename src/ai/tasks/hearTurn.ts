@@ -1,9 +1,8 @@
 // hearTurn: Gemini Nano hears one turn's audio (Prompt API audio input, device only). The wording
-// below is the one measured to transcribe instead of invent (device-measurements.md, addendum
+// below is the one measured to transcribe, not invent (device-measurements.md, addendum
 // 11:15): a literal "transcribe word for word" instruction, a system prompt with the problem and
-// the words likely to come up, plain-text output, NO mention of Mandarin, and NEVER the draft (Nano
-// then copies its errors). Mandarin is detected here, in code, from Han characters; only then a
-// second call on the same clip asks for the English meaning. That prompt is never used on English.
+// the words likely to come up, plain-text output and NO mention of Mandarin. Mandarin comes back
+// as it was said; its language is read from the Han characters.
 
 import type { TaskIO, TurnLang } from '@/contracts';
 
@@ -12,8 +11,6 @@ type In = TaskIO['hearTurn']['in'];
 export const MAX_VOCABULARY = 80;
 
 export const TRANSCRIBE_INSTRUCTION = 'Transcribe this audio word for word. Output only the words that are spoken in the audio, nothing else.';
-
-export const MEANING_INSTRUCTION = 'The speaker is talking in Mandarin Chinese, maybe with English terms. Write in English what the speaker means, as one line of plain text, and nothing else. Do not answer the speaker.';
 
 /** The hearing base session's system prompt. `problem` is a one-line summary, null when unknown. */
 export function hearingSystem(problem: string | null, vocabulary: readonly string[]): string {

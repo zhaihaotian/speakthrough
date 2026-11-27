@@ -1,8 +1,7 @@
 // coachTurns (wave 12): English coaching for every substantive candidate turn, for the report. The
 // owner asked for every turn: what I meant, and a better way to say it. One cloud call for the
-// whole interview when the user approved the report upload (RunOpts.consented); otherwise Gemini
-// Nano, a few turns per call (client.ts runCoach). Never about accent or speed, never about the
-// technical content. Turns with nothing to improve are simply left out.
+// whole interview, beside finalReport. Never about accent or speed, never about the technical
+// content. Turns with nothing to improve are simply left out.
 
 import type { TaskIO, TurnCoaching } from '@/contracts';
 import { BadOutputError, extractObject, list, looseText, record } from '../json';
@@ -77,7 +76,4 @@ export const coachTurns: TaskSpec<'coachTurns'> = {
   schema: obj({ items: arr(obj({ id: str(), meant: str(), better: str(), why: str() })) }),
   buildPrompt,
   parse,
-  // No model: no coaching (the report shows the old list).
-  rule: () => ({ items: [] }),
-  prefilter: (input) => (input.turns.length === 0 ? { items: [] } : null),
 };

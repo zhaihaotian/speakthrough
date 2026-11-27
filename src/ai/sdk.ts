@@ -1,5 +1,5 @@
 // The only file that touches the Firebase AI Logic SDK. It turns a ModelPort request into the
-// SDK's hybrid-inference options and normalises what comes back. `firebase/ai` is loaded with a
+// SDK's hybrid-inference options (ONLY_ON_DEVICE or ONLY_IN_CLOUD) and normalises what comes back. `firebase/ai` is loaded with a
 // dynamic import so everything else in src/ai can be unit-tested on Node without Firebase.
 //
 // SDK facts this file depends on (checked against @firebase/ai 13.4.0, see docs/ARCHITECTURE.md §1):
@@ -139,18 +139,17 @@ export function createSdkPort(getAi: () => unknown, loadSdk: () => Promise<SdkMo
   return {
     async generate(req: GenerateRequest): Promise<GenerateResult> {
       const deviceOnly = req.mode === 'ONLY_ON_DEVICE';
-      const cloudOnly = req.mode === 'ONLY_IN_CLOUD';
+      const { cloudModel } = req;
       if (deviceOnly && !hasLanguageModel()) throw new ModelError('unavailable', 'this browser has no on-device model');
-      if (!deviceOnly && !req.cloudModel) throw new ModelError('unavailable', 'no cloud model was given');
+      if (!deviceOnly && !cloudModel) throw new ModelError('unavailable', 'no cloud model was given');
       const { sdk, ai } = await open();
       try {
-        const params: HybridParams = {
-          mode: sdk.InferenceMode[req.mode],
-          ...(cloudOnly ? {} : { onDeviceParams: onDeviceParams(req) }),
-          ...(deviceOnly || !req.cloudModel ? {} : { inCloudParams: inCloudParams(req, req.cloudModel) }),
-        };
+        // One mode per call, and only that mode's parameters: nothing for the SDK to switch to.
+        const params: HybridParams = deviceOnly || !cloudModel
+          ? { mode: sdk.InferenceMode.ONLY_ON_DEVICE, onDeviceParams: onDeviceParams(req) }
+          : { mode: sdk.InferenceMode.ONLY_IN_CLOUD, inCloudParams: inCloudParams(req, cloudModel) };
         const model = sdk.getGenerativeModel(ai, params);
-        if (!cloudOnly) warm.model = model;
+        if (deviceOnly) warm.model = model;
         const { response } = await model.generateContent(req.prompt, { signal: req.signal, timeout: req.timeoutMs });
         const source = mapSource(response.inferenceSource);
         const text = response.text();

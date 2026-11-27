@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { SessionView } from '@/contracts';
 import { useSession } from '@/app/context';
+import { fixedPermissions } from '@/ui/components/permissions';
 import { createDemoStore } from './demoStore';
 import { FIXTURE_NOTES, judgeFor } from './fixtureData';
 import { FIXTURES, fixture } from './fixtures';
-import { fixedPermissions } from './micPermission';
 import { RoomView } from './RoomView';
 import './room.css';
 
@@ -48,20 +48,20 @@ function withDebug(view: SessionView, on: boolean): SessionView {
 }
 
 /**
- * Manual review of the room without a session: steps through the fixture scenes, with fake
- * actions that answer every click locally and show the call they received.
+ * Manual review of the room without a session (dev only): steps through the fixture scenes, with
+ * fake actions that answer every click locally and show the call they received.
  */
 export function RoomDemo() {
   const [index, setIndex] = useState(initialIndex);
   const [panels, setPanels] = useState(false);
   const [theme, setTheme] = useState<Theme>('auto');
   const [lastAction, setLastAction] = useState('');
-  const store = useMemo(() => createDemoStore(fixture('start')), []);
+  const store = useMemo(() => createDemoStore(fixture(FIXTURES[0]?.id ?? '')), []);
   const view = useSession(store);
   const scene = FIXTURES[index] ?? FIXTURES[0];
   // Each scene states its own microphone permission, whatever the reviewer's browser has stored.
   const permission = scene?.permission ?? 'granted';
-  const permissions = useMemo(() => fixedPermissions(permission), [permission]);
+  const permissions = useMemo(() => fixedPermissions({ microphone: permission }), [permission]);
 
   useEffect(() => {
     if (scene) store.load(withDebug(scene.view, panels));
@@ -110,7 +110,7 @@ export function RoomDemo() {
         <span className="last mono" aria-live="polite">{lastAction === '' ? 'Fake actions: clicks are shown here' : `→ ${lastAction}`}</span>
       </div>
       {/* RoomScreen's body, with the scene's permission instead of the browser's. */}
-      <RoomView view={view} actions={store.actions} onLeave={() => setLastAction('onLeave()')} permissions={permissions} />
+      <RoomView view={view} actions={store.actions} onLeave={() => setLastAction('onLeave()')} permissions={permissions} speechEngine="whisper" />
     </div>
   );
 }

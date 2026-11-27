@@ -1,11 +1,12 @@
-// Cloud voice audio by line of text: fetches a line once, shares the fetch between everything
-// that wants to play it, and keeps the decoded audio of recent lines so replays and repeated
-// canonical lines start at once.
+// Voice audio by line of text: fetches a line once, shares the fetch between everything that
+// wants to play it, and keeps the decoded audio of recent lines so replays and repeated fixed
+// lines start at once. A request that fails before any audio arrived is made once more (the same
+// request); a second failure, or a stream that breaks off after its first audio, fails the line.
 //
-// A fetch keeps running after its listener has gone (the 1.5 s fallback fired, or the candidate
-// cut the interviewer off): the request is already paid for, and its audio makes the replay
-// instant. Only complete lines are cached.
+// A fetch keeps running after its listener has gone (the line was stopped): the request is
+// already paid for, and its audio makes the replay instant. Only complete lines are cached.
 
+import { AiAbortedError } from '@/contracts';
 import type { AiClient, SpeechChunk } from '@/contracts';
 import { noop } from './env';
 import type { Timers } from './env';
@@ -52,6 +53,8 @@ const DEFAULT_MAX_LINES = 50;
 /** About 6 minutes of 24 kHz mono audio as Float32. */
 const DEFAULT_MAX_BYTES = 32 * 1024 * 1024;
 const DEFAULT_IDLE_MS = 10_000;
+/** Pause before the one retry of a request that failed before any audio (a busy model may recover). */
+export const RETRY_AFTER_MS = 500;
 
 interface Cached {
   parts: PcmAudio[];
@@ -104,6 +107,22 @@ export function createVoiceStore(deps: VoiceStoreDeps): VoiceStore {
   }
 
   async function run(job: LiveJob): Promise<void> {
+    let error = await attempt(job);
+    if (error !== null && job.parts.length === 0 && !(error instanceof AiAbortedError)) {
+      console.warn('[speech] the voice request failed; asking once more', error);
+      await new Promise<void>((resolve) => { deps.timers.setTimeout(resolve, RETRY_AFTER_MS); });
+      error = await attempt(job);
+    }
+    job.status = error === null ? 'done' : 'failed';
+    inflight.delete(job.text);
+    if (error === null) remember(job.text, job.parts);
+    const listeners = [...job.listeners];
+    job.listeners.clear();
+    for (const listener of listeners) notify(() => { listener.end(error); });
+  }
+
+  /** One request for the line; the parts go to `job` as they arrive. Resolves with its error, or null. */
+  async function attempt(job: LiveJob): Promise<unknown> {
     const abort = new AbortController();
     const decoder = createChunkDecoder();
     let idleTimer: unknown = null;
@@ -147,13 +166,7 @@ export function createVoiceStore(deps: VoiceStoreDeps): VoiceStore {
     } finally {
       clearIdle();
     }
-
-    job.status = error === null ? 'done' : 'failed';
-    inflight.delete(job.text);
-    if (error === null) remember(job.text, job.parts);
-    const listeners = [...job.listeners];
-    job.listeners.clear();
-    for (const listener of listeners) notify(() => { listener.end(error); });
+    return error;
   }
 
   return {

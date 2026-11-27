@@ -1,14 +1,13 @@
 // Everything that touches the candidate's code: Run, the silent hidden-test judge behind
-// "I'm done", and the one cloud review that is allowed after every hidden test has passed.
+// "I'm done", and the cloud review after every hidden test has passed, which labels the version.
 
 import { RUNNER_LIMITS } from '@/contracts';
-import type { CodeReview, JudgeResult, RunResult } from '@/contracts';
-import { QUIET_MS } from './core';
+import type { JudgeResult, RunResult } from '@/contracts';
 import type { SessionCore } from './core';
 import type { TimedResult } from './timers';
-import { UNPROMPTED, followOn, messageOf } from './types';
+import { followOn, messageOf } from './types';
 import type { Origin, Ports } from './types';
-import { approachLabel, makeVersion, reviewLabel, runOk, summarizeJudge } from './versions';
+import { approachLabel, makeVersion, reviewLabel, summarizeJudge } from './versions';
 
 // Deadlock guards. The runner has its own limits (per case, and about 90 s to load Python, which
 // it may have to do twice after a restart); these only fire when it never answers at all, so
@@ -19,17 +18,17 @@ const REVIEW_SLACK_MS = 5000;
 export interface CodeWork {
   /** Effect 'judge': run the hidden tests, save a version, tell the policy. */
   judge(origin: Origin): Promise<void>;
-  /** Effect 'review': starts the cloud review in the background; the policy hears back by itself. */
+  /** Effect 'review': starts the cloud review in the background; its answer labels the version. */
   review(): void;
   /** The Run button. */
   run(): Promise<void>;
 }
 
 /**
- * `background` (v0.3): the judge runs outside the event queue and its 'judged' event is delivered
- * through ports.enqueue, which holds it while a candidate turn is in the pipeline.
+ * The judge runs outside the event queue and its 'judged' event is delivered through
+ * ports.enqueue, which holds it while a candidate turn is in the pipeline.
  */
-export function createCodeWork(core: SessionCore, ports: Ports, opts: { background?: boolean } = {}): CodeWork {
+export function createCodeWork(core: SessionCore, ports: Pick<Ports, 'enqueue'>): CodeWork {
   const { deps, memory, problem, store, timers } = core;
   const reviewsInFlight = new Set<number>();
 
@@ -77,44 +76,19 @@ export function createCodeWork(core: SessionCore, ports: Ports, opts: { backgrou
       });
     }
     const summary = result ? summarizeJudge(result, code) : null;
-    if (opts.background) {
-      ports.enqueue(() => {
-        // From now on the policy knows this judge: the code facts may compare against its code.
-        memory.judgedCodeSeen = code;
-        return { kind: 'judged', at: core.eventAt(), version, result: summary };
-      }, followOn(origin));
-      return;
-    }
-    await ports.dispatch({ kind: 'judged', at: core.eventAt(), version, result: summary }, followOn(origin));
+    ports.enqueue(() => {
+      // From now on the policy knows this judge: the model's facts compare against its code.
+      memory.judgedCodeSeen = code;
+      return { kind: 'judged', at: core.eventAt(), version, result: summary };
+    }, followOn(origin));
   }
 
   function review(): void {
     const version = memory.versions[memory.versions.length - 1];
     const judged = memory.lastJudge;
     const n = version?.version ?? 0;
-    // The answer arrives whenever the cloud is done, so the line it leads to must not talk over
-    // the candidate, and it is queued behind whatever the interviewer is saying right now.
-    const origin: Origin = { lineId: null, text: null, quietMs: QUIET_MS };
-    const tell = (result: CodeReview | null) => {
-      ports.enqueue(() => ({ kind: 'reviewed', at: core.eventAt(), version: n, review: result }), origin);
-    };
-
-    // Privacy rule, enforced here as well as in the policy: code leaves this device only after
-    // every hidden test has passed.
-    if (!version || !judged || !judged.allPassed) {
-      tell(null);
-      return;
-    }
-    if (reviewsInFlight.has(n)) return;
-    const known = memory.reviews.get(n);
-    if (known) {
-      tell(known.value);
-      return;
-    }
-    if (!deps.online()) {
-      tell(null);
-      return;
-    }
+    // Only a version that passes every hidden test is reviewed, once.
+    if (!version || !judged || !judged.allPassed || reviewsInFlight.has(n) || memory.reviews.has(n)) return;
 
     reviewsInFlight.add(n);
     const input = {
@@ -123,24 +97,20 @@ export function createCodeWork(core: SessionCore, ports: Ports, opts: { backgrou
       code: version.code,
       approaches: problem.hidden.approaches.map(({ id, name, time, space, tier }) => ({ id, name, time, space, tier })),
     };
-    const routing = deps.routing();
-    // One pass over the chain plus the AI layer's one quick retry, and a margin.
-    const capMs = routing.cloudTimeoutMs * (Math.max(1, routing.cloudModelChain.length) + 1) + REVIEW_SLACK_MS;
-    // The interviewer is waiting for this before it moves on: the pill shows it, unless the
-    // candidate has been asked something and the floor is theirs.
-    const done = core.waiting();
-    // The privacy log and the transcript say what is known to have happened, so they are written
-    // when the call settles: an answer from the cloud proves the code left this device; no answer
-    // means it may or may not have.
+    // The call itself, one retry of it in the AI layer, and a margin.
+    const capMs = deps.routing().cloudTimeoutMs * 2 + REVIEW_SLACK_MS;
+    // The log and the transcript say what is known to have happened, so they are written when the
+    // call settles: an answer from the cloud proves the code was sent; no answer means it may or
+    // may not have arrived.
     core.call('reviewCode', input, { capMs })
-      .then((res): CodeReview | null => {
+      .then((res) => {
         if (!res.ok) {
-          if (res.reason === 'disposed') return null;
+          if (res.reason === 'disposed') return;
           memory.reviews.set(n, null);
           memory.unansweredReviews.push(n);
           core.privacy('cloud', 'Complexity check (no answer)', 'your code + the problem');
           console.warn('[session] the cloud review failed', res.reason === 'timeout' ? 'no answer in time' : res.error);
-          return null;
+          return;
         }
         const answer = res.value;
         if (answer.source === 'cloud') {
@@ -153,25 +123,14 @@ export function createCodeWork(core: SessionCore, ports: Ports, opts: { backgrou
         // Model output: a review without its two complexities is no review.
         if (typeof answer.value?.time !== 'string' || typeof answer.value?.space !== 'string') {
           memory.reviews.set(n, null);
-          return null;
+          return;
         }
         memory.reviews.set(n, answer);
         const label = reviewLabel(problem, answer.value);
         if (label) version.label = label;
-        return answer.value;
       })
-      .then((result) => {
-        reviewsInFlight.delete(n);
-        done();
-        if (core.live()) tell(result);
-      })
-      .catch((err: unknown) => {
-        reviewsInFlight.delete(n);
-        done();
-        console.error('[session] could not report the cloud review', err);
-        // The policy is waiting for an answer either way.
-        if (core.live()) tell(null);
-      });
+      .catch((err: unknown) => { console.error('[session] could not read the cloud review', err); })
+      .finally(() => { reviewsInFlight.delete(n); });
   }
 
   async function run(): Promise<void> {
@@ -190,9 +149,6 @@ export function createCodeWork(core: SessionCore, ports: Ports, opts: { backgrou
       ? outcome.value
       : { cases: [], totalMs: 0, fatal: `Python could not run here: ${runnerProblem(outcome)}`, timedOut: false };
     store.patch({ running: false, runResult: result });
-    if (!outcome.ok || !core.live()) return;
-    const ok = runOk(result);
-    ports.enqueue(() => ({ kind: 'run', at: core.eventAt(), ok }), UNPROMPTED);
   }
 
   return { judge, review, run };

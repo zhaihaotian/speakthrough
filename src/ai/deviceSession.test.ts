@@ -13,7 +13,7 @@ describe('createDeviceSessions', () => {
     lm.cloneGate = () => late;
     const sessions = createDeviceSessions(lm);
     const controller = new AbortController();
-    const call = sessions.promptBrain([{ role: 'system', content: 'rules' }], 'turn', {}, controller.signal);
+    const call = sessions.promptHearing('hear', new Blob([]), 'Transcribe', controller.signal);
     await new Promise((r) => { setImmediate(r); });
     controller.abort();
     await expect(call).rejects.toMatchObject({ kind: 'aborted' });
@@ -23,17 +23,17 @@ describe('createDeviceSessions', () => {
     expect(clones).toHaveLength(1);
     expect(clones[0]?.destroyed).toBe(true);
     // The base itself was not broken by a cancel: it stays.
-    expect(lm.brainBases[0]?.destroyed).toBe(false);
+    expect(lm.hearingBases[0]?.destroyed).toBe(false);
   });
 
   it('prepare never rejects when create fails, and the next call creates the base again', async () => {
     const lm = new FakeLanguageModel();
     lm.createFails = true;
     const sessions = createDeviceSessions(lm);
-    await expect(sessions.prepare([{ role: 'system', content: 'rules' }], 'hear')).resolves.toBeUndefined();
+    await expect(sessions.prepare('hear')).resolves.toBeUndefined();
     lm.createFails = false;
     lm.answer = () => 'hello';
     await expect(sessions.promptHearing('hear', new Blob([]), 'Transcribe', new AbortController().signal)).resolves.toBe('hello');
-    expect(lm.creates).toHaveLength(3);
+    expect(lm.creates).toHaveLength(2);
   });
 });

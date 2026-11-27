@@ -45,9 +45,6 @@ export function ProblemSection({ catalog, own, selectedId, onSelect, online }: P
   const services = useServices();
   const [tab, setTab] = useState<TabKey>('bank');
   const [filter, setFilter] = useState<ProblemFilter>(NO_FILTER);
-  // Kept here, not in the list: a new problem resets the filters but not this preference. It is
-  // not stored, so every visit starts with topics hidden.
-  const [showTopics, setShowTopics] = useState(false);
   const [added, setAdded] = useState<Added | null>(null);
   // Remounting the paste form is how its textarea is cleared after a success.
   const [pasteKey, setPasteKey] = useState(0);
@@ -104,8 +101,6 @@ export function ProblemSection({ catalog, own, selectedId, onSelect, online }: P
             own={own}
             filter={filter}
             onFilterChange={setFilter}
-            showTopics={showTopics}
-            onShowTopicsChange={setShowTopics}
           />
         </>
       ),

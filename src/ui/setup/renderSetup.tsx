@@ -7,6 +7,7 @@ import type { SetupScreenProps } from '@/contracts';
 import { fakeServices } from './fakeServices';
 import type { FakeControls, FakeOptions } from './fakeServices';
 import { SetupScreen } from './index';
+import { DeviceAccessProvider } from './readiness/access';
 
 /** Lets pending promise chains (probes, saves) run and React apply what they set. */
 export async function flush(): Promise<void> {
@@ -19,11 +20,13 @@ export async function flush(): Promise<void> {
 export async function renderSetup(options: FakeOptions = {}, prepare?: (controls: FakeControls) => void) {
   const fake = fakeServices(options);
   prepare?.(fake.controls);
-  const onStart = vi.fn<SetupScreenProps['onStart']>();
+  const onStart = vi.fn<SetupScreenProps['onStart']>(() => Promise.resolve());
   const onHistory = vi.fn<SetupScreenProps['onHistory']>();
   const view = render(
     <ServicesProvider services={fake.services}>
-      <SetupScreen onStart={onStart} onHistory={onHistory} />
+      <DeviceAccessProvider access={fake.controls.access}>
+        <SetupScreen onStart={onStart} onHistory={onHistory} />
+      </DeviceAccessProvider>
     </ServicesProvider>,
   );
   await flush();

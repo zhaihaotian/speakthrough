@@ -1,10 +1,9 @@
 // What every part of the session controller shares: the store, the clock, the transcript, the
 // session's memory for the report, the microphone pill, and one guarded way to call the AI layer.
 
-import { ON_DEVICE_TASKS, PRIVATE_TASKS, SPOKEN_TEXT_TASKS } from '@/contracts';
 import type {
   AiResult, MicView, Policy, Problem,
-  RunOpts, SessionDeps, SessionView, TaskIO, TaskName, TranscriptLine, Turn,
+  RunOpts, RunTaskName, SessionDeps, SessionView, TaskIO, TranscriptLine, Turn,
 } from '@/contracts';
 import { emptyMemory } from './memory';
 import type { SessionMemory } from './memory';
@@ -23,7 +22,6 @@ export type { SessionMemory } from './memory';
 export interface MicFlags {
   zh: boolean;
   speaking: boolean;
-  userMuted: boolean;
 }
 
 export type LineInit = Pick<TranscriptLine, 'who' | 'text'> & Partial<Omit<TranscriptLine, 'id' | 'who' | 'text'>>;
@@ -31,13 +29,6 @@ export type LineInit = Pick<TranscriptLine, 'who' | 'text'> & Partial<Omit<Trans
 export interface AskOpts {
   /** Give up after this long and return null (default: the AI layer's own worst case plus a margin). */
   capMs?: number;
-  /** Never let this call reach the cloud. */
-  deviceOnly?: boolean;
-  /**
-   * Wave 12 (RunOpts.consented): the user approved sending this very payload to the cloud (the
-   * report dialog). Lifts the private-data lock for this one call. Never set without that approval.
-   */
-  consented?: boolean;
   /** Lets the caller withdraw the call (the user changed their mind). The model is told to stop. */
   signal?: AbortSignal;
   /**
@@ -45,8 +36,8 @@ export interface AskOpts {
    * contract's RunOpts; a client that does not know it simply never calls it.
    */
   onAttempt?: (...info: unknown[]) => void;
-  /** v0.3 run options passed through to the client as they are. */
-  run?: Pick<RunOpts, 'ruleOnly' | 'engines' | 'deadlineMs' | 'speculative'>;
+  /** Run options passed through to the client as they are. */
+  run?: Pick<RunOpts, 'deadlineMs' | 'speculative'>;
 }
 
 /** RunOpts plus the optional progress callback (wave 2: not in the contract, see AskOpts.onAttempt). */
@@ -67,14 +58,13 @@ export interface SessionCore {
   /** Whole seconds since the Start click (the frozen length once finished). */
   nowSec(): number;
   /**
-   * nowSec(), never going backwards: the `at` of the next policy event. On the v0.3 path
-   * (`precise`) it keeps the fraction, so that "finished before the question's playback ended"
-   * is decided on the real times.
+   * The `at` of the next policy event: seconds since the Start click with the fraction kept, never
+   * going backwards.
    */
   eventAt(): number;
-  /** v0.3: an injected-clock time in seconds since the Start click (fraction kept); 0 before it. */
+  /** An injected-clock time in seconds since the Start click (fraction kept); 0 before it. */
   secAt(ms: number): number;
-  /** v0.3: `at` for an event that happened at `sec`, never before an event already dispatched. */
+  /** `at` for an event that happened at `sec`, never before an event already dispatched. */
   clampAt(sec: number): number;
   secLeft(): number | null;
   addLine(init: LineInit): TranscriptLine;
@@ -83,20 +73,13 @@ export interface SessionCore {
   recent(beforeLineId?: string): Turn[];
   privacy(where: 'device' | 'cloud', what: string, data: string): void;
   /** Runs an AI task with the session's abort signal and a deadlock guard. Never rejects. */
-  call<K extends TaskName>(task: K, input: TaskIO[K]['in'], opts?: AskOpts): Promise<TimedResult<AiResult<TaskIO[K]['out']>>>;
-  /** call() for tasks with a fallback at the call site: null = no usable answer. */
-  ask<K extends TaskName>(task: K, input: TaskIO[K]['in'], opts?: AskOpts): Promise<AiResult<TaskIO[K]['out']> | null>;
+  call<K extends RunTaskName>(task: K, input: TaskIO[K]['in'], opts?: AskOpts): Promise<TimedResult<AiResult<TaskIO[K]['out']>>>;
+  /** call() that logs a failure: null = no usable answer. */
+  ask<K extends RunTaskName>(task: K, input: TaskIO[K]['in'], opts?: AskOpts): Promise<AiResult<TaskIO[K]['out']> | null>;
   setMic(flags: Partial<MicFlags>): void;
   refreshMic(): void;
   /** Marks "the interviewer is working out a reply"; call the returned function when done. */
   thinking(): () => void;
-  /**
-   * Marks "the interviewer is waiting for a slow answer" (the cloud review). It shows as thinking
-   * only while the interviewer is not waiting for the candidate: once it has asked them something
-   * (the policy's `pending`), the pill listens until they have replied. Call the returned function
-   * when the answer is in.
-   */
-  waiting(): () => void;
   /** Copies the meter and the privacy log into the view. */
   syncMeter(): void;
   /** The cloud voice was given interviewer lines: one row in the privacy log, the first time. */
@@ -117,9 +100,7 @@ export function micView(input: {
   if (flags.speaking) return 'speaking';
   if (thinking) return 'thinking';
   if (speech === 'denied') return 'denied';
-  if (speech === 'unsupported') return 'unsupported';
   if (speech === 'off' || speech === 'error' || speech === 'starting') return 'off';
-  if (flags.userMuted) return 'muted';
   return 'listening';
 }
 
@@ -128,23 +109,15 @@ export function createCore(args: {
   store: Store<SessionView>;
   timers: Timers;
   policy: Policy;
-  /** v0.3: event times keep their fraction (see eventAt). */
-  precise?: boolean;
 }): SessionCore {
   const { deps, store, timers, policy } = args;
-  const precise = args.precise === true;
   const memory = emptyMemory();
   const controller = new AbortController();
-  const flags: MicFlags = { zh: false, speaking: false, userMuted: false };
+  const flags: MicFlags = { zh: false, speaking: false };
   let thinkingCount = 0;
-  let waitCount = 0;
   let lineSeq = 0;
   let lastAt = 0;
-  let cloudModeLogged = false;
   let cloudVoiceLogged = false;
-  // Cloud mode is decided once, by the app, before the interview. If the model situation changes
-  // half-way, this session still keeps what the candidate was told at the start.
-  const cloudAllowed = deps.cloudMode === true;
 
   const alive = () => !controller.signal.aborted;
   const live = () => alive() && store.get().status === 'live';
@@ -161,22 +134,11 @@ export function createCore(args: {
     return Math.max(0, Math.floor((timers.now() - memory.startMs) / 1000));
   }
 
-  // A question the candidate has not answered yet gives them the floor: then the pill must not
-  // say that the interviewer is busy, even while the cloud review is still on its way.
-  function waitingShows(): boolean {
-    if (waitCount === 0) return false;
-    try {
-      return policy.view().pending === null;
-    } catch {
-      return true;
-    }
-  }
-
   function refreshMic(): void {
     if (!alive()) return;
-    const thinking = thinkingCount > 0 || waitingShows();
+    const thinking = thinkingCount > 0;
     const mic = micView({ status: store.get().status, speech: deps.speech.state, flags, thinking });
-    store.patch({ mic, speechLocal: deps.speech.local });
+    store.patch({ mic });
   }
 
   function privacy(where: 'device' | 'cloud', what: string, data: string): void {
@@ -206,27 +168,12 @@ export function createCore(args: {
     privacy('cloud', 'Interviewer voice', "the text of the interviewer's lines (read aloud by a cloud voice)");
   }
 
-  // The badge and the log follow what actually happened: an on-device task answered by the cloud
-  // is the proof that this session is in cloud mode.
-  function noteCloudAnswer(task: TaskName): void {
-    // Wave 12: the Chinese help may use the cloud on any machine; its answer says nothing about cloud mode.
-    if (!ON_DEVICE_TASKS.includes(task) || SPOKEN_TEXT_TASKS.includes(task)) return;
-    store.patch({ cloudMode: true });
-    if (cloudModeLogged) return;
-    cloudModeLogged = true;
-    privacy('cloud', 'Cloud mode', 'what you say and type, and your code (no ready on-device model on this computer)');
-  }
-
-  async function call<K extends TaskName>(
+  async function call<K extends RunTaskName>(
     task: K, input: TaskIO[K]['in'], opts: AskOpts = {},
   ): Promise<TimedResult<AiResult<TaskIO[K]['out']>>> {
     if (!alive()) return { ok: false, reason: 'disposed' };
     const routing = deps.routing();
     const capMs = opts.capMs ?? routing.onDeviceTimeoutMs + routing.cloudTimeoutMs + 2000;
-    // The privacy rule's second lock (the AI layer holds the first): outside cloud mode, a task
-    // that carries the candidate's words or code is never allowed off this device.
-    const consented = opts.consented === true && opts.deviceOnly !== true;
-    const deviceOnly = opts.deviceOnly === true || (PRIVATE_TASKS.includes(task) && !cloudAllowed && !consented);
     const attempt = new AbortController();
     const onAbort = () => attempt.abort();
     controller.signal.addEventListener('abort', onAbort, { once: true });
@@ -235,8 +182,6 @@ export function createCore(args: {
     let settled = false;
     try {
       const clientOpts: ClientOpts = { ...opts.run, signal: attempt.signal };
-      if (deviceOnly) clientOpts.deviceOnly = true;
-      if (consented) clientOpts.consented = true;
       const onAttempt = opts.onAttempt;
       if (onAttempt) {
         clientOpts.onAttempt = (...info) => {
@@ -256,7 +201,6 @@ export function createCore(args: {
       if (!alive()) return { ok: false, reason: 'disposed' };
       // Stop the model working on an answer nobody is waiting for any more.
       if (!result.ok) attempt.abort();
-      else if (result.value.source === 'cloud') noteCloudAnswer(task);
       return result;
     } finally {
       settled = true;
@@ -265,7 +209,7 @@ export function createCore(args: {
     }
   }
 
-  async function ask<K extends TaskName>(
+  async function ask<K extends RunTaskName>(
     task: K, input: TaskIO[K]['in'], opts: AskOpts = {},
   ): Promise<AiResult<TaskIO[K]['out']> | null> {
     const result = await call(task, input, opts);
@@ -286,7 +230,7 @@ export function createCore(args: {
     live,
     nowSec,
     eventAt() {
-      lastAt = Math.max(lastAt, precise ? secAt(timers.now()) : nowSec());
+      lastAt = Math.max(lastAt, secAt(timers.now()));
       return lastAt;
     },
     secAt,
@@ -344,17 +288,6 @@ export function createCore(args: {
         if (ended) return;
         ended = true;
         thinkingCount -= 1;
-        refreshMic();
-      };
-    },
-    waiting() {
-      let ended = false;
-      waitCount += 1;
-      refreshMic();
-      return () => {
-        if (ended) return;
-        ended = true;
-        waitCount -= 1;
         refreshMic();
       };
     },

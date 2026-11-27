@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import type { ReportViewProps } from '@/contracts';
 import { DIMENSIONS, DIMENSION_LABELS } from '@/contracts';
 import { mmss } from '@/shared/format';
-import { CopyButton } from './CopyButton';
+import { CopyButton } from '@/ui/components/CopyButton';
 import { belowPassMark, formatDateTime, nearestLine, styleLabel } from './format';
 import type { Jump } from './format';
 import { reportToMarkdown } from './markdown';
@@ -19,8 +19,6 @@ import './report.css';
 interface ReportBodyProps extends ReportViewProps {
   /** Extra header buttons (the report screen adds History). */
   actions?: ReactNode;
-  /** Shown above the scores (the offline notice of a deferred report). */
-  banner?: ReactNode;
 }
 
 function verdict(report: ReportViewProps['report']): string {
@@ -35,7 +33,7 @@ function verdict(report: ReportViewProps['report']): string {
 }
 
 /** The report itself. ReportView is this without the extras; the report screen passes them. */
-export function ReportBody({ report, lines, onAgain, actions, banner }: ReportBodyProps) {
+export function ReportBody({ report, lines, onAgain, actions }: ReportBodyProps) {
   const [transcriptOpen, setTranscriptOpen] = useState(false);
   const [target, setTarget] = useState<JumpTarget | null>(null);
   const [manualCopy, setManualCopy] = useState<string | null>(null);
@@ -47,15 +45,11 @@ export function ReportBody({ report, lines, onAgain, actions, banner }: ReportBo
     setTarget((prev) => ({ id: line.id, n: (prev?.n ?? 0) + 1 }));
   }, [lines]);
   const onJump = lines.length > 0 ? jump : null;
-  const local = report.source === 'local';
 
   return (
     <div className="rp-report">
       <div className="rhead">
         <h2>Interview report</h2>
-        {local
-          ? <span className="badge plain" data-source="local">On-device report · fixed rules</span>
-          : <span className="badge cloud" data-source="cloud">☁ Cloud report</span>}
         <span className="grow" />
         <div className="rp-actions">
           <CopyButton label="Copy as Markdown" getText={() => reportToMarkdown(report, lines)} onBlocked={setManualCopy} />
@@ -75,15 +69,6 @@ export function ReportBody({ report, lines, onAgain, actions, banner }: ReportBo
           <button type="button" className="btn" onClick={() => setManualCopy(null)}>Close</button>
         </div>
       )}
-      {banner}
-      {local && (
-        <p className="rp-note">
-          Scored on this device by fixed rules, not by an AI model.{' '}
-          {report.turnCoaching && report.turnCoaching.length > 0
-            ? 'The written feedback of the full report is not included.'
-            : 'The written coaching of the full report is not included.'}
-        </p>
-      )}
 
       <ScoreCards scores={report.scores} onJump={onJump} />
       <section className="card rp-overall" aria-labelledby="rp-overall">
@@ -98,7 +83,7 @@ export function ReportBody({ report, lines, onAgain, actions, banner }: ReportBo
           {/* Wave 12 (U1): the per-turn coaching when the report has it; a report saved before it keeps the old list. */}
           {report.turnCoaching
             ? <TurnCoachingCard turns={report.turnCoaching} source={report.coachingSource ?? null} onJump={onJump} />
-            : <SayItBetterCard items={report.sayItBetter} emptyNote={local ? null : 'No rewrites were suggested for this session.'} />}
+            : <SayItBetterCard items={report.sayItBetter} emptyNote="No rewrites were suggested for this session." />}
           <FluentCard text={report.nativeWalkthrough} />
           <PhrasesCard phrases={report.howToSay} onJump={onJump} />
         </div>

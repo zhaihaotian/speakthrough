@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { EMPTY_METER } from '@/contracts';
 import { fixture } from './fixtures';
 import { renderRoom, spyActions } from './testkit';
 
@@ -15,77 +16,6 @@ async function flush() {
     await Promise.resolve();
   });
 }
-
-describe('start overlay', () => {
-  it('starts the session from the click, once', async () => {
-    let finish: () => void = () => undefined;
-    const actions = spyActions();
-    actions.start.mockImplementation(() => new Promise<void>((resolve) => {
-      finish = resolve;
-    }));
-    renderRoom(fixture('start'), actions);
-
-    const button = screen.getByRole('button', { name: 'Start interview' });
-    fireEvent.click(button);
-    expect(actions.start).toHaveBeenCalledTimes(1);
-    // Still pending: the button cannot fire a second start.
-    const pending = screen.getByRole('button', { name: 'Starting…' }) as HTMLButtonElement;
-    expect(pending.disabled).toBe(true);
-    fireEvent.click(pending);
-    expect(actions.start).toHaveBeenCalledTimes(1);
-
-    finish();
-    await flush();
-    expect(screen.getByRole('button', { name: 'Start interview' })).toBeTruthy();
-  });
-
-  it('says what went wrong when the start fails, and lets the user try again', async () => {
-    const actions = spyActions();
-    actions.start.mockRejectedValueOnce(new Error('the microphone is in use.'));
-    renderRoom(fixture('start'), actions);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Start interview' }));
-    await flush();
-    expect(screen.getByRole('alert').textContent).toBe('Could not start: the microphone is in use. You can try again.');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Start interview' }));
-    expect(actions.start).toHaveBeenCalledTimes(2);
-    await flush();
-    expect(screen.queryByRole('alert')).toBeNull();
-  });
-
-  it('survives a start that throws instead of rejecting', async () => {
-    const actions = spyActions();
-    actions.start.mockImplementationOnce(() => {
-      throw new Error('no audio device');
-    });
-    renderRoom(fixture('start'), actions);
-    fireEvent.click(screen.getByRole('button', { name: 'Start interview' }));
-    await flush();
-    expect(screen.getByRole('alert').textContent).toContain('no audio device');
-  });
-
-  it('has a single button; leaving before the start is the app bar\'s Leave, with no second click', () => {
-    const { onLeave, container } = renderRoom(fixture('start'));
-    expect(container.querySelectorAll('.startoverlay button')).toHaveLength(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Leave' }));
-    expect(onLeave).toHaveBeenCalledTimes(1);
-  });
-
-  it('goes away once the interview is live', () => {
-    const { show, container } = renderRoom(fixture('start'));
-    show(fixture('thinkingAloud'));
-    expect(screen.queryByRole('button', { name: 'Start interview' })).toBeNull();
-    expect(container.querySelector('.startoverlay')).toBeNull();
-  });
-
-  it('tells the truth about privacy in cloud mode', () => {
-    const { container } = renderRoom({ ...fixture('cloudMode'), status: 'idle' });
-    const overlay = container.querySelector('.startoverlay')?.textContent ?? '';
-    expect(overlay).toContain('sent to Gemini in the cloud');
-    expect(overlay).not.toContain('handled on this device');
-  });
-});
 
 describe('conversation buttons', () => {
   it('Replay and Slower replay that line, Slower at 0.8', () => {
@@ -118,7 +48,7 @@ describe('editor card', () => {
   it('shows a failed run instead of dropping the rejection', async () => {
     const actions = spyActions();
     actions.run.mockRejectedValueOnce(new Error('the Python worker stopped'));
-    renderRoom(fixture('runOutput'), actions);
+    renderRoom(fixture('runOutput'), { actions });
     fireEvent.click(screen.getByRole('button', { name: /Run/ }));
     await flush();
     expect(screen.getByRole('alert').textContent).toBe('Run failed: the Python worker stopped');
@@ -189,26 +119,28 @@ describe('coach input', () => {
 });
 
 describe('app bar', () => {
-  it('opens "Where the AI ran" with per-task counts and the privacy log', () => {
-    renderRoom(fixture('offline'));
+  it('opens "Where the AI ran" with per-task counts and the calls of this session', () => {
+    const view = fixture('offline');
+    renderRoom(view);
     const meter = screen.getByRole('button', { name: /AI calls so far/ });
     expect(meter.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(meter);
 
     const panel = screen.getByRole('dialog', { name: 'Where the AI ran' });
     expect(meter.getAttribute('aria-expanded')).toBe('true');
-    expect(panel.textContent).toContain('AI inference: 21 on this device · 1 in the cloud · 0 by fixed rules, no model');
+    expect(panel.textContent).toContain(`AI inference: ${view.meter.onDevice} on this device · ${view.meter.cloud} in the cloud`);
     const rows = within(panel).getAllByRole('row').map((r) => r.textContent);
-    expect(rows).toContain('Understanding what you said1100');
-    expect(rows).toContain('Complexity check of your code010');
+    expect(rows).toContain('Hearing what you said110');
+    expect(rows).toContain(`Interviewer0${view.meter.cloud - 1}`);
+    expect(rows).toContain('Complexity check of your code01');
     // The voice is not a row of the inference table: it has its own sentence.
     expect(rows.some((r) => r?.includes('voice'))).toBe(false);
     expect(panel.querySelector('.aipanel-voice')?.textContent).toBe(
-      "The cloud voice read 10 interviewer lines aloud, with the first sound after 0.8s on average. It only reads the interviewer's lines out, so it is counted here, not as cloud inference.",
+      `The cloud voice read ${view.meter.voice} interviewer lines aloud, with the first sound after 0.8s on average. It only reads the interviewer's lines out, so it is counted here, not as cloud inference.`,
     );
     const log = Array.from(panel.querySelectorAll('.aipanel-log li')).map((li) => li.textContent);
-    expect(log[0]).toBe('17:30cloudComplexity checkyour code + the problem');
-    expect(log[log.length - 1]).toBe('00:00this deviceSpeech → textyour voice');
+    expect(log[0]).toBe('17:30☁ cloudComplexity checkyour code + the problem');
+    expect(log[log.length - 1]).toBe('00:00⚡ on deviceHearingyour voice (one turn)');
   });
 
   it('closes the panel on Escape and on a click elsewhere', () => {
@@ -224,7 +156,7 @@ describe('app bar', () => {
   });
 
   it('says so when there is nothing to show yet', () => {
-    renderRoom({ ...fixture('start'), status: 'live' });
+    renderRoom({ ...fixture('thinkingAloud'), meter: EMPTY_METER, privacyLog: [] });
     fireEvent.click(screen.getByRole('button', { name: /AI calls so far/ }));
     const panel = screen.getByRole('dialog');
     expect(panel.textContent).toContain('No AI calls yet.');
@@ -233,11 +165,17 @@ describe('app bar', () => {
   });
 
   it('the meter button names all three counts for assistive tech', () => {
-    renderRoom(fixture('offline'));
+    const view = fixture('offline');
+    renderRoom(view);
     const meter = screen.getByRole('button', { name: /AI calls so far/ });
-    expect(meter.getAttribute('aria-label')).toContain('21 on this device');
-    expect(meter.getAttribute('aria-label')).toContain('1 in the cloud');
-    expect(meter.getAttribute('aria-label')).toContain('10 lines read aloud by the cloud voice, counted separately');
+    expect(meter.getAttribute('aria-label')).toContain(`${view.meter.onDevice} on this device`);
+    expect(meter.getAttribute('aria-label')).toContain(`${view.meter.cloud} in the cloud`);
+    expect(meter.getAttribute('aria-label')).toContain(`${view.meter.voice} lines read aloud by the cloud voice, counted separately`);
+  });
+
+  it('has no Cloud mode tag', () => {
+    const { container } = renderRoom(fixture('thinkingAloud'));
+    expect(container.querySelector('.appbar')?.textContent).not.toMatch(/Cloud mode/);
   });
 
   it('asks before leaving a running interview', () => {

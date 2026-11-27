@@ -21,7 +21,7 @@ export const LAB_ITEMS: readonly LabItem[] = [
   { id: 'free', say: '用英语随便讲 20 秒你会怎么解这道题', ref: null },
 ];
 
-/** Words the recognisers are told to expect (Gemini prompts and the app's hearing). */
+/** Words the engines are told to expect (the app's hearing vocabulary). */
 export const LAB_VOCABULARY: readonly string[] = [
   'enumerate', 'two pointers', 'left', 'right', 'nested loops', 'dp', 'dp of i', 'dp of zero',
   'time complexity', 'space complexity', 'O of n', 'O of n squared', 'O of n log n', 'edge case',
@@ -123,10 +123,6 @@ export interface EngineOutcome {
   ms?: number;
   error?: string;
   wer?: number | null;
-  /** Extra line shown under the text (Gemini Nano's English meaning of mixed speech). */
-  note?: string;
-  /** Local models: true for the engine's first run after loading (includes shader compilation). */
-  first?: boolean;
 }
 
 export interface SummaryRow {
@@ -138,17 +134,12 @@ export interface SummaryRow {
   avgMs: number | null;
   answered: number;
   errors: number;
-  /** Latency of the answer marked `first` (local models); null when none. */
-  firstMs: number | null;
-  /** Average latency of the answers not marked `first`; null when none. */
-  laterMs: number | null;
 }
 
 /** Per engine: average WER (items with a reference) and average latency. */
 export function summarise(engines: readonly string[], rows: readonly { hasRef: boolean; out: Readonly<Record<string, EngineOutcome | undefined>> }[]): SummaryRow[] {
   return engines.map((engine) => {
     let werSum = 0; let scored = 0; let msSum = 0; let answered = 0; let errors = 0;
-    let firstSum = 0; let firstCount = 0; let laterSum = 0; let laterCount = 0;
     for (const row of rows) {
       const o = row.out[engine];
       if (!o) continue;
@@ -156,7 +147,6 @@ export function summarise(engines: readonly string[], rows: readonly { hasRef: b
       if (o.text === undefined) continue;
       if (typeof o.ms === 'number') {
         msSum += o.ms; answered += 1;
-        if (o.first) { firstSum += o.ms; firstCount += 1; } else { laterSum += o.ms; laterCount += 1; }
       }
       if (row.hasRef && typeof o.wer === 'number') { werSum += o.wer; scored += 1; }
     }
@@ -167,48 +157,11 @@ export function summarise(engines: readonly string[], rows: readonly { hasRef: b
       avgMs: answered ? Math.round(msSum / answered) : null,
       answered,
       errors,
-      firstMs: firstCount ? Math.round(firstSum / firstCount) : null,
-      laterMs: laterCount ? Math.round(laterSum / laterCount) : null,
     };
   });
 }
 
-// ---- local models (voiceLabLocal.ts) ----------------------------------------------------------
-
-/** The mixed Chinese-English items: Whisper must not be forced to English there. */
+/** The mixed Chinese-English items: heard as the app hears a Chinese hold. */
 export function isMixedItem(item: LabItem): boolean {
   return item.ref !== null && /\p{Script=Han}/u.test(item.ref);
-}
-
-/** 16-bit PCM to the [-1, 1) floats the local models take. */
-export function pcmToFloat(pcm: Int16Array): Float32Array {
-  const out = new Float32Array(pcm.length);
-  for (let i = 0; i < pcm.length; i += 1) out[i] = (pcm[i] ?? 0) / 0x8000;
-  return out;
-}
-
-/**
- * Transformers.js Whisper call options: always task 'transcribe'; language 'english' except for the
- * mixed items (auto-detect, so Chinese words can come out as Chinese). A clip over 30 s (the Whisper
- * window) is chunked.
- */
-export function whisperCallOptions(mixed: boolean, durationMs: number): { task: 'transcribe'; language?: string; chunk_length_s?: number; stride_length_s?: number } {
-  return {
-    task: 'transcribe',
-    ...(mixed ? {} : { language: 'english' }),
-    ...(durationMs > 29_500 ? { chunk_length_s: 30, stride_length_s: 5 } : {}),
-  };
-}
-
-/** Download percentage from bytes seen so far against the expected total; null when unknown. Never 100 before ready. */
-export function downloadPct(loadedBytes: number, expectedMB: number): number | null {
-  if (!(expectedMB > 0) || !(loadedBytes >= 0)) return null;
-  return Math.min(99, Math.floor((loadedBytes / (expectedMB * 1024 * 1024)) * 100));
-}
-
-/** "首次 X ms / 之后 Y ms", or the one that exists. */
-export function latencyLabel(row: { avgMs: number | null; firstMs: number | null; laterMs: number | null }, local: boolean): string {
-  if (local && row.firstMs !== null && row.laterMs !== null) return `首次 ${row.firstMs} ms / 之后 ${row.laterMs} ms`;
-  if (local && row.firstMs !== null) return `首次 ${row.firstMs} ms`;
-  return row.avgMs === null ? '—' : `${row.avgMs} ms`;
 }

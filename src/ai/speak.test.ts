@@ -49,7 +49,7 @@ describe('speakStream', () => {
     await timers.advance(1000);
     const chunks = await pending;
     expect(chunks).toEqual([{ data: bytes(1, 2), mimeType: PCM }, { data: bytes(3, 4), mimeType: PCM }]);
-    expect(port.ttsRequests[0]).toMatchObject({ model: DEFAULT_ROUTING.ttsModel, voice: DEFAULT_ROUTING.ttsVoice, timeoutMs: DEFAULT_ROUTING.cloudTimeoutMs });
+    expect(port.ttsRequests[0]).toMatchObject({ model: DEFAULT_ROUTING.models.speak, voice: DEFAULT_ROUTING.ttsVoice, timeoutMs: DEFAULT_ROUTING.cloudTimeoutMs });
     // Exactly the line: the voice model reads every word it is sent, a direction included.
     expect(port.ttsRequests[0]?.text).toBe('Sounds good. Go ahead and code it.');
     expect(world.meter.records).toEqual([]);
@@ -75,7 +75,7 @@ describe('speakStream', () => {
     await expect(collect(client.speakStream('Hi.'))).rejects.toBeInstanceOf(AiUnavailableError);
     expect(world.meter.records).toEqual([]);
     // One line per failure, with the model and a short reason; never the line itself.
-    expect(warnings).toEqual([`[ai] speak ${DEFAULT_ROUTING.ttsModel} 429 rate limited`, `[ai] speak ${DEFAULT_ROUTING.ttsModel} network could not be reached`]);
+    expect(warnings).toEqual([`[ai] speak ${DEFAULT_ROUTING.models.speak} 429 rate limited`, `[ai] speak ${DEFAULT_ROUTING.models.speak} network could not be reached`]);
   });
 
   it('skips a voice model that ran out of daily quota, for the rest of the page session', async () => {
@@ -92,10 +92,20 @@ describe('speakStream', () => {
     await expect(collect(client.speakStream('Hi.'))).rejects.toThrow(/empty or blocked/);
   });
 
-  it('throws for empty text and for a device-only call', async () => {
+  it('throws for empty text, without a request', async () => {
     await expect(collect(client.speakStream('   '))).rejects.toBeInstanceOf(AiUnavailableError);
-    await expect(collect(client.speakStream('Hi.', { deviceOnly: true }))).rejects.toBeInstanceOf(AiUnavailableError);
     expect(port.ttsRequests).toHaveLength(0);
+  });
+
+  it('sends only the words to speak: a direction such as "Say calmly:" would be read aloud', async () => {
+    port.tts = async function* () { yield chunk(1); };
+    await collect(client.speakStream('  One more time.  '));
+    expect(port.ttsRequests[0]?.text).toBe('One more time.');
+  });
+
+  it('refuses audio the SDK did not report as cloud', async () => {
+    port.tts = async function* () { yield { ...chunk(1), source: 'on_device' } as TtsChunk; };
+    await expect(collect(client.speakStream('Hi.'))).rejects.toBeInstanceOf(AiUnavailableError);
   });
 
   it('gives up when the stream stalls, and aborts the request', async () => {
@@ -165,35 +175,5 @@ describe('speakStream', () => {
     controller.abort();
     await expect(collect(client.speakStream('Hi.', { signal: controller.signal }))).rejects.toBeInstanceOf(AiAbortedError);
     expect(port.ttsRequests).toHaveLength(0);
-  });
-});
-
-describe("run('speak')", () => {
-  it('joins the chunks into one buffer and records the total time', async () => {
-    port.tts = async function* () {
-      yield chunk(1, 2);
-      await new Promise<void>((resolve) => { timers.setTimer(resolve, 400); });
-      yield chunk(3);
-    };
-    const pending = client.run('speak', { text: 'Thanks. Your report is ready.' });
-    await timers.advance(400);
-    const result = await pending;
-    expect([...new Uint8Array(result.value.audio)]).toEqual([1, 2, 3]);
-    expect(result).toMatchObject({ source: 'cloud', task: 'speak', model: DEFAULT_ROUTING.ttsModel, latencyMs: 400, value: { mimeType: PCM } });
-    expect(world.meter.records).toHaveLength(1);
-  });
-
-  it('sends only the words to speak, at any rate: a direction such as "Say calmly:" would be read aloud', async () => {
-    port.tts = async function* () { yield chunk(1); };
-    await client.run('speak', { text: '  One more time.  ', rate: 0.8 });
-    await client.run('speak', { text: 'One more time.' });
-    expect(port.ttsRequests[0]?.text).toBe('One more time.');
-    expect(port.ttsRequests[1]?.text).toBe('One more time.');
-  });
-
-  it('rejects with AiUnavailableError offline, and records the failed call', async () => {
-    world.state.online = false;
-    await expect(client.run('speak', { text: 'Hi.' })).rejects.toBeInstanceOf(AiUnavailableError);
-    expect(world.meter.records).toEqual([expect.objectContaining({ task: 'speak', ok: false })]);
   });
 });

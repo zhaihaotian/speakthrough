@@ -68,8 +68,6 @@ export interface CloudPlayback {
 export interface PlayedDetail {
   /** False when the line stopped early: the stream failed or went silent before its end. */
   complete: boolean;
-  /** Seconds of the line (at normal speed) that were played. */
-  heardSec: number;
   /** The error the stream ended with, if it did; null when it finished or just went silent. */
   error: unknown;
 }
@@ -78,8 +76,8 @@ export interface CloudPlayHooks {
   /** The first audio has been handed to the audio clock. */
   started(): void;
   /**
-   * Playback is over by itself. `played` is false when not one chunk could be played. A line that
-   * was played only in part (`detail.complete` false) is for the caller to finish another way.
+   * Playback is over by itself. `played` is false when not one chunk could be played; a line
+   * played only in part has `detail.complete` false.
    */
   ended(played: boolean, detail: PlayedDetail): void;
 }
@@ -100,8 +98,6 @@ export function playVoice(
   /** Parts received; with the stretcher, some audio can be received before any is scheduled. */
   let received = 0;
   let scheduled = 0;
-  /** Seconds of the line received so far, at normal speed. All of it is played before `ended`. */
-  let heardSec = 0;
   let streamOver = false;
   /** The stream ended with an error, or was already failed when playback began. */
   let streamFailed = false;
@@ -137,7 +133,7 @@ export function playVoice(
     const latencyMs = (ctx.outputLatency ?? 0) * 1000;
     const tailMs = Number.isFinite(latencyMs) ? Math.min(MAX_TAIL_MS, Math.max(0, latencyMs)) : 0;
     // Not complete: the stream failed, or it went silent and the underrun watchdog ended the wait.
-    const detail: PlayedDetail = { complete: streamOver && !streamFailed, heardSec, error: streamError };
+    const detail: PlayedDetail = { complete: streamOver && !streamFailed, error: streamError };
     if (scheduled === 0 || tailMs < 1) {
       hooks.ended(scheduled > 0, detail);
       return;
@@ -191,7 +187,6 @@ export function playVoice(
   function take(audio: PcmAudio): void {
     if (finished) return;
     received += 1;
-    if (audio.sampleRate > 0) heardSec += pcmFrames(audio) / audio.sampleRate;
     if (!stretcher) {
       schedule(audio);
       return;

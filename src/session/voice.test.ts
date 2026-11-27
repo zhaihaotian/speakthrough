@@ -1,393 +1,248 @@
-import { describe, expect, it } from 'vitest';
-import { QUIET_MS } from './core';
-import { setup } from './testkit/harness';
-import { BARGE_IN_NOTE, ECHO_NOTE, wordsInSharedRuns } from './voice';
+import { describe, expect, it, vi } from 'vitest';
+import type { SpeakOpts, Speaker, SpokenInfo } from '@/contracts';
+import type { LineInit, SessionCore } from './core';
+import { FakeClock } from './testkit/clock';
+import { createTimers } from './timers';
+import { createVoice, VOICE_FAILED_NOTE } from './voice';
 
-describe('voice and microphone', () => {
-  it('without headphones, pauses the microphone around playback so it never hears the interviewer', async () => {
-    const h = setup({ headphones: false });
-    h.speaker.auto = false;
-    h.policy.on('start', { move: 'opening', say: 'Here is the problem.' });
-    await h.start();
+/** A speaker whose lines play until the test ends them. */
+function scriptedSpeaker() {
+  const calls: { text: string; opts: SpeakOpts | undefined }[] = [];
+  let pending: ((info: SpokenInfo) => void) | null = null;
+  const speaker: Speaker & { calls: typeof calls; prefetched: string[][]; unlocks: number; stops: number; end(info?: Partial<SpokenInfo>): void } = {
+    state: 'idle',
+    calls,
+    prefetched: [],
+    unlocks: 0,
+    stops: 0,
+    speak(text, opts) {
+      calls.push({ text, opts });
+      pending?.({ voice: 'none', interrupted: true });
+      return new Promise<SpokenInfo>((resolve) => { pending = resolve; });
+    },
+    stop() {
+      speaker.stops += 1;
+      pending?.({ voice: 'none', interrupted: true });
+      pending = null;
+    },
+    unlock() { speaker.unlocks += 1; },
+    prefetch(texts) { speaker.prefetched.push(texts); },
+    on: () => () => {},
+    end(info = {}) {
+      const resolve = pending;
+      pending = null;
+      resolve?.({ voice: 'cloud', interrupted: false, ...info });
+    },
+  };
+  return speaker;
+}
 
-    expect(h.speech.log).toEqual(['start', 'pause:tts']);
-    expect(h.speech.held).toEqual(['tts']);
-    expect(h.view().mic).toBe('speaking');
+function setup() {
+  const clock = new FakeClock();
+  const timers = createTimers({ now: clock.now, setInterval: clock.setInterval, clearInterval: clock.clearInterval });
+  const held = new Set<string>();
+  const speech = {
+    log: [] as string[],
+    /** The candidate is making a sound: the VAD hears it while the microphone is not paused. */
+    talking: false,
+    voicedAt: 0,
+    pause(reason: string) { speech.log.push(`pause:${reason}`); held.add(reason); },
+    resume(reason: string) { speech.log.push(`resume:${reason}`); held.delete(reason); },
+    lastVoiceAt: () => (speech.talking && held.size === 0 ? clock.now() : speech.voicedAt),
+  };
+  const speaker = scriptedSpeaker();
+  const lines: LineInit[] = [];
+  const mic: boolean[] = [];
+  const view = { status: 'live' };
+  const counted = { cloudLines: 0, noted: 0 };
+  const memory = {
+    get cloudVoiceLines() { return counted.cloudLines; },
+    set cloudVoiceLines(n: number) { counted.cloudLines = n; },
+  };
+  const core = {
+    deps: { speech, speaker },
+    timers,
+    store: { get: () => view },
+    memory,
+    alive: () => true,
+    live: () => view.status === 'live',
+    setMic: (flags: { speaking?: boolean }) => { if (flags.speaking !== undefined) mic.push(flags.speaking); },
+    addLine: (init: LineInit) => { lines.push(init); return init; },
+    noteCloudVoice: () => { counted.noted += 1; },
+  } as unknown as SessionCore;
+  const voice = createVoice(core);
+  return { clock, speech, speaker, voice, lines, mic, view, counted, notes: () => lines.filter((l) => l.who === 'system').map((l) => l.text) };
+}
 
-    h.speaker.finish();
-    await h.settle();
-    expect(h.speech.log).toEqual(['start', 'pause:tts', 'resume:tts']);
-    expect(h.speech.held).toEqual([]);
-    expect(h.view().mic).toBe('listening');
-
-    // Something heard while it is paused does not cut the interviewer off.
-    h.policy.on('utterance', { move: 'ack', say: 'Okay.' });
-    await h.hear('hello');
-    h.speech.speechStart();
-    expect(h.speaker.playing).toBe(true);
-    expect(h.speaker.stops).toBe(0);
-  });
-
-  it('with headphones, leaves the microphone open and lets the candidate cut a line off by really talking', async () => {
-    const h = setup({ headphones: true });
-    h.policy.on('start', { move: 'opening', say: 'Here is a long problem statement.' });
-    h.policy.on('doneButton', { move: 'askWalkthrough', say: 'Can you walk me through it with an example?' });
-    h.policy.on('utterance', { tag: 'question' });
-    await h.start();
-    h.speaker.auto = false;
-    h.actions.done();
-    await h.settle();
-
-    expect(h.speech.log).toEqual(['start']);
-    expect(h.view().mic).toBe('speaking');
-
-    h.speech.speechStart();
-    h.speech.interim('Sorry can it');
-    await h.settle();
-    expect(h.speaker.stops).toBe(1);
-    expect(h.speaker.playing).toBe(false);
-    expect(h.view().mic).toBe('listening');
-    // They are told why the voice stopped and how to hear the line again.
-    expect(h.systemLines()).toContain(BARGE_IN_NOTE);
-
-    // What the candidate said while cutting in is handled next, in order.
-    await h.hear('Sorry, can it be empty?');
-    expect(h.policy.kinds()).toEqual(['start', 'doneButton', 'utterance']);
-    expect(h.speech.log).not.toContain('pause:tts');
-  });
-
-  it('a cough or a filler does not cut the interviewer off: barge-in needs a few words', async () => {
-    const h = setup({ headphones: true });
-    h.policy.on('start', { move: 'opening', say: 'Opening.' });
-    h.policy.on('doneButton', { move: 'askWalkthrough', say: 'Can you walk me through it with an example?' });
-    await h.start();
-    h.speaker.auto = false;
-    h.actions.done();
-    await h.settle();
-
-    h.speech.speechStart();
-    h.speech.interim('um');
-    h.speech.interim('um okay');
-    await h.settle();
-    expect(h.speaker.stops).toBe(0);
-    expect(h.speaker.playing).toBe(true);
-    expect(h.systemLines()).not.toContain(BARGE_IN_NOTE);
-  });
-
-  it('the opening is never cut off: the candidate hears the whole problem', async () => {
-    const h = setup({ headphones: true });
-    h.speaker.auto = false;
-    h.policy.on('start', { move: 'opening', say: 'Hi, thanks for joining. Here is the problem: find the fewest coins.' });
-    h.policy.on('utterance', { tag: 'question' });
-    await h.start();
-
-    h.speech.speechStart();
-    h.speech.interim('wait what was that again please');
-    await h.settle();
-    expect(h.speaker.stops).toBe(0);
-    expect(h.speaker.playing).toBe(true);
-
-    // What they said is still heard, and handled once the opening is over.
-    await h.hear('wait what was that again please');
-    expect(h.transcript()).toContain('you: wait what was that again please');
-  });
-
-  it('the interviewer heard through the loudspeaker is not the candidate: no caption, no line, no cut', async () => {
-    const h = setup({ headphones: true });
-    h.policy.on('start', { move: 'opening', say: 'Opening.' });
-    h.policy.on('doneButton', { move: 'askWalkthrough', say: 'Can you walk me through it with an example?' });
-    await h.start();
-    h.speaker.auto = false;
-    h.actions.done();
-    await h.settle();
-
-    h.speech.speechStart();
-    h.speech.interim('can you walk me through');
-    await h.settle();
-    expect(h.speaker.stops).toBe(0);
-    expect(h.view().liveCaption).toBe('');
-
-    await h.hear('can you walk me through it with an example');
-    expect(h.transcript().some((l) => l.startsWith('you:'))).toBe(false);
-    expect(h.policy.kinds()).toEqual(['start', 'doneButton']);
-  });
-
-  it('after echoes on two lines, stops trusting the headphones box: the microphone waits while the interviewer speaks', async () => {
-    const h = setup({ headphones: true });
-    h.policy.on('start', { move: 'opening', say: 'Here is the problem about coins and amounts.' });
-    h.policy.on('doneButton', { move: 'askWalkthrough', say: 'Can you walk me through it with an example?' });
-    h.policy.on('endPressed', { move: 'selfAssess', say: 'How do you think it went overall?' });
-    h.speaker.auto = false;
-    await h.start();
-
-    h.speech.interim('here is the problem about coins');
-    h.speaker.finish();
-    await h.settle();
-    expect(h.view().headphones).toBe(true);
-
-    h.actions.done();
-    await h.settle();
-    h.speech.interim('walk me through it with');
-    await h.settle();
-
-    expect(h.view().headphones).toBe(false);
-    expect(h.systemLines()).toContain(ECHO_NOTE);
-    // The line that is playing right now is covered too.
-    expect(h.speech.held).toEqual(['tts']);
-    h.speaker.finish();
-    await h.settle();
-    expect(h.speech.held).toEqual([]);
-
-    h.actions.end();
-    await h.settle();
-    expect(h.speech.held).toEqual(['tts']);
-  });
-
-  it('without headphones nothing is treated as an echo: repeating the problem back is a real line', async () => {
-    const h = setup({ headphones: false });
-    h.policy.on('start', { move: 'opening', say: 'Find the longest substring with no repeating characters.' });
-    h.policy.on('utterance', { tag: 'thinking aloud' });
-    await h.start();
-
-    await h.hear('the longest substring with no repeating characters okay');
-    expect(h.transcript()).toContain('you: the longest substring with no repeating characters okay');
-  });
-
-  it('says one line at a time: the next event waits until the current line has finished', async () => {
+describe('voice: the microphone waits while the interviewer speaks', () => {
+  it('pauses the microphone for the whole line, so it never hears the interviewer', async () => {
     const h = setup();
-    h.speaker.auto = false;
-    h.policy.on('start', { move: 'opening', say: 'Opening line.' });
-    h.policy.on('doneButton', { move: 'askWalkthrough', say: 'Can you walk me through it?' });
-    await h.start();
+    const done = h.voice.speak('Here is the problem.');
+    await h.clock.advance(0);
+    expect(h.speech.log).toEqual(['pause:tts']);
+    expect(h.voice.speaking).toBe(true);
+    expect(h.mic).toEqual([true]);
 
-    h.actions.done();
-    await h.settle();
-    expect(h.policy.count('doneButton')).toBe(0);
-    expect(h.speaker.texts()).toEqual(['Opening line.']);
-
-    h.speaker.finish();
-    await h.settle();
-    expect(h.policy.count('doneButton')).toBe(1);
-    expect(h.speaker.texts()).toEqual(['Opening line.', 'Can you walk me through it?']);
+    h.speaker.end();
+    await expect(done).resolves.toEqual({ interrupted: false });
+    expect(h.speech.log).toEqual(['pause:tts', 'resume:tts']);
+    expect(h.voice.speaking).toBe(false);
+    expect(h.mic).toEqual([true, false]);
   });
 
-  it('holds the clock back while the candidate is talking: their sentence reaches the policy first', async () => {
+  it('a replay over a line keeps the microphone paused until the last one ends', async () => {
     const h = setup();
-    await h.start();
-    await h.clock.advance(5000);
-    const ticksBefore = h.policy.count('tick');
+    const first = h.voice.speak('Here is the problem.');
+    await h.clock.advance(0);
+    const replay = h.voice.speak('Here is the problem.', { rate: 0.8 });
+    await h.clock.advance(0);
+    await expect(first).resolves.toEqual({ interrupted: true });
+    expect(h.speech.log).toEqual(['pause:tts']);
+    expect(h.speaker.calls.map((c) => c.opts)).toEqual([{}, { rate: 0.8 }]);
 
-    h.speech.speechStart();
-    h.speech.interim('so if I move the');
-    h.policy.on('tick', { move: 'timeWarning', say: 'We have about 10 minutes left.' }, { once: true });
-    await h.clock.advance(1000);
-    // Still talking: the caption keeps changing, and the policy is not asked about the time yet.
-    h.speech.interim('so if I move the left pointer');
-    await h.clock.advance(1000);
-    expect(h.policy.count('tick')).toBe(ticksBefore);
-    expect(h.interviewerLines()).toEqual([]);
-    // The view's own clock keeps running.
-    expect(h.view().elapsedSec).toBe(7);
-
-    // The last words, then the recogniser's pause before it reports the finished sentence.
-    h.speech.interim('so if I move the left pointer past it');
-    await h.clock.advance(1000);
-    h.speech.final('so if I move the left pointer past it');
-    await h.settle();
-    expect(h.interviewerLines()).toEqual([]);
-
-    // 1.5 seconds after the last words the clock is let through, behind the sentence.
-    await h.clock.advance(1000);
-    expect(h.policy.kinds().slice(-1)).toEqual(['utterance']);
-    expect(h.policy.events.at(-1)).toEqual({ kind: 'tick', at: 9 });
-    expect(h.transcript()).toEqual([
-      'you: so if I move the left pointer past it',
-      'interviewer: We have about 10 minutes left.',
-    ]);
+    h.speaker.end();
+    await replay;
+    expect(h.speech.log).toEqual(['pause:tts', 'resume:tts']);
+    expect(h.voice.speaking).toBe(false);
   });
 
-  it('a line that Run, an edit or the cloud review leads to also waits for 1.5 quiet seconds', async () => {
+  it('release() gives the microphone back if a line still holds it', async () => {
     const h = setup();
-    await h.start();
-    await h.clock.advance(5000);
-    h.policy.on('run', { move: 'askWalkthrough', say: 'Can you walk me through that output?' });
-
-    h.speech.interim('okay let me run it and');
-    await h.actions.run();
-    await h.settle();
-    expect(h.policy.count('run')).toBe(1);
-    expect(h.interviewerLines()).toEqual([]);
-
-    h.speech.final('okay let me run it and see');
-    await h.clock.advance(QUIET_MS - 250);
-    expect(h.interviewerLines()).toEqual([]);
-    await h.clock.advance(250);
-    expect(h.interviewerLines()).toEqual(['Can you walk me through that output?']);
-  });
-
-  it('says a clock-driven line at once when nobody is talking', async () => {
-    const h = setup();
-    await h.start();
-    await h.clock.advance(5000);
-    h.policy.on('tick', { move: 'checkIn', say: 'Want to talk me through it?' }, { once: true });
-    await h.clock.advance(1000);
-    expect(h.interviewerLines()).toEqual(['Want to talk me through it?']);
-  });
-
-  it('does not wait forever for quiet: a caption that stopped changing no longer counts as talking', async () => {
-    const h = setup();
-    await h.start();
-    h.speech.interim('background noise');
-    h.policy.on('tick', { move: 'timeWarning', say: 'We have about 10 minutes left.' }, { once: true });
-    await h.clock.advance(1000);
-    expect(h.interviewerLines()).toEqual([]);
-    // No final ever comes. After a few seconds without change the caption no longer counts as talking.
-    await h.clock.advance(3000);
-    expect(h.interviewerLines()).toEqual(['We have about 10 minutes left.']);
-  });
-
-  it('endless talking (or a television) cannot stop the clock: after a minute a tick goes through anyway', async () => {
-    const h = setup();
-    await h.start();
-    h.policy.on('tick', { move: 'selfAssess', say: "We're out of time, so let's stop here." }, { once: true });
-    for (let i = 0; i < 80; i += 1) {
-      h.speech.interim(`word number ${i}`);
-      await h.clock.advance(1000);
-      if (i === 55) expect(h.policy.count('tick')).toBe(0);
-    }
-    expect(h.policy.count('tick')).toBeGreaterThan(0);
-    expect(h.interviewerLines()).toEqual(["We're out of time, so let's stop here."]);
-  });
-
-  it('answers a question at once, but not while the candidate is still mid-sentence', async () => {
-    const h = setup();
-    await h.start();
-    h.policy.on('utterance', { move: 'ack', say: 'Sure.' });
-
-    await h.hear('Can I assume ASCII?');
-    expect(h.interviewerLines()).toEqual(['Sure.']);
-
-    h.speech.final('And one more thing');
-    h.speech.interim('what about');
-    await h.settle();
-    expect(h.interviewerLines()).toEqual(['Sure.']);
-
-    h.speech.final('what about empty input');
-    await h.clock.advance(300);
-    expect(h.interviewerLines()).toEqual(['Sure.', 'Sure.', 'Sure.']);
-  });
-
-  it('shows "thinking" while an answer is being generated, then "speaking", then listens again', async () => {
-    const h = setup();
-    h.speaker.auto = false;
-    await h.start();
-    h.policy.on('utterance', { move: 'answer', effects: ['answerQuestion'] });
-    let release!: (v: { answer: string }) => void;
-    h.ai.on('answerClarification', () => new Promise((resolve) => { release = resolve; }));
-
-    await h.hear('Is it case-sensitive?');
-    expect(h.view().mic).toBe('thinking');
-
-    release({ answer: 'Yes.' });
-    await h.settle();
-    expect(h.view().mic).toBe('speaking');
-
-    h.speaker.finish();
-    await h.settle();
-    expect(h.view().mic).toBe('listening');
-  });
-
-  it('replays a line from its button, slower when asked, without adding to the transcript', async () => {
-    const h = setup({ headphones: false });
-    h.policy.on('start', { move: 'opening', say: 'Here is the problem.' });
-    await h.start();
-    const id = h.view().lines[0]?.id ?? '';
-    h.speaker.auto = false;
-
-    h.actions.replay(id, 0.8);
-    await h.settle();
-    expect(h.speaker.spoken.at(-1)).toEqual({ text: 'Here is the problem.', opts: { rate: 0.8 } });
-    expect(h.view().mic).toBe('speaking');
-    expect(h.speech.held).toEqual(['tts']);
-
-    // A second replay interrupts the first; the microphone stays paused until the last one ends.
-    h.actions.replay(id);
-    await h.settle();
-    expect(h.speech.held).toEqual(['tts']);
-    expect(h.view().mic).toBe('speaking');
-    h.speaker.finish();
-    await h.settle();
-    expect(h.speech.held).toEqual([]);
-    expect(h.view().mic).toBe('listening');
-    expect(h.view().lines).toHaveLength(1);
-
-    h.actions.replay('no-such-line');
-    expect(h.speaker.spoken).toHaveLength(3);
-  });
-
-  it('moves on if playback never finishes, instead of freezing the interview', async () => {
-    const h = setup();
-    h.speaker.auto = false;
-    h.policy.on('start', { move: 'opening', say: 'Hi.' });
-    await h.start();
-    h.speaker.stop = () => { h.speaker.stops += 1; };
-
-    await h.hear('hello?');
-    expect(h.policy.count('utterance')).toBe(0);
-    await h.clock.advance(20_000);
-    expect(h.speaker.stops).toBe(1);
-    expect(h.policy.count('utterance')).toBe(1);
-    expect(h.speech.held).toEqual([]);
-  });
-
-  it('keeps going with captions only when the voice throws', async () => {
-    const h = setup();
-    h.speaker.speak = () => Promise.reject(new Error('audio device lost'));
-    h.policy.on('start', { move: 'opening', say: 'Hi.' });
-    await h.start();
-    expect(h.interviewerLines()).toEqual(['Hi.']);
-    expect(h.view().mic).toBe('listening');
-    expect(h.speech.held).toEqual([]);
-  });
-
-  it('uses the device voice when offline, and mutes on request', async () => {
-    const h = setup({ online: false });
-    h.policy.on('start', { move: 'opening', say: 'Hi.' });
-    await h.start();
-    expect(h.speaker.spoken[0]).toEqual({ text: 'Hi.', opts: { localOnly: true } });
-
-    h.actions.setVoiceMuted(true);
-    expect(h.speaker.muted).toBe(true);
-    expect(h.view().voiceMuted).toBe(true);
-    h.actions.setVoiceMuted(false);
-    expect(h.speaker.muted).toBe(false);
-    expect(h.view().voiceMuted).toBe(false);
-  });
-
-  it('lets the user switch the microphone off and on', async () => {
-    const h = setup();
-    await h.start();
-    h.speech.interim('half a sen');
-    h.actions.toggleMic();
-    expect(h.view()).toMatchObject({ mic: 'muted', liveCaption: '' });
-    expect(h.speech.held).toEqual(['user']);
-    h.actions.toggleMic();
-    expect(h.view().mic).toBe('listening');
-    expect(h.speech.held).toEqual([]);
+    void h.voice.speak('A long line.');
+    await h.clock.advance(0);
+    h.voice.release();
+    h.voice.release();
+    expect(h.speech.log).toEqual(['pause:tts', 'resume:tts']);
   });
 });
 
-describe('telling an echo from the candidate', () => {
-  const line = 'can you walk me through it with an example'.split(' ');
-
-  it('counts only words in runs that follow the line', () => {
-    expect(wordsInSharedRuns('can you walk me through'.split(' '), line, 3)).toBe(5);
-    // A recognition slip in the middle leaves two runs.
-    expect(wordsInSharedRuns('can you walk be through it with'.split(' '), line, 3)).toBe(6);
+describe('voice: a line the voice could not play', () => {
+  it('says so under the caption and gives the microphone back', async () => {
+    const h = setup();
+    const done = h.voice.speak('Can you walk me through it?');
+    await h.clock.advance(0);
+    h.speaker.end({ voice: 'none', failed: true });
+    await expect(done).resolves.toEqual({ interrupted: false, failed: true });
+    expect(h.notes()).toEqual([VOICE_FAILED_NOTE]);
+    expect(h.speech.log).toEqual(['pause:tts', 'resume:tts']);
+    expect(h.counted.cloudLines).toBe(0);
   });
 
-  it('shared small words in another order are not an echo', () => {
-    expect(wordsInSharedRuns('sorry can it'.split(' '), line, 3)).toBe(0);
-    expect(wordsInSharedRuns('can it be an example with me'.split(' '), line, 3)).toBe(0);
+  it('a speaker that throws is a failed line too, never a silent one', async () => {
+    const h = setup();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    h.speaker.speak = () => Promise.reject(new Error('audio device lost'));
+    await expect(h.voice.speak('Hi.')).resolves.toEqual({ interrupted: false, failed: true });
+    expect(h.notes()).toEqual([VOICE_FAILED_NOTE]);
+    expect(h.speech.log).toEqual(['pause:tts', 'resume:tts']);
+  });
+
+  it('after the interview, a failed line adds no note', async () => {
+    const h = setup();
+    const done = h.voice.speak('Goodbye.');
+    await h.clock.advance(0);
+    h.view.status = 'ended';
+    h.speaker.end({ voice: 'none', failed: true });
+    await done;
+    expect(h.notes()).toEqual([]);
+  });
+
+  it('a speaker that never settles is stopped by the deadlock guard', async () => {
+    const h = setup();
+    const done = h.voice.speak('Hello.');
+    await h.clock.advance(60_000);
+    await expect(done).resolves.toEqual({ interrupted: true });
+    expect(h.speaker.stops).toBe(1);
+    expect(h.voice.speaking).toBe(false);
+  });
+});
+
+describe('voice: a reply that yields', () => {
+  it('counts as talked into when the candidate is still talking as the microphone reopens', async () => {
+    const h = setup();
+    const done = h.voice.speak('Okay, and then?', { yields: true });
+    await h.clock.advance(0);
+    h.speech.talking = true;
+    h.speaker.end();
+    await h.clock.advance(300);
+    await expect(done).resolves.toEqual({ interrupted: false, talkedInto: true });
+  });
+
+  it('counts as said when no voice follows it, or when it does not yield', async () => {
+    const h = setup();
+    const quiet = h.voice.speak('Okay, and then?', { yields: true });
+    await h.clock.advance(0);
+    h.speaker.end();
+    await h.clock.advance(300);
+    await expect(quiet).resolves.toEqual({ interrupted: false });
+
+    const plain = h.voice.speak('Go ahead.');
+    await h.clock.advance(0);
+    h.speech.talking = true;
+    h.speaker.end();
+    await expect(plain).resolves.toEqual({ interrupted: false });
+  });
+
+  it('voice heard before the line ended is not taken for talking into it', async () => {
+    const h = setup();
+    h.speech.voicedAt = 50;
+    await h.clock.advance(100);
+    const done = h.voice.speak('Okay, and then?', { yields: true });
+    await h.clock.advance(0);
+    h.speaker.end();
+    await h.clock.advance(300);
+    await expect(done).resolves.toEqual({ interrupted: false });
+  });
+});
+
+describe('voice: the floor and the rest', () => {
+  it('reads quiet from the VAD: quiet before any voice, then minQuietMs after the last voiced frame', async () => {
+    const h = setup();
+    expect(h.voice.isQuiet(1000)).toBe(true);
+    await h.clock.advance(500);
+    h.speech.voicedAt = h.clock.now();
+    expect(h.voice.isQuiet(1000)).toBe(false);
+    await h.clock.advance(999);
+    expect(h.voice.isQuiet(1000)).toBe(false);
+    await h.clock.advance(1);
+    expect(h.voice.isQuiet(1000)).toBe(true);
+  });
+
+  it('counts the lines heard in the cloud voice, and times the lines', async () => {
+    const h = setup();
+    expect(h.voice.msSinceLine()).toBe(Number.POSITIVE_INFINITY);
+    expect(h.voice.lastLineStartMs()).toBe(Number.NEGATIVE_INFINITY);
+    await h.clock.advance(1000);
+    const done = h.voice.speak('Sounds good.');
+    await h.clock.advance(400);
+    expect(h.voice.msSinceLine()).toBe(0);
+    h.speaker.end();
+    await done;
+    await h.clock.advance(250);
+    expect(h.voice.lastLineStartMs()).toBe(1000);
+    expect(h.voice.msSinceLine()).toBe(250);
+    expect(h.counted).toEqual({ cloudLines: 1, noted: 1 });
+  });
+
+  it('unlock() starts the speaker\'s audio; prefetch asks for each line once, only while preparing or live', async () => {
+    const h = setup();
+    h.voice.unlock();
+    expect(h.speaker.unlocks).toBe(1);
+
+    h.voice.prefetch(['Go ahead and code it.', '  ', 'Go ahead and code it.']);
+    h.voice.prefetch(['Go ahead and code it.']);
+    expect(h.speaker.prefetched).toEqual([['Go ahead and code it.']]);
+
+    // A line already spoken is not fetched again.
+    const done = h.voice.speak('Sounds good.');
+    await h.clock.advance(0);
+    h.speaker.end();
+    await done;
+    h.voice.prefetch(['Sounds good.']);
+    expect(h.speaker.prefetched).toHaveLength(1);
+
+    h.view.status = 'ended';
+    h.voice.prefetch(['Thanks.']);
+    expect(h.speaker.prefetched).toHaveLength(1);
   });
 });

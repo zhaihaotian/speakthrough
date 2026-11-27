@@ -1,37 +1,24 @@
-// The task registry: one spec per routed text task. The v0.3 direct tasks are not here: their
-// specs are interviewerTurn.ts and hearTurn.ts, and direct.ts runs them.
+// The task registry: one spec per text task. hearTurn's prompts are in hearTurn.ts (direct.ts runs it).
 
-import { answerClarification } from './answerClarification';
-import { classifyApproach } from './classifyApproach';
-import { classifyUtterance } from './classifyUtterance';
 import { coachTurns } from './coachTurns';
 import { finalReport } from './finalReport';
 import { generateProblem } from './generateProblem';
 import { howToSay } from './howToSay';
 import { interviewerAct } from './interviewerAct';
-import { interviewerReply } from './interviewerReply';
-import { pickFollowUp } from './pickFollowUp';
-import { pickHint } from './pickHint';
 import { polishEnglish } from './polishEnglish';
 import { refineTurn } from './refineTurn';
 import { reviewCode } from './reviewCode';
 import type { TaskSpec, TextTaskName } from './types';
 
 export const TASKS: { readonly [K in TextTaskName]: TaskSpec<K> } = {
-  classifyUtterance,
-  classifyApproach,
-  answerClarification,
-  interviewerReply,
-  pickHint,
-  polishEnglish,
+  interviewerAct,
   howToSay,
-  pickFollowUp,
+  coachTurns,
   reviewCode,
   finalReport,
   generateProblem,
-  coachTurns,
-  interviewerAct,
   refineTurn,
+  polishEnglish,
 };
 
 export const TEXT_TASK_NAMES = Object.keys(TASKS) as TextTaskName[];

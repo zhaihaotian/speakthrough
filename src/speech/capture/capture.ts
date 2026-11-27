@@ -1,6 +1,5 @@
 // The app-owned microphone: one getUserMedia track per interview, copied by an AudioWorklet into a
-// 16 kHz ring buffer (clips for on-device hearing) and an energy VAD (lastVoiceAt). The track itself
-// is handed to the recogniser by the caller.
+// 16 kHz ring buffer (clips for the speech engine) and an energy VAD (lastVoiceAt).
 //
 // open() must be called synchronously inside the user's click: its first statement is the
 // getUserMedia call and it creates and resumes the AudioContext before anything is awaited
@@ -128,13 +127,13 @@ const FIRST_CHUNK_MS = 2500;
 const CLIP_WAIT_MS = 150;
 
 export const CAPTURE_REASONS = {
-  noMediaDevices: 'This browser does not give the page direct microphone access, so the recogniser uses its own.',
-  noWebAudio: 'This browser has no Web Audio, so only the recogniser listens.',
-  noTrack: 'The microphone gave no audio track, so the recogniser uses its own.',
-  micFailed: 'The microphone could not be opened directly, so the recogniser uses its own.',
-  workletFailed: 'The audio recorder could not start, so only the recogniser listens.',
-  noAudio: 'No audio reached the recorder, so only the recogniser listens.',
-  ended: 'The microphone stopped (unplugged or switched), so the recogniser uses its own.',
+  noMediaDevices: 'This browser gives the page no access to the microphone.',
+  noWebAudio: 'This browser has no Web Audio, so the microphone cannot be recorded.',
+  noTrack: 'The microphone gave no audio track.',
+  micFailed: 'The microphone could not be opened.',
+  workletFailed: 'The audio recorder could not start.',
+  noAudio: 'No audio came from the microphone.',
+  ended: 'The microphone stopped (unplugged or switched).',
 } as const;
 
 function isDenial(err: unknown): boolean {

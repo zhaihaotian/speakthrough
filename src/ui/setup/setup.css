@@ -22,7 +22,7 @@
 .setup-main {
   flex: 1 1 auto; min-height: 0; overflow-y: auto; width: 100%; max-width: 1440px; margin: 0 auto;
   display: grid; gap: 12px; padding: 12px 16px; align-items: start;
-  grid-template-columns: minmax(300px, 1fr) minmax(360px, 1.25fr) minmax(300px, 1fr);
+  grid-template-columns: minmax(300px, 1fr) minmax(300px, 1fr) minmax(360px, 1.25fr);
   grid-template-rows: 1fr;
   container-type: size;
   /* The screen-reader-only texts inside are absolutely positioned. Without a positioned ancestor
@@ -45,7 +45,7 @@
   justify-content: center; background: var(--accent); color: #fff; font-size: 12px; font-weight: 700;
 }
 
-/* ---------- 1 · Get ready ---------- */
+/* ---------- 1 · Requirements ---------- */
 .ready-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .ready-row { display: flex; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); }
 .ready-row:first-child { border-top: 0; padding-top: 0; }
@@ -56,33 +56,44 @@
 .ready-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 28px; }
 .ready-title { font-weight: 650; }
 .ready-text { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.45; min-height: 2.9em; }
-/* Wave 12b: the engine that hears each finished turn, under the speech row's own sentence. */
-.ready-text.hearing-engine { min-height: 0; }
-.cloud-consent {
-  display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 8px;
-  border: 1px solid var(--cloud); background: var(--cloud-soft);
+/* ---------- 2 · Speech engine ---------- */
+.engine-card { display: flex; flex-direction: column; gap: 10px; }
+.engine-intro { margin: 0; font-size: 13px; line-height: 1.45; }
+.engine-choices { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.engine-choice {
+  display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--border);
+  border-radius: 8px; background: var(--panel);
 }
-.cloud-consent-head { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
-.cloud-consent .badge.cloud { background: var(--panel); }
-.cloud-consent .check-label { font-weight: 500; }
+.engine-choice.on { border-color: var(--accent); background: var(--accent-soft); }
+.engine-choice.disabled { opacity: .7; }
+.engine-choice:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.engine-pick { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: baseline; cursor: pointer; }
+.engine-choice.disabled .engine-pick { cursor: not-allowed; }
+.engine-pick input { margin: 0; accent-color: var(--accent); grid-row: span 2; align-self: center; }
+.engine-title { font-weight: 650; }
+.engine-sub { font-size: 12.5px; color: var(--muted); }
+.engine-body { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.engine-body:empty { display: none; }
+.engine-command { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; max-width: 100%; }
+.engine-command code {
+  padding: 4px 8px; border-radius: 6px; background: var(--panel2); border: 1px solid var(--border);
+  font-size: 12.5px; user-select: all; overflow-wrap: anywhere;
+}
+.engine-command code.picked { border-color: var(--accent); }
+.engine-status { margin: 0; display: flex; gap: 8px; align-items: flex-start; font-size: 13px; line-height: 1.45; }
+.engine-status .status-icon { margin-top: 1px; }
+.engine-test { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
+.engine-test-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; }
 
-/* ---------- 2 · Pick a problem ---------- */
+/* ---------- 3 · Pick a problem ---------- */
 .problem-browser { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; }
 .problem-filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.problem-filters select { max-width: 46%; }
 .field {
   font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--border);
   border-radius: 8px; padding: 6px 10px; min-width: 120px;
 }
 .problem-count { font-size: 12.5px; }
 .problem-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 20px; }
-.topic-switch {
-  display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted);
-  white-space: nowrap; cursor: pointer;
-}
-.topic-switch input { accent-color: var(--accent); width: 14px; height: 14px; margin: 0; }
-/* The height comes from the column, never from the rows inside: the page does not move when saved
-   problems arrive or a filter empties the list. */
 .problem-list {
   position: relative; flex: 1 1 0; min-height: 200px; overflow-y: auto;
   border: 1px solid var(--border); border-radius: 8px; background: var(--panel2); padding: 4px;
@@ -121,40 +132,24 @@
 .create-why { flex: 1 1 160px; font-size: 12.5px; }
 .fineprint { margin: 0; font-size: 12.5px; line-height: 1.45; }
 
-/* ---------- 3 · Interviewer ---------- */
-.style-options { display: flex; flex-direction: column; gap: 10px; }
-/* Indented under the headphones box it is about (25px = the checkbox plus its gap). */
-.headset-hint { margin: -4px 0 0 25px; font-size: 12.5px; line-height: 1.45; color: var(--text); }
-.headset-hint .btn { margin-left: 6px; }
-.style-more > summary { cursor: pointer; color: var(--muted); font-weight: 600; border-radius: 4px; }
-.style-more > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.style-more[open] > summary { margin-bottom: 8px; }
-
 /* ---------- Start ---------- */
 .setup-start {
   flex: none; display: flex; align-items: center; gap: 16px; padding: 10px 16px; min-height: 72px;
   border-top: 1px solid var(--border); background: var(--panel);
 }
-.setup-privacy { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 10px; }
-.setup-privacy p { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
-.setup-privacy .badge { margin-top: 1px; }
-/* The status may wrap inside its own box; the button never drops to a second row (that would
-   keep this block wide and squeeze the privacy text next to it). */
+/* The status may wrap inside its own box; the button never drops to a second row. */
 .setup-go {
-  flex: 0 1 auto; max-width: 46%; min-width: 0; display: grid; grid-template-columns: minmax(0, auto) auto;
+  flex: 1 1 auto; min-width: 0; display: grid; grid-template-columns: minmax(0, auto) auto;
   align-items: center; justify-content: end; gap: 6px 12px;
 }
 .setup-go-status { margin: 0; min-width: 0; font-size: 13px; text-align: right; overflow-wrap: anywhere; }
-.setup-go-status .badge { margin-left: 6px; }
 .setup-go-btn { padding: 9px 22px; font-size: 15px; white-space: nowrap; }
 .setup-go .notice { grid-column: 1 / -1; }
 
 /* Two columns: the problem list keeps the right side, the two shorter cards stack on the left. */
 @media (max-width: 1199px) {
   .setup-main { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); grid-template-rows: auto 1fr; }
-  .setup-main > .setup-card:nth-child(2) { grid-row: span 2; }
-  /* Less width: the status sits above the button, which leaves the privacy text more room. */
-  .setup-go { grid-template-columns: minmax(0, auto); justify-items: end; max-width: 40%; }
+  .setup-main > .setup-problem-card { grid-column: 2; grid-row: 1 / span 2; }
 }
 
 /* One column (phones): the whole screen scrolls and Start sits at the end of the page. */
@@ -164,36 +159,16 @@
     flex: none; overflow: visible; grid-template-columns: minmax(0, 1fr); grid-template-rows: none; padding: 10px;
     container-type: normal;
   }
-  .setup-main > .setup-card:nth-child(2) { grid-row: auto; }
+  .setup-main > .setup-problem-card { grid-column: auto; grid-row: auto; }
   .setup-problem-card { max-height: none; }
   .setup-tagline { flex-basis: 100%; order: 5; }
   .setup-account { justify-content: flex-start; }
   .problem-list { flex: none; height: 300px; }
-  .problem-filters select { max-width: none; flex: 1; }
   .setup-start { flex-direction: column; align-items: stretch; }
   .setup-go { max-width: none; grid-template-columns: minmax(0, 1fr) auto; justify-items: stretch; }
   .setup-go-status { text-align: left; }
 }
 
-/* ---------- 3 · How the interviewer runs ---------- */
-.mode-chooser { margin: 0 0 12px; min-width: 0; }
-.mode-chooser-title { margin: 0 0 6px; font-size: inherit; font-weight: 650; }
-/* Plain text, not a control: the old card's box without its pointer or chosen state. */
-.mode-info {
-  display: flex; flex-direction: column; gap: 6px; padding: 10px 12px;
-  border: 1px solid var(--border); border-radius: 8px; background: var(--panel);
-  font-size: 12.5px; line-height: 1.45; color: var(--muted);
-}
-.mode-text { margin: 0; }
-.mode-consent {
-  display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; border-radius: 6px; cursor: pointer;
-  border: 1px solid var(--cloud); background: var(--cloud-soft); color: var(--text);
-}
-.mode-consent input { margin: 2px 0 0; flex: none; accent-color: var(--accent); }
-.mode-consent:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
-.mode-consent .badge.cloud { background: var(--panel); margin-right: 4px; }
-
-/* Mic check */
-.mic-draft { margin: 0; padding: 6px 8px; border-radius: 6px; background: var(--panel2); font-size: 13px; min-height: 1.6em; }
+/* Engine test result */
 .mic-result { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 .mic-result p { margin: 0; overflow-wrap: anywhere; }

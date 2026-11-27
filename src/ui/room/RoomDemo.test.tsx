@@ -63,14 +63,14 @@ describe('demo store', () => {
     const store = createDemoStore(fixture('thinkingAloud'));
     const before = store.getState();
     expect(store.getState()).toBe(before);
-    store.actions.setVoiceMuted(true);
+    store.actions.setCode('x = 1');
     expect(store.getState()).not.toBe(before);
-    expect(store.getState().voiceMuted).toBe(true);
+    expect(store.getState().code).toBe('x = 1');
   });
 
   it('walks idle → preparing → live on start', async () => {
     const timers = manualTimers();
-    const store = createDemoStore(fixture('start'), timers);
+    const store = createDemoStore({ ...fixture('thinkingAloud'), status: 'idle' }, timers);
     const seen: string[] = [];
     store.subscribe(() => seen.push(store.getState().status));
 
@@ -92,13 +92,12 @@ describe('demo store', () => {
     store.actions.end();
     expect(calls).toEqual(['replay("line-3", 0.8)', 'ask("line-5")', 'say("hello")']);
     expect(store.getState().lines.find((l) => l.id === 'line-5')?.askChip).toBe(false);
-    expect(store.getState().lines.at(-1)).toMatchObject({ who: 'you', text: 'hello', typed: true });
   });
 
-  it('answers typed Chinese with a stand-in card that claims no model', () => {
+  it('answers typed Chinese with a stand-in card', () => {
     const store = createDemoStore(fixture('thinkingAloud'));
     store.actions.zhText('边界情况');
-    expect(store.getState().tips.at(-1)).toMatchObject({ kind: 'howto', said: '边界情况', source: 'rule' });
+    expect(store.getState().tips.at(-1)).toMatchObject({ kind: 'howto', said: '边界情况', source: 'cloud' });
   });
 
   it('drops pending fake work when stopped or reloaded, and still resolves', async () => {
@@ -131,19 +130,20 @@ describe('demo store', () => {
 describe('RoomDemo', () => {
   it('steps through the scenes and shows the fake action that was called', () => {
     const { container } = render(<RoomDemo />);
-    expect(screen.getByRole('button', { name: 'Start interview' })).toBeTruthy();
+    expect(screen.getByRole('timer').textContent).toBe('00:40 / 45:00');
+    expect(screen.queryByRole('button', { name: 'Start interview' })).toBeNull();
 
     const next = screen.getByRole('button', { name: 'Next →' });
     fireEvent.click(next);
     fireEvent.click(next);
-    expect(screen.getByRole('timer').textContent).toBe('00:40 / 45:00');
+    expect(screen.getByRole('timer').textContent).toBe('01:40 / 45:00');
     expect(container.querySelector('.roomdemo-bar .note')?.textContent).toBe(FIXTURES[2]?.note);
 
     fireEvent.click(screen.getByRole('button', { name: /^Ask Ctrl\+Enter$/ }));
     expect(container.querySelector('.roomdemo-bar .last')?.textContent).toBe('→ ask()');
 
     fireEvent.click(screen.getByRole('button', { name: '← Previous' }));
-    expect(screen.getByRole('progressbar')).toBeTruthy();
+    expect(screen.getByRole('timer').textContent).toBe('01:05 / 45:00');
   });
 
   it('jumps to a scene from the list and can turn the demo panels on for it', () => {
@@ -189,11 +189,9 @@ describe('RoomDemo', () => {
         await Promise.resolve();
       });
     };
-    await go('micWaiting');
-    expect(container.querySelector('.pill')?.textContent).toBe('Mic not allowed yet');
-    expect(container.querySelector('.michint')?.textContent).toBe('Allow the microphone in the address bar, or type instead.');
     await go('micBlocked');
     expect(container.querySelector('.pill')?.textContent).toBe('Microphone blocked');
+    expect(container.querySelector('.michint')?.textContent).toBe('Allow the microphone from the icon at the left of the address bar.');
     await go('clarifying');
     expect(container.querySelector('.pill')?.textContent).toBe('Interviewer speaking');
     expect(container.querySelector('.michint')?.textContent).toBe('');
@@ -209,17 +207,16 @@ describe('RoomDemo', () => {
     expect(document.documentElement.hasAttribute('data-theme')).toBe(false);
   });
 
-  it('runs the fake start without leaving timers behind', async () => {
+  it('runs a fake Run without leaving timers behind', async () => {
     vi.useFakeTimers();
     try {
       const { unmount } = render(<RoomDemo />);
-      fireEvent.click(screen.getByRole('button', { name: 'Start interview' }));
-      expect(screen.getByRole('progressbar')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: /Run/ }));
+      expect(screen.getByRole('button', { name: /Running/ })).toBeTruthy();
       await act(async () => {
         await vi.advanceTimersByTimeAsync(800);
       });
-      expect(screen.queryByRole('progressbar')).toBeNull();
-      expect(document.querySelector('.pill')?.textContent).toBe('Listening');
+      expect(screen.getByRole('button', { name: /Run/ }).textContent).toBe('▶ Run');
 
       fireEvent.click(screen.getByRole('button', { name: /Run/ }));
       unmount();

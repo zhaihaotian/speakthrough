@@ -1,5 +1,5 @@
-// The owner's real spoken session of 2026-11-24 (coin-change), cleaned, as replay data for the v0.3
-// acceptance tests (docs/briefs/iter2/acceptance.md). Cleaned means: no profanity verbatim (one
+// The owner's real spoken session of 2026-11-24 (coin-change), cleaned, as replay data for the turn
+// path tests. Cleaned means: no profanity verbatim (one
 // line is a neutral frustration phrase), no personal data, no audio.
 //
 // What is measured and what is estimated:
@@ -13,16 +13,9 @@
 // - Every timing assertion built on this file is PROVISIONAL until a recording with real segment
 //   start times exists.
 
-import { FILLER_WORDS } from '@/contracts';
-import type {
-  ApproachMatch, BrainEngine, BrainIntent, BrainTurn, BrainVerdict, CrashInfo, JudgeResult, JudgeSummary, JudgeTestResult,
-  TurnLang, UtteranceCategory, UtteranceInfo,
-} from '@/contracts';
+import type { CrashInfo, JudgeResult, JudgeSummary, JudgeTestResult, TurnLang } from '@/contracts';
 
 export const EVIDENCE_PROBLEM_ID = 'coin-change';
-export const EVIDENCE_STYLE = { format: 'practice', strictness: 'strict', allowRun: true } as const;
-/** The session had "I'm wearing headphones" ticked and cloud mode not accepted (everything ran on Nano). */
-export const EVIDENCE_SETUP = { headphones: true, cloudModeAccepted: false, voice: 'cloud' } as const;
 
 export interface EvidenceSegment {
   /** Seconds since the start (estimated: 0.4 s per word). */
@@ -106,19 +99,8 @@ export const EVIDENCE_ZH_HOLD = {
   sample: { zh: '我想用动态规划，先建一个数组。', en: 'I want to use dynamic programming and first build an array.' },
 } as const;
 
-/** Iteration 1's interviewer lines (the defects), for context and for the brain's `recent`. */
-export const EVIDENCE_INTERVIEWER_ITER1: readonly { t: number; move: string; text: string }[] = [
-  { t: 0, move: 'opening', text: "Hi, thanks for joining. Here's the problem: you have coins of a few given values, as many of each as you like, and a target amount. Find the fewest coins that add up to exactly that amount, or return minus one if it can't be done. Feel free to ask questions, and think out loud as you go." },
-  { t: 45, move: 'answer', text: 'Good question. Assume there are at most 12 coin values.' },
-  { t: 69, move: 'answer', text: 'Good question. Assume the amount is at most 20,000.' },
-  { t: 179, move: 'askApproachFirst', text: 'Okay, before you code, can you walk me through your approach?' },
-  { t: 258, move: 'answer', text: "That's up to you. Tell me what you'd assume." },
-  { t: 269, move: 'answer', text: "Good question. Assume you'd assume that the amount is always a non-negative integer." },
-  { t: 377, move: 'askFailingInput', text: 'Let\'s try one input. What does your code return for coins = [2], amount = 3?' },
-  { t: 465, move: 'answer', text: 'What do you think? Walk me through your reasoning.' },
-  { t: 523, move: 'askFailingInput', text: "Let's try one input. What does your code return for coins = [3, 7], amount = 0?" },
-  { t: 558, move: 'selfAssess', text: "Okay, let's stop here. How do you think it went?" },
-];
+/** The opening line of that session. */
+export const EVIDENCE_OPENING = "Hi, thanks for joining. Here's the problem: you have coins of a few given values, as many of each as you like, and a target amount. Find the fewest coins that add up to exactly that amount, or return minus one if it can't be done. Feel free to ask questions, and think out loud as you go.";
 
 // ---- code -------------------------------------------------------------------------------------
 // Written as line arrays so the candidate's trailing spaces survive editors that trim whitespace.
@@ -157,14 +139,6 @@ export const CODE_V2 = [
 export const CODE_AT_464_PARSES = CODE_V2;
 export const CODE_AT_464_NO_COLON = CODE_V2.replace('    if dp[amount] == 999999 : \n', '    if dp[amount] == 999999\n');
 export const SYNTAX_AT_464_NO_COLON = { ok: false, line: 11, message: "expected ':'" } as const;
-
-/** Code events of the replay (seconds). 174: first substantial code (iteration 1 asked for the approach here). */
-export const EVIDENCE_CODE_EVENTS: readonly { at: number; code: string | null; note: string }[] = [
-  { at: 174, code: null, note: 'first substantial code: text not recorded' },
-  { at: 375, code: CODE_V1, note: 'v1, judged at 377' },
-  { at: 464, code: CODE_AT_464_PARSES, note: 'v2 lines before its judge (variant: CODE_AT_464_NO_COLON)' },
-  { at: 522, code: CODE_V2, note: 'v2, judged at 523' },
-];
 
 /**
  * Replay-only step: under v0.3 "let me run first" (t=375) does not start the judge. So that the later
@@ -241,44 +215,6 @@ export const SUMMARY_V2: JudgeSummary = {
   shortestFail: { input: 'coins = [3, 7], amount = 0', expected: '0', got: 'an error', edgeId: 'zero-amount', crash: CRASH_V2 },
 };
 
-// ---- layer 1: what the cue rules must give for each turn ----------------------------------------
-// The ONE source of `CandidateTurn.info` for tests: the policy builds track-R and track-S turns from
-// it, the AI package asserts that its cue rules (classifyUtterance + classifyApproach, ruleOnly)
-// give exactly these fields on both texts of the turn, and the session's tests script its classify
-// with it. Keyed by the turn's last segment index (EVIDENCE_TURNS).
-
-interface Layer1Row {
-  category: UtteranceCategory;
-  also?: UtteranceCategory[];
-  approach?: ApproachMatch;
-  edgeIds?: string[];
-  /** false: no expectation for the draft text (Chinese in the draft: the Translator path decides the text). */
-  draft?: false;
-}
-
-const DP_TABLE: ApproachMatch = { id: 'dp-table', quality: 'optimal' };
-
-export const LAYER1: Readonly<Record<number, Layer1Row>> = {
-  2: { category: 'question' },
-  3: { category: 'question' },
-  10: { category: 'thinking' },
-  16: { category: 'thinking' },
-  18: { category: 'thinking' },
-  21: { category: 'thinking' },
-  22: { category: 'approach', approach: DP_TABLE },
-  25: { category: 'approach', also: ['tracing'], approach: DP_TABLE },
-  26: { category: 'checkIdea' },
-  27: { category: 'clarifyLast' },
-  29: { category: 'smallTalk' },
-  30: { category: 'willRun' },
-  33: { category: 'answer', edgeIds: ['impossible'] },
-  34: { category: 'codeQuestion' },
-  36: { category: 'codeQuestion', draft: false },
-  37: { category: 'done' },
-  38: { category: 'answer' },
-  39: { category: 'thinking' },
-};
-
 /** The segment indexes of the turn that ends with segment `lastSeg`. Throws for a segment that ends no turn. */
 export function turnSegments(lastSeg: number): readonly number[] {
   const turn = EVIDENCE_TURNS.find((t) => t[t.length - 1] === lastSeg);
@@ -296,89 +232,23 @@ export function turnLang(lastSeg: number): TurnLang {
   return turnSegments(lastSeg).some((i) => EVIDENCE_SEGMENTS[i]?.lang !== 'en') ? 'mixed' : 'en';
 }
 
-/**
- * The layer-1 classification (`CandidateTurn.info`) of a turn's heard text (track S) or draft
- * (track R). null for the draft of a Chinese turn (no expectation: see Layer1Row.draft).
- */
-export function layer1Info(lastSeg: number, which: 'heard' | 'draft'): UtteranceInfo | null {
-  const row = LAYER1[lastSeg];
-  if (!row) throw new Error(`no layer-1 row for turn ${lastSeg}`);
-  if (which === 'draft' && row.draft === false) return null;
-  return {
-    text: turnText(lastSeg, which), category: row.category, also: row.also ?? [], approach: row.approach ?? null,
-    time: null, space: null, edgeIds: row.edgeIds ?? [],
-  };
-}
+// ---- scripted interviewer replies --------------------------------------------------------------
+// What the interviewer model said to some turns, for room fixtures and turn tests. Keyed by the
+// turn's last segment index. Built from the measured cloud replies (device-measurements.md).
 
-/**
- * A filler-only segment heard as a turn of its own ("Um ah" before a pause, item 10): its text and
- * the cue rules' reading (filler-only → smallTalk, no side effects). Throws for a segment that is
- * not filler-only.
- */
-export function fillerTurn(seg: number, which: 'heard' | 'draft'): { text: string; info: UtteranceInfo } {
-  const text = EVIDENCE_SEGMENTS[seg]?.[which] ?? '';
-  const words = text.toLowerCase().match(/[a-z]+/g) ?? [];
-  if (words.length === 0 || !words.every((w) => FILLER_WORDS.includes(w))) throw new Error(`segment ${seg} is not filler-only`);
-  return { text, info: { text, category: 'smallTalk', also: [], approach: null, time: null, space: null, edgeIds: [] } };
-}
-
-// ---- scripted brain outputs (track S) --------------------------------------------------------------
-// Complete BrainVerdicts, as the AI layer would hand them over after its content guards. The
-// classification fields equal LAYER1 (the brain agrees with layer 1 on these turns). Turns not
-// listed: the brain is NOT called or missed (brain = null), so the policy answers from layer 1.
-// Built from the measured cloud replies (device-measurements.md) where one exists. Turn 34 and 36
-// differ by the code at t=464: CODE_AT_464_PARSES (12a) or CODE_AT_464_NO_COLON (12b).
-
-type ScriptedReply = Pick<BrainVerdict, 'act' | 'say' | 'intent' | 'answersPending'> & { answerValue?: string; lineRefs?: number[] };
-
-function verdict(lastSeg: number, reply: ScriptedReply): BrainVerdict {
-  const info = layer1Info(lastSeg, 'heard');
-  if (!info) throw new Error(`no layer-1 info for turn ${lastSeg}`);
-  return {
-    heard: info.text, kind: info.category, also: info.also, answersPending: reply.answersPending, approach: info.approach,
-    time: info.time, space: info.space, edgeIds: info.edgeIds, answerValue: reply.answerValue ?? null,
-    lineRefs: reply.lineRefs ?? [], act: reply.act, say: reply.say, intent: reply.intent, guardNote: null,
-  };
-}
-
-const reply = (say: string, intent: BrainIntent, extra: Partial<ScriptedReply> = {}): ScriptedReply =>
-  ({ act: 'reply', say, intent, answersPending: false, ...extra });
-
-/** Keyed by the turn's last segment index; the CODE_AT_464_PARSES variant for turns 34 and 36. */
-export const SCRIPTED_BRAIN: Readonly<Record<number, BrainVerdict>> = {
-  2: verdict(2, reply('There are at most twelve coin values.', 'answer')),
-  3: verdict(3, reply('The amount is at most 20,000.', 'answer')),
-  // Mid-explanation (ends "which means you need"): the brain classifies and stays silent.
-  22: verdict(22, { act: 'silent', say: null, intent: null, answersPending: false }),
-  25: verdict(25, reply('That makes sense: `dp[i]` holds the fewest coins for amount i, built from smaller amounts. What would the time and space complexity be?', 'confirm')),
-  26: verdict(26, reply('Yes, the plan works. Take your time with the complexity: how does the work grow with the amount and the number of coins?', 'confirm')),
-  30: verdict(30, reply('Sure, go ahead and run it.', 'ack')),
-  // ACC-M2 (decision 5): no fact says which subscript overflowed, so the question names none.
-  33: verdict(33, reply('Okay, -1 is expected there, but line 10 raises an IndexError first on coins = [2], amount = 3. How long is `dp` there, and which index on that line reaches past its end?', 'probe', { answersPending: true, answerValue: '-1' })),
-  34: verdict(34, reply('Line 11, `if dp[amount] == 999999 :`, parses fine. What do you think caused the IndexError on line 10 in the last run?', 'answerCode', { lineRefs: [11] })),
-  36: verdict(36, reply('Line 11 parses, so the syntax is fine. Which part are you unsure about?', 'answerCode')),
-  // ACC-m12: a question, not a command (rule 10).
-  38: verdict(38, reply('What happens on line 5 when the amount is zero?', 'probe', { answersPending: true, answerValue: '-1' })),
-  39: verdict(39, reply("That's okay, you're close. Take a moment.", 'encourage')),
+export const SCRIPTED_REPLIES: Readonly<Record<number, string>> = {
+  2: 'There are at most twelve coin values.',
+  3: 'The amount is at most 20,000.',
+  25: 'That makes sense: `dp[i]` holds the fewest coins for amount i, built from smaller amounts. What would the time and space complexity be?',
+  26: 'Yes, the plan works. Take your time with the complexity: how does the work grow with the amount and the number of coins?',
+  30: 'Sure, go ahead and run it.',
+  33: 'Okay, -1 is expected there, but line 10 raises an IndexError first on coins = [2], amount = 3. How long is `dp` there, and which index on that line reaches past its end?',
+  34: 'Line 11, `if dp[amount] == 999999 :`, parses fine. What do you think caused the IndexError on line 10 in the last run?',
+  38: 'What happens on line 5 when the amount is zero?',
+  39: "That's okay, you're close. Take a moment.",
 };
 
-/** Overrides for CODE_AT_464_NO_COLON (12b): the reply names the line and Python's message. */
-export const SCRIPTED_BRAIN_NO_COLON: Readonly<Record<number, BrainVerdict>> = {
-  34: verdict(34, reply("Line 11, `if dp[amount] == 999999`, does not parse: Python says expected ':'. What does that line need?", 'answerCode', { lineRefs: [11] })),
-  36: verdict(36, reply("Line 11 still does not parse: Python says expected ':'. Which part of it are you unsure about?", 'answerCode')),
-};
-
-/**
- * THE track-S brain for policy and session tests: the scripted BrainTurn for the turn ending with
- * segment `lastSeg`, or null when the turn is not scripted (the brain was not called or missed).
- */
-export function scriptedBrainTurn(
-  lastSeg: number,
-  opts: { code?: 'parses' | 'noColon'; engine?: BrainEngine; latencyMs?: number } = {},
-): BrainTurn | null {
-  const v = (opts.code === 'noColon' ? SCRIPTED_BRAIN_NO_COLON[lastSeg] : undefined) ?? SCRIPTED_BRAIN[lastSeg];
-  return v ? { verdict: v, engine: opts.engine ?? 'cloud', latencyMs: opts.latencyMs ?? 1200 } : null;
+/** The scripted reply to the turn ending with segment `lastSeg`, or null when there is none. */
+export function scriptedReply(lastSeg: number): string | null {
+  return SCRIPTED_REPLIES[lastSeg] ?? null;
 }
-
-// The acceptance items live in their own file (size); importers keep using this module.
-export * from './evidenceAcceptance';

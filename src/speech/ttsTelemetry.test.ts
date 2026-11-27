@@ -1,10 +1,9 @@
 // The Hybrid meter counts the cloud voice apart from cloud inference, and only from what the
-// speaker really played: one 'speak' record per line heard in the cloud voice, nothing for the
-// browser voice, nothing for prefetched lines that were never spoken.
+// speaker really played: one 'speak' record per line heard, nothing for a line that failed,
+// nothing for prefetched lines that were never spoken.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Meter, SpeakOpts } from '@/contracts';
-import { pcmChunk } from './testing/audioFixtures';
+import type { Meter } from '@/contracts';
 import { flushMicrotasks } from './testing/fakeClock';
 import { voiceDown } from './testing/fakeVoiceAi';
 import { createSpeakerHarness } from './testing/speakerHarness';
@@ -42,27 +41,16 @@ describe('speaker: voice telemetry', () => {
     expect(h.voice.calls).toHaveLength(1);
   });
 
-  it.each<[string, () => void, SpeakOpts?]>([
-    ['offline', () => { h.online = false; }],
-    ['the browser voice is chosen', () => { h.speaker.setVoice('browser'); }],
-    ['the line asks for the local voice', () => { h.voice.fallback = []; }, { localOnly: true }],
-    ['the cloud voice is too slow', () => { h.voice.fallback = [{ afterMs: 2000, chunk: pcmChunk(100) }]; }],
+  it.each<[string, () => void]>([
     ['the cloud voice fails before any audio', () => { h.voice.fallback = [{ afterMs: 100, error: voiceDown() }]; }],
     ['the cloud voice cannot even be asked', () => { h.voice.throwOnCall = voiceDown(); }],
     ['audio stays locked (no gesture yet)', () => { h.ctx.state = 'suspended'; h.ctx.resumeBehaviour = 'hang'; }],
     ['no chunk can be scheduled', () => { h.ctx.createBufferSource = () => { throw new Error('InvalidStateError'); }; }],
-  ])('records nothing when the browser voice speaks: %s', async (_name, arrange, opts = {}) => {
+  ])('records nothing for a line that failed: %s', async (_name, arrange) => {
     arrange();
-    const line = h.say('A line.', opts);
+    const line = h.say('A line.');
     await h.clock.advanceAsync(10_000);
-    expect(line.result()).toEqual({ voice: 'browser', interrupted: false });
-    expect(h.meter.records).toEqual([]);
-  });
-
-  it('records nothing while muted', async () => {
-    h.speaker.setMuted(true);
-    expect(await h.speaker.speak('Silent.')).toEqual({ voice: 'none', interrupted: false });
-    await h.clock.advanceAsync(5000);
+    expect(line.result()).toEqual({ voice: 'none', interrupted: false, failed: true });
     expect(h.meter.records).toEqual([]);
   });
 
@@ -117,14 +105,13 @@ describe('speaker: voice telemetry', () => {
 
   it('a broken meter or session clock never costs the line its voice', async () => {
     const broken: Meter = { ...h.meter, record: () => { throw new Error('meter is gone'); } };
-    const speaker = h.another({ audioContext: () => h.ctx, synth: () => h.synth }, { meter: broken });
+    const speaker = h.another({ audioContext: () => h.ctx }, { meter: broken });
     const spoken = speaker.speak('Still spoken.');
     await h.clock.advanceAsync(2000);
     expect(await spoken).toEqual({ voice: 'cloud', interrupted: false });
-    expect(h.synth.spoken).toHaveLength(0);
 
     for (const clock of [() => { throw new Error('no session'); }, () => Number.NaN]) {
-      const other = h.another({ audioContext: () => h.ctx, synth: () => h.synth }, { sessionClock: clock });
+      const other = h.another({ audioContext: () => h.ctx }, { sessionClock: clock });
       h.meter.records = [];
       void other.speak('Clockless.');
       await h.clock.advanceAsync(2000);
@@ -133,7 +120,7 @@ describe('speaker: voice telemetry', () => {
   });
 
   it('works without a meter at all', async () => {
-    const speaker = h.another({ audioContext: () => h.ctx, synth: () => h.synth }, { meter: undefined, sessionClock: undefined });
+    const speaker = h.another({ audioContext: () => h.ctx }, { meter: undefined, sessionClock: undefined });
     const spoken = speaker.speak('No meter.');
     await h.clock.advanceAsync(2000);
     expect(await spoken).toEqual({ voice: 'cloud', interrupted: false });
@@ -152,7 +139,7 @@ describe('speaker: voice telemetry', () => {
     expect(h.ctx.playing).toHaveLength(0);
     expect(h.speaker.state).toBe('idle');
     await h.clock.advanceAsync(5000);
-    expect(h.synth.spoken).toHaveLength(0);
+    expect(h.ctx.playing).toHaveLength(0);
     expect(h.meter.records).toHaveLength(1);
     expect(h.clock.timerCount).toBe(0);
   });

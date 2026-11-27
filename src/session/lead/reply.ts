@@ -1,7 +1,8 @@
-// Lead mode: the only checks on the model's words, all mechanical (nothing here reads what the
-// candidate said): whitespace, code, a line of the reference solution, length.
+// The only checks on the model's words, all mechanical (nothing here reads what the candidate
+// said): whitespace, code, a line of the reference solution, length.
 
-export const NEUTRAL_LINE = 'Sorry, could you say that again?';
+/** The transcript note when the model still gave no usable reply after its one retry; nothing is spoken. */
+export const NO_REPLY_NOTE = 'The interviewer could not answer. Say it again or press Ask.';
 export const MAX_REPLY_WORDS = 45;
 /** Reference-solution lines shorter than this are too generic to count as a leak ("return 0"). */
 const MIN_LEAK_CHARS = 12;

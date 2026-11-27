@@ -78,7 +78,8 @@ export function createDemoStore(initial: SessionView, options: DemoStoreOptions 
     };
   };
 
-  const actions: SessionActions = {
+  // The calls the room makes, each with a small visible effect; any other action is only reported.
+  const handled: Partial<SessionActions> = {
     start() {
       said('start');
       patch({ status: 'preparing' });
@@ -111,10 +112,6 @@ export function createDemoStore(initial: SessionView, options: DemoStoreOptions 
       said('ask', ...(lineId === undefined ? [] : [lineId]));
       patch({ lines: view.lines.map((l) => (lineId === undefined || l.id === lineId ? { ...l, askChip: false } : l)) });
     },
-    say(text) {
-      said('say', text);
-      patch({ lines: [...view.lines, line({ who: 'you', text, typed: true })] });
-    },
     replay(lineId, rate) {
       said('replay', ...(rate === undefined ? [lineId] : [lineId, rate]));
     },
@@ -129,35 +126,18 @@ export function createDemoStore(initial: SessionView, options: DemoStoreOptions 
     zhText(text) {
       said('zhText', text);
       counter += 1;
-      // A stand-in card, marked as coming from no model, so the flow can be seen end to end.
+      // A stand-in card, so the flow can be seen end to end; the real one comes from howToSay in the cloud.
       patch({
         tips: [...view.tips, {
           id: `demo-tip-${counter}`, t: view.elapsedSec, kind: 'howto', said: text, zh: null,
-          better: 'In the real room, the English way to say it appears here.', alts: [], why: null, source: 'rule',
+          better: 'In the real room, the English way to say it appears here.', alts: [], why: null, source: 'cloud',
         }],
       });
-    },
-    toggleMic() {
-      said('toggleMic');
-      patch({ mic: view.mic === 'muted' || view.mic === 'off' ? 'listening' : 'muted' });
-    },
-    setVoiceMuted(muted) {
-      said('setVoiceMuted', muted);
-      patch({ voiceMuted: muted });
     },
     end() {
       said('end');
       // As in the real session: the first press starts the wrap-up, where the button skips to the report.
       if (!view.wrapUp) patch({ wrapUp: true });
-    },
-    confirmReport() {
-      said('confirmReport');
-    },
-    declineReport() {
-      said('declineReport');
-    },
-    retryReport() {
-      said('retryReport');
     },
     setDebug(enabled) {
       said('setDebug', enabled);
@@ -168,6 +148,11 @@ export function createDemoStore(initial: SessionView, options: DemoStoreOptions 
       stop();
     },
   };
+  const actions = new Proxy(handled, {
+    get(target, key: string) {
+      return target[key as keyof SessionActions] ?? ((...args: unknown[]) => said(key, ...args));
+    },
+  }) as SessionActions;
 
   return {
     getState: () => view,

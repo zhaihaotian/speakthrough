@@ -82,15 +82,12 @@ describe('wave 12, U1: "Say it better" per turn', () => {
     expect(within(card(/Say it better/)).queryByRole('button', { name: /Show all/ })).toBeNull();
   });
 
-  it('says who wrote it, and nothing when that is not known', () => {
-    show(coached(2, 'cloud'));
-    expect(within(card(/Say it better/)).getByText('Written by Gemini in the cloud')).toBeTruthy();
-    cleanup();
-    show(coached(2, 'on_device'));
-    expect(within(card(/Say it better/)).getByText('Written by Gemini Nano on this device')).toBeTruthy();
-    cleanup();
-    show(coached(2, null));
-    expect(within(card(/Say it better/)).queryByText(/Written by/)).toBeNull();
+  it('carries no label of who wrote it: there is one way it is written', () => {
+    for (const source of ['cloud', 'on_device', null] as const) {
+      show(coached(2, source));
+      expect(within(card(/Say it better/)).queryByText(/Written by/)).toBeNull();
+      cleanup();
+    }
   });
 
   it('keeps the "not scored" note in the title', () => {
@@ -108,11 +105,10 @@ describe('wave 12, U1: "Say it better" per turn', () => {
     expect(within(card(/Say it better/)).queryByText(/Written by/)).toBeNull();
   });
 
-  it('shows the coaching in a short on-device report too, without claiming coaching is missing', () => {
+  it('shows the coaching of a report an earlier version saved without the cloud, with no note about it', () => {
     show({ ...LOCAL_REPORT_A, turnCoaching: turns(2), coachingSource: 'on_device' }, LINES_A);
     expect(coachRows()).toHaveLength(2);
-    expect(screen.queryByText(/The written coaching of the full report is not included/)).toBeNull();
-    expect(screen.getByText(/The written feedback of the full report is not included/)).toBeTruthy();
+    expect(screen.queryByText(/not included/)).toBeNull();
   });
 
   it('retitles the walkthrough and puts it after the coaching', () => {
@@ -125,9 +121,10 @@ describe('wave 12, U1: "Say it better" per turn', () => {
     expect(screen.queryByText('How a fluent speaker would explain it')).toBeNull();
   });
 
-  it('Copy as Markdown has every coached turn (none folded), the writer and the new walkthrough title', () => {
+  it('Copy as Markdown has every coached turn (none folded) and the new walkthrough title', () => {
     const md = reportToMarkdown(coached(11, 'on_device'), LINES_B);
-    expect(md).toContain('## Say it better · English coaching (not scored)\n\nWritten by Gemini Nano on this device.\n');
+    expect(md).toContain('## Say it better · English coaching (not scored)\n\n- `01:00`');
+    expect(md).not.toContain('Written by');
     expect(md).toContain('- `01:00` You said: “said number 1” · You meant: “meant number 1” → Better: “better number 1” (reason 1)');
     expect(md).toContain('- `06:00` You said: “said number 11” · You meant: “meant number 11” → Better: “better number 11” (reason 11)');
     expect(md).toContain('- `01:30` You said: “said number 2” · You meant: “meant number 2” → Better: “better number 2”\n');
@@ -138,7 +135,7 @@ describe('wave 12, U1: "Say it better" per turn', () => {
 
   it('Copy as Markdown says the same sentence as the screen for an empty list', () => {
     expect(reportToMarkdown({ ...CLOUD_REPORT_B, turnCoaching: [], coachingSource: 'cloud' }, LINES_B))
-      .toContain('## Say it better · English coaching (not scored)\n\nWritten by Gemini in the cloud.\n\nNothing you said needed a better wording.');
+      .toContain('## Say it better · English coaching (not scored)\n\nNothing you said needed a better wording.');
     const failed = reportToMarkdown({ ...CLOUD_REPORT_B, turnCoaching: [], coachingSource: null }, LINES_B);
     expect(failed).toContain('## Say it better · English coaching (not scored)\n\nThe English coaching could not be written for this session.');
     expect(failed).not.toContain('Written by');

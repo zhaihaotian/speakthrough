@@ -1,108 +1,52 @@
-// Routing: which backends a call may use, and in what order. Pure, so the privacy rules can be
-// tested exhaustively. Remote Config can change a task's mode and the model chains; it can never
-// send private data to the cloud, because the clamp here is decided before the mode is read.
+// Routing: where each task runs, from a fixed table (wave 13: one engine per task, no fallback).
+// Cloud tasks run ONLY_IN_CLOUD on their one model, device tasks ONLY_ON_DEVICE on Gemini Nano, and
+// hearTurn on the speech engine its call names. Remote Config may set a cloud task's model name and
+// the timeouts; it cannot add a second model or move a task. Pure, so the table is tested whole.
 
-import { CLOUD_ONLY_TASKS, DEFAULT_ROUTING, PRIVATE_TASKS } from '@/contracts';
-import type { RoutingPolicy, RunOpts, TaskName } from '@/contracts';
-
-/** Tasks the user is not waiting on turn by turn: they get the strong models and a long timeout. */
-export const STRONG_TASKS: readonly TaskName[] = ['finalReport', 'generateProblem'];
-export const INTERVIEWER_MODEL_CHAIN: readonly string[] = ['gemini-3.8-flash', 'gemini-3.5-flash-lite'];
+import { CLOUD_TASKS, DEFAULT_ROUTING, DEVICE_TASKS } from '@/contracts';
+import type { CloudTaskName, DeviceTaskName, RoutingPolicy, TaskName } from '@/contracts';
 
 /**
- * Wave 12: private tasks whose cloud leg needs RunOpts.consented (the user approved this very
- * payload in the report dialog), in every mode, cloud mode included. Without it they stay on the
- * device. With it the cloud goes first (one call) and the device is the fallback. `consented` means
- * nothing for any other task.
+ * How a cloud task retries its one model: 'interactive' = one try, plus one quick retry when the
+ * model said "busy" at once; 'patient' = rounds with backoff inside an overall budget (cloudRun.ts).
  */
-export const CONSENT_TASKS: readonly TaskName[] = ['coachTurns'];
+export type Patience = 'interactive' | 'patient';
 
-/** Wave 12: not strong (the interactive model chain), but one long answer: the strong timeout. */
-const LONG_ANSWER_TASKS: readonly TaskName[] = ['coachTurns'];
+export interface CloudRoute { where: 'cloud'; model: string; timeoutMs: number; patience: Patience }
+export interface DeviceRoute { where: 'device'; timeoutMs: number }
+export type Route = CloudRoute | DeviceRoute | { where: 'speech' };
 
-export interface RouteFacts {
-  online: boolean;
-  /** True only in cloud mode: no on-device model and the user agreed on Setup. */
-  cloudAllowedForPrivate: boolean;
+/** Nobody waits on these turn by turn, and a failure costs the whole result: patient retries, long timeout. */
+const PATIENT_TASKS: readonly CloudTaskName[] = ['finalReport', 'generateProblem'];
+/** One long answer the report waits on beside finalReport: the long timeout, interactive retries. */
+const LONG_ANSWER_TASKS: readonly CloudTaskName[] = ['coachTurns'];
+
+function positive(value: number, byDefault: number): number {
+  return Number.isFinite(value) && value > 0 ? value : byDefault;
 }
 
-export interface Route {
-  /**
-   * 'only': ONLY_ON_DEVICE, which never makes a network request.
-   * 'prefer': PREFER_ON_DEVICE, where the SDK answers from the cloud if the model is unavailable.
-   */
-  device: 'none' | 'only' | 'prefer';
-  /** Cloud models to walk, in order. Empty means no cloud attempt at all. */
-  cloudModels: string[];
-  order: 'device-first' | 'cloud-first';
-  deviceTimeoutMs: number;
-  cloudTimeoutMs: number;
-  /** The cloud is forbidden for this call (privacy clamp or opts.deviceOnly). */
-  clamped: boolean;
-  cloudOnly: boolean;
+export function isCloudTask(task: TaskName): task is CloudTaskName {
+  return (CLOUD_TASKS as readonly TaskName[]).includes(task);
 }
 
-function positive(value: number, fallback: number): number {
-  return Number.isFinite(value) && value > 0 ? value : fallback;
+export function isDeviceTask(task: TaskName): task is DeviceTaskName {
+  return (DEVICE_TASKS as readonly TaskName[]).includes(task);
 }
 
-function chain(models: readonly string[] | undefined): string[] {
-  const out: string[] = [];
-  for (const model of models ?? []) {
-    if (typeof model === 'string' && model.trim() && !out.includes(model.trim())) out.push(model.trim());
-  }
-  return out;
+export function resolveRoute(task: TaskName, policy: RoutingPolicy): Route {
+  if (isDeviceTask(task)) return deviceRoute(policy);
+  return isCloudTask(task) ? cloudRoute(task, policy) : { where: 'speech' };
 }
 
-export function resolveRoute(task: TaskName, policy: RoutingPolicy, facts: RouteFacts, opts: RunOpts = {}): Route {
-  const deviceTimeoutMs = positive(policy.onDeviceTimeoutMs, DEFAULT_ROUTING.onDeviceTimeoutMs);
-  const strong = STRONG_TASKS.includes(task);
-  const cloudTimeoutMs = strong || LONG_ANSWER_TASKS.includes(task)
+/** Every device task: Gemini Nano with the same per-call timeout. */
+export function deviceRoute(policy: RoutingPolicy): DeviceRoute {
+  return { where: 'device', timeoutMs: positive(policy.onDeviceTimeoutMs, DEFAULT_ROUTING.onDeviceTimeoutMs) };
+}
+
+export function cloudRoute(task: CloudTaskName, policy: RoutingPolicy): CloudRoute {
+  const patient = PATIENT_TASKS.includes(task);
+  const timeoutMs = patient || LONG_ANSWER_TASKS.includes(task)
     ? positive(policy.strongTimeoutMs, DEFAULT_ROUTING.strongTimeoutMs)
     : positive(policy.cloudTimeoutMs, DEFAULT_ROUTING.cloudTimeoutMs);
-  // The model interviewer (lead mode) uses the stronger flash model: on replays of the owner's
-  // interview flash-lite answered in ~1.1 s but misjudged code and gave the solution away; 3.8 flash
-  // with no thinking budget answered in ~2.5 s and judged correctly (2026-11-26).
-  const models = task === 'speak' ? chain([policy.ttsModel])
-    : task === 'interviewerAct' ? chain(INTERVIEWER_MODEL_CHAIN)
-      : chain(strong ? policy.strongModelChain : policy.cloudModelChain);
-
-  if (CLOUD_ONLY_TASKS.includes(task)) {
-    // Too hard or too long for the on-device model, whatever Remote Config says.
-    const allowed = facts.online && !opts.deviceOnly;
-    return {
-      device: 'none', cloudModels: allowed ? models : [], order: 'cloud-first', deviceTimeoutMs, cloudTimeoutMs,
-      clamped: Boolean(opts.deviceOnly), cloudOnly: true,
-    };
-  }
-
-  const consentTask = CONSENT_TASKS.includes(task);
-  const clamped = Boolean(opts.deviceOnly)
-    || (consentTask ? !opts.consented : PRIVATE_TASKS.includes(task) && !facts.cloudAllowedForPrivate);
-  const base = { deviceTimeoutMs, cloudTimeoutMs, clamped, cloudOnly: false };
-  // The clamp comes first: no routing value and no option below can widen it.
-  if (clamped) return { ...base, device: 'only', cloudModels: [], order: 'device-first' };
-
-  const cloudModels = facts.online ? models : [];
-  const mode = policy.tasks[task]?.mode ?? 'PREFER_ON_DEVICE';
-  // Consented: the cloud writes it (one call), the device only when the cloud does not answer.
-  // Remote Config may still keep it on the device.
-  if (consentTask) {
-    return mode === 'ONLY_ON_DEVICE'
-      ? { ...base, device: 'only', cloudModels: [], order: 'device-first' }
-      : { ...base, device: 'only', cloudModels, order: 'cloud-first' };
-  }
-  if (opts.forceCloud) return { ...base, device: 'none', cloudModels, order: 'cloud-first' };
-  switch (mode) {
-    case 'ONLY_ON_DEVICE':
-      return { ...base, device: 'only', cloudModels: [], order: 'device-first' };
-    case 'ONLY_IN_CLOUD':
-      return { ...base, device: 'none', cloudModels, order: 'cloud-first' };
-    case 'PREFER_IN_CLOUD':
-      return { ...base, device: 'only', cloudModels, order: 'cloud-first' };
-    case 'PREFER_ON_DEVICE':
-    default:
-      // Offline there is no cloud leg, so the hybrid mode would only fail slowly: ask the device alone.
-      return { ...base, device: cloudModels.length > 0 ? 'prefer' : 'only', cloudModels, order: 'device-first' };
-  }
+  return { where: 'cloud', model: policy.models[task], timeoutMs, patience: patient ? 'patient' : 'interactive' };
 }

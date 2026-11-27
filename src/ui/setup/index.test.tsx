@@ -1,9 +1,7 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ServicesProvider } from '@/app/context';
-import { deferred, fakeServices, HIDDEN_MARK, makeProblem } from './fakeServices';
-import { SetupScreen } from './index';
+import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { deferred, HIDDEN_MARK, makeProblem } from './fakeServices';
 import { flush, renderSetup } from './renderSetup';
 
 afterEach(cleanup);
@@ -11,54 +9,77 @@ afterEach(cleanup);
 const startButton = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Start interview' });
 const windows = makeProblem({ id: 'longest-window', title: 'Longest Window', difficulty: 'medium', topics: ['strings', 'sliding window'] });
 
+describe('SetupScreen: the cards', () => {
+  it('shows Requirements, Speech engine and Pick a problem, and no other options', async () => {
+    await renderSetup();
+    const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
+    expect(headings).toEqual(['1Requirements', '2Speech engine', '3Pick a problem']);
+    const rows = [...document.querySelectorAll('.ready-title')].map((el) => el.textContent);
+    expect(rows).toEqual(['Gemini Nano in Chrome', 'Microphone', 'Python', 'Connection to Gemini']);
+    // No format, strictness, run, voice, headphones, demo or consent options any more.
+    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+    expect(document.body.textContent).not.toMatch(/Strict|Collaborative|headphones|Demo mode|Cloud mode|browser voice|Practice \(no time limit\)/i);
+  });
+
+  it('makes no privacy promise anywhere on the screen', async () => {
+    await renderSetup({ settings: { lastProblemId: 'two-sum' } });
+    expect(document.body.textContent).not.toMatch(/never leaves|never sent|never uploaded|stays on this (device|computer)|heard on this computer/i);
+  });
+});
+
 describe('SetupScreen: starting', () => {
-  it('keeps Start disabled until a problem is chosen, then starts with the chosen problem and style', async () => {
+  it('keeps Start disabled until a problem is chosen, then starts with the problem and the engine', async () => {
     const { onStart, services } = await renderSetup({ problems: [makeProblem(), windows] });
 
     expect(startButton().disabled).toBe(true);
-    expect(screen.getByText('To start: pick a problem.')).toBeTruthy();
+    expect(screen.getByText('Waiting for: a problem.')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('radio', { name: /Longest Window/ }));
     expect(startButton().disabled).toBe(false);
     expect(services.settings().lastProblemId).toBe('longest-window');
+    expect(screen.getByText('· heard by Gemini Nano', { exact: false })).toBeTruthy();
 
     fireEvent.click(startButton());
     expect(onStart).toHaveBeenCalledTimes(1);
-    expect(onStart).toHaveBeenCalledWith(windows, { format: 'google', strictness: 'strict', allowRun: true }, { debug: false });
+    expect(onStart).toHaveBeenCalledWith(windows, 'nano');
   });
 
-  it('cannot be double-fired', async () => {
+  it('waits for every requirement, and names what is missing', async () => {
+    await renderSetup({
+      onDevice: 'downloadable', permissions: { microphone: 'prompt' }, runnerStatus: 'loading', cloud: false,
+      settings: { lastProblemId: 'two-sum', speechEngine: null },
+    }, (c) => { c.handlers.preload = () => new Promise<void>(() => {}); });
+    expect(startButton().disabled).toBe(true);
+    expect(screen.getByText('Waiting for: Gemini Nano, the microphone, Python, the connection to Gemini and a speech engine.')).toBeTruthy();
+  });
+
+  it('cannot be double-fired, and keeps showing Starting… until the interview is live', async () => {
     const { onStart } = await renderSetup({ settings: { lastProblemId: 'two-sum' } });
+    const live = deferred<void>();
+    onStart.mockImplementation(() => live.promise);
     const button = startButton();
     fireEvent.click(button);
     fireEvent.click(button);
     expect(onStart).toHaveBeenCalledTimes(1);
     expect(button.disabled).toBe(true);
+    expect(button.textContent).toBe('Starting…');
+    live.resolve();
+    await flush();
+    expect(startButton().disabled).toBe(false);
   });
 
-  it('releases the button again if the app is still on Setup a few seconds later', async () => {
-    vi.useFakeTimers();
-    try {
-      const { onStart } = await renderSetup({ settings: { lastProblemId: 'two-sum' } });
-      const button = startButton();
-      fireEvent.click(button);
-      expect(button.disabled).toBe(true);
-      expect(button.textContent).toBe('Starting…');
-      await vi.advanceTimersByTimeAsync(3000);
-      await flush();
-      expect(button.disabled).toBe(false);
-      fireEvent.click(startButton());
-      expect(onStart).toHaveBeenCalledTimes(2);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('says what happened when starting throws, and lets the user try again', async () => {
+  it('says what happened when starting fails, and lets the user try again', async () => {
     const { onStart } = await renderSetup({ settings: { lastProblemId: 'two-sum' } });
-    onStart.mockImplementationOnce(() => { throw new Error('the microphone is busy'); });
+    onStart.mockImplementationOnce(() => Promise.reject(new Error('the microphone is busy')));
     fireEvent.click(startButton());
+    await flush();
     expect(screen.getByRole('alert').textContent).toContain('The interview could not start (the microphone is busy)');
+    expect(startButton().disabled).toBe(false);
+
+    onStart.mockImplementationOnce(() => { throw new Error('no session'); });
+    fireEvent.click(startButton());
+    await flush();
+    expect(screen.getByRole('alert').textContent).toContain('The interview could not start (no session)');
     expect(startButton().disabled).toBe(false);
   });
 
@@ -74,171 +95,12 @@ describe('SetupScreen: starting', () => {
     await renderSetup({ settings: { lastProblemId: 'deleted-long-ago' } });
     expect(startButton().disabled).toBe(true);
   });
-
-  it('passes demo mode through to the interview', async () => {
-    const { onStart } = await renderSetup({ settings: { lastProblemId: 'two-sum', debug: true } });
-    expect(screen.getByText('demo mode on')).toBeTruthy();
-    fireEvent.click(startButton());
-    expect(onStart.mock.calls[0]?.[2]).toEqual({ debug: true });
-  });
-});
-
-describe('SetupScreen: cloud mode (no usable on-device model)', () => {
-  const agreement = () => screen.queryByRole<HTMLInputElement>('checkbox', { name: /Cloud mode/ });
-  const privacy = () => screen.getByRole('region', { name: 'Privacy in this mode' }).textContent ?? '';
-
-  it('tells the truth about where words go in each mode', async () => {
-    const cloud = await renderSetup({ onDevice: 'unavailable', settings: { cloudModeAccepted: true } });
-    expect(privacy()).toContain('Cloud mode');
-    expect(privacy()).toContain('are sent to Gemini in the cloud');
-    cloud.view.unmount();
-
-    await renderSetup({ onDevice: 'available' });
-    expect(privacy()).toContain('Hybrid mode');
-    expect(privacy()).toContain('your code and your test results are sent to Gemini in the cloud');
-  });
-
-  it('withdraws an earlier cloud agreement once the on-device model is available', async () => {
-    const { services } = await renderSetup({ onDevice: 'available', settings: { cloudModeAccepted: true } });
-    expect(services.settings().cloudModeAccepted).toBe(false);
-    // With the model here there is nothing to agree to: no box, and the summary is Hybrid.
-    expect(agreement()).toBeNull();
-    expect(privacy()).toContain('Hybrid mode');
-  });
-
-  it('keeps the agreement on a laptop that still has no on-device model', async () => {
-    const { services } = await renderSetup({ onDevice: 'unsupported', settings: { cloudModeAccepted: true, lastProblemId: 'two-sum' } });
-    expect(services.settings().cloudModeAccepted).toBe(true);
-    expect(startButton().disabled).toBe(false);
-  });
-
-  it('asks for the agreement when the model went away since the last visit', async () => {
-    // The agreement was cleared while the model was here: using the app then did not mean "send my words".
-    const { services } = await renderSetup({ onDevice: 'unavailable', settings: { cloudModeAccepted: false, lastProblemId: 'two-sum' } });
-    expect(agreement()?.checked).toBe(false);
-    expect(startButton().disabled).toBe(true);
-    expect(screen.getByText('To start: agree to cloud mode under “How the interviewer runs”.')).toBeTruthy();
-    fireEvent.click(agreement()!);
-    expect(services.settings().cloudModeAccepted).toBe(true);
-    expect(startButton().disabled).toBe(false);
-  });
-
-  it('does not start in cloud mode on an old agreement before it knows whether this laptop has the model', async () => {
-    // Agreed on an earlier visit, when the model was still downloading. Now it may well be there:
-    // until the probe has answered, Start stays off.
-    const probe = deferred<'available'>();
-    const { onStart, services } = await renderSetup(
-      { lastKnownOnDevice: 'not_responding', onDevice: 'available', settings: { cloudModeAccepted: true, lastProblemId: 'two-sum' } },
-      (c) => { c.handlers.refreshOnDevice = () => probe.promise; },
-    );
-
-    expect(privacy()).toContain('Checking');
-    expect(privacy()).not.toContain('Cloud mode');
-    expect(startButton().disabled).toBe(true);
-    fireEvent.click(startButton());
-    expect(onStart).not.toHaveBeenCalled();
-
-    probe.resolve('available');
-    await flush();
-    expect(privacy()).toContain('Hybrid mode');
-    expect(services.settings().cloudModeAccepted).toBe(false);
-    expect(startButton().disabled).toBe(false);
-  });
-
-  it('still starts in cloud mode on an old agreement once the probe says there is no model', async () => {
-    const probe = deferred<'unavailable'>();
-    await renderSetup(
-      { lastKnownOnDevice: 'not_responding', onDevice: 'unavailable', settings: { cloudModeAccepted: true, lastProblemId: 'two-sum' } },
-      (c) => { c.handlers.refreshOnDevice = () => probe.promise; },
-    );
-    expect(startButton().disabled).toBe(true);
-    probe.resolve('unavailable');
-    await flush();
-    expect(privacy()).toContain('Cloud mode');
-    expect(startButton().disabled).toBe(false);
-  });
-
-  it('does not make a returning visitor wait again for a model check that already answered', async () => {
-    const fake = fakeServices({ onDevice: 'not_responding', settings: { cloudModeAccepted: true, lastProblemId: 'two-sum' } });
-    const open = () => render(
-      <ServicesProvider services={fake.services}>
-        <SetupScreen onStart={vi.fn()} onHistory={vi.fn()} />
-      </ServicesProvider>,
-    );
-    const firstVisit = open();
-    await flush();
-    expect(startButton().disabled).toBe(false);
-    firstVisit.unmount();
-
-    // Back from an interview. The re-check hangs this time (the browser's own check can take
-    // seconds to give up), but what the app learned before still stands.
-    fake.controls.handlers.refreshOnDevice = () => new Promise(() => {});
-    open();
-    await flush();
-    expect(privacy()).toContain('Cloud mode');
-    expect(startButton().disabled).toBe(false);
-  });
-
-  it('offers cloud mode as a way to start now while the model is only downloadable', async () => {
-    const { services } = await renderSetup({ onDevice: 'downloadable', settings: { lastProblemId: 'two-sum' } });
-    expect(startButton().disabled).toBe(true);
-    expect(agreement()?.closest('label')?.textContent)
-      .toMatch(/until it is ready, what I say and type will be sent to Gemini in the cloud/);
-    fireEvent.click(agreement()!);
-    expect(services.settings().cloudModeAccepted).toBe(true);
-    expect(startButton().disabled).toBe(false);
-  });
-});
-
-describe('SetupScreen: interviewer settings are persisted', () => {
-  it('saves every control through updateSettings', async () => {
-    const { services, controls } = await renderSetup();
-    const style = screen.getByRole('region', { name: 'Interviewer' });
-
-    fireEvent.click(within(style).getByRole('radio', { name: /Practice/ }));
-    fireEvent.click(within(style).getByRole('radio', { name: /Collaborative/ }));
-    fireEvent.click(within(style).getByRole('checkbox', { name: /Let me run code/ }));
-    fireEvent.click(within(style).getByRole('radio', { name: /Instant browser voice/ }));
-    fireEvent.click(within(style).getByRole('checkbox', { name: /I'm wearing headphones/ }));
-    fireEvent.click(within(style).getByText('More'));
-    fireEvent.click(within(style).getByRole('checkbox', { name: /Demo mode: show the interviewer's notes and checklist/ }));
-
-    expect(services.settings()).toMatchObject({
-      style: { format: 'practice', strictness: 'collaborative', allowRun: false },
-      voice: 'browser',
-      headphones: true,
-      debug: true,
-    });
-    expect(controls.calls.updateSettings).toHaveLength(6);
-    expect(controls.calls.updateSettings[0]).toEqual({ style: { format: 'practice', strictness: 'strict', allowRun: true } });
-  });
-
-  it('shows the stored choices when the screen opens', async () => {
-    await renderSetup({
-      settings: { style: { format: 'practice', strictness: 'collaborative', allowRun: false }, voice: 'browser', headphones: true },
-    });
-    const checked = (name: RegExp, role: 'radio' | 'checkbox') => screen.getByRole<HTMLInputElement>(role, { name }).checked;
-    expect(checked(/Practice/, 'radio')).toBe(true);
-    expect(checked(/Collaborative/, 'radio')).toBe(true);
-    expect(checked(/Let me run code/, 'checkbox')).toBe(false);
-    expect(checked(/Instant browser voice/, 'radio')).toBe(true);
-    expect(checked(/I'm wearing headphones/, 'checkbox')).toBe(true);
-  });
-
-  it('starts a stored format it does not offer as the default one', async () => {
-    const { onStart } = await renderSetup({
-      settings: { lastProblemId: 'two-sum', style: { format: 'meta', strictness: 'strict', allowRun: true } },
-    });
-    expect(screen.getByRole<HTMLInputElement>('radio', { name: /Google style/ }).checked).toBe(true);
-    fireEvent.click(startButton());
-    expect(onStart.mock.calls[0]?.[1].format).toBe('google');
-  });
 });
 
 describe('SetupScreen: hidden notes never reach the page', () => {
-  it('renders nothing from problem.hidden, in any tab, even in demo mode', async () => {
+  it('renders nothing from problem.hidden, in any tab', async () => {
     const mine = makeProblem({ id: 'own-islands', title: 'Count Islands', source: 'generated' });
-    await renderSetup({ problems: [makeProblem(), windows], ownProblems: [mine], settings: { debug: true, lastProblemId: 'two-sum' } });
+    await renderSetup({ problems: [makeProblem(), windows], ownProblems: [mine], settings: { lastProblemId: 'two-sum' } });
 
     expect(screen.getByRole('radio', { name: /Two Sum/ })).toBeTruthy();
     expect(document.body.innerHTML).not.toContain(HIDDEN_MARK);
@@ -246,7 +108,7 @@ describe('SetupScreen: hidden notes never reach the page', () => {
       fireEvent.click(screen.getByRole('tab', { name: tab }));
       expect(document.body.innerHTML).not.toContain(HIDDEN_MARK);
     }
-    // The statement is not shown before the interview either: only title, difficulty and topics.
+    // The statement is not shown before the interview either: only title and difficulty.
     expect(document.body.textContent).not.toContain('return the indices');
   });
 });
@@ -286,16 +148,6 @@ describe('SetupScreen: header', () => {
     await flush();
     // The SDK code is there for telling cases apart, not for the user to read.
     expect(screen.getByRole('alert').textContent).toBe('Google sign-in is not turned on for this app yet. You can keep practicing as a guest and try again later.');
-  });
-
-  it('never says the interviewer lives on the laptop: its replies are written in the cloud (wave 11)', async () => {
-    const claim = /lives on your laptop/;
-    for (const onDevice of ['available', 'downloadable', 'unsupported'] as const) {
-      const view = await renderSetup({ onDevice });
-      expect(screen.getByRole('banner').textContent).not.toMatch(claim);
-      expect(screen.getByRole('banner').textContent).toContain('Practice coding interviews out loud, in English, with an AI interviewer.');
-      view.view.unmount();
-    }
   });
 
   it('stays quiet when the user closes the sign-in window, and explains a blocked one', async () => {

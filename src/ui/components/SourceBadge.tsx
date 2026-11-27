@@ -11,8 +11,5 @@ export function SourceBadge({ source, latencyMs, label }: { source: AiSource | '
   if (source === 'cloud') {
     return <span className="badge cloud" title="Ran in the cloud">☁{label ? ' cloud' : ''}{time}</span>;
   }
-  if (source === 'rule') {
-    return <span className="badge plain" title="Decided by fixed rules, no AI model">rule</span>;
-  }
   return <span className="badge plain" title="Prewritten line from the problem bank">bank</span>;
 }

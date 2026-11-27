@@ -1,33 +1,33 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useOnline, useServices, useSettings } from '@/app/context';
-import type { Settings, SetupScreenProps } from '@/contracts';
+import type { SetupScreenProps, SpeechEngine } from '@/contracts';
 import { errorText } from '@/ui/components/errorText';
-import { InterviewerOptions, offeredStyle } from './InterviewerOptions';
-import { ModeChooser } from './ModeChooser';
-import { privacyMode, privacySummary, startBlocker } from './privacy';
+import { useMountedRef } from '@/ui/components/hooks';
+import { EngineCard } from './engine/EngineCard';
+import { ENGINE_NAME } from './engine/engineText';
+import { useWhisper } from './engine/useWhisper';
 import { buildCatalog } from './problems/catalog';
 import { ProblemSection } from './problems/ProblemSection';
 import { useOwnProblems } from './problems/useOwnProblems';
 import { useReadiness } from './readiness';
+import { useDeviceAccess } from './readiness/access';
 import { ReadyChecklist } from './readiness/ReadyChecklist';
 import { SetupHeader } from './SetupHeader';
-import { useDeviceVoice } from './useDeviceVoice';
-import { useHeadset } from './useHeadset';
 import { StartBar } from './StartBar';
+import { startBlocker } from './startBlocker';
 import './setup.css';
 
-/** If the app is still showing Setup this long after Start, something upstream failed: let the user press again. */
-const START_RELEASE_MS = 3000;
-
-/** The first screen: get the machine ready, pick a problem, see how the interviewer runs and choose its style, start. */
+/** The first screen: get the machine ready, choose the speech engine, pick a problem, start. */
 export function SetupScreen({ onStart, onHistory }: SetupScreenProps) {
   const services = useServices();
   const settings = useSettings();
   const online = useOnline();
-  const readiness = useReadiness(services, online);
+  const mounted = useMountedRef();
+  const access = useDeviceAccess();
+  const readiness = useReadiness(services, online, access);
+  const engine = settings.speechEngine;
+  const whisper = useWhisper(services.readiness, access.permissions, engine === 'whisper');
   const own = useOwnProblems(services.archive);
-  const deviceVoice = useDeviceVoice(services.speaker);
-  const headset = useHeadset();
 
   const catalog = useMemo(() => buildCatalog(services.problems, own.problems), [services.problems, own.problems]);
   // The picker renders from these public rows; full problems (with hidden notes) stay in byId.
@@ -35,73 +35,81 @@ export function SetupScreen({ onStart, onHistory }: SetupScreenProps) {
   const selectedId = settings.lastProblemId;
   const selected = selectedId ? catalog.byId.get(selectedId) ?? null : null;
 
-  const update = useCallback((patch: Partial<Settings>) => services.updateSettings(patch), [services]);
   const selectProblem = useCallback((id: string | null) => services.updateSettings({ lastProblemId: id }), [services]);
+  const pickEngine = useCallback((next: SpeechEngine) => services.updateSettings({ speechEngine: next }), [services]);
   const createMicCheck = useCallback(() => services.createMicCheck(), [services]);
-  // A running mic check is cancelled before the session starts: Chrome runs one recogniser at a time.
+  // A running engine test is ended before the session opens the microphone for the interview.
   const cancelMicCheck = useRef<(() => void) | null>(null);
   const registerMicCheck = useCallback((cancel: (() => void) | null) => { cancelMicCheck.current = cancel; }, []);
 
-  // Consent covers the situation it was given in. Once this laptop runs the model itself, cloud
-  // mode is over; if the model ever goes away again the user is asked again, not assumed to agree.
-  const modelAvailable = readiness.model.state === 'available';
-  useEffect(() => {
-    if (modelAvailable && settings.cloudModeAccepted) services.updateSettings({ cloudModeAccepted: false });
-  }, [modelAvailable, settings.cloudModeAccepted, services]);
-
-  // Known for a fact that the interviewer cannot run here (no model in this browser or on this
-  // device). While still checking, or while the model can be downloaded, this is false.
-  const noModelHere = !readiness.model.checking
-    && (readiness.model.state === 'unsupported' || readiness.model.state === 'unavailable');
-  const mode = privacyMode(readiness.model, settings);
-  const privacy = privacySummary({ mode, speech: readiness.speech.status, voice: settings.voice, noModelHere, deviceVoice });
+  const modelReady = readiness.model.state === 'available' && !readiness.model.checking;
+  const engineReady = engine === 'whisper'
+    ? whisper.status === 'ready'
+    : engine === 'nano' && modelReady && readiness.audio.state === 'available';
   const blocker = startBlocker({
-    hasProblem: selected !== null,
-    problemLoading: selectedId !== null && own.status === 'loading',
-    mode,
+    nano: modelReady,
+    mic: readiness.mic.status === 'ready',
+    python: readiness.python.status === 'ready' || readiness.python.status === 'running',
+    connection: readiness.cloud.status === 'ok',
+    engine,
+    engineReady,
+    problem: selected !== null ? 'picked' : selectedId !== null && own.status === 'loading' ? 'loading' : 'none',
   });
 
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
+  // A ref, so a double click cannot start two sessions before the first re-render.
   const startLock = useRef(false);
-  const releaseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => {
-    if (releaseTimer.current !== null) clearTimeout(releaseTimer.current);
-  }, []);
 
   const start = () => {
-    // The lock is a ref so a double click cannot start two sessions before the first re-render.
-    if (!selected || blocker !== null || startLock.current) return;
+    if (!selected || !engine || blocker !== null || startLock.current) return;
     startLock.current = true;
     setStarting(true);
     setStartError(null);
     cancelMicCheck.current?.();
-    const release = () => {
-      releaseTimer.current = null;
-      startLock.current = false;
-      setStarting(false);
-    };
+    let started: Promise<void>;
     try {
-      onStart(selected, offeredStyle(settings.style), { debug: settings.debug });
+      started = onStart(selected, engine);
     } catch (err) {
-      release();
-      setStartError(`The interview could not start (${errorText(err)}). Try again.`);
-      return;
+      started = Promise.reject(err);
     }
-    releaseTimer.current = setTimeout(release, START_RELEASE_MS);
+    started.then(
+      () => {
+        startLock.current = false;
+        if (mounted.current) setStarting(false);
+      },
+      (err: unknown) => {
+        startLock.current = false;
+        if (!mounted.current) return;
+        setStarting(false);
+        setStartError(`The interview could not start (${errorText(err)}). Try again.`);
+      },
+    );
   };
 
   return (
-    // Capture phase: any click on Setup is the user gesture the Chinese-help downloads need.
-    <div className="setup-screen" onClickCapture={(event) => readiness.zh.onGesture(event.target)}>
+    <div className="setup-screen">
       <SetupHeader backend={services.backend} onHistory={onHistory} />
       <main className="setup-main">
-        <section className="card setup-card" aria-labelledby="setup-ready-title">
-          <h2 id="setup-ready-title"><span className="setup-step" aria-hidden="true">1</span>Get ready</h2>
-          <ReadyChecklist readiness={readiness} createMicCheck={createMicCheck} onMicCheck={registerMicCheck} />
+        <section className="card setup-card setup-ready-card" aria-labelledby="setup-ready-title">
+          <h2 id="setup-ready-title"><span className="setup-step" aria-hidden="true">1</span>Requirements</h2>
+          <ReadyChecklist readiness={readiness} />
+        </section>
+        <section className="card setup-card setup-engine-card" aria-labelledby="setup-engine-title">
+          <h2 id="setup-engine-title"><span className="setup-step" aria-hidden="true">2</span>Speech engine</h2>
+          <EngineCard
+            engine={engine}
+            onPick={pickEngine}
+            whisper={whisper}
+            model={readiness.model}
+            audio={readiness.audio}
+            ready={engineReady}
+            createMicCheck={createMicCheck}
+            onMicCheck={registerMicCheck}
+          />
         </section>
         <section className="card setup-card setup-problem-card" aria-labelledby="setup-problem-title">
-          <h2 id="setup-problem-title"><span className="setup-step" aria-hidden="true">2</span>Pick a problem</h2>
+          <h2 id="setup-problem-title"><span className="setup-step" aria-hidden="true">3</span>Pick a problem</h2>
           <ProblemSection
             catalog={rows}
             own={own}
@@ -110,17 +118,11 @@ export function SetupScreen({ onStart, onHistory }: SetupScreenProps) {
             online={online}
           />
         </section>
-        <section className="card setup-card" aria-labelledby="setup-style-title">
-          <h2 id="setup-style-title"><span className="setup-step" aria-hidden="true">3</span>Interviewer</h2>
-          <ModeChooser model={readiness.model} speech={readiness.speech.status} settings={settings} onChange={update} />
-          <InterviewerOptions settings={settings} deviceVoice={deviceVoice} headset={headset} onChange={update} />
-        </section>
       </main>
       <StartBar
-        privacy={privacy}
         blocker={blocker}
         problemTitle={selected ? selected.title : null}
-        demoMode={settings.debug}
+        engineName={engine ? ENGINE_NAME[engine] : null}
         starting={starting}
         error={startError}
         onStart={start}

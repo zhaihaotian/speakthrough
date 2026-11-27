@@ -1,7 +1,6 @@
 // generateProblem (cloud, strong model): the whole problem package for a pasted or new problem.
-// The hard thinking happens here, once, in the cloud; during the interview the on-device model
-// only classifies against these notes and picks from them. No user data is involved unless the
-// user pasted a problem themself.
+// The hard thinking happens here, once, in the cloud; during the interview the model interviewer
+// reads these notes. No user data is involved unless the user pasted a problem themself.
 
 import type {
   Approach, CompareMode, Constraint, Difficulty, EdgeCase, FollowUp, FollowUpKind, HiddenTest, Problem, ProblemExample,
@@ -93,9 +92,9 @@ function lowerList(value: unknown): string[] {
   return [...new Set(textList(value).map((k) => k.toLowerCase()))];
 }
 
-function pick<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
+function pick<T extends string>(value: unknown, allowed: readonly T[], otherwise: T): T {
   const wanted = looseText(value).toLowerCase();
-  return allowed.find((a) => a.toLowerCase() === wanted) ?? fallback;
+  return allowed.find((a) => a.toLowerCase() === wanted) ?? otherwise;
 }
 
 function parseJson(value: unknown, what: string): unknown {
@@ -115,8 +114,8 @@ function parseArgs(value: unknown, what: string): unknown[] {
 }
 
 /** Ids must be unique within their list; a repeat gets a numeric suffix. */
-function uniqueId(raw: unknown, fallback: string, taken: Set<string>): string {
-  const base = slug(looseText(raw)) || slug(fallback) || 'item';
+function uniqueId(raw: unknown, seed: string, taken: Set<string>): string {
+  const base = slug(looseText(raw)) || slug(seed) || 'item';
   let id = base;
   for (let n = 2; taken.has(id); n += 1) id = `${base}-${n}`;
   taken.add(id);

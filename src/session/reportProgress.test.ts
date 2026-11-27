@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AiUnavailableError } from '@/contracts';
-import type { ReportAi, RunOpts } from '@/contracts';
+import type { ReportAi, ReportInput, RunOpts } from '@/contracts';
 import { attemptNote, readAttempt, reportErrorText, waitingNote } from './reportProgress';
 import { CLOUD_REPORT, defer } from './testkit/fakes';
 import { setup } from './testkit/harness';
@@ -14,9 +14,10 @@ function progressOf(opts: RunOpts | undefined): Progress {
   return given;
 }
 
-/** A session that has ended and is waiting for the user's answer about the upload. */
-async function atConsent(options: Parameters<typeof setup>[0] = {}) {
-  const h = setup(options);
+/** A session that ends with `report` answering finalReport. */
+async function ended(report: (input: ReportInput, opts: RunOpts | undefined) => ReportAi | Promise<ReportAi>) {
+  const h = setup();
+  h.ai.on('finalReport', report);
   h.policy.on('endPressed', { effects: ['finish'] });
   await h.start();
   await h.clock.advance(30_000);
@@ -38,9 +39,9 @@ describe('report progress: words', () => {
     expect(attemptNote(told(2, '500 high demand') ?? { attempt: 0, of: null, reason: '' }))
       .toBe('The cloud model is busy. Trying again (try 2)…');
     expect(attemptNote(told(3, '429 daily limit exceeded') ?? { attempt: 0, of: null, reason: '' }))
-      .toBe('A cloud model has reached its usage limit. Trying another way (try 3)…');
+      .toBe('The cloud model has reached its usage limit. Trying again (try 3)…');
     expect(attemptNote(told(4, '429 rate limited') ?? { attempt: 0, of: null, reason: '' }))
-      .toBe('A cloud model has reached its usage limit. Trying another way (try 4)…');
+      .toBe('The cloud model has reached its usage limit. Trying again (try 4)…');
     expect(attemptNote(told(5, 'timeout no answer in time') ?? { attempt: 0, of: null, reason: '' }))
       .toBe('The cloud model did not answer. Trying again (try 5)…');
     for (const junk of [[], [null], ['2'], [{}], [{ attempt: 0 }], [{ attempt: Number.NaN }], [-1]]) {
@@ -53,7 +54,7 @@ describe('report progress: words', () => {
     expect(attemptNote({ attempt: 2, of: 3, reason: 'This model is currently experiencing high demand' }))
       .toBe('The cloud model is busy. Trying again (2 of 3)…');
     expect(attemptNote({ attempt: 3, of: null, reason: 'requests per day limit exceeded on Free Tier' }))
-      .toBe('A cloud model has reached its usage limit. Trying another way (try 3)…');
+      .toBe('The cloud model has reached its usage limit. Trying again (try 3)…');
     // No reason given: only what is certain.
     expect(attemptNote({ attempt: 2, of: 3, reason: '' })).toBe('The cloud model did not answer. Trying again (2 of 3)…');
     // A total smaller than the try number is not shown.
@@ -91,16 +92,12 @@ describe('report progress: words', () => {
 
 describe('report progress: a busy cloud', () => {
   it('shows what the AI layer reports while it retries, and clears it when the report arrives', async () => {
-    const h = await atConsent();
     const pending = defer<ReportAi>();
     let progress: Progress = () => {};
-    h.ai.on('finalReport', (_input, opts) => {
+    const h = await ended((_input, opts) => {
       progress = progressOf(opts);
       return pending.promise;
     });
-
-    h.actions.confirmReport();
-    await h.settle();
     expect(h.view().report).toMatchObject({ state: 'generating', note: null });
 
     progress({ attempt: 1, of: 6 });
@@ -111,7 +108,7 @@ describe('report progress: a busy cloud', () => {
     await h.clock.advance(60_000);
     expect(h.view().report.note).toBe('The cloud model is busy. Trying again (2 of 6)…');
     progress({ attempt: 3, of: 6, reason: 'HTTP 429 per day limit exceeded' });
-    expect(h.view().report.note).toBe('A cloud model has reached its usage limit. Trying another way (3 of 6)…');
+    expect(h.view().report.note).toBe('The cloud model has reached its usage limit. Trying again (3 of 6)…');
 
     pending.resolve(CLOUD_REPORT);
     await h.settle();
@@ -123,10 +120,8 @@ describe('report progress: a busy cloud', () => {
   });
 
   it('with a client that reports nothing, says after a while that it is still waiting', async () => {
-    const h = await atConsent();
     const pending = defer<ReportAi>();
-    h.ai.on('finalReport', () => pending.promise);
-    h.actions.confirmReport();
+    const h = await ended(() => pending.promise);
     await h.clock.advance(19_000);
     expect(h.view().report).toMatchObject({ state: 'generating', note: null });
     await h.clock.advance(1000);
@@ -139,18 +134,14 @@ describe('report progress: a busy cloud', () => {
   });
 
   it('when every try fails: says so in plain words with the number of tries, and Retry works', async () => {
-    const h = await atConsent();
     let calls = 0;
-    h.ai.on('finalReport', (_input, opts) => {
+    const h = await ended((_input, opts) => {
       calls += 1;
       if (calls > 1) return CLOUD_REPORT;
       const progress = progressOf(opts);
       for (let attempt = 1; attempt <= 6; attempt += 1) progress({ attempt, of: 6, reason: 'HTTP 500 high demand' });
       throw new AiUnavailableError('finalReport', 'finalReport is unavailable: This model is currently experiencing high demand');
     });
-
-    h.actions.confirmReport();
-    await h.settle();
     expect(h.view().report).toMatchObject({
       state: 'error', note: null, report: null,
       error: 'The cloud model is busy right now and did not write the report after 6 tries. Try again in a minute.',
@@ -162,77 +153,25 @@ describe('report progress: a busy cloud', () => {
     expect(calls).toBe(2);
     expect(h.view().report).toMatchObject({ state: 'ready', error: null, note: null, report: { source: 'cloud' } });
     expect(h.view().privacyLog.at(-1)).toMatchObject({ where: 'cloud', what: 'Report' });
-    expect(h.view().report.report?.cloudNote).toContain('the report request you approved (transcript');
+    expect(h.view().report.report?.cloudNote).toContain('the report request (transcript');
   });
 
   it('a progress callback that the client calls with nonsense is ignored', async () => {
-    const h = await atConsent();
-    h.ai.on('finalReport', (_input, opts) => {
+    const h = await ended((_input, opts) => {
       const progress = progressOf(opts);
       progress();
       progress(null);
       progress({ attempt: 'two' });
       return CLOUD_REPORT;
     });
-    h.actions.confirmReport();
-    await h.settle();
     expect(h.view().report).toMatchObject({ state: 'ready', note: null });
   });
 });
 
-describe('report progress: not waiting any longer', () => {
-  it('"keep it on this device" during the wait shows the on-device report at once and withdraws the request', async () => {
-    const h = await atConsent();
+describe('report progress: one request at a time', () => {
+  it('retrying while a request is under way does not send a second one', async () => {
     const pending = defer<ReportAi>();
-    h.ai.on('finalReport', () => pending.promise);
-    h.actions.confirmReport();
-    await h.clock.advance(25_000);
-    expect(h.view().report.state).toBe('generating');
-
-    h.actions.declineReport();
-    await h.settle();
-    expect(h.view().status).toBe('ended');
-    expect(h.view().report).toMatchObject({ state: 'ready', note: null, error: null, report: { source: 'local' } });
-    expect(h.ai.callsOf('finalReport')[0]?.opts?.signal?.aborted).toBe(true);
-    // The request was made: nobody can say whether it arrived, and the log and the report say that.
-    expect(h.view().privacyLog.at(-1)).toMatchObject({ where: 'cloud', what: 'Report (no answer)' });
-    expect(h.view().report.report?.cloudNote).toContain('a report request you approved, which got no answer and may not have arrived');
-    expect(h.persisted.at(-1)?.report).toEqual(h.view().report.report);
-
-    // The withdrawn call failing later changes nothing, and no timer is left running.
-    pending.reject(new AiUnavailableError('finalReport', 'finalReport is unavailable: the call was cancelled'));
-    await h.clock.advance(200_000);
-    expect(h.view().report).toMatchObject({ state: 'ready', error: null, report: { source: 'local' } });
-    expect(h.clock.pending).toBe(0);
-  });
-
-  it('if the cloud answers after all, the on-device report stays, and its note is corrected', async () => {
-    const h = await atConsent();
-    const pending = defer<ReportAi>();
-    h.ai.on('finalReport', () => pending.promise);
-    h.actions.confirmReport();
-    await h.settle();
-    h.actions.declineReport();
-    await h.settle();
-
-    pending.resolve(CLOUD_REPORT);
-    await h.settle();
-    const report = h.view().report.report;
-    expect(h.view().report.state).toBe('ready');
-    expect(report?.source).toBe('local');
-    expect(report?.cloudNote).toContain('the report request you approved (transcript');
-    expect(report?.cloudNote).not.toContain('may not have arrived');
-    expect(h.view().privacyLog.at(-1)).toMatchObject({ where: 'cloud', what: 'Report' });
-    expect(h.persisted.at(-1)?.report).toEqual(report);
-  });
-
-  it('confirming or retrying while a request is under way does not send a second one', async () => {
-    const h = await atConsent();
-    const pending = defer<ReportAi>();
-    h.ai.on('finalReport', () => pending.promise);
-    h.actions.confirmReport();
-    await h.settle();
-    h.actions.confirmReport();
+    const h = await ended(() => pending.promise);
     h.actions.retryReport();
     await h.settle();
     expect(h.ai.callsOf('finalReport')).toHaveLength(1);
@@ -243,19 +182,17 @@ describe('report progress: not waiting any longer', () => {
   });
 
   it('going offline during the wait is said as that, not as a model failure', async () => {
-    const h = await atConsent();
+    const h = setup();
     h.ai.on('finalReport', () => {
       h.world.online = false;
       throw new AiUnavailableError('finalReport', 'finalReport is unavailable: this device is offline');
     });
-    h.actions.confirmReport();
+    h.policy.on('endPressed', { effects: ['finish'] });
+    await h.start();
+    h.actions.end();
     await h.settle();
     expect(h.view().report).toMatchObject({
       state: 'error', error: 'You went offline before the report came back. Try again when you are back online.',
     });
-    // Retry while still offline: the on-device report, to be completed later.
-    h.actions.retryReport();
-    await h.settle();
-    expect(h.view().report).toMatchObject({ state: 'deferred', report: { source: 'local' } });
   });
 });

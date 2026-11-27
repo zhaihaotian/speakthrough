@@ -1,15 +1,13 @@
-// The v0.3 direct runner, hearing side: hearTurn on the device (one or two calls), the hearing base
-// across vocabulary changes, speculative calls and their telemetry (acceptance item 28, AI part),
-// ruleOnly, and prepareInterview without a ready model. Split from direct.test.ts (400-line rule).
+// hearTurn on the Nano engine: the one transcribe prompt, the hearing base across vocabulary
+// changes, speculative calls and their telemetry (acceptance item 28, AI part), and prepareInterview.
 
 import { describe, expect, it } from 'vitest';
 import { AiAbortedError } from '@/contracts';
-import type { AiResult, RunOpts, TaskIO } from '@/contracts';
-import { COIN_NOTES } from './evidence/brainMoments';
-import { MEANING_INSTRUCTION, TRANSCRIBE_INSTRUCTION } from './tasks/hearTurn';
-import { NEVER, json } from './testing';
+import type { AiResult, TaskIO } from '@/contracts';
+import { TRANSCRIBE_INSTRUCTION } from './tasks/hearTurn';
+import { NEVER } from './testing';
 import { hasAudio, promptText } from './testingDevice';
-import { BRAIN_IN, HEAR_IN, RUN_IT, missOf, rig } from './testingDirect';
+import { HEARING_NOTES, HEAR_IN, missOf, rig } from './testingDirect';
 import type { HearIn } from './testingDirect';
 
 describe('hearTurn on the device', () => {
@@ -18,7 +16,7 @@ describe('hearTurn on the device', () => {
   it('English: one call with the literal prompt and the audio; text = the transcript, lang en, original null', async () => {
     const { lm, client, world } = rig();
     lm.answer = () => `"${english}"\n`;
-    const result = await client.run('hearTurn', HEAR_IN, { engines: ['device'] });
+    const result = await client.run('hearTurn', HEAR_IN);
     expect(result).toMatchObject({ source: 'on_device', task: 'hearTurn', value: { text: english, lang: 'en', original: null } });
     expect(lm.prompts).toHaveLength(1);
     const call = lm.prompts[0];
@@ -31,56 +29,49 @@ describe('hearTurn on the device', () => {
     expect(world.meter.records).toEqual([expect.objectContaining({ task: 'hearTurn', source: 'on_device', ok: true })]);
   });
 
-  it('A13 (ai part): Han characters → a second call on the same clip gives the English meaning; original keeps the transcript', async () => {
+  it('A13 (ai part): Mandarin comes back as written, in one call: lang zh / mixed, no meaning prompt', async () => {
     const { lm, client } = rig();
     const zh = '这行的语法是不是有问题？我想先跑一下看看结果。';
-    lm.answer = (call) => (promptText(call) === MEANING_INSTRUCTION ? "Is there a problem with this line's syntax? I'll run it first to see the result." : zh);
+    lm.answer = () => zh;
     const result = await client.run('hearTurn', HEAR_IN);
-    expect(result.value).toEqual({ text: "Is there a problem with this line's syntax? I'll run it first to see the result.", lang: 'zh', original: zh, engine: 'nano' });
-    expect(lm.prompts.map(promptText)).toEqual([TRANSCRIBE_INSTRUCTION, MEANING_INSTRUCTION]);
-    expect(lm.prompts.every(hasAudio)).toBe(true);
-    const mixed = await (async () => { lm.answer = (call) => (promptText(call) === MEANING_INSTRUCTION ? 'Is there something wrong with this line?' : '你的 line 有问题吗'); return client.run('hearTurn', HEAR_IN); })();
-    expect(mixed.value).toMatchObject({ lang: 'mixed', original: '你的 line 有问题吗' });
+    expect(result.value).toEqual({ text: zh, lang: 'zh', original: zh, engine: 'nano' });
+    lm.answer = () => '你的 line 有问题吗';
+    expect((await client.run('hearTurn', HEAR_IN)).value).toMatchObject({ text: '你的 line 有问题吗', lang: 'mixed' });
+    expect(lm.prompts.map(promptText)).toEqual([TRANSCRIBE_INSTRUCTION, TRANSCRIBE_INSTRUCTION]);
   });
 
-  it("'zhHold' always makes both calls", async () => {
+  it("'zhHold' uses the same transcribe prompt, and is never labelled English", async () => {
     const { lm, client } = rig();
-    lm.answer = (call) => (promptText(call) === MEANING_INSTRUCTION ? 'I want to use dynamic programming.' : 'dynamic programming');
+    lm.answer = () => 'dynamic programming';
     const result = await client.run('hearTurn', { ...HEAR_IN, purpose: 'zhHold' });
-    expect(lm.prompts.map(promptText)).toEqual([TRANSCRIBE_INSTRUCTION, MEANING_INSTRUCTION]);
-    expect(result.value).toMatchObject({ text: 'I want to use dynamic programming.', original: 'dynamic programming' });
-    expect(result.value.lang).not.toBe('en');
+    expect(lm.prompts.map(promptText)).toEqual([TRANSCRIBE_INSTRUCTION]);
+    expect(result.value).toEqual({ text: 'dynamic programming', lang: 'mixed', original: 'dynamic programming', engine: 'nano' });
   });
 
   it('runaway or empty output is a miss (badOutput): more than 4.5 words a second + 6', async () => {
     const { lm, client } = rig();
     lm.answer = () => Array.from({ length: 25 }, () => 'word').join(' ');
-    expect(await missOf(client.run('hearTurn', HEAR_IN))).toMatchObject({ reason: 'badOutput', engine: 'device' });
+    expect(await missOf(client.run('hearTurn', HEAR_IN))).toMatchObject({ reason: 'badOutput', engine: 'nano' });
     lm.answer = () => Array.from({ length: 24 }, () => 'word').join(' ');
     expect((await client.run('hearTurn', HEAR_IN)).value.text.split(' ')).toHaveLength(24);
     lm.answer = () => '  ';
     expect(await missOf(client.run('hearTurn', HEAR_IN))).toMatchObject({ reason: 'badOutput' });
-    lm.answer = (call) => (promptText(call) === MEANING_INSTRUCTION ? '这是中文' : '这是中文');
-    expect(await missOf(client.run('hearTurn', HEAR_IN))).toMatchObject({ reason: 'badOutput' });
   });
 
-  it('both calls fit in hearing.deadlineMs; a hang is aborted at the deadline through the signal', async () => {
+  it('the call fits in hearing.deadlineMs; a hang is aborted at the deadline through the signal', async () => {
     const { lm, client, timers } = rig();
     lm.answer = () => NEVER;
     const pending = missOf(client.run('hearTurn', HEAR_IN));
     await timers.advance(2500);
-    expect(await pending).toMatchObject({ reason: 'timeout', engine: 'device' });
+    expect(await pending).toMatchObject({ reason: 'timeout', engine: 'nano' });
     expect(lm.aborted).toHaveLength(1);
   });
 
-  it('A18 (ai part): audio never goes to the cloud, whatever the engines and the mode say', async () => {
-    const { port, lm, client, world } = rig({ cloudAllowed: true });
+  it('A18 (ai part): hearing never asks cloud Gemini: Nano without audio input is a miss, nothing else is asked', async () => {
+    const { port, lm, client, world } = rig();
     port.cloud = () => english;
     lm.audio = 'unavailable';
-    for (const engines of [['cloud'], ['cloud', 'device'], ['device', 'cloud']] as const) {
-      const miss = await missOf(client.run('hearTurn', HEAR_IN, { engines }));
-      expect(miss.reason === 'refused' || miss.reason === 'unavailable', String(engines)).toBe(true);
-    }
+    expect(await missOf(client.run('hearTurn', HEAR_IN))).toMatchObject({ reason: 'unavailable', engine: 'nano' });
     expect(port.calls).toEqual([]);
     expect(world.meter.records.filter((r) => r.source === 'cloud')).toEqual([]);
   });
@@ -94,7 +85,7 @@ describe('the hearing base across vocabulary changes (review M1)', () => {
   it('the base prepared at Start answers the first turn while the new vocabulary is built in the background; one rebuild at a time', async () => {
     const { lm, client } = rig();
     lm.answer = () => 'like how many coins will it have';
-    await client.prepareInterview?.(COIN_NOTES);
+    await client.prepareInterview?.(HEARING_NOTES);
     const prepared = lm.hearingBases[0];
     expect(lm.hearingBases).toHaveLength(1);
     // From now on a create is cold: it lands only when released.
@@ -138,7 +129,7 @@ describe('the hearing base across vocabulary changes (review M1)', () => {
     const { lm, client } = rig();
     let finish: (text: string) => void = () => {};
     lm.answer = () => new Promise<string>((r) => { finish = r; });
-    await client.prepareInterview?.(COIN_NOTES);
+    await client.prepareInterview?.(HEARING_NOTES);
     const prepared = lm.hearingBases[0];
     const first = client.run('hearTurn', vocab('dp'), { deadlineMs: 60_000 });
     await flush();
@@ -152,21 +143,21 @@ describe('the hearing base across vocabulary changes (review M1)', () => {
 });
 
 describe('telemetry of calls that never reached a model (review m6)', () => {
-  it('an interactive hearing aborted while it waits behind a brain turn records nothing', async () => {
+  it('a hearing aborted while it waits behind another one records nothing', async () => {
     const { lm, client, world } = rig();
-    let releaseBrain: (text: string) => void = () => {};
-    lm.answer = (call) => (hasAudio(call) ? 'like how many coins will it have' : new Promise<string>((r) => { releaseBrain = r; }));
-    const brain = client.run('interviewerTurn', BRAIN_IN, { deadlineMs: 60_000 });
+    let releaseFirst: (text: string) => void = () => {};
+    lm.answer = () => new Promise<string>((r) => { releaseFirst = r; });
+    const first = client.run('hearTurn', HEAR_IN, { deadlineMs: 60_000 });
     await new Promise((r) => { setImmediate(r); });
     const controller = new AbortController();
-    const hearing = client.run('hearTurn', HEAR_IN, { signal: controller.signal, deadlineMs: 60_000 });
+    const second = client.run('hearTurn', HEAR_IN, { signal: controller.signal, deadlineMs: 60_000 });
     await new Promise((r) => { setImmediate(r); });
     controller.abort();
-    await expect(hearing).rejects.toBeInstanceOf(AiAbortedError);
-    releaseBrain(RUN_IT);
-    await brain;
-    expect(lm.prompts.filter(hasAudio)).toEqual([]);
-    expect(world.meter.records.map((r) => [r.task, r.ok])).toEqual([['interviewerTurn', true]]);
+    await expect(second).rejects.toBeInstanceOf(AiAbortedError);
+    releaseFirst('like how many coins will it have');
+    await first;
+    expect(lm.prompts).toHaveLength(1);
+    expect(world.meter.records.map((r) => [r.task, r.ok])).toEqual([['hearTurn', true]]);
   });
 });
 
@@ -191,58 +182,45 @@ describe('A28 (ai part): speculative hearing', () => {
     expect(world.meter.records[0]?.discarded).toBeUndefined();
   });
 
-  it('A28 (ai part): a speculative hearing gives the device to a brain turn and runs again after it', async () => {
+  it('A28 (ai part): a caption gives Nano to the turn\'s final hearing and runs again after it', async () => {
     const { lm, client } = rig();
-    let releaseHearing: (text: string) => void = () => {};
-    let hearingStarts = 0;
-    lm.answer = (call) => {
-      if (hasAudio(call)) {
-        hearingStarts += 1;
-        return hearingStarts === 1 ? NEVER : new Promise<string>((resolve) => { releaseHearing = resolve; });
-      }
-      return RUN_IT;
+    let releaseCaption: (text: string) => void = () => {};
+    let starts = 0;
+    lm.answer = () => {
+      starts += 1;
+      // 1: the caption, stopped when the final hearing arrives; 2: the final hearing; 3: the caption again.
+      if (starts === 1) return NEVER;
+      if (starts === 2) return 'so dp of i is the fewest coins';
+      return new Promise<string>((resolve) => { releaseCaption = resolve; });
     };
     const order: string[] = [];
-    const hearing = client.run('hearTurn', HEAR_IN, { speculative: true, deadlineMs: 60_000 }).then((r: AiResult<TaskIO['hearTurn']['out']>) => { order.push('hearing'); return r; });
+    const caption = client.run('hearTurn', HEAR_IN, { speculative: true, deadlineMs: 60_000 }).then((r: AiResult<TaskIO['hearTurn']['out']>) => { order.push('caption'); return r; });
     await Promise.resolve();
     await new Promise((r) => { setImmediate(r); });
-    const brain = client.run('interviewerTurn', BRAIN_IN, { deadlineMs: 60_000 }).then((r) => { order.push('brain'); return r; });
-    await brain;
+    await client.run('hearTurn', HEAR_IN, { deadlineMs: 60_000 }).then(() => { order.push('final'); });
     await new Promise((r) => { setImmediate(r); });
-    releaseHearing('like how many coins will it have');
-    await hearing;
-    expect(order).toEqual(['brain', 'hearing']);
-    expect(hearingStarts).toBe(2);
+    releaseCaption('like how many coins will it have');
+    await caption;
+    expect(order).toEqual(['final', 'caption']);
+    expect(starts).toBe(3);
     expect(lm.aborted).toHaveLength(1);
   });
 });
 
-describe('ruleOnly (layer 1)', () => {
-  it('answers from the prefilter and the rule only: no model, source rule', async () => {
-    const { port, lm, client, world } = rig({ cloudAllowed: true });
-    port.device = () => json({ category: 'question', also: [], edgeIds: [] });
-    port.cloud = () => json({ category: 'question', also: [], edgeIds: [] });
-    const opts: RunOpts = { ruleOnly: true };
-    const result = await client.run('classifyUtterance', { utterance: 'so the window keeps growing while the letters are new', recent: [], pending: null, coding: false, edgeCases: [] }, opts);
-    expect(result.source).toBe('rule');
-    expect(port.calls).toEqual([]);
-    expect(lm.prompts).toEqual([]);
-    expect(world.meter.records).toEqual([expect.objectContaining({ task: 'classifyUtterance', source: 'rule', ok: true })]);
+describe('prepareInterview', () => {
+  it('creates the hearing base (audio + English text) with the problem and the words', async () => {
+    const { lm, client } = rig();
+    await client.prepareInterview?.(HEARING_NOTES);
+    expect(lm.hearingBases).toHaveLength(1);
+    const system = String(lm.hearingBases[0]?.options.initialPrompts?.[0]?.content);
+    expect(system).toContain('Coin Change');
+    expect(system).toContain('Words likely to come up: coins, amount, dp of i.');
   });
-});
 
-describe('prepareInterview without a ready model', () => {
   it('creates nothing for a model that is only downloadable (that would start a download)', async () => {
     const { lm, client } = rig();
-    lm.text = 'downloadable';
-    lm.audio = 'unavailable';
-    await client.prepareInterview?.(COIN_NOTES);
+    lm.audio = 'downloadable';
+    await client.prepareInterview?.(HEARING_NOTES);
     expect(lm.creates).toEqual([]);
-    lm.text = 'available';
-    const ready = rig();
-    ready.lm.audio = 'downloadable';
-    await ready.client.prepareInterview?.(COIN_NOTES);
-    expect(ready.lm.brainBases).toHaveLength(1);
-    expect(ready.lm.hearingBases).toHaveLength(0);
   });
 });

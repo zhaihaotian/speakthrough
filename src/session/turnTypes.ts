@@ -1,11 +1,11 @@
-// v0.3: the turn assembler's types (split out of turns.ts to keep it short).
+// The turn assembler's types (split out of turns.ts to keep it short).
 
-import type { HearingAttempt } from './hearing';
+import type { FinalText } from './liveHearing';
 
 export interface ClosedTurn {
   lineId: string;
-  /** Segments + the interim at the close; for a typed turn, what was typed (never joined to speech). */
-  draft: string;
+  /** The live caption at the close; for a typed turn, what was typed. */
+  caption: string;
   typed: boolean;
   closedBy: 'silence' | 'ask' | 'typed' | 'cap';
   /** Injected-clock ms: the first voiced moment (typed: when sent). */
@@ -13,17 +13,10 @@ export interface ClosedTurn {
   /** Injected-clock ms: the last voiced moment (typed: when sent). */
   lastVoiceMs: number;
   closedMs: number;
-  /** The speculative hearing attempt still matching this audio, if any. */
-  attempt: HearingAttempt | null;
-  /** When the last speculative attempt of this turn started (for what is left of the deadline). */
-  lastSpecStartMs: number | null;
-  /** No audio to hear (typed from scratch). */
-  noAudio: boolean;
-  /**
-   * Typed text closed this spoken turn (wave 5, decision 5): its draft stands as it is, with no
-   * hearing and no brain, and it must not delay the typed turn behind it.
-   */
-  byTyping?: true;
+  /** The turn's final text: the caption covering its last voice, or the close's own hearing. null when typed. */
+  final: Promise<FinalText> | null;
+  /** Stops the final hearing: the turn is discarded. */
+  abort(): void;
   /** The longest pause inside the turn, once it had words (wave 8, decision 6). Absent = 0. */
   longestPauseMs?: number;
 }
@@ -37,18 +30,18 @@ export interface TurnHooks {
 export interface Turns {
   listen(): void;
   readonly isOpen: boolean;
-  /** True once the open turn has at least one word (a turn the VAD opened on a noise has none). */
+  /** True once the open turn's caption has a word that is not filler (a noise, a cough has none). */
   readonly hasWords: boolean;
-  /** Milliseconds since the candidate last made a sound or a word changed. */
+  /** Milliseconds since the candidate last made a sound. */
   quietMs(): number;
-  /** Text from the message box: joins the open turn and closes it, or is a turn of its own. */
+  /** Typed text (the test API): closes the open spoken turn, then is a turn of its own. */
   typed(text: string): void;
   /** Ask / Ctrl+Enter: closes the open turn at once. False when no turn is open. */
   ask(): boolean;
-  /** Chinese hold key down / up: the close timers of an open turn pause. */
+  /** Chinese hold key down / up: the open turn's text before the hold is frozen and its close timers pause. */
   holdBegin(): void;
   holdEnd(): void;
-  /** The interview is ending: a last final from stop() is kept as a plain line when `keep`. */
+  /** The interview is ending: an open turn's caption is kept as a plain line when `keep`. */
   closing(keep: boolean): void;
   dispose(): void;
 }

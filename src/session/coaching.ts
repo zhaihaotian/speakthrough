@@ -1,7 +1,7 @@
 // Wave 12, S5: the report's per-turn English coaching (`coachTurns`). Pure parts: which candidate
 // turns are sent (at least COACH_MIN_WORDS words, at most COACH_MAX_TURNS, each clipped, with the
 // interviewer line before it), and how the model's answer becomes the report's CoachedTurn list.
-// The call itself (consent, the COACHING_WAIT_MS wait) is in reportFlow.ts.
+// The call itself (and the COACHING_WAIT_MS wait) is in reportFlow.ts.
 
 import type { CoachedTurn, TaskIO, TranscriptLine } from '@/contracts';
 import { wordsOf } from './turnText';

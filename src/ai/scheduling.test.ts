@@ -1,68 +1,54 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import type { AiClient } from '@/contracts';
-import { createClient } from './client';
+import { describe, expect, it } from 'vitest';
+import { AiUnavailableError } from '@/contracts';
 import { ModelError } from './port';
-import { FakePort, ManualTimers, MODEL_REPLIES, PRIVATE_INPUTS, testWorld } from './testing';
-import type { TestWorld } from './testing';
+import { DEVICE_INPUTS, DEVICE_REPLIES } from './testing';
+import { HEAR_IN, rig } from './testingDirect';
 
-// The client's use of the device queue: Gemini Nano answers one prompt at a time, interviewer
-// tasks first, the English coach last (deviceQueue.test.ts tests the queue on its own).
+// The client's use of the device queue: Gemini Nano answers one prompt at a time, hearing first,
+// the background tasks (refineTurn, polishEnglish) last (deviceQueue.test.ts tests the queue alone).
 
-const INPUT = PRIVATE_INPUTS.classifyUtterance;
-const REPLY = MODEL_REPLIES.classifyUtterance;
-
-let world: TestWorld;
-let port: FakePort;
-let timers: ManualTimers;
-let client: AiClient;
-
-beforeEach(() => {
-  world = testWorld();
-  port = new FakePort();
-  timers = new ManualTimers();
-  client = createClient(world.deps, port, timers);
-});
+const POLISH = DEVICE_INPUTS.polishEnglish;
 
 describe('on-device scheduling', () => {
-  const POLISH = PRIVATE_INPUTS.polishEnglish;
-
-  it('runs one on-device prompt at a time, and the interviewer\'s task does not wait for a phrasing check', async () => {
+  it('runs one Nano prompt at a time, and hearing does not wait for a phrasing check', async () => {
+    const { port, lm, timers, client } = rig();
     const started: string[] = [];
     port.device = (req) => {
-      const task = req.prompt.includes(POLISH.utterance) ? 'polish' : 'classify';
-      started.push(task);
+      started.push('polish');
       return new Promise<string>((resolve, reject) => {
         req.signal.addEventListener('abort', () => reject(new ModelError('aborted', 'stopped')), { once: true });
-        timers.setTimer(() => resolve(task === 'polish' ? MODEL_REPLIES.polishEnglish : REPLY), 800);
+        timers.setTimer(() => resolve(DEVICE_REPLIES.polishEnglish), 800);
       });
+    };
+    lm.answer = () => {
+      started.push('hear');
+      return new Promise<string>((resolve) => { timers.setTimer(() => resolve('so dp of i is the fewest coins'), 800); });
     };
     const tip = client.run('polishEnglish', POLISH);
     await timers.advance(100);
-    const label = client.run('classifyUtterance', INPUT);
+    const heard = client.run('hearTurn', HEAR_IN, { deadlineMs: 60_000 });
     await timers.advance(800);
-    const labelled = await label;
-    expect(labelled).toMatchObject({ source: 'on_device', latencyMs: 800 });
+    expect(await heard).toMatchObject({ source: 'on_device', latencyMs: 800 });
     // The phrasing check was stopped for it, then run again from the start.
     await timers.advance(800);
     expect((await tip).source).toBe('on_device');
-    expect(started).toEqual(['polish', 'classify', 'polish']);
+    expect(started).toEqual(['polish', 'hear', 'polish']);
     expect(timers.pending).toBe(0);
   });
 
-  it('a phrasing check that waited too long gets the rule\'s answer, and never goes to the cloud', async () => {
-    world.state.cloudAllowed = true;
-    port.device = (req) => new Promise<string>((resolve) => { timers.setTimer(() => resolve(req.prompt.includes(POLISH.utterance) ? MODEL_REPLIES.polishEnglish : REPLY), 6_000); });
-    port.cloud = () => MODEL_REPLIES.polishEnglish;
-    const first = client.run('classifyUtterance', INPUT);
+  it('a phrasing check that waited too long is dropped (rejects), and never goes to the cloud', async () => {
+    const { port, lm, timers, client } = rig();
+    lm.answer = () => new Promise<string>((resolve) => { timers.setTimer(() => resolve('so dp of i is the fewest coins'), 6_000); });
+    port.device = () => DEVICE_REPLIES.polishEnglish;
+    port.cloud = () => DEVICE_REPLIES.polishEnglish;
+    const first = client.run('hearTurn', HEAR_IN, { deadlineMs: 60_000 });
     await timers.advance(1);
-    const second = client.run('classifyUtterance', INPUT);
-    const tip = client.run('polishEnglish', POLISH);
+    const second = client.run('hearTurn', HEAR_IN, { deadlineMs: 60_000 });
+    const tip = client.run('polishEnglish', POLISH).catch((err: unknown) => err);
     await timers.advance(12_000);
     await Promise.all([first, second]);
-    const result = await tip;
-    expect(result.source).toBe('rule');
-    expect(port.cloudAsked).toEqual([]);
-    expect(port.deviceAsked).toBe(2);
+    expect(await tip).toBeInstanceOf(AiUnavailableError);
+    expect(port.calls).toEqual([]);
     expect(timers.pending).toBe(0);
   });
 });

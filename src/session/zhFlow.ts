@@ -1,42 +1,54 @@
-// v0.3: Chinese help. The hold key's audio goes to Gemini Nano (hearTurn 'zhHold') where the device
-// takes audio; elsewhere, or when that misses, the Translator path. Mandarin spoken inside a turn
-// gets the same how-to-say card (turnFlow). Rules: the card shows at once with what is known and
-// is filled in when the English arrives; the Chinese is never dropped; no "English help is not
-// available" line; the interviewer never gets held speech. Wave 12 (S4): howToSay may use the
-// cloud (the Chinese text only, never audio), is given the recogniser's Chinese, the problem title
-// and the vocabulary, and the Chinese it understood (`meant`) replaces the card's Chinese.
+// Chinese help. While the hold key is down, the candidate's Mandarin is captioned live by the
+// interview's speech engine (hearTurn purpose 'zhHold'); at key up the hold's final text goes to
+// howToSay as Chinese, and a how-to-say card shows it with the English once that arrives. Mandarin
+// spoken inside a turn, and Chinese typed, get the same card. The interviewer never gets held speech.
 
-import type { AiSource, CoachTip } from '@/contracts';
-import type { Coach } from './coach';
+import type { CoachTip } from '@/contracts';
 import type { SessionCore } from './core';
 import type { Hearing } from './hearing';
+import { POLL_MS, createCaptioner } from './liveHearing';
+import type { Captioner } from './liveHearing';
 import type { Turns } from './turns';
-import { hasHan } from './turnText';
 import { str } from './types';
+import type { Voice } from './voice';
 
-/** Shown in the card until the English is known. Honest in every mode. */
+/** Shown in the card until the English is known. */
 export const ENGLISH_PENDING = 'The English will show here once it is ready.';
+export const NOT_CAUGHT = 'Chinese help heard no words. Hold the key and say it again.';
+export const NO_ENGLISH = 'Chinese help could not get the English for that. Say it again, or type it.';
+/** A release that never arrives (the window lost focus while the key was down) ends the hold here. */
+export const ZH_MAX_HOLD_MS = 30_000;
 const MAX_ALTS = 3;
-const NOT_CAUGHT = 'Chinese help did not catch that. Hold the key and try again, or type it.';
+const CJK = /[㐀-鿿豈-﫿]/;
+
+/** True when at least half of the text (spaces aside) is Chinese. */
+export function isMostlyChinese(text: string): boolean {
+  const chars = [...text.replace(/\s/g, '')];
+  if (chars.length === 0) return false;
+  return chars.filter((ch) => CJK.test(ch)).length * 2 >= chars.length;
+}
 
 export interface ZhFlow {
-  /** A how-to-say card: `zh` at once, `english` now or when `later` resolves (null: wait for the Translator). */
-  card(zh: string, english: string | null, later?: Promise<string | null>): void;
-  /** The Translator's English for Chinese text, or null (missing, downloading, failed). */
-  translate(zh: string): Promise<string | null>;
+  /** A how-to-say card for Chinese text: it shows at once, and the English fills in when howToSay answers. */
+  card(zh: string): void;
   begin(): void;
   end(): Promise<void>;
+  /** Ends a hold still down (finish, dispose); what it heard is dropped. */
   dispose(): void;
 }
 
+interface Hold {
+  captioner: Captioner;
+  stop(): void;
+}
+
 export function createZhFlow(
-  core: SessionCore, parts: { coach: Coach; hearing: Hearing; turns: Turns; vocabulary?: () => string[] },
+  core: SessionCore, parts: { hearing: Hearing; turns: Turns; voice: Voice; vocabulary: () => string[] },
 ): ZhFlow {
-  const { deps, memory, store } = core;
-  const { coach, hearing, turns } = parts;
+  const { deps, memory, store, timers } = core;
+  const { hearing, turns, voice } = parts;
   let seq = 0;
-  const refining = new Map<string, number>();
-  const unsubs: (() => void)[] = [];
+  let hold: Hold | null = null;
 
   function patchTip(id: string, patch: Partial<CoachTip>): void {
     const i = memory.tips.findIndex((t) => t.id === id);
@@ -47,143 +59,99 @@ export function createZhFlow(
     store.update((view) => ({ ...view, tips: view.tips.map((t) => (t.id === id ? next : t)) }));
   }
 
-  async function translate(zh: string): Promise<string | null> {
-    if (zh.trim() === '') return null;
-    try {
-      const english = (await deps.zh.translate(zh)).trim();
-      return english === '' || hasHan(english) ? null : english;
-    } catch {
-      return null;
-    }
+  function removeTip(id: string): void {
+    const i = memory.tips.findIndex((t) => t.id === id);
+    if (i >= 0) memory.tips.splice(i, 1);
+    store.update((view) => ({ ...view, tips: view.tips.filter((t) => t.id !== id) }));
   }
 
-  /** The Chinese howToSay is given: the recogniser's text, or null. */
-  function chineseOf(id: string, zh: string | null | undefined): string | null {
-    const given = (zh ?? memory.tips.find((t) => t.id === id)?.zh ?? '').trim();
-    return hasHan(given) ? given : null;
-  }
-
-  /**
-   * The natural spoken way to say it; the card keeps the raw English otherwise. Wave 12, S4:
-   * howToSay may use the cloud (SPOKEN_TEXT_TASKS, PREFER_IN_CLOUD); it is given the recogniser's
-   * Chinese (which may hold sound-alike errors), the problem's title and its vocabulary, and its
-   * `meant` (the Chinese as understood) replaces the card's Chinese.
-   */
-  async function refine(id: string, english: string, zhText?: string | null): Promise<void> {
-    // The latest English for a card wins, whichever howToSay answer comes back last.
-    const mine = (refining.get(id) ?? 0) + 1;
-    refining.set(id, mine);
-    // Wave 12b: no English yet (the local server wrote only the Chinese): the card keeps waiting.
-    if (english.trim() !== '') patchTip(id, { better: english });
-    const zh = chineseOf(id, zhText);
-    const vocabulary = parts.vocabulary?.() ?? [];
-    const result = await core.ask('howToSay', {
-      english, recent: core.recent(), problemTitle: deps.problem.title,
-      ...(vocabulary.length > 0 ? { vocabulary } : {}), ...(zh !== null ? { zh } : {}),
-    });
-    if (result?.source === 'cloud' && core.alive()) core.privacy('cloud', 'Chinese help', 'the text of what you said in Chinese, and the problem title');
+  /** howToSay gets the Chinese, the problem's title and its vocabulary (to resolve sound-alike words). */
+  async function fill(id: string, zh: string): Promise<void> {
+    const result = await core.ask('howToSay', { zh, recent: core.recent(), problemTitle: deps.problem.title, vocabulary: parts.vocabulary() });
+    if (!core.alive()) return;
     const say = str(result?.value?.say);
-    if (!result || say === '' || !core.alive() || refining.get(id) !== mine) return;
+    if (!result || say === '') {
+      removeTip(id);
+      if (core.live()) core.addLine({ who: 'system', text: NO_ENGLISH });
+      return;
+    }
+    core.privacy('cloud', 'Chinese help', 'the text of what you said in Chinese, and the problem title');
     const given: unknown = result.value.alts;
     const alts = (Array.isArray(given) ? given : []).map(str)
       .filter((a, i, list) => a !== '' && a !== say && list.indexOf(a) === i).slice(0, MAX_ALTS);
-    const meant = zh !== null ? str(result.value.meant) : '';
+    const meant = str(result.value.meant);
     patchTip(id, { better: say, alts, source: result.source, ...(meant !== '' ? { zh: meant } : {}) });
   }
 
-  /** The Translator was not ready: fill the card when it is. */
-  function whenReady(id: string, zh: string): void {
-    let off: (() => void) | null = null;
-    try {
-      off = deps.zh.onReadiness((r) => {
-        if (r.state !== 'ready') return;
-        off?.();
-        void translate(zh).then((english) => { if (english && core.alive()) void refine(id, english); });
-      });
-      unsubs.push(() => off?.());
-    } catch (err) {
-      console.warn('[session] could not wait for the translator', err);
-    }
-  }
-
-  function card(zh: string, english: string | null, later?: Promise<string | null>): string {
+  function card(zh: string): void {
+    const text = zh.trim();
+    if (text === '' || !core.live()) return;
     seq += 1;
     const id = `z${seq}`;
-    const source: AiSource = 'on_device';
-    const tip: CoachTip = {
-      id, t: core.nowSec(), kind: 'howto', said: null, zh: zh.trim() || null, better: english ?? ENGLISH_PENDING,
-      alts: [], why: null, source,
-    };
+    const tip: CoachTip = { id, t: core.nowSec(), kind: 'howto', said: null, zh: text, better: ENGLISH_PENDING, alts: [], why: null, source: 'cloud' };
     memory.tips.push(tip);
     store.update((view) => ({ ...view, tips: [...view.tips, tip] }));
-    const fill = (en: string | null) => {
-      if (!core.alive()) return;
-      if (en) void refine(id, en);
-      else if (zh.trim() !== '') whenReady(id, zh);
+    void fill(id, text).catch((err: unknown) => { console.warn('[session] Chinese help failed', err); });
+  }
+
+  function release(h: Hold): void {
+    if (hold === h) hold = null;
+    h.stop();
+    turns.holdEnd();
+    if (core.alive()) store.patch({ liveCaption: '' });
+    core.setMic({ zh: false });
+  }
+
+  function begin(): void {
+    if (hold || !core.live()) return;
+    turns.holdBegin();
+    // The candidate takes the floor to talk to the coach: the interviewer stops.
+    voice.stop();
+    const captioner = createCaptioner(core, hearing, {
+      purpose: 'zhHold', startMs: timers.now(), padStart: false, voicedAt: () => deps.speech.lastVoiceAt(),
+      vocabulary: parts.vocabulary(), onCaption: (text) => { if (hold?.captioner === captioner && core.live()) store.patch({ liveCaption: text }); },
+    });
+    const offVoice = deps.speech.on('voice', (active) => { if (!active) captioner.voiceEnded(); });
+    const stopPoll = timers.every(POLL_MS, () => captioner.poll());
+    const cancelLimit = timers.after(ZH_MAX_HOLD_MS, () => {
+      end().catch((err: unknown) => { console.warn('[session] Chinese help failed', err); });
+    });
+    hold = {
+      captioner,
+      stop() {
+        offVoice();
+        stopPoll();
+        cancelLimit();
+      },
     };
-    if (english) fill(english);
-    else if (later) void later.then(fill, () => fill(null));
-    else void translate(zh).then(fill);
-    return id;
+    store.patch({ liveCaption: '' });
+    core.setMic({ zh: true });
   }
 
   async function end(): Promise<void> {
-    const { hold, failure } = await coach.zhEndHold();
-    turns.holdEnd();
+    const h = hold;
+    if (!h) return;
+    release(h);
+    if (!core.live()) {
+      h.captioner.dispose();
+      return;
+    }
+    const final = await h.captioner.close(deps.speech.lastVoiceAt());
     if (!core.live()) return;
-    if (!hold) {
-      if (failure !== null) core.addLine({ who: 'system', text: NOT_CAUGHT });
-      return;
-    }
-    const zh = hold.zh.trim();
-    const viaAudio = hold.clip !== null && hearing.enabled();
-    if (!viaAudio) {
-      if (zh !== '' || hold.en) card(zh, hold.en);
-      else core.addLine({ who: 'system', text: NOT_CAUGHT });
-      return;
-    }
-    // What is known now shows at once (the recogniser's English unrefined); Nano's hearing follows.
-    const id = zh !== '' || hold.en ? card(zh, null, new Promise<string | null>(() => {})) : null;
-    if (id && hold.en) patchTip(id, { better: hold.en });
-    const heard = hold.clip ? await hearing.hold(hold.clip, hold.durationMs) : null;
-    if (!core.alive()) return;
-    if (heard) {
-      // Wave 12b (H4): the local server's Chinese is the best text of what was said: howToSay gets it
-      // as `zh`. Gemini Nano's transcript keeps today's order (the recogniser's text first).
-      const chinese = heard.engine === 'whisper' && heard.original ? heard.original : (zh || heard.original);
-      // The server wrote only the Chinese and no model gave its English meaning: the Translator, then howToSay.
-      const english = hasHan(heard.text) ? null : heard.text;
-      if (id) patchTip(id, { zh: heard.original ?? (zh || null) });
-      if (english) {
-        if (id) void refine(id, english, chinese);
-        else card(heard.original ?? '', english);
-        return;
-      }
-      const target = id ?? card(heard.original ?? '', null, new Promise<string | null>(() => {}));
-      void translate(chinese ?? '').then((en) => { if (core.alive()) void refine(target, en ?? '', chinese); });
-      return;
-    }
-    // A miss: the hold's own Chinese, with its English or the Translator's when it resolves.
-    if (!id) {
-      if (core.live()) core.addLine({ who: 'system', text: NOT_CAUGHT });
-      return;
-    }
-    if (hold.en) void refine(id, hold.en, zh);
-    else void translate(zh).then((en) => { if (en) void refine(id, en, zh); else whenReady(id, zh); });
+    if (!final.ok) core.addLine({ who: 'system', text: final.error });
+    else if (final.text === '') core.addLine({ who: 'system', text: NOT_CAUGHT });
+    else card(final.text);
   }
 
   return {
-    card(zh, english, later) {
-      card(zh, english, later);
-    },
-    translate,
-    begin() {
-      turns.holdBegin();
-      coach.zhBegin();
-    },
+    card,
+    begin,
     end,
     dispose() {
-      for (const off of unsubs.splice(0)) off();
+      const h = hold;
+      if (!h) return;
+      release(h);
+      h.captioner.dispose();
     },
   };
 }

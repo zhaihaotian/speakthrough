@@ -1,0 +1,119 @@
+// The end-to-end test hook (`?e2e=1`, development builds only; App.tsx never reaches it in a
+// production build). It replaces the parts of the services that need a model, a GPU or a person:
+// - the AI client: every task is answered by the Playwright test through `window.__e2eModel`
+//   (page.exposeFunction), so the scripted interviewer model lives in the spec;
+// - the readiness probes: Gemini Nano, its audio input, Gemini and the speech server are ready;
+// - Setup's microphone test: it hears one fixed sentence;
+// - the session: kept on `window.__speakthroughSession`, so the test speaks through the test API
+//   (actions.say).
+// Everything else is the real app: the session, the lead policy, the Python runner, the voice
+// (fed silent audio), the microphone (Chrome's fake device, fed silence), the report.
+
+import { AiAbortedError, AiUnavailableError, CLOUD_TASKS } from '@/contracts';
+import type {
+  AiClient, AiResult, MicCheck, MicCheckResult, Readiness, RunOpts, RunTaskName, SessionStore, SpeechChunk, TaskIO,
+  TaskName,
+} from '@/contracts';
+
+/** What the test answers for one task: the model's output, or why it failed. */
+export type E2EAnswer = { ok: true; value: unknown } | { ok: false; error: string };
+
+/** The handles the test reaches on the page. */
+export interface E2EWindow {
+  /** Exposed by the test: the scripted model. */
+  __e2eModel?: (task: TaskName, input: unknown) => Promise<E2EAnswer>;
+  /** The session the room shows, for actions.say. */
+  __speakthroughSession?: SessionStore;
+}
+
+/** What `createServices` takes from this hook in place of its own parts. */
+export interface E2EOverrides {
+  ai: AiClient;
+  readiness: Readiness;
+  createMicCheck(): MicCheck;
+  onSession(session: SessionStore): void;
+}
+
+/** What the mic test hears. */
+export const MIC_CHECK_HEARD = 'Testing, one, two, three.';
+/** One voice chunk: 150 ms of silence, 16-bit mono PCM at 24 kHz. */
+function silence(): SpeechChunk {
+  return { data: new ArrayBuffer(24_000 * 0.15 * 2), mimeType: 'audio/L16;codec=pcm;rate=24000' };
+}
+
+function page(): E2EWindow {
+  return window as unknown as E2EWindow;
+}
+
+/** The input as the test can read it: audio is not sent over the bridge. */
+function plain(task: TaskName, input: unknown): unknown {
+  if (task !== 'hearTurn' || typeof input !== 'object' || input === null) return input;
+  const { audio: _audio, ...rest } = input as TaskIO['hearTurn']['in'];
+  return rest;
+}
+
+function isCloud(task: TaskName): boolean {
+  return (CLOUD_TASKS as readonly TaskName[]).includes(task);
+}
+
+async function ask(task: TaskName, input: unknown, signal?: AbortSignal): Promise<unknown> {
+  const model = page().__e2eModel;
+  if (!model) throw new AiUnavailableError(task, 'the e2e model is not exposed on this page');
+  if (signal?.aborted) throw new AiAbortedError(task);
+  const answer = await model(task, plain(task, input));
+  if (signal?.aborted) throw new AiAbortedError(task);
+  if (!answer.ok) throw new AiUnavailableError(task, answer.error);
+  return answer.value;
+}
+
+function scriptedAi(): AiClient {
+  return {
+    async run<K extends RunTaskName>(task: K, input: TaskIO[K]['in'], opts?: RunOpts): Promise<AiResult<TaskIO[K]['out']>> {
+      const started = performance.now();
+      const value = await ask(task, input, opts?.signal) as TaskIO[K]['out'];
+      const cloud = isCloud(task);
+      return {
+        value, task, source: cloud ? 'cloud' : 'on_device', latencyMs: Math.round(performance.now() - started),
+        ...(cloud ? { model: 'e2e-scripted' } : {}),
+      };
+    },
+    async *speakStream(text: string, opts?: RunOpts): AsyncIterable<SpeechChunk> {
+      void text;
+      if (opts?.signal?.aborted) throw new AiAbortedError('speak');
+      yield silence();
+    },
+    warmUp: () => Promise.resolve(),
+    prepareInterview: () => Promise.resolve(),
+  };
+}
+
+function readyEverywhere(): Readiness {
+  return {
+    onDevice: () => Promise.resolve('available'),
+    onDeviceAudio: () => Promise.resolve('available'),
+    downloadOnDevice: (onProgress) => { onProgress(1); return Promise.resolve(); },
+    downloadOnDeviceAudio: (onProgress) => { onProgress(1); return Promise.resolve(); },
+    cloud: () => Promise.resolve(true),
+    speechServer: () => Promise.resolve({ model: 'e2e-scripted', device: null }),
+  };
+}
+
+function micCheck(): MicCheck {
+  let started = false;
+  return {
+    start: () => { started = true; return Promise.resolve(); },
+    stop: (): Promise<MicCheckResult> => Promise.resolve(started
+      ? { heard: MIC_CHECK_HEARD, lang: 'en', problem: null }
+      : { heard: null, lang: null, problem: 'The test was not started.' }),
+    dispose: () => { started = false; },
+  };
+}
+
+export function e2eOverrides(): E2EOverrides {
+  return {
+    ai: scriptedAi(),
+    readiness: readyEverywhere(),
+    createMicCheck: () => micCheck(),
+    onSession: (session) => { page().__speakthroughSession = session; },
+  };
+}

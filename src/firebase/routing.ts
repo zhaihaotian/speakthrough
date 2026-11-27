@@ -2,16 +2,13 @@
 // No Firebase import here: this is plain data in, plain data out.
 //
 // The remote value has the shape of RoutingPolicy (any subset of it). Each field is checked on
-// its own; a field that fails keeps its default and the rest still applies. Remote Config can tune
-// routing, models, timeouts and thresholds, but it can never move a cloud-only task on-device, and
-// it has no say over where private data goes (that clamp lives in the AI layer, hard-coded).
+// its own; a field that fails keeps its default and the rest still applies. Remote Config can set a
+// cloud task's one model (from ALLOWED_MODELS), timeouts and thresholds. Where a task runs is code:
+// keys this app does not read (an older value's `tasks`, model chains, `deviceBrain`, `brain`) are
+// ignored, so a value published earlier cannot bring a second engine or model back.
 
-import { ALLOWED_MODELS, CLOUD_ONLY_TASKS, DIRECT_TASKS } from '@/contracts';
-import type { InferenceModeName, RoutingPolicy, TaskName } from '@/contracts';
-
-const MODES: readonly InferenceModeName[] = [
-  'PREFER_ON_DEVICE', 'ONLY_ON_DEVICE', 'ONLY_IN_CLOUD', 'PREFER_IN_CLOUD',
-];
+import { ALLOWED_MODELS } from '@/contracts';
+import type { CloudTaskName, RoutingPolicy } from '@/contracts';
 
 /** Inclusive [min, max] for every number Remote Config may set. */
 export const ROUTING_LIMITS = {
@@ -24,23 +21,10 @@ export const ROUTING_LIMITS = {
   maxHintLevel: [1, 5],
 } as const;
 
-/**
- * v0.3: inclusive [min, max] for the brain, hearing and floor groups. Counts must be whole numbers.
- * The floor keeps a fourth rule on top (see FLOOR_ORDER).
- */
+/** Inclusive [min, max] for the hearing and floor groups. The floor keeps an order rule on top (see FLOOR_ORDER). */
 export const ROUTING_GROUP_LIMITS = {
-  brain: {
-    cloudDeadlineMs: [1_000, 10_000],
-    hedgeAfterMs: [500, 10_000],
-    attempts: [1, 4],
-    deviceDeadlineMs: [1_000, 10_000],
-    missesBeforeSwitch: [1, 5],
-    cloudRetryAfterMs: [10_000, 600_000],
-    recentLines: [4, 20],
-  },
   hearing: {
     deadlineMs: [1_000, 10_000],
-    speculativeAfterMs: [300, 1_500],
     maxClipMs: [5_000, 30_000],
     padMs: [0, 600],
   },
@@ -52,9 +36,7 @@ export const ROUTING_GROUP_LIMITS = {
     unpromptedQuietMs: [500, 10_000],
     unpromptedGiveUpMs: [5_000, 60_000],
   },
-} as const satisfies { [G in 'brain' | 'hearing' | 'floor']: Record<keyof RoutingPolicy[G], readonly [number, number]> };
-
-const WHOLE_NUMBERS: ReadonlySet<string> = new Set(['brain.missesBeforeSwitch', 'brain.recentLines', 'brain.attempts']);
+} as const satisfies { [G in 'hearing' | 'floor']: Record<keyof RoutingPolicy[G], readonly [number, number]> };
 
 /**
  * Floor values that must not decrease from left to right once merged: a turn addressed to the
@@ -67,13 +49,12 @@ const FLOOR_ORDER: readonly (readonly (keyof RoutingPolicy['floor'])[])[] = [
   ['unpromptedQuietMs', 'unpromptedGiveUpMs'],
 ];
 
-const MAX_CHAIN = 4;
 const MAX_WARNINGS = 5;
 const VOICE_NAME = /^[A-Za-z][A-Za-z0-9_-]{0,39}$/;
 
 export interface RoutingValidation {
   policy: RoutingPolicy;
-  /** Paths of remote fields that were present but not accepted, e.g. 'tasks.reviewCode.mode'. */
+  /** Paths of remote fields that were present but not accepted, e.g. 'models.reviewCode'. */
   rejected: string[];
 }
 
@@ -91,23 +72,10 @@ function inRange(value: unknown, [min, max]: readonly [number, number]): value i
   return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
 }
 
-/** A speech model answers with audio only, so it cannot sit in a text chain (and vice versa). */
-function isSpeechModel(model: string): boolean {
-  return /(^|-)tts($|-)/.test(model);
-}
-
-function isAllowedModel(value: unknown): value is string {
-  return typeof value === 'string' && ALLOWED_MODELS.includes(value);
-}
-
-function validChain(value: unknown): string[] | null {
-  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_CHAIN) return null;
-  const chain: string[] = [];
-  for (const model of value) {
-    if (!isAllowedModel(model) || isSpeechModel(model)) return null;
-    if (!chain.includes(model)) chain.push(model);
-  }
-  return chain;
+/** The voice task takes a voice model; every other cloud task a text model. One name, never a list. */
+function isAllowedModel(task: CloudTaskName, value: unknown): value is string {
+  const allowed = task === 'speak' ? ALLOWED_MODELS.voice : ALLOWED_MODELS.text;
+  return typeof value === 'string' && allowed.includes(value);
 }
 
 function validWarnings(value: unknown): number[] | null {
@@ -160,38 +128,19 @@ export function validateRouting(defaults: RoutingPolicy, remote: unknown): Routi
     return true;
   });
 
-  field(root, 'tasks', 'tasks', (tasks) => {
-    if (!isDict(tasks)) return false;
-    // Only the task names the app knows; anything else in the remote object is ignored.
-    for (const name of Object.keys(defaults.tasks) as TaskName[]) {
-      field(tasks, name, `tasks.${name}.mode`, (entry) => {
-        const mode = isDict(entry) ? entry.mode : undefined;
-        if (!MODES.includes(mode as InferenceModeName)) return false;
-        // Too hard or too long for the on-device model: stays cloud-only whatever the remote says.
-        if (CLOUD_ONLY_TASKS.includes(name) && mode !== 'ONLY_IN_CLOUD') return false;
-        // v0.3 direct tasks: the engine order comes from the code (RunOpts.engines), never from the remote.
-        if (DIRECT_TASKS.includes(name) && mode !== 'ONLY_ON_DEVICE') return false;
-        policy.tasks[name] = { mode: mode as InferenceModeName };
+  field(root, 'models', 'models', (models) => {
+    if (!isDict(models)) return false;
+    // Only the cloud tasks the app knows; anything else in the remote object is ignored.
+    for (const task of Object.keys(defaults.models) as CloudTaskName[]) {
+      field(models, task, `models.${task}`, (value) => {
+        if (!isAllowedModel(task, value)) return false;
+        policy.models[task] = value;
         return true;
       });
     }
     return true;
   });
 
-  for (const key of ['cloudModelChain', 'strongModelChain'] as const) {
-    field(root, key, key, (value) => {
-      const chain = validChain(value);
-      if (!chain) return false;
-      policy[key] = chain;
-      return true;
-    });
-  }
-
-  field(root, 'ttsModel', 'ttsModel', (value) => {
-    if (!isAllowedModel(value) || !isSpeechModel(value)) return false;
-    policy.ttsModel = value;
-    return true;
-  });
   field(root, 'ttsVoice', 'ttsVoice', (value) => {
     if (typeof value !== 'string' || !VOICE_NAME.test(value)) return false;
     policy.ttsVoice = value;
@@ -202,11 +151,6 @@ export function validateRouting(defaults: RoutingPolicy, remote: unknown): Routi
     number(root, key, key, ROUTING_LIMITS[key], (value) => { policy[key] = value; });
   }
 
-  field(root, 'deviceBrain', 'deviceBrain', (value) => {
-    if (typeof value !== 'boolean') return false;
-    policy.deviceBrain = value;
-    return true;
-  });
   field(root, 'english', 'english', (english) => {
     if (!isDict(english)) return false;
     field(english, 'enabled', 'english.enabled', (value) => {
@@ -247,22 +191,18 @@ type NumberFn = (
   obj: Dict, key: string, path: string, range: readonly [number, number], set: (value: number) => void,
 ) => void;
 
-/** v0.3 groups: each field on its own, then the floor's order rule over the merged values. */
+/** The hearing and floor groups: each field on its own, then the floor's order rule over the merged values. */
 function validateGroups(
   root: Dict, policy: RoutingPolicy, defaults: RoutingPolicy, rejected: string[], field: FieldFn, number: NumberFn,
 ): void {
   const applied: string[] = [];
-  for (const group of ['brain', 'hearing', 'floor'] as const) {
+  for (const group of ['hearing', 'floor'] as const) {
     const limits: Record<string, readonly [number, number]> = ROUTING_GROUP_LIMITS[group];
     const target = policy[group] as unknown as Record<string, number>;
     field(root, group, group, (value) => {
       if (!isDict(value)) return false;
       for (const [key, range] of Object.entries(limits)) {
         const path = `${group}.${key}`;
-        if (WHOLE_NUMBERS.has(path) && has(value, key) && !Number.isInteger(value[key])) {
-          rejected.push(path);
-          continue;
-        }
         number(value, key, path, range, (n) => { target[key] = n; applied.push(path); });
       }
       return true;

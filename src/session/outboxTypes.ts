@@ -12,15 +12,8 @@ export interface OutLine {
   latencyMs: number | null;
   hintLevel: number | null;
   unprompted: boolean;
-  /** Never give this line to the cloud voice. */
-  localOnly: boolean;
-  /** The candidate cannot cut it off, and it is never dropped (the opening). */
+  /** It is never dropped or taken back (the opening). */
   protect: boolean;
-  /** Only recognised words cut it off, not a bare voice onset: the reply to typed text (review Major 2). */
-  wordsOnly?: boolean;
-  rate?: number;
-  /** A replay of a line already in the transcript: no new transcript line. */
-  replay?: boolean;
   /** The line that ends the interview: a turn opened after it does not hold or drop it. */
   closing?: boolean;
   /**
@@ -30,12 +23,10 @@ export interface OutLine {
    */
   quietMs?: number;
   /**
-   * Wave 7, decision 3: a reply to an explanation or a "Go on." that the candidate talks into (or
-   * stops) within the onset window ends as 'dropped', not 'interrupted': it was not said.
+   * Wave 7, decision 3: a reply to an explanation that the candidate was talking into when it
+   * ended counts as 'dropped', not 'played': it was not heard.
    */
   yields?: boolean;
-  /** A "Go on." for a cut-off turn: any other line queued after it makes it stale (dropped). */
-  goOn?: boolean;
 }
 
 export interface Outbox {
@@ -70,8 +61,6 @@ export interface Outbox {
    * the next part continues what the candidate was saying. Clears the mark.
    */
   takeYielded(): boolean;
-  /** When the last "Go on." for a cut-off turn ended (its rest counts from there), or null. */
-  goOnEndedMs(): number | null;
   /** Nothing waiting and nothing playing. */
   readonly idle: boolean;
   /** Interview over: waiting lines end as 'dropped' without telling the policy. */

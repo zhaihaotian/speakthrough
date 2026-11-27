@@ -1,21 +1,26 @@
-// AI layer contract. One entry per AI task; the client routes each call to the on-device model
-// (Gemini Nano through Firebase AI Logic hybrid inference) or to cloud Gemini.
+// AI layer contract. One entry per AI task. Each task runs in exactly one place (wave 13, no
+// fallback): cloud Gemini on its one model, Gemini Nano on this computer, or (hearTurn) the speech
+// engine the user chose in Setup. See CLOUD_TASKS and DEVICE_TASKS in config.ts.
 
-import type {
-  ApproachMatch, ApproachQuality, BrainEngine, BrainVerdict, CodeReview, InterviewerMove, InterviewerStyle, PendingAsk,
-  UtteranceCategory, CheckItem, CheckState, TurnBrief, TurnLang,
-} from './interview';
+import type { ApproachQuality, CodeReview, InterviewerStyle, CheckItem, CheckState, TurnLang } from './interview';
 import type { Difficulty, Problem } from './problem';
 import type { ReportAi, SolutionVersion, TurnCoaching } from './report';
 import type { AiSource } from './telemetry';
 
 export type TaskName =
-  | 'classifyUtterance' | 'classifyApproach' | 'answerClarification' | 'interviewerReply'
-  | 'pickHint' | 'polishEnglish' | 'howToSay' | 'pickFollowUp'           // on-device by default
-  | 'interviewerTurn' | 'hearTurn'                                         // v0.3: direct device session (+ cloud brain in hybrid)
-  | 'reviewCode' | 'finalReport' | 'generateProblem' | 'speak'           // cloud only
-  | 'coachTurns'                                                          // wave 12: the report's per-turn English coaching
-  | 'interviewerAct' | 'refineTurn';                                     // lead mode: the model interviewer + Nano's text clean-up
+  | 'interviewerAct' | 'howToSay' | 'coachTurns' | 'reviewCode' | 'finalReport' | 'generateProblem' | 'speak' // cloud Gemini
+  | 'refineTurn' | 'polishEnglish'                                                                          // Gemini Nano
+  | 'hearTurn';                                                                                             // the chosen speech engine
+
+/** Tasks run through AiClient.run. The interviewer's voice ('speak') streams through AiClient.speakStream. */
+export type RunTaskName = Exclude<TaskName, 'speak'>;
+
+/**
+ * The speech engine of an interview, chosen once in Setup. 'whisper' = Whisper large-v3-turbo on
+ * the local speech server (LOCAL_SPEECH_SERVER, the user's own GPU); 'nano' = Gemini Nano's audio
+ * input in Chrome (Prompt API). It hears everything in that interview; there is no second engine.
+ */
+export type SpeechEngine = 'whisper' | 'nano';
 
 /** Lead mode: what the interviewer model may ask the session to do with its reply. */
 export type LeadAction = 'none' | 'run_hidden_tests' | 'give_hint' | 'ask_follow_up' | 'wrap_up' | 'end';
@@ -53,30 +58,6 @@ export interface InterviewerAct {
   space: string | null;
 }
 
-/**
- * Text tasks that run on the device by default through Firebase AI Logic hybrid inference. In v0.3
- * the live path calls classifyUtterance, classifyApproach, answerClarification and interviewerReply
- * with `ruleOnly` only (their model calls are kept for evals and as a fallback); polishEnglish,
- * pickHint, pickFollowUp and howToSay keep their model calls. The two v0.3 tasks are NOT in this list:
- * see DIRECT_TASKS. Since wave 12 howToSay is routed cloud-first (SPOKEN_TEXT_TASKS): it stays here
- * for the callers that count device calls, and they leave it out where a cloud answer would mean
- * "cloud mode". coachTurns is not listed: its cloud call is a consented one (RunOpts.consented).
- */
-export const ON_DEVICE_TASKS: readonly TaskName[] = [
-  'classifyUtterance', 'classifyApproach', 'answerClarification', 'interviewerReply',
-  'pickHint', 'polishEnglish', 'howToSay', 'pickFollowUp',
-];
-
-/**
- * v0.3 tasks whose device leg is a DIRECT Prompt API session owned by src/ai/sdk.ts (never the
- * Firebase hybrid path, which cannot carry audio and would silently send an audio request to the
- * cloud under PREFER_ON_DEVICE). They have no rule: when no engine answers, run() rejects with
- * AiMissError and the caller uses layer 1 (interviewerTurn) or keeps the draft (hearTurn).
- * Engine order comes from RunOpts.engines, never from Remote Config. Privacy: HYBRID_TASKS and
- * AUDIO_TASKS in config.ts.
- */
-export const DIRECT_TASKS: readonly TaskName[] = ['interviewerTurn', 'hearTurn'];
-
 /** One line of recent conversation given to a model as context. */
 export interface Turn {
   who: 'you' | 'interviewer';
@@ -84,88 +65,7 @@ export interface Turn {
 }
 
 export interface TaskIO {
-  /** Every finished utterance. Decides whether the interviewer should respond at all. */
-  classifyUtterance: {
-    in: {
-      utterance: string;
-      /** Last few turns, oldest first. */
-      recent: Turn[];
-      /** What the interviewer is waiting on, if anything. An utterance that answers it is 'answer'. */
-      pending: PendingAsk | null;
-      /** Has the candidate started writing code? */
-      coding: boolean;
-      /** Edge cases from the hidden notes, so the model can report which were raised (keywords feed the rule fallback). */
-      edgeCases: { id: string; label: string; keywords: string[] }[];
-    };
-    out: {
-      category: UtteranceCategory;
-      also: UtteranceCategory[];
-      /** Canonical big-O ('O(n log n)') if the candidate stated it, else null. */
-      time: string | null;
-      space: string | null;
-      edgeIds: string[];
-    };
-  };
-
-  /** When the candidate describes an approach: which of the problem's known approaches is it? */
-  classifyApproach: {
-    in: {
-      utterance: string;
-      recent: Turn[];
-      /** Keywords feed the rule fallback only; do not put them in the prompt. */
-      approaches: { id: string; name: string; summary: string; tier: 'brute' | 'better' | 'optimal'; keywords: string[] }[];
-    };
-    out: ApproachMatch;
-  };
-
-  /** Answer a clarifying question from the hidden notes. Reveal only the asked-about fact; never the approach. */
-  answerClarification: {
-    in: {
-      question: string;
-      recent: Turn[];
-      statement: string;
-      examples: string[];
-      /** Constraint facts from the hidden notes, with the bank's keywords (for the rule fallback only). */
-      facts: { fact: string; keywords: string[] }[];
-      /**
-       * Technique and approach names from the hidden notes. The answer must never confirm, deny or
-       * mention any of them: "Should I use a sliding window?" gets "What do you think?", not "Yes".
-       */
-      avoid: string[];
-      /** Seconds left, for "how much time do I have" style questions; null when untimed. */
-      secLeft: number | null;
-    };
-    out: {
-      /** One or two short spoken sentences. */
-      answer: string;
-    };
-  };
-
-  /** Reword a canonical interviewer line so it fits what was just said. Must keep its meaning and add no hint. */
-  interviewerReply: {
-    in: {
-      move: InterviewerMove;
-      canonical: string;
-      recent: Turn[];
-      strictness: InterviewerStyle['strictness'];
-    };
-    out: { text: string };
-  };
-
-  /** Fit the chosen hint rung to where the candidate says they are stuck. Must not go beyond the rung. */
-  pickHint: {
-    in: {
-      /** 1–5. */
-      level: number;
-      rung: string;
-      recent: Turn[];
-      /** The candidate's current code, trimmed. */
-      code: string;
-    };
-    out: { text: string };
-  };
-
-  /** A slightly better way to say what the candidate just said. null when it was fine already. */
+  /** A slightly better way to say what the candidate just said, or nothing when it was fine. Gemini Nano, background. */
   polishEnglish: {
     in: { utterance: string };
     out: {
@@ -176,38 +76,34 @@ export interface TaskIO {
     };
   };
 
-  /** Turn a machine translation (already English) into natural spoken interview English. */
+  /**
+   * Chinese help: what the candidate said in Chinese while holding the Chinese button, as the
+   * chosen speech engine wrote it, said the way a fluent engineer would say it in English. The
+   * heard Chinese may hold sound-alike errors ("之真" for "指针"): the model guesses the intended
+   * words from the sound, the problem and its vocabulary. Cloud Gemini.
+   */
   howToSay: {
     in: {
-      /** The English the Translator gave; '' when only `zh` is known (wave 12b: the hold heard by the local server). */
-      english: string;
+      /** The held speech as heard: Chinese, maybe with English terms. */
+      zh: string;
       recent: Turn[];
-      /**
-       * Wave 12 (the owner said "枚举" three times and got "preprocess"): the Chinese as the
-       * recogniser wrote it. It may hold sound-alike errors ("梅居" for "枚举"); the model guesses the
-       * intended words from the sound and the context. Absent on the old path (English only).
-       */
-      zh?: string;
-      /** Wave 12: the problem's title and its technical vocabulary, to resolve sound-alike words. */
-      problemTitle?: string;
-      vocabulary?: string[];
+      problemTitle: string;
+      /** The problem's technical vocabulary, to resolve sound-alike words. */
+      vocabulary: string[];
     };
     out: {
       say: string;
       alts: string[];
-      /** Wave 12: the Chinese as the model understood it (shown instead of the raw recogniser text); absent when `zh` was not given. */
+      /** The Chinese as the model understood it (shown in place of the heard text); absent when it gave none. */
       meant?: string;
     };
   };
 
   /**
-   * Wave 12 (the owner: "针对我说的每一句话，猜我当时想说什么，然后一个更合适的表达"): English coaching
-   * for every substantive candidate turn of the interview, for the report. One call for the whole
-   * interview. The model skips turns with nothing to improve ("Okay.", "Go ahead"): they are simply
-   * absent from `items`. Never about accent or speed; never about the technical content.
-   * Routed like a private task: on the device (Gemini Nano, a few turns per call) unless the user
-   * approved the report upload, then the caller passes RunOpts.consented and the cloud writes it
-   * (the same transcript is in the approved finalReport payload).
+   * The report's English coaching for every substantive candidate turn: what they meant and a
+   * better way to say it. One cloud call for the whole interview, beside finalReport. The model
+   * leaves out turns with nothing to improve ("Okay.", "Go ahead"). Never about accent or speed;
+   * never about the technical content.
    */
   coachTurns: {
     in: {
@@ -218,18 +114,7 @@ export interface TaskIO {
     out: { items: TurnCoaching[] };
   };
 
-  /** Choose a follow-up from the candidates. */
-  pickFollowUp: {
-    in: {
-      followUps: { index: number; kind: string; ask: string }[];
-      secLeft: number | null;
-      /** One line about how the session went so far. */
-      summary: string;
-    };
-    out: { index: number };
-  };
-
-  /** Cloud. Only called after every hidden test passes. Sends code + problem, nothing spoken. */
+  /** Cloud. Called after every hidden test passes. Sends code + problem, nothing spoken. */
   reviewCode: {
     in: {
       statement: string;
@@ -240,7 +125,7 @@ export interface TaskIO {
     out: CodeReview;
   };
 
-  /** Cloud. Sent only after the user confirms the exact payload. */
+  /** Cloud. Written right after the interview, beside coachTurns and reviewCode. */
   finalReport: {
     in: ReportInput;
     out: ReportAi;
@@ -252,15 +137,9 @@ export interface TaskIO {
     out: Problem;
   };
 
-  /** Cloud TTS for one sentence or short paragraph. */
-  speak: {
-    in: { text: string; rate?: number };
-    out: { audio: ArrayBuffer; mimeType: string };
-  };
-
   /**
-   * Lead mode: the model interviewer. One cloud call per closed candidate turn (`turn`), or per
-   * session moment (`note`: the hidden tests finished, a long silence). No rule, no device leg.
+   * The model interviewer. One cloud call per closed candidate turn (`turn`), or per session
+   * moment (`note`: the hidden tests finished, a long silence).
    */
   interviewerAct: {
     in: {
@@ -280,127 +159,51 @@ export interface TaskIO {
     out: InterviewerAct;
   };
 
-  /** Lead mode, on the device: the turn as heard with obvious recognition errors fixed, nothing else changed. */
+  /** Gemini Nano, background: the turn as heard with obvious recognition errors fixed, nothing else changed. */
   refineTurn: {
     in: { text: string; vocabulary: string[] };
     out: { text: string };
   };
 
   /**
-   * v0.3, layer 3: one call per closed candidate turn (never speculative). Hear, decide, reply.
-   * Engines (RunOpts.engines): hybrid ['cloud'] (deadline routing.brain.cloudDeadlineMs = 3500), or
-   * after a switch ['device']; private ['device'] (routing.brain.deviceDeadlineMs = 4000). The same
-   * system prompt and schema on both engines; the device leg adds few-shot examples and keeps one
-   * base session per interview (prepareInterview) cloned per call. parse() runs the CONTENT guards.
-   * No rule: on a miss run() rejects with AiMissError and the policy answers from layer 1.
-   */
-  interviewerTurn: {
-    in: {
-      /** Static for the interview (the device base session holds it). Never the reference solution. */
-      notes: BrainNotes;
-      /** The supervisor's brief for this turn (Policy.brief). */
-      brief: TurnBrief;
-      /** The editor text NOW, raw. The AI layer numbers the lines ("  7| for value in coins :") and clips around brief facts' lines. */
-      code: string;
-      /** The last 10 transcript lines before this turn, oldest first; interviewer lines exactly as spoken. */
-      recent: Turn[];
-      turn: {
-        /** The draft recogniser's words (errors included). */
-        draft: string;
-        /** The heard text the policy reads (hearTurn output, else the draft). */
-        heard: string;
-        typed: boolean;
-        lang: TurnLang;
-      };
-      /**
-       * Wave 10b: this is another attempt for the same turn. `say` is what the model wrote last time
-       * (null when it wrote nothing or chose silence) and `why` is the supervisor's reason for not
-       * using it, in plain words ("gives a hint that is not allowed", "writes code", "said nothing
-       * although a reply is owed"). The prompt shows both so the next reply avoids the same thing.
-       */
-      retry?: { say: string | null; why: string };
-      /**
-       * Wave 12: true on the last attempt for this turn (the session will not ask again). The
-       * content guards then keep the words unless a HARD rule is broken (writes code or the fix,
-       * reads the hidden notes out or names a technique the candidate has not named, speaks as the
-       * candidate, agrees against the facts). A soft finding (length, more than one question, the
-       * word "wrong", …) is written to `guardNote` and the words stay in `say`.
-       */
-      final?: boolean;
-    };
-    out: BrainVerdict;
-  };
-
-  /**
-   * v0.3, layer 2: Gemini Nano hears the turn's audio (Prompt API audio input, device only, never the
-   * cloud, never the Firebase SDK). Speculative: started at about 600 ms of silence and aborted
-   * (signal) if speech resumes. Deadline routing.hearing.deadlineMs (2500). Do NOT pass the draft
-   * as a hint (measured: Nano then copies its errors). No rule: a miss or an empty `text` rejects
-   * with AiMissError and the draft stands.
-   * Measured (device-measurements.md, addendum 11:15): the model output is PLAIN TEXT (no JSON, no
-   * responseConstraint) from a literal "transcribe word for word" prompt that never mentions
-   * Mandarin. Mandarin is detected in code (Han characters in the transcript); only then a second
-   * call on the same clip asks for the English meaning. That second prompt is never used on English.
+   * Hears a stretch of the candidate's audio with the interview's speech engine (`engine`), and only
+   * with it: the live captions, the text of each turn, the Chinese hold and the Setup mic test. A
+   * failure or an empty text rejects with AiMissError; the caller may ask the same engine again.
+   * Never another recogniser's text, never the other engine.
    */
   hearTurn: {
     in: {
-      /** audio/wav, 16 kHz mono 16-bit PCM, at most 30 s (SpeechInput.clip). Longer turns are heard in pieces by the caller. */
+      engine: SpeechEngine;
+      /** audio/wav, 16 kHz mono 16-bit PCM, at most 30 s. Longer stretches are heard in pieces by the caller. */
       audio: Blob;
       durationMs: number;
       /** Words to listen for: problem nouns, entry and parameter names, identifiers in the code, spoken forms ("dp of i", "minus one", "line eleven"). At most 80. */
       vocabulary: string[];
-      /**
-       * 'turn': transcribe; when the transcript has Han characters, a second call gives the English
-       * meaning (lang 'zh' / 'mixed'). 'zhHold': the held speech is Mandarin by definition: transcribe,
-       * then always the English-meaning call.
-       */
+      /** 'turn': an English turn. 'zhHold': the Chinese help hold (Mandarin, maybe with English terms). */
       purpose: 'turn' | 'zhHold';
     };
     out: {
-      /** The transcript in English (for Mandarin, the English meaning). Never empty (an empty answer is a miss). */
+      /** What was said, as the engine wrote it. Never empty. */
       text: string;
-      /**
-       * 'en': no Han characters; 'zh': mostly Han; 'mixed': Han and English words. Decided in code, never
-       * by the model. purpose 'zhHold' is Mandarin by definition: a transcript without Han is 'mixed'.
-       */
+      /** 'en': no Han characters; 'zh': mostly Han; 'mixed': Han and English words. Decided in code, never by the model. */
       lang: TurnLang;
-      /**
-       * The transcript as spoken (Han characters, English terms kept) when lang is 'zh' or 'mixed', for
-       * the line's hover and the coach's how-to-say card; null for 'en'. If the English-meaning call
-       * misses, the whole hearTurn is a miss: for 'turn' the draft stands; for 'zhHold' the session
-       * falls back to the hold's own `zh` and the Translator (docs/briefs/iter2/session.md).
-       */
+      /** The transcript as spoken when lang is 'zh' or 'mixed' (the line's hover); null for 'en'. */
       original: string | null;
-      /**
-       * Wave 12b: which on-device engine heard the clip: 'whisper' = the local speech server on this
-       * computer (LOCAL_SPEECH_SERVER, Whisper on the GPU), 'nano' = Gemini Nano in Chrome. Both are
-       * source 'on_device': the audio never leaves the computer. Absent = 'nano' (older fakes).
-       */
-      engine?: 'whisper' | 'nano';
+      /** The engine that heard it: always the one asked for. */
+      engine: SpeechEngine;
     };
   };
 }
 
-/**
- * v0.3: everything static the brain knows about the interview. Built by the session from the
- * problem at Start. Never contains the reference or slow solution.
- */
-export interface BrainNotes {
-  problemId: string;
+/** What the hearing session knows about the interview before the first turn (Nano engine only). */
+export interface HearingNotes {
   title: string;
   statement: string;
-  /** "coins = [1, 5, 10], amount = 27 -> 5". */
-  examples: string[];
-  /** Python signature without the colon. */
-  entry: string;
-  /** Constraint facts the interviewer may reveal when asked. */
-  facts: string[];
-  edgeCases: { id: string; label: string }[];
-  approaches: { id: string; name: string; summary: string; tier: 'brute' | 'better' | 'optimal'; time: string; space: string }[];
-  style: InterviewerStyle;
+  /** The words to listen for, as in hearTurn's input. */
+  vocabulary: string[];
 }
 
-/** Exactly what is uploaded for the final report; the UI shows this object before sending. */
+/** Exactly what is sent to the cloud for the final report. */
 export interface ReportInput {
   problem: { title: string; statement: string };
   durationSec: number;
@@ -436,48 +239,21 @@ export interface AttemptInfo {
 }
 
 export interface RunOpts {
-  /** Aborting rejects the run with AiAbortedError (also for on-device tasks: the caller asked to stop). */
+  /** Aborting rejects the run with AiAbortedError: the caller asked to stop. */
   signal?: AbortSignal;
   /** Called before each cloud try of this run. */
   onAttempt?: (info: AttemptInfo) => void;
-  /** Skip the on-device model for this call. */
-  forceCloud?: boolean;
-  /** Never use the cloud for this call (privacy or offline). Falls back to the task's rule. */
-  deviceOnly?: boolean;
-  /**
-   * Wave 12: the user approved sending this very payload to the cloud (the report dialog). Lifts the
-   * private-data clamp for this one call of a PRIVATE_TASKS task (coachTurns). Never set it without
-   * that approval.
-   */
-  consented?: boolean;
-  /**
-   * v0.3: answer from the task's prefilter and rule only, no model call (recorded with source
-   * 'rule'). The layer-1 classification of a turn uses it. Ignored by tasks without a rule.
-   */
-  ruleOnly?: boolean;
-  /**
-   * v0.3, DIRECT_TASKS only: the engines to try, in this order, within one deadline. Normally
-   * ['cloud'] (a miss is the session's to ask again, never the device too: the deadline is spent);
-   * after a switch with `routing.deviceBrain` true: ['device']. 'cloud' is refused (AiMissError
-   * 'refused') for AUDIO_TASKS always; HYBRID_TASKS may always use it. Default ['device'].
-   */
-  engines?: readonly BrainEngine[];
-  /**
-   * v0.3, DIRECT_TASKS only: overall deadline in ms, covering every engine listed together; default
-   * from routing.brain / routing.hearing (by the first engine). A network error of the cloud brain is
-   * a miss with reason 'offline'.
-   */
+  /** hearTurn only: overall deadline in ms; default routing.hearing.deadlineMs. */
   deadlineMs?: number;
   /**
-   * v0.3: a speculative call (hearTurn); recorded with CallRecord.speculative. When the caller aborts
-   * it (signal) before it answered, the client records it with `discarded: true` (and ok false). A
-   * speculative call that answered is recorded as an ordinary on-device call even if the session then
-   * does not use the result (the model did run on the device).
+   * hearTurn only: a caption heard while the turn is still open; it waits behind interactive work
+   * on Gemini Nano. Recorded with CallRecord.speculative; aborted before it answered, it is recorded
+   * with `discarded: true` (and ok false).
    */
   speculative?: boolean;
 }
 
-/** Thrown by AiClient.run when no backend and no rule could answer. */
+/** Thrown by AiClient.run when the task's one engine did not answer. Retrying the same call is allowed. */
 export class AiUnavailableError extends Error {
   constructor(public readonly task: TaskName, message: string) {
     super(message);
@@ -485,28 +261,24 @@ export class AiUnavailableError extends Error {
   }
 }
 
-/** v0.3: why an engine did not answer. The session's engine switching reads it. */
+/** Why the speech engine did not hear a clip, for the error line. */
 export type MissReason =
   | 'timeout'     // the deadline passed
-  | 'quota'       // HTTP 429 (free tier): switch at once
-  | 'offline'     // no network for the cloud engine: switch at once
-  | 'unavailable' // the engine does not exist here (no Nano, no audio input, no Firebase)
-  | 'badOutput'   // unparseable JSON or schema violation (content-guard rejections are NOT misses: they come back as guardNote)
-  | 'refused'     // the privacy rules forbid this engine for this task
+  | 'offline'     // the speech server could not be reached
+  | 'unavailable' // the engine is not ready here (no Nano audio input, no speech server)
+  | 'badOutput'   // nothing usable came back (empty, a made-up text)
+  | 'quota'       // HTTP 429
   | 'error';      // anything else
 
-/**
- * v0.3: a DIRECT_TASKS call that no engine answered. `engine` is the last engine tried (null when
- * none was tried). Extends AiUnavailableError so old `instanceof AiUnavailableError` checks still hold.
- */
+/** A hearTurn call the chosen speech engine did not answer. */
 export class AiMissError extends AiUnavailableError {
-  constructor(task: TaskName, public readonly engine: BrainEngine | null, public readonly reason: MissReason, message: string) {
+  constructor(task: TaskName, public readonly engine: SpeechEngine | null, public readonly reason: MissReason, message: string) {
     super(task, message);
     this.name = 'AiMissError';
   }
 }
 
-/** Thrown when the caller's AbortSignal stopped the call. Not a failure: do not retry or fall back. */
+/** Thrown when the caller's AbortSignal stopped the call. Not a failure: do not retry. */
 export class AiAbortedError extends Error {
   constructor(public readonly task: TaskName) {
     super(`${task} was cancelled`);
@@ -516,31 +288,27 @@ export class AiAbortedError extends Error {
 
 export interface AiClient {
   /**
-   * Runs one task. Records telemetry. Never rejects for on-device tasks that have a deterministic
-   * fallback: on-device error → cloud (unless deviceOnly or offline) → rule. Cloud-only tasks
-   * reject with AiUnavailableError when offline or when the whole model chain fails, and with
-   * AiAbortedError when opts.signal aborts. v0.3 DIRECT_TASKS have no rule: they walk
-   * opts.engines within the deadline and reject with AiMissError when none answers.
+   * Runs one task on its one engine and records telemetry. Rejects with AiUnavailableError when that
+   * engine did not answer (offline, not ready, a failure, an unusable answer: AiMissError for
+   * hearTurn) and with AiAbortedError when opts.signal aborts. Nothing else is asked instead.
    */
-  run<K extends TaskName>(task: K, input: TaskIO[K]['in'], opts?: RunOpts): Promise<AiResult<TaskIO[K]['out']>>;
+  run<K extends RunTaskName>(task: K, input: TaskIO[K]['in'], opts?: RunOpts): Promise<AiResult<TaskIO[K]['out']>>;
   /**
    * Streams cloud TTS audio for one line as it is generated, for a low time-to-first-audio.
    * Yields one or more chunks. Throws AiUnavailableError when offline or when the voice model
-   * fails, and AiAbortedError when opts.signal aborts (the caller asked to stop: do not fall back).
-   * Records no telemetry: the Speaker records one 'speak' call for each line it actually plays with
-   * the cloud voice, so prefetched lines that are never spoken are not counted.
+   * fails, and AiAbortedError when opts.signal aborts.
+   * Records no telemetry: the Speaker records one 'speak' call for each line it actually plays,
+   * so prefetched lines that are never spoken are not counted.
    */
   speakStream(text: string, opts?: RunOpts): AsyncIterable<SpeechChunk>;
-  /** Creates and discards one on-device session so the first real call is not cold. Safe to call repeatedly. */
+  /** Creates and discards one Gemini Nano session so the first real call is not cold. Safe to call repeatedly. */
   warmUp(): Promise<void>;
   /**
-   * v0.3: creates the device brain's base session for this interview (system prompt + notes +
-   * few-shot in initialPrompts; later calls clone() it) and the hearing session (audio input).
-   * Called by the session at Start when the device engine may be used; best effort, never rejects;
-   * a later call with other notes replaces both. Optional: clients without a device brain (the
-   * rule-only fake, test fakes) leave it out.
+   * Nano engine: creates this interview's hearing session (audio input; later calls clone it), so
+   * the first caption does not pay for it. Called at Start; best effort, never rejects; a later call
+   * with other notes replaces it. Test fakes may leave it out.
    */
-  prepareInterview?(notes: BrainNotes): Promise<void>;
+  prepareInterview?(notes: HearingNotes): Promise<void>;
 }
 
 export interface SpeechChunk {
@@ -561,18 +329,23 @@ export type OnDeviceState =
 export interface Readiness {
   onDevice(): Promise<OnDeviceState>;
   /**
-   * v0.3: can Gemini Nano take AUDIO input here (LanguageModel.availability with expectedInputs
-   * audio + text en)? 'available' = hearTurn and the Chinese hold work without a download.
+   * Can Gemini Nano take AUDIO input here (LanguageModel.availability with expectedInputs audio +
+   * text en)? 'available' = the Nano speech engine works without a download.
    */
   onDeviceAudio(): Promise<OnDeviceState>;
   /** Must be called from a user gesture. Progress is 0–1. Resolves when the model is ready. */
   downloadOnDevice(onProgress: (fraction: number) => void): Promise<void>;
+  /**
+   * Must be called from a user gesture: downloads what Gemini Nano needs for audio input (a session
+   * created with expectedInputs audio + text en, with a download monitor). Progress is 0–1. Resolves
+   * when onDeviceAudio() is 'available'; rejects otherwise.
+   */
+  downloadOnDeviceAudio(onProgress: (fraction: number) => void): Promise<void>;
   /** True when Firebase is reachable and App Check issues a token. Makes no model request. */
   cloud(): Promise<boolean>;
   /**
-   * Wave 12b: the local speech server (LOCAL_SPEECH_SERVER) on this computer: its model name when
-   * it answers /health within 1.5 s, else null. Probed only where `speechServerAllowed()` is true.
-   * Optional: clients without it (the fake, test fakes) report no server.
+   * The local speech server (LOCAL_SPEECH_SERVER): its model name and device when it answers
+   * /health within 1.5 s, else null.
    */
-  speechServer?(): Promise<{ model: string; device: string | null } | null>;
+  speechServer(): Promise<{ model: string; device: string | null } | null>;
 }

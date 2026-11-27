@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PolicyInit } from '@/contracts';
-import { MIC_WAIT_MS, TYPED_MODE_NOTE, createController } from './controller';
+import { createController } from './controller';
+import { MIC_BLOCKED, micStopped } from './mic';
 import { defer } from './testkit/fakes';
 import { setup } from './testkit/harness';
 import { ScriptedPolicy } from './testkit/scriptedPolicy';
@@ -22,9 +23,9 @@ describe('session controller: start', () => {
     expect(statuses).toEqual(['preparing', 'live']);
     expect(h.runner.log).toContain('preload');
     expect(h.ai.warmUps).toBe(1);
-    expect(h.speech.phrases).toEqual(['sliding window', 'hash map']);
     expect(h.speech.log[0]).toBe('start');
-    expect(h.policy.kinds()).toEqual(['start']);
+    // The opening played to its end: the policy hears it was said.
+    expect(h.policy.kinds()).toEqual(['start', 'spoken']);
     expect(h.policy.events[0]).toEqual({ kind: 'start', at: 0 });
     expect(h.view().lines).toMatchObject([
       { who: 'interviewer', text: 'Hi, thanks for joining.', source: 'bank', latencyMs: null, t: 0 },
@@ -59,114 +60,58 @@ describe('session controller: start', () => {
     });
   });
 
-  it('a blocked microphone is shown, not thrown: the interview starts and typing works', async () => {
+  it('a blocked microphone is a plain line, not thrown: the interview starts', async () => {
     const h = setup();
-    h.speech.startOutcome = 'reject';
+    h.speech.startOutcome = 'denied';
     h.policy.on('start', { move: 'opening', say: 'Hi.' });
-    h.policy.on('utterance', { tag: 'question' });
-
     await expect(h.actions.start()).resolves.toBeUndefined();
     await h.settle();
-
     expect(h.view()).toMatchObject({ status: 'live', mic: 'denied' });
+    expect(h.systemLines()).toEqual([MIC_BLOCKED]);
     expect(h.interviewerLines()).toEqual(['Hi.']);
-    h.actions.say('Can it be empty?');
-    await h.settle();
-    expect(h.view().lines.at(-1)).toMatchObject({ who: 'you', typed: true, tag: 'question' });
-    // No claim about speech recognition was logged: it never listened.
-    expect(h.view().privacyLog).toEqual([]);
-
-    // The mic button tries again, in case the permission was fixed in the browser: a blocked
-    // recogniser needs a full stop before it will ask again.
-    h.speech.startOutcome = 'listening';
-    h.actions.toggleMic();
-    await h.settle();
-    expect(h.speech.log.slice(-2)).toEqual(['stop', 'start']);
-    expect(h.view().mic).toBe('listening');
-    expect(h.view().privacyLog).toMatchObject([{ where: 'device', what: 'Speech → text' }]);
   });
 
-  it('no speech recognition at all: says so and carries on', async () => {
+  it('a microphone that fails says why, once; one that stops later says so too', async () => {
     const h = setup();
-    h.speech.startOutcome = 'unsupported';
+    h.speech.startOutcome = 'error';
     await h.start();
-    expect(h.view()).toMatchObject({ status: 'live', mic: 'unsupported' });
-    h.actions.toggleMic();
-    expect(h.speech.log).toEqual(['start']);
+    expect(h.systemLines()).toEqual([micStopped('The microphone could not be opened.')]);
+    h.speech.setState('error');
+    expect(h.systemLines()).toHaveLength(1);
+
+    const later = setup();
+    await later.start();
+    later.speech.problem = 'The microphone stopped (unplugged or switched).';
+    later.speech.setState('error');
+    expect(later.systemLines()).toEqual([micStopped('The microphone stopped (unplugged or switched).')]);
+    expect(later.view().mic).toBe('off');
   });
 
-  // Wave 4, decision 5 retired "holds the opening for up to 45 s while the prompt is open": the
-  // overlay stayed on "Waiting for the microphone" for more than 35 s on the device.
-  it('decision 5: an answer to the microphone question within the wait starts the interview with the microphone on', async () => {
+  it('Start waits for the microphone to answer, with no typed mode: then the interview starts with it on', async () => {
     const h = setup();
     h.speech.startGate = defer<void>();
     h.policy.on('start', { move: 'opening', say: 'Hi.' });
     const starting = h.actions.start();
-    await h.settle();
+    await h.clock.advance(20_000);
     expect(h.view()).toMatchObject({ status: 'preparing', mic: 'off' });
-    await h.clock.advance(MIC_WAIT_MS - 1000);
-    expect(h.view().status).toBe('preparing');
     expect(h.interviewerLines()).toEqual([]);
-
     h.speech.startGate.resolve();
-    await h.clock.advance(300);
     await starting;
     await h.settle();
     expect(h.view()).toMatchObject({ status: 'live', elapsedSec: 0, mic: 'listening' });
     expect(h.interviewerLines()).toEqual(['Hi.']);
-    expect(h.systemLines()).not.toContain(TYPED_MODE_NOTE);
-  });
-
-  it('decision 5: an unanswered microphone question: the interview starts in typed mode after the wait, and the microphone joins later', async () => {
-    const h = setup();
-    h.speech.startGate = defer<void>();
-    h.policy.on('start', { move: 'opening', say: 'Hi.' });
-    h.policy.on('utterance', { move: 'ack', say: 'Okay.' });
-    const starting = h.actions.start();
-    await h.settle();
-
-    await h.clock.advance(MIC_WAIT_MS + 300);
-    await starting;
-    await h.settle();
-    expect(h.view()).toMatchObject({ status: 'live', mic: 'off', elapsedSec: 0 });
-    expect(h.interviewerLines()).toEqual(['Hi.']);
-    expect(h.systemLines()).toContain(TYPED_MODE_NOTE);
-    // Typing works meanwhile.
-    h.actions.say('can the amount be zero');
-    await h.settle();
-    expect(h.policy.count('utterance')).toBe(1);
-
-    // The permission arrives a minute later: the microphone turns on, with its privacy row.
-    await h.clock.advance(60_000);
-    h.speech.startGate.resolve();
-    await h.settle();
-    expect(h.view().mic).toBe('listening');
-    expect(h.view().privacyLog.some((e) => e.what === 'Speech → text')).toBe(true);
-    await h.hear('so I would use a table');
-    expect(h.policy.count('utterance')).toBe(2);
+    expect(h.systemLines()).toEqual([]);
   });
 
   it('decision 5: everything that needs the Start click runs in the click, before the wait', () => {
-    const h = setup({ interviewMode: 'hybrid' });
+    const h = setup({});
     h.speech.startGate = defer<void>();
     void h.actions.start();
     // No await: still inside the click.
     expect(h.speech.log).toEqual(['start']);
-    expect(h.zh.log).toContain('warmUp');
+    expect(h.speaker.unlocks).toBe(1);
+    expect(h.ai.prepared).toHaveLength(1);
     expect(h.speaker.prefetched.length).toBeGreaterThan(0);
-  });
-
-  it('a recogniser that hangs without a prompt costs the same short wait, not forty-five seconds', async () => {
-    const h = setup();
-    h.speech.startGate = defer<void>();
-    h.speech.start = async () => { await h.speech.startGate?.promise; };
-    h.policy.on('start', { move: 'opening', say: 'Hi.' });
-    const starting = h.actions.start();
-    await h.clock.advance(MIC_WAIT_MS);
-    await starting;
-    await h.settle();
-    expect(h.view().status).toBe('live');
-    expect(h.interviewerLines()).toEqual(['Hi.']);
   });
 
   it('an unexpected failure while starting goes back to the Start button, and a second try works', async () => {
@@ -187,71 +132,23 @@ describe('session controller: start', () => {
     const h = setup();
     h.ai.warmUp = () => Promise.reject(new Error('unable to create a session'));
     h.runner.preload = () => { throw new Error('no worker'); };
-    h.speech.setPhrases = () => { throw new Error('phrases unsupported'); };
     await h.start();
     expect(h.view().status).toBe('live');
   });
 });
 
-describe('session controller: privacy log, meter and modes', () => {
-  it('logs speech recognition once, on-device or browser cloud as the recogniser reports', async () => {
-    const local = setup();
-    await local.start();
-    local.speech.setState('paused');
-    local.speech.setState('listening');
-    expect(local.view().speechLocal).toBe(true);
-    expect(local.view().privacyLog).toEqual([
-      { t: 0, where: 'device', what: 'Speech → text', data: 'your voice (recognised on this computer)' },
-    ]);
-
-    const cloud = setup();
-    cloud.speech.local = false;
-    await cloud.start();
-    expect(cloud.view().speechLocal).toBe(false);
-    expect(cloud.view().privacyLog).toEqual([
-      { t: 0, where: 'cloud', what: 'Speech → text', data: "your voice (your browser's online speech service)" },
-    ]);
-  });
-
+describe('session controller: meter and view', () => {
   it('mirrors the meter: counts come from recorded calls only', async () => {
     const h = setup();
     expect(h.view().meter).toMatchObject({ onDevice: 0, cloud: 0 });
     await h.start();
-    await h.hear('thinking out loud about it');
+    h.ai.on('interviewerAct', () => ({
+      reply: '', addressed: false, action: 'none', hintLevel: null, followUpId: null, covered: [], approachId: null,
+      approachQuality: 'unclear', time: null, space: null,
+    }));
+    await h.say('thinking out loud about it');
     expect(h.view().meter).toEqual(h.meter.snapshot());
-    expect(h.view().meter.byTask.classifyUtterance).toEqual({ onDevice: 1, cloud: 0, rule: 0 });
-    expect(h.view().cloudMode).toBe(false);
-  });
-
-  it('cloud mode: declared by the app (SessionDeps.cloudMode), logged when it really happens', async () => {
-    const h = setup({ onDevice: 'unavailable', cloudMode: true });
-    h.ai.source = 'cloud';
-    expect(h.view()).toMatchObject({ cloudMode: true, onDevice: 'unavailable' });
-    await h.start();
-    expect(h.view().privacyLog.some((e) => e.what === 'Cloud mode')).toBe(false);
-
-    await h.hear('first thing I say');
-    await h.hear('second thing I say');
-    expect(h.view().privacyLog.filter((e) => e.what === 'Cloud mode')).toEqual([{
-      t: 0, where: 'cloud', what: 'Cloud mode',
-      data: 'what you say and type, and your code (no ready on-device model on this computer)',
-    }]);
-    // In cloud mode the private tasks are allowed off the device.
-    expect(h.ai.callsOf('classifyUtterance').every((c) => c.opts?.deviceOnly !== true)).toBe(true);
-
-    // Never guessed from the model state: without the app's word it is not cloud mode.
-    expect(setup({ onDevice: 'unavailable' }).view().cloudMode).toBe(false);
-    expect(setup({ onDevice: 'unavailable', cloudMode: false }).view().cloudMode).toBe(false);
-    expect(setup({ onDevice: 'available' }).view().cloudMode).toBe(false);
-  });
-
-  it('can be told that the shared voice is already muted (SessionDeps.voiceMuted)', () => {
-    const h = setup();
-    const muted = setup({ voiceMuted: true });
-    expect(muted.view().voiceMuted).toBe(true);
-    expect(h.view().voiceMuted).toBe(false);
-    // Creating a session does not touch the shared Speaker.
-    expect(muted.speaker.muted).toBe(false);
+    expect(h.view().meter.byTask.interviewerAct).toEqual({ onDevice: 0, cloud: 1 });
   });
 
   it('follows the network on every tick', async () => {
@@ -296,7 +193,7 @@ describe('session controller: End', () => {
     await h.settle();
     // The opening was cut short and the policy's line follows.
     expect(h.speaker.stops).toBeGreaterThan(0);
-    expect(h.policy.kinds()).toEqual(['start', 'endPressed']);
+    expect(h.policy.kinds()).toEqual(['start', 'endPressed', 'spoken']);
     expect(h.interviewerLines().at(-1)).toBe('How do you think it went?');
     expect(h.view().status).toBe('live');
   });
@@ -311,7 +208,6 @@ describe('session controller: End', () => {
     h.actions.zhEnd();
     h.actions.zhText('你好');
     h.actions.replay('l1');
-    h.actions.toggleMic();
     await h.actions.run();
     await h.settle();
     expect(h.view().status).toBe('idle');
@@ -323,12 +219,12 @@ describe('session controller: End', () => {
 
 describe('session controller: dispose', () => {
   it('stops the microphone, the voice and every timer, and is safe to call twice', async () => {
-    const h = setup({ headphones: false });
+    const h = setup();
     h.speaker.auto = false;
     h.policy.on('start', { move: 'opening', say: 'Hi.' });
     await h.start();
-    h.actions.toggleMic();
-    expect(h.speech.held).toEqual(['tts', 'user']);
+    // The opening still plays: the microphone waits while the interviewer speaks.
+    expect(h.speech.paused).toBe(1);
     expect(h.clock.pending).toBeGreaterThan(0);
 
     h.actions.dispose();
@@ -339,7 +235,7 @@ describe('session controller: dispose', () => {
     expect(h.speaker.playing).toBe(false);
     expect(h.clock.pending).toBe(0);
     // Everything shared is handed back clean: no pause left on the microphone, no listeners anywhere.
-    expect(h.speech.held).toEqual([]);
+    expect(h.speech.paused).toBe(0);
     expect(h.speech.listeners).toBe(0);
     expect(h.meter.subscribers).toBe(0);
     expect(h.runner.statusSubscribers).toBe(0);
@@ -350,20 +246,21 @@ describe('session controller: dispose', () => {
   it('does no work after dispose: no dispatch, no AI call, no view change, no save', async () => {
     const h = setup();
     await h.start();
-    const gate = defer<{ category: 'question'; also: []; time: null; space: null; edgeIds: [] }>();
-    h.ai.on('classifyUtterance', () => gate.promise);
-    h.policy.on('utterance', { move: 'answer', effects: ['answerQuestion'] });
-    h.speech.final('Can it be empty?');
+    const gate = defer<never>();
+    h.ai.on('interviewerAct', () => gate.promise);
+    h.policy.on('turn', { move: 'react', say: 'Yes.' });
+    h.actions.say('Can it be empty?');
     await h.settle();
 
     h.actions.dispose();
     const frozen = h.view();
     const calls = h.ai.calls.length;
     const events = h.policy.events.length;
-    expect(h.ai.callsOf('classifyUtterance')[0]?.opts?.signal?.aborted).toBe(true);
+    expect(h.ai.callsOf('interviewerAct')[0]?.opts?.signal?.aborted).toBe(true);
 
-    gate.resolve({ category: 'question', also: [], time: null, space: null, edgeIds: [] });
-    h.speech.final('anyone there?');
+    gate.reject(new Error('late'));
+    h.speech.voiceOn();
+    h.speech.voiceOff();
     h.speech.setState('listening');
     h.runner.setStatus('running');
     h.meter.privacy({ t: 0, where: 'device', what: 'x', data: 'y' });
@@ -373,9 +270,6 @@ describe('session controller: dispose', () => {
     h.actions.end();
     h.actions.end();
     h.actions.setDebug(true);
-    h.actions.setVoiceMuted(true);
-    h.actions.confirmReport();
-    h.actions.declineReport();
     h.actions.retryReport();
     await h.actions.run();
     await h.actions.start();
@@ -388,14 +282,16 @@ describe('session controller: dispose', () => {
     expect(h.speaker.spoken).toEqual([]);
   });
 
-  it('disposing drops whatever the recogniser was still holding', async () => {
+  it('disposing with a turn open stops its captions: nothing is heard after', async () => {
     const h = setup();
     await h.start();
-    h.speech.unfinished = 'half a sentence';
+    h.speech.voiceOn();
+    await h.clock.advance(150);
     h.actions.dispose();
-    await h.settle();
-    expect(h.view().lines).toEqual([]);
-    expect(h.ai.calls).toEqual([]);
+    const calls = h.ai.calls.length;
+    await h.clock.advance(10_000);
+    expect(h.ai.calls).toHaveLength(calls);
+    expect(h.policy.count('turn')).toBe(0);
   });
 
   it('disposing while the microphone prompt is still open does not start the interview later', async () => {
@@ -412,27 +308,26 @@ describe('session controller: dispose', () => {
     expect(h.clock.pending).toBe(0);
   });
 
-  it('disposing while Chinese help is held stops the Chinese recogniser and releases the microphone', async () => {
+  it('disposing while Chinese help is held stops its captions and asks for no English', async () => {
     const h = setup();
     await h.start();
     h.actions.zhBegin();
-    await h.settle();
+    h.speech.voiceOn();
+    await h.clock.advance(500);
     h.actions.dispose();
-    await h.settle();
-    expect(h.zh.log).toEqual(['begin', 'end']);
-    expect(h.speech.held).toEqual([]);
+    await h.clock.advance(5000);
+    expect(h.ai.callsOf('howToSay')).toHaveLength(0);
+    expect(h.speech.paused).toBe(0);
     expect(h.view().tips).toEqual([]);
   });
 
   it('a report that arrives after dispose is dropped', async () => {
     const h = setup();
     h.policy.on('endPressed', { effects: ['finish'] });
-    await h.start();
-    h.actions.end();
-    await h.settle();
     const pending = defer<never>();
     h.ai.on('finalReport', () => pending.promise);
-    h.actions.confirmReport();
+    await h.start();
+    h.actions.end();
     await h.settle();
     expect(h.view().report.state).toBe('generating');
     const saved = h.persisted.length;

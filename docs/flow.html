@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Speakthrough flow</title>
+<style>
+  :root {
+    --ink: #17202a; --muted: #55606e; --line: #3d4652;
+    --you-bg: #fff3dc; --you-bd: #c27c0e;
+    --dev-bg: #e6f4ea; --dev-bd: #2e7d4f;
+    --cloud-bg: #e5eefb; --cloud-bd: #1f5fa8;
+    --app-bg: #f1f2f4; --app-bd: #6b7380;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #ffffff; }
+  body { width: 1920px; height: 1080px; position: relative; font-family: "DejaVu Sans", system-ui, sans-serif; color: var(--ink); overflow: hidden; }
+  h1 { position: absolute; left: 40px; top: 26px; margin: 0; font-size: 40px; letter-spacing: -0.5px; }
+  .sub { position: absolute; left: 42px; top: 82px; font-size: 21px; color: var(--muted); }
+  .legend { position: absolute; right: 40px; top: 34px; display: flex; gap: 22px; font-size: 18px; color: var(--muted); }
+  .legend span { display: inline-flex; align-items: center; gap: 8px; }
+  .legend i { width: 22px; height: 16px; border-radius: 4px; border: 2px solid; display: inline-block; }
+  .sec { position: absolute; left: 40px; font-size: 22px; font-weight: 700; color: var(--muted); letter-spacing: 0.5px; text-transform: uppercase; }
+  .box { position: absolute; border: 2.5px solid; border-radius: 14px; padding: 14px 18px; display: flex; flex-direction: column; justify-content: center; gap: 6px; }
+  .box b { font-size: 23px; line-height: 1.2; }
+  .box p { margin: 0; font-size: 17.5px; line-height: 1.32; color: #2b3440; }
+  .box code { font-family: "DejaVu Sans Mono", monospace; font-size: 15px; background: rgba(255,255,255,0.7); padding: 1px 5px; border-radius: 4px; }
+  .you { background: var(--you-bg); border-color: var(--you-bd); }
+  .dev { background: var(--dev-bg); border-color: var(--dev-bd); }
+  .cloud { background: var(--cloud-bg); border-color: var(--cloud-bd); }
+  .app { background: var(--app-bg); border-color: var(--app-bd); }
+  svg { position: absolute; left: 0; top: 0; pointer-events: none; }
+  .lbl { font-size: 16px; fill: var(--muted); font-family: "DejaVu Sans", sans-serif; }
+</style>
+</head>
+<body>
+<h1>How Speakthrough runs a spoken coding interview</h1>
+<div class="sub">Gemini Nano on your computer and Gemini in the cloud, both called through Firebase AI Logic</div>
+<div class="legend">
+  <span><i style="background:var(--you-bg);border-color:var(--you-bd)"></i>You</span>
+  <span><i style="background:var(--dev-bg);border-color:var(--dev-bd)"></i>On your computer</span>
+  <span><i style="background:var(--cloud-bg);border-color:var(--cloud-bd)"></i>Cloud Gemini</span>
+  <span><i style="background:var(--app-bg);border-color:var(--app-bd)"></i>App code</span>
+</div>
+
+<div class="sec" style="top:128px">1 · Before you start</div>
+<div class="box dev"   style="left:40px;  top:162px; width:421px; height:96px"><b>Gemini Nano ready in Chrome</b><p>Downloaded once, on the setup page</p></div>
+<div class="box you"   style="left:513px; top:162px; width:421px; height:96px"><b>Allow the microphone</b><p>One click in Chrome</p></div>
+<div class="box dev"   style="left:986px; top:162px; width:421px; height:96px"><b>Choose how you are heard</b><p>Whisper on your GPU, or Gemini Nano</p></div>
+<div class="box app"   style="left:1459px;top:162px; width:421px; height:96px"><b>Pick a problem, press Start</b><p>Start opens when everything is ready</p></div>
+
+<div class="sec" style="top:292px">2 · Every turn</div>
+<div class="box you"   style="left:40px;  top:330px; width:230px; height:156px"><b>You talk</b><p>and write Python in the editor</p></div>
+<div class="box app"   style="left:320px; top:330px; width:250px; height:156px"><b>Voice detector</b><p>A pause ends your turn</p></div>
+<div class="box dev"   style="left:620px; top:330px; width:380px; height:156px"><b>The turn is heard</b><p>Whisper (GPU): 0.26 s per turn<br>Gemini Nano: 0.8 s per turn<br>Live captions while you talk</p></div>
+<div class="box dev"   style="left:1050px;top:330px; width:370px; height:156px"><b>Gemini Nano cleans the words</b><p>With the problem's terms and the names in your code. <code>ONLY_ON_DEVICE</code></p></div>
+<div class="box app"   style="left:1470px;top:330px; width:410px; height:156px"><b>The app does the action</b><p>Run the hidden tests (Python in the browser) · give the next hint · ask a follow-up · wrap up · end</p></div>
+
+<div class="box app"   style="left:40px;  top:590px; width:420px; height:176px"><b>Facts the app keeps</b><p>Time left · your last Run · hidden-test result · hints given · follow-ups asked · your code with line numbers</p></div>
+<div class="box cloud" style="left:620px; top:590px; width:580px; height:176px"><b>Gemini 3.8 Flash, the interviewer</b><p>One call per turn. Reads the problem notes, the facts, your code and the conversation, and returns <code>{ reply, action }</code>. <code>ONLY_IN_CLOUD</code></p></div>
+<div class="box cloud" style="left:1260px;top:590px; width:290px; height:176px"><b>Gemini TTS</b><p>The interviewer's voice</p></div>
+<div class="box you"   style="left:1600px;top:590px; width:280px; height:176px"><b>You hear the reply</b><p>Voice and caption</p></div>
+
+<div class="sec" style="top:816px">3 · After the interview, and around it</div>
+<div class="box cloud" style="left:40px;  top:852px; width:421px; height:150px"><b>Report</b><p>Code review, overall feedback, and for every turn what you meant and a better way to say it</p></div>
+<div class="box dev"   style="left:513px; top:852px; width:421px; height:150px"><b>Live English tip</b><p>After a turn, Gemini Nano suggests a more natural way to say it. <code>ONLY_ON_DEVICE</code></p></div>
+<div class="box cloud" style="left:986px; top:852px; width:421px; height:150px"><b>Stuck on a word?</b><p>Say it in Chinese; Gemini gives you the English way to say it</p></div>
+<div class="box app"   style="left:1459px;top:852px; width:421px; height:150px"><b>Firebase around it</b><p>App Check guards every AI call · Remote Config picks the models · Firestore and Anonymous Auth keep your history</p></div>
+
+<svg width="1920" height="1080" viewBox="0 0 1920 1080">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#3d4652"/>
+    </marker>
+  </defs>
+  <g stroke="#3d4652" stroke-width="3" fill="none" marker-end="url(#a)">
+    <!-- setup row -->
+    <line x1="463" y1="210" x2="509" y2="210"/>
+    <line x1="936" y1="210" x2="982" y2="210"/>
+    <line x1="1409" y1="210" x2="1455" y2="210"/>
+    <!-- every turn, top row -->
+    <line x1="272" y1="408" x2="316" y2="408"/>
+    <line x1="572" y1="408" x2="616" y2="408"/>
+    <line x1="1002" y1="408" x2="1046" y2="408"/>
+    <!-- talk/code to facts -->
+    <line x1="155" y1="488" x2="155" y2="586"/>
+    <!-- heard turn to interviewer -->
+    <line x1="810" y1="488" x2="810" y2="586"/>
+    <!-- facts to interviewer -->
+    <line x1="462" y1="678" x2="616" y2="678"/>
+    <!-- interviewer to action, and the hidden-test result back -->
+    <path d="M1150,588 L1150,540 L1600,540 L1600,490"/>
+    <path d="M1760,490 L1760,560 L1200,560 L1200,586" stroke-dasharray="9 7"/>
+    <!-- reply to voice to you -->
+    <line x1="1202" y1="678" x2="1256" y2="678"/>
+    <line x1="1552" y1="678" x2="1596" y2="678"/>
+  </g>
+  <text class="lbl" x="170" y="545">code · Run results</text>
+  <text class="lbl" x="822" y="545">what you said</text>
+  <text class="lbl" x="1300" y="532">action</text>
+  <text class="lbl" x="1395" y="582">hidden-test result, asked once more</text>
+  <text class="lbl" x="470" y="666">facts</text>
+</svg>
+<script>document.fonts.ready.then(() => { window.__ready = true; });</script>
+</body>
+</html>

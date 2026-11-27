@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react';
-import type { SessionView } from '@/contracts';
+import type { SessionView, SpeechEngine } from '@/contracts';
 import { capitalise, timeLevel, timerLabel, timerText } from './format';
 import { HybridMeter } from './HybridMeter';
 
 export interface AppBarProps {
   view: SessionView;
+  speechEngine: SpeechEngine | null;
   onLeave(): void;
 }
 
-export function AppBar({ view, onLeave }: AppBarProps) {
+export function AppBar({ view, speechEngine, onLeave }: AppBarProps) {
   const { problem } = view;
   const title = `${problem.title} · ${capitalise(problem.difficulty)} · Python`;
   const level = timeLevel(view.elapsedSec, view.totalSec);
@@ -17,15 +18,6 @@ export function AppBar({ view, onLeave }: AppBarProps) {
       <div className="logo">Speak<span>through</span></div>
       <h1 className="ptitle" title={title}>{title}</h1>
       <div className="spacer" />
-      {/* Cloud mode is also a model that is only not ready yet, so no "has no model" (wave 5, m5). */}
-      {view.cloudMode && (
-        <span
-          className="modetag"
-          title="Without a ready on-device model, what you say and type goes to Gemini in the cloud, as you agreed on the setup screen."
-        >
-          Cloud mode
-        </span>
-      )}
       <div
         className={`timer mono${level === 'normal' ? '' : ` ${level}`}`}
         role="timer"
@@ -33,14 +25,13 @@ export function AppBar({ view, onLeave }: AppBarProps) {
       >
         {timerText(view.elapsedSec, view.totalSec)}
       </div>
-      <HybridMeter meter={view.meter} privacyLog={view.privacyLog} />
-      {/* Before the start there is nothing to lose, so leaving needs no second click. */}
-      <LeaveButton key={view.id} confirm={view.status !== 'idle'} onLeave={onLeave} />
+      <HybridMeter meter={view.meter} calls={view.privacyLog} speechEngine={speechEngine} />
+      <LeaveButton key={view.id} onLeave={onLeave} />
     </header>
   );
 }
 
-function LeaveButton({ confirm, onLeave }: { confirm: boolean; onLeave(): void }) {
+function LeaveButton({ onLeave }: { onLeave(): void }) {
   const [asking, setAsking] = useState(false);
 
   useEffect(() => {
@@ -54,7 +45,7 @@ function LeaveButton({ confirm, onLeave }: { confirm: boolean; onLeave(): void }
 
   if (!asking) {
     return (
-      <button type="button" className="leavebtn" onClick={() => (confirm ? setAsking(true) : onLeave())}>
+      <button type="button" className="leavebtn" onClick={() => setAsking(true)}>
         Leave
       </button>
     );

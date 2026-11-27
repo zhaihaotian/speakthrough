@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { CHECK_ITEMS, DIMENSIONS, EMPTY_METER } from '@/contracts';
+import { CHECK_ITEMS, EMPTY_METER } from '@/contracts';
 import type { CoachTip, MeterSnapshot, ReportAi, TranscriptLine } from '@/contracts';
 import { buildRecord } from './record';
 import {
-  buildCloudNote, buildLocalReport, buildReportInput, checklistRows, cloudModeCalls, howToSayEntries, mergeCloudReport,
+  buildCloudNote, buildReportInput, checklistRows, howToSayEntries, mergeCloudReport,
 } from './reportBuilder';
 import type { ReportFacts } from './reportBuilder';
 import { CLOUD_REPORT } from './testkit/fakes';
@@ -48,11 +48,10 @@ function facts(partial: Partial<ReportFacts> = {}): ReportFacts {
       tip('t2', { kind: 'howto', said: null, zh: '左边界', better: 'the left edge', alts: ['the left side'], t: 310 }),
       tip('t3', { kind: 'howto', said: 'shrink the window', zh: null, better: 'shrink the window', t: 300 }),
       tip('t4', { said: 'remember the place', better: 'keep the last index' }),
-      tip('t5', { said: '(90 seconds of silence)', better: 'Let me think about this for a moment.', source: 'rule' }),
     ],
-    meter: { ...EMPTY_METER, onDevice: 15, cloud: 1, byTask: { reviewCode: { onDevice: 0, cloud: 1, rule: 0 } } },
+    meter: { ...EMPTY_METER, onDevice: 15, cloud: 1, byTask: { reviewCode: { onDevice: 0, cloud: 1 } } },
     selfAssessment: 'I think it went well.',
-    cloud: { reviewedVersions: [1], unansweredReviews: [], report: 'none', speech: 'device', cloudVoiceLines: 0 },
+    cloud: { reviewedVersions: [1], unansweredReviews: [], report: 'none', cloudVoiceLines: 0 },
     ...partial,
   };
 }
@@ -75,7 +74,6 @@ describe('report payload', () => {
     expect(payload.tips).toEqual([
       { said: 'remember the place', better: 'store the last index' },
       { said: 'remember the place', better: 'keep the last index' },
-      { said: '(90 seconds of silence)', better: 'Let me think about this for a moment.' },
     ]);
     expect(JSON.stringify(payload)).not.toMatch(/左边界|shrink the window|hidden tests ran/);
     expect(payload.selfAssessment).toBe('I think it went well.');
@@ -86,139 +84,101 @@ describe('report payload', () => {
   });
 });
 
-describe('local report', () => {
-  it('is built by rules, with local facts and no cloud-only sections', () => {
-    const report = buildLocalReport(facts());
-    expect(report).toMatchObject({
-      id: 'session-1', problemId: TEST_PROBLEM.id, problemTitle: TEST_PROBLEM.title, source: 'local',
-      startedAt: 1_800_000_000_000, durationSec: 660, hintsUsed: 1, nativeWalkthrough: '',
-      followUps: ['What if each character may appear at most twice?'],
-      selfAssessment: 'I think it went well.',
-      summary: 'You covered 2 of 7 checklist items, 2 of them without being asked. Your final version passed all 12 hidden tests.',
-    });
-    expect(report.scores.map((s) => s.dimension)).toEqual([...DIMENSIONS]);
-    expect(report.scores.every((s) => s.score >= 1 && s.score <= 4 && s.evidence !== '')).toBe(true);
-    // Rewrites: one per phrase, and the silence card is not a rewrite.
-    expect(report.sayItBetter).toEqual([{ said: 'remember the place', better: 'store the last index', why: 'more natural' }]);
-    expect(report.howToSay).toEqual([
-      { zh: '左边界', en: 'the left edge', alts: ['the left side'], atSec: 310 },
-      { zh: 'shrink the window', en: 'shrink the window', alts: [], atSec: 300 },
-    ]);
-    expect(report.checklist).toEqual(checklistRows(facts().checklist));
-    expect(report.checklist[0]).toEqual({ item: 'clarify', label: 'Clarified the problem', state: facts().checklist.clarify });
-    expect(report.hybrid.onDevice).toBe(15);
-    expect(report.nextTime.length).toBeGreaterThan(10);
-  });
-
-  it('caps the rewrites at five and summarises an unfinished session honestly', () => {
-    const many = Array.from({ length: 8 }, (_, i) => tip(`t${i}`, { said: `phrase ${i}`, better: `better ${i}` }));
-    expect(buildLocalReport(facts({ tips: many })).sayItBetter).toHaveLength(5);
-    expect(buildLocalReport(facts({ versions: [], checklist: { hintsUsed: 0, stuckSec: 0 } })).summary)
-      .toBe('None of the 7 checklist items were covered. No finished version was tested.');
-    expect(howToSayEntries([])).toEqual([]);
-  });
-});
-
 describe('cloud note', () => {
-  const meter = (cloudCalls: number): MeterSnapshot => ({
-    ...EMPTY_METER, byTask: { classifyUtterance: { onDevice: 0, cloud: cloudCalls, rule: 2 }, reviewCode: { onDevice: 0, cloud: 1, rule: 0 } },
+  const meter = (turns: number): MeterSnapshot => ({
+    ...EMPTY_METER, byTask: { interviewerAct: { onDevice: 0, cloud: turns }, reviewCode: { onDevice: 0, cloud: 1 } },
   });
 
   it('lists exactly what was sent', () => {
     expect(buildCloudNote(facts())).toBe(
       'Sent to the cloud: one complexity check of v1 (your code and the problem). '
-      + 'The hidden notes came with the problem bank. Your code ran in this browser. '
-      + 'Your voice was transcribed on this computer and the audio was never uploaded.',
+      + 'The hidden notes came with the problem bank. Your code ran in this browser.',
     );
     const everything = buildCloudNote(facts({
       meter: meter(40),
-      cloud: { reviewedVersions: [3, 1, 3], unansweredReviews: [3, 2], report: 'sent', speech: 'browser-cloud', cloudVoiceLines: 9 },
+      cloud: { reviewedVersions: [3, 1, 3], unansweredReviews: [3, 2], report: 'sent', cloudVoiceLines: 9 },
       problem: { ...TEST_PROBLEM, source: 'pasted' },
     }));
+    expect(everything).toContain('40 interviewer calls (what you said, your code and the test results)');
     expect(everything).toContain('2 complexity checks (v1, v3: your code and the problem)');
     expect(everything).toContain('a complexity check of v2 that got no answer and may not have arrived');
-    expect(everything).toContain('the report request you approved (transcript');
-    expect(everything).toContain('40 interviewer and coaching calls with what you said, typed or wrote');
-    // Wave 5 (ui-review note, m5): cloud mode also covers a model that is only not ready yet.
-    expect(everything).toContain('because this computer had no ready on-device model (cloud mode)');
+    expect(everything).toContain('the report request (transcript');
     expect(everything).toContain("the text of the interviewer's lines, to be read aloud by a cloud voice");
-    expect(everything).toContain("transcribed by your browser's online speech service");
     expect(everything).toContain('written by a cloud model when you added it');
-    expect(everything).not.toContain('never uploaded');
+    expect(everything).not.toMatch(/never (uploaded|leaves)/);
   });
 
-  it('says so when nothing was sent, and makes no claim about a microphone that never listened', () => {
+  it('lists nothing when nothing was sent', () => {
     const note = buildCloudNote(facts({
-      cloud: { reviewedVersions: [], unansweredReviews: [], report: 'none', speech: 'none', cloudVoiceLines: 0 },
+      cloud: { reviewedVersions: [], unansweredReviews: [], report: 'none', cloudVoiceLines: 0 },
     }));
-    expect(note).toBe('Nothing you said, typed or wrote was sent to a cloud model in this session. '
-      + 'The hidden notes came with the problem bank. Your code ran in this browser.');
+    expect(note).toBe('The hidden notes came with the problem bank. Your code ran in this browser.');
   });
 
   it('does not claim that a request without an answer arrived, nor that it did not', () => {
     const note = buildCloudNote(facts({
-      cloud: { reviewedVersions: [], unansweredReviews: [1, 2], report: 'unanswered', speech: 'device', cloudVoiceLines: 0 },
+      cloud: { reviewedVersions: [], unansweredReviews: [1, 2], report: 'unanswered', cloudVoiceLines: 0 },
     }));
     expect(note).toContain('Sent to the cloud: 2 complexity checks of v1, v2 that got no answer and may not have arrived');
-    expect(note).toContain('a report request you approved, which got no answer and may not have arrived');
+    expect(note).toContain('a report request, which got no answer and may not have arrived');
   });
 
-  it('counts cloud-mode calls from the meter: on-device tasks that the cloud answered', () => {
-    expect(cloudModeCalls(meter(0))).toBe(0);
-    expect(cloudModeCalls(meter(7))).toBe(7);
-    expect(cloudModeCalls(EMPTY_METER)).toBe(0);
-  });
 });
 
-describe('merging the cloud report', () => {
-  it("keeps the model's scores and coaching and fills every fact locally", () => {
-    const report = mergeCloudReport(CLOUD_REPORT, facts({
-      cloud: { reviewedVersions: [1], unansweredReviews: [], report: 'sent', speech: 'device', cloudVoiceLines: 0 },
-    }));
+describe('the report', () => {
+  const sent = () => facts({ cloud: { reviewedVersions: [1], unansweredReviews: [], report: 'sent', cloudVoiceLines: 0 } });
+
+  it("is the model's scores and coaching as written, with every fact from the session", () => {
+    const report = mergeCloudReport(CLOUD_REPORT, sent());
     expect(report).toMatchObject({
-      source: 'cloud', summary: 'A strong session.', nextTime: 'Try a harder problem.',
+      id: 'session-1', problemId: TEST_PROBLEM.id, problemTitle: TEST_PROBLEM.title, source: 'cloud',
+      startedAt: 1_800_000_000_000, durationSec: 660, hintsUsed: 1,
+      summary: 'A strong session.', nextTime: 'Try a harder problem.',
       nativeWalkthrough: CLOUD_REPORT.nativeWalkthrough, sayItBetter: CLOUD_REPORT.sayItBetter,
-      id: 'session-1', hintsUsed: 1, durationSec: 660,
+      followUps: ['What if each character may appear at most twice?'],
+      selfAssessment: 'I think it went well.',
     });
     expect(report.scores).toEqual(CLOUD_REPORT.scores);
     expect(report.solutions[0]?.label).toBe('Sliding window · O(n) time, O(k) space');
-    expect(report.cloudNote).toContain('the report request you approved');
+    expect(report.howToSay).toEqual([
+      { zh: '左边界', en: 'the left edge', alts: ['the left side'], atSec: 310 },
+      { zh: 'shrink the window', en: 'shrink the window', alts: [], atSec: 300 },
+    ]);
+    expect(report.checklist).toEqual(checklistRows(sent().checklist));
+    expect(report.checklist[0]).toEqual({ item: 'clarify', label: 'Clarified the problem', state: sent().checklist.clarify });
+    expect(report.hybrid.onDevice).toBe(15);
+    expect(report.cloudNote).toContain('the report request (transcript');
+    expect(howToSayEntries([])).toEqual([]);
   });
 
-  it('repairs a sloppy answer: missing or duplicate dimensions, scores out of range, empty text', () => {
-    const local = buildLocalReport(facts());
-    const sloppy = {
-      scores: [
-        { dimension: 'solve', score: 9, evidence: '  ', atSec: 99_999 },
-        { dimension: 'solve', score: 1, evidence: 'duplicate', atSec: 1 },
-        { dimension: 'code', score: 0, evidence: 'Code evidence.', atSec: -5 },
-        { dimension: 'verify', score: 2.6, evidence: 'Verify evidence.', atSec: 'soon' },
-        { dimension: 'made-up', score: 3, evidence: 'ignored', atSec: null },
-      ],
-      summary: '',
-      sayItBetter: [{ said: 'a', better: '' }, { said: 'b', better: 'c', why: '' }],
-      nativeWalkthrough: undefined,
-      nextTime: '   ',
-    } as unknown as ReportAi;
-
-    const report = mergeCloudReport(sloppy, facts());
-    expect(report.scores.map((s) => s.dimension)).toEqual([...DIMENSIONS]);
-    expect(report.scores.map((s) => s.score)).toEqual([local.scores[0]?.score, 4, 1, 3, local.scores[4]?.score]);
-    expect(report.scores[1]).toMatchObject({ evidence: local.scores[1]?.evidence, atSec: 660 });
-    expect(report.scores[2]).toMatchObject({ evidence: 'Code evidence.', atSec: 0 });
-    expect(report.scores[3]?.atSec).toBeNull();
-    expect(report.summary).toBe(local.summary);
-    expect(report.nextTime).toBe(local.nextTime);
+  it('takes no rewrite from the live tips: the model gave none, the report lists none', () => {
+    const report = mergeCloudReport({ ...CLOUD_REPORT, sayItBetter: [], nativeWalkthrough: '' }, sent());
+    expect(report.sayItBetter).toEqual([]);
     expect(report.nativeWalkthrough).toBe('');
-    expect(report.sayItBetter).toEqual([{ said: 'b', better: 'c', why: null }]);
-    expect(mergeCloudReport({} as ReportAi, facts()).scores).toEqual(local.scores);
+  });
+
+  it('keeps times inside the session, drops empty rewrites and caps them at five', () => {
+    const scores = CLOUD_REPORT.scores.map((s, i) => (i === 0 ? { ...s, atSec: 99_999 } : i === 1 ? { ...s, atSec: -5 } : s));
+    const rewrites = [{ said: 'a', better: '', why: null }, ...Array.from({ length: 7 }, (_, i) => ({ said: `p${i}`, better: `b${i}`, why: '' }))];
+    const report = mergeCloudReport({ ...CLOUD_REPORT, scores, sayItBetter: rewrites }, sent());
+    expect(report.scores[0]?.atSec).toBe(660);
+    expect(report.scores[1]?.atSec).toBe(0);
+    expect(report.sayItBetter).toHaveLength(5);
+    expect(report.sayItBetter[0]).toEqual({ said: 'p0', better: 'b0', why: null });
+  });
+
+  it('an answer without every score or without a summary is not a report (the screen offers Retry)', () => {
+    const missing = { ...CLOUD_REPORT, scores: CLOUD_REPORT.scores.filter((s) => s.dimension !== 'verify') };
+    expect(() => mergeCloudReport(missing, sent())).toThrow(/verify/);
+    expect(() => mergeCloudReport({ ...CLOUD_REPORT, summary: '  ' }, sent())).toThrow(/summary/);
+    expect(() => mergeCloudReport({} as ReportAi, sent())).toThrow();
   });
 });
 
 describe('session record', () => {
   it('copies what it stores, so later changes to the session do not rewrite history', () => {
     const f = facts();
-    const report = buildLocalReport(f);
+    const report = mergeCloudReport(CLOUD_REPORT, f);
     const record = buildRecord({ facts: f, moves: [{ t: 5, move: 'opening' }], reportInput: buildReportInput(f), report });
     expect(record).toMatchObject({
       id: 'session-1', problemId: TEST_PROBLEM.id, problemTitle: TEST_PROBLEM.title, startedAt: 1_800_000_000_000,

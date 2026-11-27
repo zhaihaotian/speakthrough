@@ -58,7 +58,7 @@ export function readAttempt(args: readonly unknown[]): Attempt | null {
 export function attemptNote(info: Attempt): string | null {
   if (info.attempt <= 1) return null;
   const which = info.of !== null && info.of >= info.attempt ? `${info.attempt} of ${info.of}` : `try ${info.attempt}`;
-  if (LIMIT.test(info.reason)) return `A cloud model has reached its usage limit. Trying another way (${which})…`;
+  if (LIMIT.test(info.reason)) return `The cloud model has reached its usage limit. Trying again (${which})…`;
   if (BUSY.test(info.reason)) return `The cloud model is busy. Trying again (${which})…`;
   return `The cloud model did not answer. Trying again (${which})…`;
 }

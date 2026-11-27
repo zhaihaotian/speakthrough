@@ -199,7 +199,6 @@ export function HistoryScreen({ onBack }: HistoryScreenProps) {
                   <Share entry={entry} />
                   <span className="hs-tags">
                     {!entry.record && <span className="badge plain" title="The transcript is not saved in this browser">Scores only</span>}
-                    {entry.record && entry.source === 'local' && <span className="badge plain" title="Made on this device by fixed rules">Short report</span>}
                   </span>
                   <span className="hs-acts">
                     {canDelete && (

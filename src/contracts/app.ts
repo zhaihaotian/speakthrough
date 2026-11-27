@@ -1,43 +1,27 @@
 // App-level contract: the service bundle every screen receives, and the props of each screen.
 // src/app (lead-owned) builds the Services object and switches between screens.
 
-import type { AiClient, OnDeviceState, Readiness } from './ai';
+import type { AiClient, OnDeviceState, Readiness, SpeechEngine } from './ai';
 import type { Backend, LocalArchive } from './backend';
-import type { InterviewerStyle } from './interview';
 import type { Problem } from './problem';
 import type { Report } from './report';
 import type { CodeRunner } from './runner';
 import type { SessionStore, TranscriptLine } from './session';
-import type { MicCheck, Speaker, SpeechInput, ZhHelp } from './speech';
+import type { MicCheck, Speaker } from './speech';
 import type { Meter } from './telemetry';
 
+/**
+ * What Setup remembers between visits. Keys stored by an earlier version that are not listed here
+ * are dropped when the settings load, so they are never written back.
+ */
 export interface Settings {
-  style: InterviewerStyle;
-  /**
-   * The user agreed that, without an on-device model, their words go to cloud Gemini (cloud mode).
-   * Asked on Setup only on a machine whose on-device model is not usable; Start stays disabled there
-   * until it is given. With a usable model nothing is asked: there is one way the interview runs
-   * (InterviewMode), and Setup says what it sends. Wave 11 removed the `interviewMode` setting; a
-   * stored value from an earlier version is dropped when the settings load.
-   */
-  cloudModeAccepted: boolean;
-  /** Demo mode: show the hidden notes, the interviewer's checklist and hidden-test results. */
-  debug: boolean;
-  voiceMuted: boolean;
-  /** 'cloud' = natural Gemini voice; 'browser' = instant browser voice. */
-  voice: 'cloud' | 'browser';
-  /** With headphones the candidate can talk over the interviewer; without, the mic is ignored while it speaks. */
-  headphones: boolean;
+  /** The speech engine chosen in Setup; null until the user has picked one. */
+  speechEngine: SpeechEngine | null;
   lastProblemId: string | null;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  style: { format: 'google', strictness: 'strict', allowRun: true },
-  cloudModeAccepted: false,
-  debug: false,
-  voiceMuted: false,
-  voice: 'cloud',
-  headphones: false,
+  speechEngine: null,
   lastProblemId: null,
 };
 
@@ -47,9 +31,7 @@ export interface Services {
   meter: Meter;
   ai: AiClient;
   readiness: Readiness;
-  speech: SpeechInput;
   speaker: Speaker;
-  zh: ZhHelp;
   runner: CodeRunner;
   /** Built-in bank; pasted and generated problems live in archive.listProblems(). */
   problems: readonly Problem[];
@@ -67,16 +49,23 @@ export interface Services {
   /** Fires whenever the known on-device state changes (the start-up probe, a refresh). */
   onOnDevice(cb: (state: OnDeviceState) => void): () => void;
 
-  /** v0.3 (P1): a mic check for Setup. A new one per check; dispose() it when done. */
+  /** Setup's one-sentence test of the chosen engine. A new one per test; dispose() it when done. */
   createMicCheck(): MicCheck;
 
-  /** Creates the session for the room. The caller then calls session.actions.start() from a click. */
-  createSession(problem: Problem, style: InterviewerStyle, opts?: { debug?: boolean }): SessionStore;
+  /**
+   * Creates the session for the room: the fixed 45-minute format, Run allowed, and `engine` hearing
+   * everything said in it. The caller then calls session.actions.start() inside the Start click.
+   */
+  createSession(problem: Problem, engine: SpeechEngine, opts?: { debug?: boolean }): SessionStore;
 }
 
 /** src/ui/setup/index.tsx → export function SetupScreen */
 export interface SetupScreenProps {
-  onStart(problem: Problem, style: InterviewerStyle, opts: { debug: boolean }): void;
+  /**
+   * Called inside the Start click, which the session's start() needs (microphone, voice). Resolves
+   * once the interview is live; rejects with the reason it could not start.
+   */
+  onStart(problem: Problem, engine: SpeechEngine): Promise<void>;
   onHistory(): void;
 }
 
@@ -89,7 +78,7 @@ export interface RoomScreenProps {
 
 /**
  * src/ui/report/index.tsx → export function ReportScreen. Shown once session.report.state is not
- * 'none': the upload consent dialog, the generating state, the deferred (offline) state, the report.
+ * 'none': the report being written, a failure with Retry, the report.
  */
 export interface ReportScreenProps {
   session: SessionStore;

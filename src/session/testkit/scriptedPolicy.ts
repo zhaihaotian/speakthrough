@@ -1,21 +1,10 @@
 // A scripted interviewer policy for the controller tests: it answers from rules a test sets up
 // and remembers every event it was given, in order.
 
-import type { BriefRequest, Decision, Policy, PolicyEvent, PolicyView, TurnBrief, UtteranceInfo } from '@/contracts';
+import type { Decision, Policy, PolicyEvent, PolicyView } from '@/contracts';
 
 export function decision(partial: Partial<Decision> = {}): Decision {
-  return {
-    move: 'silent', say: null, rephrase: 'none', effects: [], checks: [], tag: null, note: null,
-    askChip: false, hintLevel: null, followUp: null, replayRate: null, ...partial,
-  };
-}
-
-export function neutralBrief(phase: TurnBrief['phase'] = 'discussing'): TurnBrief {
-  return {
-    callBrain: false, phase, strictness: 'strict', secLeft: null, pending: null, lastLine: null,
-    answersPending: false, addressed: false, mustReply: false, maySpeak: false, covered: [], missing: [],
-    nextGoal: null, hint: null, facts: [], fallback: { move: 'silent', say: null }, mandatory: false, failing: null,
-  };
+  return { move: 'silent', say: null, effects: [], checks: [], tag: null, note: null, hintLevel: null, ...partial };
 }
 
 type Rule = { match: (event: PolicyEvent) => boolean; reply: Partial<Decision>; once: boolean };
@@ -29,11 +18,9 @@ export class ScriptedPolicy implements Policy {
     pending: null,
     hintLevel: 0,
     approach: null,
-    complexity: { time: null, space: null },
-    edgeIdsCovered: [],
     followUpsAsked: [],
-    verbalOnly: false,
     ended: false,
+    lastJudge: null,
   };
   private readonly rules: Rule[] = [];
 
@@ -43,18 +30,13 @@ export class ScriptedPolicy implements Policy {
     return this;
   }
 
-  /** Answer the utterance, ask or v0.3 turn whose text contains `fragment`. */
+  /** Answer the turn whose text contains `fragment`. */
   onText(fragment: string, reply: Partial<Decision>): this {
-    this.rules.unshift({
-      match: (e) => (e.kind === 'utterance' && e.info.text.includes(fragment)) || (e.kind === 'ask' && e.text.includes(fragment))
-        || (e.kind === 'turn' && e.turn.text.includes(fragment)),
-      reply,
-      once: false,
-    });
+    this.rules.unshift({ match: (e) => e.kind === 'turn' && e.turn.text.includes(fragment), reply, once: false });
     return this;
   }
 
-  /** v0.3: answer every turn event with `reply`, or with what `reply(event)` gives. */
+  /** Answer every turn event with `reply`, or with what `reply(event)` gives. */
   onTurn(reply: Partial<Decision> | ((event: Extract<PolicyEvent, { kind: 'turn' }>) => Partial<Decision>), opts: { once?: boolean } = {}): this {
     let current: Extract<PolicyEvent, { kind: 'turn' }> | null = null;
     const rule: Rule = {
@@ -86,20 +68,6 @@ export class ScriptedPolicy implements Policy {
     return this.state;
   }
 
-  // ---- v0.3: the supervisor's brief, scriptable. ---------------------------------------------
-  readonly briefs: BriefRequest[] = [];
-  /** Event count when each brief was asked for: tests check what was dispatched before it. */
-  readonly briefAtEvent: number[] = [];
-  /** What brief() adds to the neutral brief; a function sees the request. Default: no brain call. */
-  briefPatch: Partial<TurnBrief> | ((request: BriefRequest) => Partial<TurnBrief>) = {};
-
-  brief(request: BriefRequest): TurnBrief {
-    this.briefs.push(request);
-    this.briefAtEvent.push(this.events.length);
-    const patch = typeof this.briefPatch === 'function' ? this.briefPatch(request) : this.briefPatch;
-    return { ...neutralBrief(this.state.phase), ...patch };
-  }
-
   /** The turn events, in order. */
   turns(): Extract<PolicyEvent, { kind: 'turn' }>[] {
     return this.events.filter((e): e is Extract<PolicyEvent, { kind: 'turn' }> => e.kind === 'turn');
@@ -108,12 +76,6 @@ export class ScriptedPolicy implements Policy {
   /** Event kinds in order, without the clock ticks. */
   kinds(): PolicyEvent['kind'][] {
     return this.events.filter((e) => e.kind !== 'tick').map((e) => e.kind);
-  }
-
-  utterances(): UtteranceInfo[] {
-    const out: UtteranceInfo[] = [];
-    for (const e of this.events) if (e.kind === 'utterance') out.push(e.info);
-    return out;
   }
 
   count(kind: PolicyEvent['kind']): number {

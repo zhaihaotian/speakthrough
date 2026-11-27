@@ -59,9 +59,6 @@ export function initialView(deps: SessionDeps, id: string): SessionView {
 
     mic: 'off',
     liveCaption: '',
-    speechLocal: deps.speech.local,
-    // The Speaker is shared and has no getter: the app says how it was left.
-    voiceMuted: deps.voiceMuted ?? false,
 
     lines: [],
     tips: [],
@@ -78,10 +75,6 @@ export function initialView(deps: SessionDeps, id: string): SessionView {
     meter: EMPTY_METER,
     privacyLog: [],
     offline: !deps.online(),
-    onDevice: deps.onDevice,
-    // Declared by the app (no on-device model and the user agreed on Setup), never guessed here.
-    cloudMode: deps.cloudMode ?? false,
-    headphones: deps.headphones ?? false,
     wrapUp: false,
 
     debug: {

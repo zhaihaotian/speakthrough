@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CODE_V1, CODE_V2, SCRIPTED_BRAIN, SCRIPTED_BRAIN_NO_COLON } from './fixtures/evidenceCoinChange';
+import { CODE_V1, CODE_V2, SCRIPTED_REPLIES } from './fixtures/evidenceCoinChange';
 import { spokenCode, spokenText } from './spokenCode';
 
 const SYMBOLS = /[`[\]()=+*/%<>:_#{}\\]/;
@@ -26,22 +26,18 @@ describe('decision 6 (wave 4): code read aloud', () => {
   });
 
   it('decision 6: the scripted interviewer lines of the evidence: the voice gets words, the code spans as speech', () => {
-    const says = [...Object.values(SCRIPTED_BRAIN), ...Object.values(SCRIPTED_BRAIN_NO_COLON)].map((v) => v.say).filter((s): s is string => !!s);
-    for (const say of says) {
+    for (const say of Object.values(SCRIPTED_REPLIES)) {
       const spoken = spokenText(say);
       expect(spoken, say).not.toContain('`');
       // Every span became words: no bracket or operator from inside a span survives.
       for (const [, code] of say.matchAll(/`([^`]*)`/g)) expect(spokenCode(code ?? ''), code).not.toMatch(SYMBOLS);
     }
-    expect(spokenText(SCRIPTED_BRAIN[34]?.say ?? '')).toBe(
+    expect(spokenText(SCRIPTED_REPLIES[34] ?? '')).toBe(
       'Line 11, if dp of amount equals 999999, parses fine. What do you think caused the IndexError on line 10 in the last run?',
-    );
-    expect(spokenText(SCRIPTED_BRAIN_NO_COLON[34]?.say ?? '')).toBe(
-      "Line 11, if dp of amount equals 999999, does not parse: Python says expected ':'. What does that line need?",
     );
     // Wave 5 (item 5) retires "text outside the spans is left as written": a test input there is
     // read as words too.
-    expect(spokenText(SCRIPTED_BRAIN[33]?.say ?? '')).toContain('coins 2, amount 3. How long is dp there');
+    expect(spokenText(SCRIPTED_REPLIES[33] ?? '')).toContain('coins 2, amount 3. How long is dp there');
   });
 
   it('decision 6: other shapes: calls, nested subscripts, strings, empty lists, complexity', () => {

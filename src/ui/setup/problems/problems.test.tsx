@@ -22,7 +22,7 @@ function openTab(name: string) {
 }
 
 describe('Pick a problem: the bank', () => {
-  it('lists title and difficulty, and filters by search, difficulty and topic', async () => {
+  it('lists title and difficulty, and filters by search and difficulty', async () => {
     await renderSetup({ problems: bank });
     expect(titles()).toEqual(['Two Sum', 'Longest Window', 'Word Ladder']);
     expect(screen.getByRole('radio', { name: /Longest Window/ }).closest('.problem-row')?.textContent).toBe('Longest WindowMedium');
@@ -38,47 +38,16 @@ describe('Pick a problem: the bank', () => {
 
     fireEvent.click(screen.getByRole('radio', { name: 'Hard' }));
     expect(titles()).toEqual(['Word Ladder']);
-    fireEvent.click(screen.getByRole('radio', { name: 'All' }));
-
-    fireEvent.change(screen.getByRole('combobox', { name: 'Topic' }), { target: { value: 'hash map' } });
-    expect(titles()).toEqual(['Two Sum']);
   });
 
-  it('keeps topics out of sight until “Show topics” is switched on', async () => {
+  it('never shows or searches topics: they name the technique the interview asks for', async () => {
     await renderSetup({ problems: bank });
-    const list = () => screen.getByRole('radiogroup', { name: 'Problems' });
-    const showTopics = () => screen.getByRole<HTMLInputElement>('checkbox', { name: 'Show topics' });
-    const search = () => screen.getByRole<HTMLInputElement>('searchbox', { name: /Search problems/ });
-
-    // Off by default: a topic names the technique, which is the first thing the interview asks for.
-    expect(showTopics().checked).toBe(false);
-    expect(list().textContent).not.toMatch(/sliding window|hash map|graphs|arrays|strings/);
-    expect(screen.getByRole('radio', { name: /Longest Window/ }).getAttribute('aria-label')).toBeNull();
-    expect(search().placeholder).toBe('Search by title');
-
-    // Search does not reveal a topic by accident either: "sliding" is in no title.
-    fireEvent.change(search(), { target: { value: 'sliding' } });
+    const list = screen.getByRole('radiogroup', { name: 'Problems' });
+    expect(list.textContent).not.toMatch(/sliding window|hash map|graphs|arrays|strings/);
+    expect(screen.queryByRole('checkbox', { name: 'Show topics' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Topic' })).toBeNull();
+    fireEvent.change(screen.getByRole('searchbox', { name: /Search problems/ }), { target: { value: 'sliding' } });
     expect(titles()).toEqual([]);
-    fireEvent.change(search(), { target: { value: '' } });
-
-    fireEvent.click(showTopics());
-    expect(screen.getByRole('radio', { name: /Longest Window/ }).closest('.problem-row')?.textContent).toBe('Longest WindowMediumstrings · sliding window');
-    expect(search().placeholder).toBe('Search by title or topic');
-    fireEvent.change(search(), { target: { value: 'sliding' } });
-    expect(titles()).toEqual(['Longest Window']);
-
-    // Switching it off again hides them, and the topic search stops matching.
-    fireEvent.click(showTopics());
-    expect(list().textContent).not.toMatch(/sliding window|hash map/);
-    expect(titles()).toEqual([]);
-  });
-
-  it('remembers “Show topics” while the tabs are switched', async () => {
-    await renderSetup({ problems: bank });
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Show topics' }));
-    openTab('Generate a new one');
-    openTab('Problem bank');
-    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Show topics' }).checked).toBe(true);
   });
 
   it('“Surprise me” picks at random from what is listed and remembers it', async () => {
@@ -110,19 +79,6 @@ describe('Pick a problem: the bank', () => {
     expect(screen.queryByRole('radio', { name: /Count Islands/ })).toBeNull();
     expect(services.settings().lastProblemId).toBeNull();
     expect(startButton().disabled).toBe(true);
-  });
-
-  it('stops filtering by a topic once no problem has it any more', async () => {
-    const mine = makeProblem({ id: 'own-tries', title: 'Prefix Search', topics: ['tries'], source: 'generated' });
-    await renderSetup({ problems: bank, ownProblems: [mine] });
-    fireEvent.change(screen.getByRole('combobox', { name: 'Topic' }), { target: { value: 'tries' } });
-    expect(titles()).toEqual(['Prefix Search']);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Prefix Search' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
-    await flush();
-    expect(titles()).toEqual(['Two Sum', 'Longest Window', 'Word Ladder']);
-    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Topic' }).value).toBe('');
   });
 
   it('keeps the bank usable when the saved problems cannot be read, and retries', async () => {

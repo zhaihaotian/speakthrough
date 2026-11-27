@@ -29,11 +29,11 @@ const card = (title: string | RegExp) => screen.getByRole('region', { name: titl
 const settle = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
 
 describe('ReportView: cloud report', () => {
-  it('shows the header with title, duration, pass mark and the cloud tag', () => {
+  it('shows the header with title, duration and pass mark, and no source badge', () => {
     show(CLOUD_REPORT_B, LINES_B);
     expect(screen.getByRole('heading', { level: 2, name: 'Interview report' })).toBeTruthy();
     expect(screen.getByText('Longest Substring Without Repeating Characters · 22:00 · pass mark is 2 on every dimension')).toBeTruthy();
-    expect(screen.getByText('☁ Cloud report').getAttribute('data-source')).toBe('cloud');
+    expect(document.querySelector('[data-source]')).toBeNull();
     expect(screen.getByText(/strict interviewer · one problem in 45 minutes/)).toBeTruthy();
   });
 
@@ -120,35 +120,37 @@ describe('ReportView: cloud report', () => {
   it('shows where the AI ran from the recorded numbers only', () => {
     show(CLOUD_REPORT_B, LINES_B);
     const hybrid = card('Where the AI ran');
-    expect(within(hybrid).getByText('⚡ 23 on-device · avg 0.6s')).toBeTruthy();
-    expect(within(hybrid).getByText('☁ 2 cloud · avg 3.2s')).toBeTruthy();
-    expect(within(hybrid).getByText('3 rule decisions')).toBeTruthy();
-    expect(hybrid.textContent).toContain('92% of the AI model calls ran on this device.');
+    expect(within(hybrid).getByText('⚡ 22 on-device · avg 0.6s')).toBeTruthy();
+    expect(within(hybrid).getByText('☁ 16 cloud · avg 1.4s')).toBeTruthy();
+    expect(hybrid.textContent).not.toMatch(/rule/i);
+    expect(hybrid.textContent).toContain('58% of the AI model calls ran on this device.');
     expect(hybrid.textContent).toContain(CLOUD_REPORT_B.cloudNote);
     fireEvent.click(within(hybrid).getByRole('button', { name: /Show the count per task/ }));
-    const row = within(hybrid).getByRole('row', { name: /Understanding what you said/ });
-    expect(within(row).getAllByRole('cell').map((c) => c.textContent)).toEqual(['13', '0', '2']);
+    const row = within(hybrid).getByRole('row', { name: /Hearing your words from the audio/ });
+    expect(within(row).getAllByRole('cell').map((c) => c.textContent)).toEqual(['13', '0']);
+    const act = within(hybrid).getByRole('row', { name: /The interviewer's replies/ });
+    expect(within(act).getAllByRole('cell').map((c) => c.textContent)).toEqual(['0', '12']);
   });
 
   it('lists the voice apart, and computes the share over on-device and cloud inference only', () => {
     show(CLOUD_REPORT_B, LINES_B);
     const hybrid = card('Where the AI ran');
     expect(within(hybrid).getByText('🔊 14 voice lines · avg 0.8s to first audio')).toBeTruthy();
-    // 23 of 25 inference calls. Counting the 14 spoken lines as cloud calls would make it 59%.
-    expect(hybrid.textContent).toContain('92% of the AI model calls ran on this device.');
+    // 22 of 38 inference calls. Counting the 14 spoken lines as cloud calls would make it 42%.
+    expect(hybrid.textContent).toContain('58% of the AI model calls ran on this device.');
     expect(hybrid.textContent).toContain("A cloud voice read 14 of the interviewer's lines aloud; that is counted on its own, not as cloud inference.");
     fireEvent.click(within(hybrid).getByRole('button', { name: /Show the count per task/ }));
     // The cloud column is inference: the spoken lines are not a row in it.
     expect(within(hybrid).queryByRole('row', { name: /Interviewer voice/ })).toBeNull();
     const cloudColumn = within(hybrid).getAllByRole('row').slice(1).map((r) => Number(within(r).getAllByRole('cell')[1]!.textContent));
-    expect(cloudColumn.reduce((a, b) => a + b, 0)).toBe(2);
+    expect(cloudColumn.reduce((a, b) => a + b, 0)).toBe(16);
   });
 
   it('shows no voice badge when no line was spoken by the cloud voice', () => {
     const hybrid: MeterSnapshot = { ...CLOUD_REPORT_A.hybrid, voice: 0, avgVoiceMs: null, byTask: { ...CLOUD_REPORT_A.hybrid.byTask, speak: undefined } };
     show({ ...CLOUD_REPORT_A, hybrid }, LINES_A);
     expect(card('Where the AI ran').textContent).not.toMatch(/🔊|voice line|cloud voice/);
-    expect(card('Where the AI ran').textContent).toContain('88% of the AI model calls ran on this device.');
+    expect(card('Where the AI ran').textContent).toContain('52% of the AI model calls ran on this device.');
   });
 
   it('reads a session saved before the voice was counted apart', () => {
@@ -201,10 +203,9 @@ describe('ReportView: cloud report', () => {
   });
 });
 
-describe('ReportView: short on-device report', () => {
-  it('hides the sections only the cloud writes instead of showing empty boxes', () => {
+describe('ReportView: a report saved by an earlier version without the cloud', () => {
+  it('hides the sections it lacks instead of showing empty boxes', () => {
     show(LOCAL_REPORT_A, LINES_A);
-    // "Next time" stays: the on-device report takes it from a fixed rule.
     expect(headings()).toEqual([
       'Overall', 'Your solutions', 'Say it better · English coaching (not scored)', 'Phrases you asked for',
       'Checklist · who covered it', 'Where the AI ran', 'Next time', 'Your self-assessment', `Full transcript · ${LINES_A.length} lines`,
@@ -219,19 +220,21 @@ describe('ReportView: short on-device report', () => {
     expect(screen.queryByText('Next time')).toBeNull();
   });
 
-  it('says it is the on-device report and how it was scored', () => {
+  it('renders plain: no badge or note about how it was made', () => {
     show(LOCAL_REPORT_A, LINES_A);
-    expect(screen.getByText('On-device report · fixed rules').getAttribute('data-source')).toBe('local');
-    expect(screen.queryByText('☁ Cloud report')).toBeNull();
-    expect(screen.getByText(/Scored on this device by fixed rules, not by an AI model\./)).toBeTruthy();
+    expect(document.querySelector('[data-source]')).toBeNull();
+    expect(screen.queryByText('On-device report · fixed rules')).toBeNull();
+    expect(screen.queryByText(/Scored on this device by fixed rules, not by an AI model/)).toBeNull();
     expect(within(card('Where the AI ran')).getByText('☁ 1 cloud · avg 3.0s')).toBeTruthy();
   });
 
-  it('drops the coaching card too when no tip was collected', () => {
+  it('says so in the coaching card when no tip was collected', () => {
     show({ ...LOCAL_REPORT_A, sayItBetter: [], howToSay: [], selfAssessment: null, nextTime: '' }, LINES_A);
     expect(headings()).toEqual([
-      'Overall', 'Your solutions', 'Checklist · who covered it', 'Where the AI ran', `Full transcript · ${LINES_A.length} lines`,
+      'Overall', 'Your solutions', 'Say it better · English coaching (not scored)', 'Checklist · who covered it',
+      'Where the AI ran', `Full transcript · ${LINES_A.length} lines`,
     ]);
+    expect(within(card(/Say it better/)).getByText('No rewrites were suggested for this session.')).toBeTruthy();
   });
 
   it('tells a cloud report with no rewrites apart from a missing section', () => {
@@ -368,48 +371,21 @@ describe('ReportView: Listen', () => {
     await act(async () => { speaker.finish(); await Promise.resolve(); });
     await settle();
     expect(within(fluent()).getByRole('button', { name: /Slower/ })).toBeTruthy();
-    expect(speaker.speaker.setMuted).not.toHaveBeenCalled();
   });
 
-  it('never switches a muted voice on by itself: it says why nothing played and offers to', async () => {
-    const speaker = fakeSpeaker({ muted: true });
-    const { services } = fakeServices({ speaker: speaker.speaker });
-    services.updateSettings({ voiceMuted: true });
-    render(<Provide services={services}><ReportView report={CLOUD_REPORT_A} lines={LINES_A} /></Provide>);
-    fireEvent.click(within(fluent()).getByRole('button', { name: /^Listen/ }));
-    await settle();
-    expect(speaker.speaker.speak).toHaveBeenCalledTimes(1);
-    expect(speaker.speaker.setMuted).not.toHaveBeenCalled();
-    expect(within(fluent()).getByRole('status').textContent).toMatch(/Nothing was played/);
-
-    fireEvent.click(within(fluent()).getByRole('button', { name: 'Switch the voice on and listen' }));
-    expect(services.settings().voiceMuted).toBe(false);
-    expect(speaker.speaker.setMuted.mock.calls).toEqual([[false]]);
-    expect(speaker.speaker.speak).toHaveBeenCalledTimes(2);
-    await settle();
-    expect(within(fluent()).getByRole('status').textContent).toBe('Playing');
-    await act(async () => { speaker.finish(); await Promise.resolve(); });
-    await settle();
-    // Still on: the user chose that, and nothing mutes it again behind their back.
-    expect(speaker.muted()).toBe(false);
-    expect(within(fluent()).queryByRole('button', { name: 'Switch the voice on and listen' })).toBeNull();
-  });
-
-  it('says so when the device has no voice or playback fails', async () => {
-    const silent = fakeSpeaker({ voice: 'none' });
-    show(CLOUD_REPORT_A, LINES_A, { speaker: silent });
-    fireEvent.click(within(fluent()).getByRole('button', { name: /^Listen/ }));
-    await settle();
-    fireEvent.click(within(fluent()).getByRole('button', { name: 'Switch the voice on and listen' }));
-    await settle();
-    expect(within(fluent()).getByRole('status').textContent).toBe('No voice is available on this device right now.');
-    expect(within(fluent()).queryByRole('button', { name: 'Switch the voice on and listen' })).toBeNull();
-
-    cleanup();
-    show(CLOUD_REPORT_A, LINES_A, { speaker: fakeSpeaker({ fail: true }) });
+  it('says so when the voice could not play the paragraph, and can try again', async () => {
+    show(CLOUD_REPORT_A, LINES_A, { speaker: fakeSpeaker({ failed: true }) });
     fireEvent.click(within(fluent()).getByRole('button', { name: /^Listen/ }));
     await settle();
     expect(within(fluent()).getByRole('status').textContent).toBe('The audio could not be played. Try again.');
+    expect(within(fluent()).getByRole('button', { name: /^Listen/ })).toBeTruthy();
+
+    cleanup();
+    show(CLOUD_REPORT_A, LINES_A, { speaker: fakeSpeaker({ reject: true }) });
+    fireEvent.click(within(fluent()).getByRole('button', { name: /^Listen/ }));
+    await settle();
+    expect(within(fluent()).getByRole('status').textContent).toBe('The audio could not be played. Try again.');
+    expect(document.body.textContent).not.toMatch(/switched off|Switch the voice on|No voice is available/);
   });
 
   it('stops the voice when the report is closed mid-playback, and only then', async () => {

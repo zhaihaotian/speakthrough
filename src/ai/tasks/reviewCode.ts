@@ -1,6 +1,6 @@
 // reviewCode (cloud): complexity and quality of code that already passes every hidden test.
-// Correctness is decided by the tests in the browser, never by a model. This is one of the two
-// moments the candidate's code leaves the device; nothing they said is sent.
+// Correctness is decided by the tests in the browser, never by a model. It is sent the code and the
+// problem, nothing the candidate said.
 
 import type { TaskIO } from '@/contracts';
 import { compareBigO, normalizeBigO, sameBigO } from '@/shared/bigO';

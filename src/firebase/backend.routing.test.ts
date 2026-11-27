@@ -5,10 +5,10 @@ import { FETCH_INTERVAL_DEV_MS, FETCH_INTERVAL_PROD_MS } from './routingStore';
 import { harness, settle } from './testHarness';
 
 describe('routing', () => {
-  const override = { tasks: { polishEnglish: { mode: 'ONLY_IN_CLOUD' } }, cloudTimeoutMs: 20_000 };
+  const override = { models: { finalReport: 'gemini-4-hydrogen' }, cloudTimeoutMs: 20_000 };
   const overridden: RoutingPolicy = {
     ...DEFAULT_ROUTING,
-    tasks: { ...DEFAULT_ROUTING.tasks, polishEnglish: { mode: 'ONLY_IN_CLOUD' } },
+    models: { ...DEFAULT_ROUTING.models, finalReport: 'gemini-4-hydrogen' },
     cloudTimeoutMs: 20_000,
   };
 
@@ -95,8 +95,7 @@ describe('routing', () => {
     const { backend, port, log } = harness();
     backend.init();
     port.serverValue = JSON.stringify({
-      tasks: { reviewCode: { mode: 'ONLY_ON_DEVICE' } },
-      cloudModelChain: ['not-a-model'],
+      models: { reviewCode: 'not-a-model', speak: 'gemini-3.8-flash' },
       onDeviceTimeoutMs: 5_000,
     });
 
@@ -104,14 +103,13 @@ describe('routing', () => {
 
     expect(backend.routing()).toEqual({ ...DEFAULT_ROUTING, onDeviceTimeoutMs: 5_000 });
     expect(log.warn).toHaveBeenCalledTimes(1);
-    expect(String(log.warn.mock.calls[0]?.[0])).toContain('tasks.reviewCode.mode, cloudModelChain');
+    expect(String(log.warn.mock.calls[0]?.[0])).toContain('models.reviewCode, models.speak');
   });
 
-  it('applies the v0.3 brain, hearing and floor fields, and refuses an out-of-order floor by name', async () => {
+  it('applies the hearing and floor fields, and refuses an out-of-order floor by name', async () => {
     const { backend, port, log } = harness();
     backend.init();
     port.serverValue = JSON.stringify({
-      brain: { cloudDeadlineMs: 3000, recentLines: 12 },
       hearing: { padMs: 200 },
       floor: { addressedMs: 5000 },
     });
@@ -120,16 +118,15 @@ describe('routing', () => {
 
     expect(backend.routing()).toEqual({
       ...DEFAULT_ROUTING,
-      brain: { ...DEFAULT_ROUTING.brain, cloudDeadlineMs: 3000, recentLines: 12 },
       hearing: { ...DEFAULT_ROUTING.hearing, padMs: 200 },
     });
     expect(String(log.warn.mock.calls[0]?.[0])).toContain('floor.addressedMs');
   });
 
-  it('falls back to the defaults for a remote value that is not JSON', async () => {
+  it('keeps the defaults for a remote value that is not JSON', async () => {
     const { backend, port } = harness();
     backend.init();
-    port.serverValue = 'PREFER_ON_DEVICE';
+    port.serverValue = 'ONLY_IN_CLOUD';
     await backend.refreshRouting();
     expect(backend.routing()).toEqual(DEFAULT_ROUTING);
   });

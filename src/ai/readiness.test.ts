@@ -105,3 +105,42 @@ describe('onDeviceAudio (v0.3)', () => {
     expect(await pending).toBe('not_responding');
   });
 });
+
+describe('downloadOnDeviceAudio', () => {
+  /** A LanguageModel whose create() reports download progress through its monitor first. */
+  function downloading(fractions: number[], after: AvailabilityStatus = 'available'): FakeLanguageModel {
+    const lm = new FakeLanguageModel();
+    lm.audio = 'downloadable';
+    const create = lm.create.bind(lm);
+    lm.create = (options) => {
+      const listeners: ((e: ProgressEvent) => void)[] = [];
+      options.monitor?.({ addEventListener: (_type: string, cb: (e: ProgressEvent) => void) => { listeners.push(cb); } } as unknown as CreateMonitor);
+      for (const loaded of fractions) for (const cb of listeners) cb({ loaded } as ProgressEvent);
+      lm.audio = after;
+      return create(options);
+    };
+    return lm;
+  }
+
+  it('creates one audio session with a monitor, reports progress forward only, destroys it and ends at 1', async () => {
+    const lm = downloading([0, 0.3, 0.2, 0.9]);
+    const seen: number[] = [];
+    await createReadinessWith(world.deps, port, timers, lm).downloadOnDeviceAudio((f) => seen.push(f));
+    expect(seen).toEqual([0, 0.3, 0.9, 1]);
+    expect(lm.creates).toHaveLength(1);
+    expect(lm.creates[0]?.expectedInputs).toEqual([{ type: 'audio' }, { type: 'text', languages: ['en'] }]);
+    expect(lm.sessions[0]?.destroyed).toBe(true);
+  });
+
+  it('rejects when audio input is still not available afterwards', async () => {
+    const lm = downloading([0.5], 'downloading');
+    await expect(createReadinessWith(world.deps, port, timers, lm).downloadOnDeviceAudio(() => {})).rejects.toThrow(/downloading/);
+  });
+
+  it('rejects when the session cannot be created, and without Gemini Nano', async () => {
+    const lm = new FakeLanguageModel();
+    lm.createFails = true;
+    await expect(createReadinessWith(world.deps, port, timers, lm).downloadOnDeviceAudio(() => {})).rejects.toThrow(/unable to create/);
+    await expect(createReadinessWith(world.deps, port, timers, null).downloadOnDeviceAudio(() => {})).rejects.toThrow(/no Gemini Nano/);
+  });
+});

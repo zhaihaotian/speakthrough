@@ -25,3 +25,4 @@ playwright-report/
 
 # Python bytecode (scripts and the harness run by hand)
 __pycache__/
+.wave13-maps/

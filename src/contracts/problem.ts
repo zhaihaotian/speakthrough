@@ -29,13 +29,13 @@ export interface Approach {
   id: string;
   /** Short name the interviewer could say: 'sliding window'. */
   name: string;
-  /** One sentence in plain words; the on-device classifier matches what the candidate said against it. */
+  /** One sentence in plain words, for the interviewer model's notes. */
   summary: string;
   /** Canonical big-O (see shared/bigO.ts): 'O(n^2)', 'O(n log n)', 'O(n)', 'O(1)', 'O(n*m)'. */
   time: string;
   space: string;
   tier: 'brute' | 'better' | 'optimal';
-  /** Lowercase phrases for the deterministic fallback matcher ('two loops', 'every substring'). */
+  /** Lowercase phrases that name this approach ('two loops', 'every substring'). Kept in the bank; no code matches speech against them. */
   keywords: string[];
   /**
    * Only for non-optimal tiers: what the interviewer names when pushing for better, as a full
@@ -138,7 +138,7 @@ export interface Problem {
   /** Initial editor content: the signature, a docstring-free body of `pass`. */
   starterCode: string;
   compare: CompareMode;
-  /** Technical phrases for the on-device speech recogniser: 'sliding window', 'hash map'. */
+  /** Technical phrases for the speech engine's vocabulary: 'sliding window', 'hash map'. */
   speechPhrases: string[];
   hidden: ProblemNotes;
 }

@@ -47,14 +47,14 @@ export function callModel(
   });
 }
 
-/** Resolves with `fallback` when the promise takes longer than `ms`. Never rejects on timeout. */
-export function withDeadline<T, F>(promise: Promise<T>, ms: number, timers: Timers, fallback: F): Promise<T | F> {
+/** Resolves with `late` when the promise takes longer than `ms`. Never rejects on timeout. */
+export function withDeadline<T, F>(promise: Promise<T>, ms: number, timers: Timers, late: F): Promise<T | F> {
   return new Promise<T | F>((resolve, reject) => {
     let settled = false;
     const cancel = timers.setTimer(() => {
       if (settled) return;
       settled = true;
-      resolve(fallback);
+      resolve(late);
     }, ms);
     promise.then(
       (value) => { if (!settled) { settled = true; cancel(); resolve(value); } },

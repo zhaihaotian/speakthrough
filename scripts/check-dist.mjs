@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Build guard, run by `npm run build` after `vite build`: fails when the App Check debug token
-// ended up anywhere in dist/ (bundles, source maps, copied assets).
+// ended up anywhere in dist/ (bundles, source maps, copied assets), or when the end-to-end test
+// hook (e2e/app/hook.ts, development builds only) did.
 //
 // The token lets a client skip App Check attestation, so it must stay on the developer's machine.
 // It is read from the gitignored env files next to package.json (and from the environment, for
@@ -18,6 +19,8 @@ const SITE_KEY = 'VITE_RECAPTCHA_ENTERPRISE_KEY';
 // Shorter values ("true", "1") are switches, not tokens, and would match half the bundle.
 const MIN_TOKEN_LENGTH = 8;
 const CHUNK_BYTES = 1 << 20;
+// The e2e hook's page handle: a production build must not carry the scripted test models.
+const DEV_ONLY_MARKERS = ['__e2eModel'];
 
 function parseArgs(argv) {
   const options = { root: process.cwd(), dist: null };
@@ -130,6 +133,13 @@ function main() {
     key === SITE_KEY && value.trim() !== '' && (source === 'shell' || PRODUCTION_ENV_FILES.has(source)));
   if (!hasSiteKey) {
     console.warn(`check-dist: note: ${SITE_KEY} is not set for production builds. Without it App Check cannot attest and every cloud AI call is refused; set it before deploying to Hosting.`);
+  }
+
+  const devOnly = files.filter((file) => fileContains(file, DEV_ONLY_MARKERS.map((text) => Buffer.from(text, 'utf8'))));
+  if (devOnly.length > 0) {
+    console.error(`check-dist: FAILED: the end-to-end test hook is in ${devOnly.length} file(s) of the build:`);
+    for (const file of devOnly) console.error(`  ${path.relative(root, file)}`);
+    return 1;
   }
 
   if (tokens.length === 0) {

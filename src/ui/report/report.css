@@ -12,7 +12,6 @@
 .rp-report .rhead { align-items: center; margin-bottom: 4px; }
 .rp-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .rp-sub { margin: 0 0 12px; font-size: 13px; display: flex; flex-wrap: wrap; gap: 2px 18px; }
-.rp-copied { color: var(--local); font-weight: 600; font-size: 12.5px; }
 .rp-note, .rp-banner, .rp-manual {
   border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; margin: 0 0 12px; font-size: 13px;
 }
@@ -58,7 +57,6 @@
 .rp-listen .btn { padding: 3px 12px; }
 .rp-text { color: var(--muted); font-size: 13px; }
 /* wave 12: per-turn coaching (U1) */
-.rp-report .card p.rp-coachby { margin: 0 0 6px; }
 .rp-coachrow .said, .rp-coachrow .better { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .rp-coachrow .rp-lab { font-size: 11px; font-weight: 600; color: var(--muted); margin-top: 3px; }
 .rp-coachrow .said .rp-lab:first-of-type, .rp-coachrow .better .rp-lab:first-child { margin-top: 0; }
@@ -101,12 +99,9 @@
 @media (prefers-reduced-motion: reduce) { .rp-progress i { width: 100%; opacity: .5; } }
 .rp-warn { color: var(--warn); font-weight: 600; font-size: 13px; }
 .rp-choices { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 12px; }
-/* The way out of a long cloud wait: present, but quieter than the progress above it. */
-.rp-stopwait { margin-top: 20px; }
-.rp-stopwait p { font-size: 13px; margin-top: 8px; }
 .btn[aria-disabled="true"] { opacity: .45; cursor: default; }
 
-/* dialogs (upload consent, delete confirm) */
+/* dialogs (delete confirm) */
 .rp-backdrop {
   position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 16px;
   background: color-mix(in srgb, var(--cap-bg) 55%, transparent);
@@ -120,27 +115,6 @@
 .rp-dialog h2 { margin: 0 0 8px; font-size: 18px; }
 .rp-dialog p { margin: 0 0 10px; }
 .rp-dialog .rp-choices { justify-content: flex-start; }
-/* The two answers stay in view however long the summary or the payload above them gets. */
-.rp-confirm .rp-choices {
-  /* -18px: sticky offsets are measured from the dialog's content box, inside its padding. */
-  position: sticky; bottom: -18px; margin: 12px -20px -18px; padding: 12px 20px 18px;
-  background: var(--panel); border-top: 1px solid var(--border);
-}
-.rp-keephint { font-size: 12.5px; }
-.rp-before { font-size: 12.5px; margin: 0 0 10px; }
-.rp-before p { margin: 0 0 2px; }
-.rp-before ul { margin: 0; padding-left: 18px; }
-.rp-facts { margin: 0 0 10px; padding-left: 18px; font-size: 13.5px; }
-.rp-facts > li { margin: 3px 0; }
-.rp-sentchecks { margin: 4px 0 2px; }
-.rp-sentchecks small { width: auto; padding-left: 0; }
-.rp-sentrow { display: flex; flex-wrap: wrap; gap: 0 6px; align-items: baseline; flex: 1; min-width: 0; }
-.rp-payloadbox { margin-bottom: 10px; }
-.rp-payload {
-  margin: 0; max-height: 260px; overflow: auto; background: var(--code-bg); border: 1px solid var(--border);
-  border-radius: 8px; padding: 8px 10px; font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere;
-}
-
 @media (max-width: 640px) {
   .rp-actions { width: 100%; }
   .rp-panel { margin-top: 24px; }

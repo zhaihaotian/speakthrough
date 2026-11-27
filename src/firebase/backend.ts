@@ -80,8 +80,7 @@ export function createBackendWith(deps: BackendDeps): Backend {
         port.startAppCheck(deps.appCheck);
         appCheckStarted = true;
       } catch (err) {
-        // Keep going: the on-device model needs no token, and failing here would take the whole
-        // AI layer (and with it the on-device path) down with the cloud.
+        // Keep going, so the app can say so: the cloud check then fails and Setup keeps Start disabled.
         log.error('[firebase] App Check could not start; cloud calls will be refused', err);
       }
       aiInstance = port.startAi();

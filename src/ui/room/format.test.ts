@@ -2,9 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { EMPTY_METER } from '@/contracts';
 import type { MeterSnapshot, RunCaseResult } from '@/contracts';
 import {
-  caseStatus, errorText, headphonesLine, meterText, mostlyChinese, offlineLine, privacyLine, runSeconds, runnerNote,
-  splitInlineCode, taskRows, timeLevel, timerLabel, timerText, voiceNote, engineSwitchText, TASK_ORDER, zhStateText,
-  percent,
+  caseStatus, ENGINE_LABEL, errorText, meterText, OFFLINE_LINE, runSeconds, runnerNote, splitInlineCode, taskRows,
+  timeLevel, timerLabel, timerText, voiceNote, TASK_ORDER,
 } from './format';
 
 describe('timer', () => {
@@ -86,7 +85,7 @@ describe('Hybrid meter', () => {
     const rows = taskRows({
       ...EMPTY_METER,
       voice: 9,
-      byTask: { speak: { onDevice: 0, cloud: 9, rule: 0 }, reviewCode: { onDevice: 0, cloud: 1, rule: 0 } },
+      byTask: { speak: { onDevice: 0, cloud: 9 }, reviewCode: { onDevice: 0, cloud: 1 } },
     });
     expect(rows.map((r) => r.task)).toEqual(['reviewCode']);
   });
@@ -95,13 +94,13 @@ describe('Hybrid meter', () => {
     const rows = taskRows({
       ...EMPTY_METER,
       byTask: {
-        reviewCode: { onDevice: 0, cloud: 1, rule: 0 },
-        classifyUtterance: { onDevice: 7, cloud: 0, rule: 2 },
-        pickHint: { onDevice: 0, cloud: 0, rule: 0 },
+        reviewCode: { onDevice: 0, cloud: 1 },
+        hearTurn: { onDevice: 7, cloud: 0 },
+        polishEnglish: { onDevice: 0, cloud: 0 },
       },
     });
-    expect(rows.map((r) => r.task)).toEqual(['classifyUtterance', 'reviewCode']);
-    expect(rows[0]).toMatchObject({ label: 'Understanding what you said', onDevice: 7, cloud: 0, rule: 2 });
+    expect(rows.map((r) => r.task)).toEqual(['hearTurn', 'reviewCode']);
+    expect(rows[0]).toEqual({ task: 'hearTurn', label: 'Hearing what you said', onDevice: 7, cloud: 0 });
   });
 });
 
@@ -151,50 +150,9 @@ describe('statement text', () => {
   });
 });
 
-describe('copy that depends on the mode', () => {
-  it('never claims the words stay on the device in cloud mode', () => {
-    const cloud = privacyLine(true, false);
-    expect(cloud).toContain('sent to Gemini in the cloud');
-    expect(cloud).not.toMatch(/stays? on this device|handled on this device/);
-  });
-
-  it('claims on-device speech only when the recogniser is local', () => {
-    expect(privacyLine(false, true)).toContain('including speech recognition');
-    const remote = privacyLine(false, false);
-    expect(remote).toContain("browser's online speech service");
-    expect(remote).not.toContain('including speech recognition');
-  });
-
-  it('names the two real uploads in on-device mode', () => {
-    const line = privacyLine(false, true);
-    expect(line).toContain('only after it passes every hidden test');
-    expect(line).toContain('unless you approve it');
-  });
-
-  it('does not promise a single complexity check: every version that passes gets one', () => {
-    expect(privacyLine(false, true)).not.toMatch(/\bone complexity check\b/);
-  });
-
-  it('says that the interviewer\'s lines may go to a cloud voice', () => {
-    expect(privacyLine(false, true)).toContain("The interviewer's own lines may be sent to a cloud voice");
-  });
-
-  // Fix wave decision 1 (lead, setup-ui review minor 2): the room agrees with Setup.
-  it('hybrid mode: the cloud voice, which can quote the code', () => {
-    expect(privacyLine(false, true, 'hybrid')).toMatch(/cloud voice to be read aloud, and they can quote your code/);
-  });
-
-  it('describes the microphone during the interviewer\'s turn as the headphones setting makes it', () => {
-    expect(headphonesLine(true)).toContain('keeps listening while the interviewer speaks');
-    expect(headphonesLine(true)).toContain('talk over it');
-    expect(headphonesLine(false)).toContain('waits while the interviewer speaks');
-    expect(headphonesLine(false)).toContain('answer once it has finished');
-  });
-
-  it('does not promise an on-device interviewer when offline in cloud mode', () => {
-    expect(offlineLine(false)).toContain('continues on this device');
-    expect(offlineLine(true)).not.toContain('continues on this device');
-    expect(offlineLine(true)).toContain('built-in rules');
+describe('offline', () => {
+  it('is one plain sentence with no other way to go on', () => {
+    expect(OFFLINE_LINE).toBe("You're offline. The interviewer cannot answer until the connection is back.");
   });
 });
 
@@ -208,65 +166,13 @@ describe('errorText', () => {
   });
 });
 
-describe('mostlyChinese', () => {
-  it('is true when at least half of the characters are Chinese, as the session decides', () => {
-    expect(mostlyChinese('左边界只能往右移')).toBe(true);
-    expect(mostlyChinese('滑动窗口 怎么说')).toBe(true);
-    expect(mostlyChinese('how do you say 滑动窗口')).toBe(false);
-    expect(mostlyChinese('should i return the substring or only the length')).toBe(false);
-    expect(mostlyChinese('   ')).toBe(false);
-    expect(mostlyChinese('')).toBe(false);
-  });
-});
-
-describe('v0.3 copy', () => {
-  it('A20 (room-ui part): one true sentence per switch reason', () => {
-    const at = 1;
-    expect(engineSwitchText({ at, from: 'cloud', to: 'device', reason: 'misses' }))
-      .toBe('The cloud model is slow right now, so the interviewer runs on this device.');
-    expect(engineSwitchText({ at, from: 'cloud', to: 'device', reason: 'quota' }))
-      .toBe("The cloud model's quota is used up for now, so the interviewer runs on this device.");
-    expect(engineSwitchText({ at, from: 'cloud', to: 'device', reason: 'offline' }))
-      .toBe("You're offline, so the interviewer runs on this device.");
-    // Wave 11, decision 3: with no engine the built-in replies no longer take over (wave 10).
-    const SILENT = 'If no model answers in time, the interviewer says nothing and a note on the screen tells you.';
-    expect(engineSwitchText({ at, from: 'cloud', to: 'rules', reason: 'quota' }))
-      .toBe(`The cloud model's quota is used up for now. ${SILENT}`);
-    expect(engineSwitchText({ at, from: 'cloud', to: 'rules', reason: 'misses' }))
-      .toBe(`The cloud model is slow right now. ${SILENT}`);
-    expect(engineSwitchText({ at, from: 'cloud', to: 'rules', reason: 'offline' }))
-      .toBe("You're offline, so the interviewer may not answer until you're back online.");
-    expect(engineSwitchText({ at, from: 'device', to: 'cloud', reason: 'back' })).toBe('The interviewer is back on the cloud model.');
-    // Hybrid after a switch to the device (routing.deviceBrain): the device is what missed, so the cloud is not blamed.
-    expect(engineSwitchText({ at, from: 'device', to: 'rules', reason: 'misses' }))
-      .toBe(`The on-device model is slow right now. ${SILENT}`);
-  });
-
-  it('lists the v0.3 tasks first in the meter table', () => {
-    expect(TASK_ORDER.slice(0, 2)).toEqual(['hearTurn', 'interviewerTurn']);
+describe('meter table', () => {
+  it('lists the turn tasks first and leaves the voice out', () => {
+    expect(TASK_ORDER.slice(0, 3)).toEqual(['hearTurn', 'interviewerAct', 'refineTurn']);
     expect(TASK_ORDER).not.toContain('speak');
   });
 
-  it('formats Chinese help readiness, clamping the percentage', () => {
-    expect(zhStateText(undefined)).toEqual({ state: 'idle', text: null, title: null });
-    expect(zhStateText({ state: 'downloading', fraction: 0.437 }).text).toBe('Chinese: downloading 44 %');
-    expect(zhStateText({ state: 'downloading', fraction: 3 }).text).toBe('Chinese: downloading 100 %');
-    expect(percent(Number.NaN)).toBe(0);
-    expect(zhStateText({ state: 'unavailable', reason: '' }).title)
-      .toBe('Chinese help is unavailable. You can type Chinese in the English coach box instead.');
-  });
-
-  it('hybrid privacy line says the conversation text and code go to the cloud, and the audio does not', () => {
-    const line = privacyLine(false, true, 'hybrid');
-    expect(line).toContain('sent to Gemini in the cloud');
-    expect(line).toContain('Your voice stays on this device');
-    expect(line).not.toMatch(/handled on this device|only after it passes/);
-    expect(privacyLine(false, false, 'hybrid')).toContain("browser's online speech service");
-  });
-
-  it('wave 11: the hybrid line says what a cloud miss does now, and that the mode was not chosen', () => {
-    const line = privacyLine(false, true, 'hybrid');
-    expect(line).toContain('If the cloud does not answer in time, the interviewer says nothing and a note on the screen tells you.');
-    expect(line).not.toMatch(/carries on without it|built-in|as you chose/);
+  it('names the speech engine of the interview', () => {
+    expect(ENGINE_LABEL).toEqual({ whisper: 'Whisper large-v3-turbo on your GPU', nano: 'Gemini Nano in Chrome' });
   });
 });
