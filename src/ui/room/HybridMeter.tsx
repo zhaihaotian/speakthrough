@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { MeterSnapshot, PrivacyEntry, SpeechEngine } from '@/contracts';
 import { mmss } from '@/shared/format';
-import { ENGINE_LABEL, meterText, taskRows, voiceNote } from './format';
+import { ENGINE_LABEL, meterText, taskRows } from './format';
 
 export interface HybridMeterProps {
   meter: MeterSnapshot;
@@ -11,9 +11,8 @@ export interface HybridMeterProps {
 }
 
 /**
- * The ⚡ / ☁ / 🔊 counter in the app bar and its "Where the AI ran" panel. Every number and every
- * device / cloud label is read from telemetry (the snapshot and the call log). The voice has a
- * badge of its own: lines read aloud are not model inference and must not inflate the cloud count.
+ * The ⚡ / ☁ counter in the app bar and its "Where the AI ran" panel. Every number and every
+ * device / cloud label is read from telemetry (the snapshot and the call log).
  */
 export function HybridMeter({ meter, calls, speechEngine }: HybridMeterProps) {
   const [open, setOpen] = useState(false);
@@ -55,7 +54,6 @@ export function HybridMeter({ meter, calls, speechEngine }: HybridMeterProps) {
       >
         <span className="badge local">{text.local}<Average value={text.localAvg} /></span>
         <span className="badge cloud">{text.cloud}<Average value={text.cloudAvg} /></span>
-        <span className="badge plain voice">{text.voice}</span>
       </button>
       {open && <MeterPanel id={panelId} meter={meter} calls={calls} speechEngine={speechEngine} onClose={() => setOpen(false)} />}
     </div>
@@ -130,8 +128,6 @@ function MeterPanel({ id, meter, calls, speechEngine, onClose }: HybridMeterProp
           </tbody>
         </table>
       )}
-      <h3>Interviewer's voice</h3>
-      <p className="aipanel-voice">{voiceNote(meter)}</p>
       <h3>Calls this session</h3>
       {log.length === 0 ? (
         <p className="muted">Nothing yet.</p>

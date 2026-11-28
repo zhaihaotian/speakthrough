@@ -83,13 +83,12 @@ function lines(seeds: LineSeed[]): TranscriptLine[] {
 
 /** Counts that fit the scene: every closed spoken turn heard and cleaned up on the device; four interviewer replies. */
 const METER: MeterSnapshot = {
-  onDevice: 9, cloud: 4, voice: 5, avgOnDeviceMs: 1400, avgCloudMs: 1300, avgVoiceMs: 800,
+  onDevice: 9, cloud: 4, avgOnDeviceMs: 1400, avgCloudMs: 1300,
   byTask: {
     hearTurn: { onDevice: 5, cloud: 0 },
     interviewerAct: { onDevice: 0, cloud: 4 },
     refineTurn: { onDevice: 3, cloud: 0 },
     polishEnglish: { onDevice: 1, cloud: 0 },
-    speak: { onDevice: 0, cloud: 5 },
   },
 };
 

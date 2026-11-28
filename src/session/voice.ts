@@ -34,8 +34,6 @@ export interface Voice {
   isQuiet(minQuietMs: number): boolean;
   /** Gives the microphone back if it is still held for playback (finish, dispose). */
   release(): void;
-  /** Asks the voice for lines that will probably be spoken soon. Best effort; each line once. */
-  prefetch(texts: string[]): void;
   /** Milliseconds since the last line with sound stopped playing (Infinity before the first). */
   msSinceLine(): number;
   /** When the last line started (-Infinity before the first). */
@@ -44,8 +42,8 @@ export interface Voice {
 
 export const VOICE_FAILED_NOTE = "The interviewer's voice could not play that line. Press ↻ Replay to hear it.";
 
-// Deadlock guard for playback: longer than the voice needs for the line, with the wait for its
-// first audio and its one retry, so it only fires when speak() never settles. Then the queue moves
+// Deadlock guard for playback: longer than the voice needs for the line, with the wait for each
+// sentence to start, so it only fires when speak() never settles. Then the queue moves
 // on and the interview does not freeze.
 const SPEAK_BASE_MS = 25_000;
 const SPEAK_MS_PER_CHAR = 120;
@@ -66,8 +64,6 @@ export function createVoice(core: SessionCore): Voice {
   let lastLineStartMs = Number.NEGATIVE_INFINITY;
   /** When playback last stopped with sound. */
   let lastEndAt = Number.NEGATIVE_INFINITY;
-  /** Lines already handed to the voice, prefetched or spoken: not worth asking for again. */
-  const requested = new Set<string>();
 
   function hold(): void {
     heldForTts = true;
@@ -125,7 +121,6 @@ export function createVoice(core: SessionCore): Voice {
     if (!core.alive()) return { interrupted: true };
     const rate = opts.rate ?? 1;
     const text = spokenText(raw);
-    requested.add(text.trim());
     lastLineStartMs = timers.now();
     begin();
     let interrupted = false;
@@ -140,7 +135,6 @@ export function createVoice(core: SessionCore): Voice {
         interrupted = result.value.interrupted;
         failed = result.value.failed === true;
         audible = result.value.voice !== 'none';
-        if (result.value.voice === 'cloud') core.noteCloudVoice();
       } else if (result.reason === 'timeout') {
         stop();
         interrupted = true;
@@ -182,23 +176,6 @@ export function createVoice(core: SessionCore): Voice {
       return at <= 0 || timers.now() - at >= minQuietMs;
     },
     release,
-    prefetch(texts) {
-      const status = core.store.get().status;
-      if (!core.alive() || (status !== 'preparing' && status !== 'live')) return;
-      const fresh: string[] = [];
-      for (const raw of texts) {
-        const text = spokenText(raw).trim();
-        if (text === '' || requested.has(text)) continue;
-        requested.add(text);
-        fresh.push(text);
-      }
-      if (fresh.length === 0) return;
-      try {
-        deps.speaker.prefetch(fresh);
-      } catch (err) {
-        console.warn('[session] could not prefetch the voice', err);
-      }
-    },
     msSinceLine() {
       return active > 0 ? 0 : timers.now() - lastEndAt;
     },

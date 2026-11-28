@@ -29,8 +29,6 @@ export interface MeterText {
   /** "⚡ 21 on-device": the count without the latency. */
   local: string;
   cloud: string;
-  /** Lines read by the cloud voice. Shown apart: reading a line aloud is not model inference. */
-  voice: string;
   /** Mean latency of each side as "0.6s", or null when that side has no timed call yet. */
   localAvg: string | null;
   cloudAvg: string | null;
@@ -38,39 +36,19 @@ export interface MeterText {
   label: string;
 }
 
-function plural(n: number, one: string, many: string): string {
-  return `${n} ${n === 1 ? one : many}`;
-}
-
-/** The three Hybrid meter badges. Every number comes from the snapshot; nothing here is a constant. */
+/** The two Hybrid meter badges. Every number comes from the snapshot; nothing here is a constant. */
 export function meterText(meter: MeterSnapshot): MeterText {
   const localAvg = meter.avgOnDeviceMs === null ? null : secs(meter.avgOnDeviceMs);
   const cloudAvg = meter.avgCloudMs === null ? null : secs(meter.avgCloudMs);
   return {
     local: `⚡ ${meter.onDevice} on-device`,
     cloud: `☁ ${meter.cloud} cloud`,
-    voice: `🔊 ${plural(meter.voice, 'voice line', 'voice lines')}`,
     localAvg,
     cloudAvg,
     label:
       `AI calls so far: ${meter.onDevice} on this device${localAvg === null ? '' : `, average ${localAvg}`}; `
-      + `${meter.cloud} in the cloud${cloudAvg === null ? '' : `, average ${cloudAvg}`}. `
-      + `${plural(meter.voice, 'line', 'lines')} read aloud by the cloud voice, counted separately. Open for details.`,
+      + `${meter.cloud} in the cloud${cloudAvg === null ? '' : `, average ${cloudAvg}`}. Open for details.`,
   };
-}
-
-/**
- * The panel's sentence about the voice. The voice reads lines the interviewer already has; no
- * model decides anything there, which is why it is kept out of the cloud inference count.
- */
-export function voiceNote(meter: MeterSnapshot): string {
-  if (meter.voice <= 0) {
-    return "No line has been read by the cloud voice so far. When it reads the interviewer's lines aloud, "
-      + 'that is counted here, not as cloud inference.';
-  }
-  const first = meter.avgVoiceMs === null ? '' : `, with the first sound after ${secs(meter.avgVoiceMs)} on average`;
-  return `The cloud voice read ${plural(meter.voice, 'interviewer line', 'interviewer lines')} aloud${first}. `
-    + "It only reads the interviewer's lines out, so it is counted here, not as cloud inference.";
 }
 
 export const TASK_LABELS: Record<TaskName, string> = {
@@ -80,7 +58,6 @@ export const TASK_LABELS: Record<TaskName, string> = {
   reviewCode: 'Complexity check of your code',
   finalReport: 'Report',
   generateProblem: 'Writing a problem',
-  speak: 'Interviewer voice',
   coachTurns: 'English coaching',
   interviewerAct: 'Interviewer',
   refineTurn: 'Clean up your words',
@@ -88,8 +65,7 @@ export const TASK_LABELS: Record<TaskName, string> = {
 
 /**
  * Display order of the per-task inference table: the turn tasks (hearing, the interviewer, the
- * clean-up) first, then the English help, then the report's. `speak` is left out on purpose: the
- * voice has its own line under the table.
+ * clean-up) first, then the English help, then the report's.
  */
 export const TASK_ORDER: readonly TaskName[] = [
   'hearTurn', 'interviewerAct', 'refineTurn', 'polishEnglish', 'howToSay', 'coachTurns', 'reviewCode', 'finalReport', 'generateProblem',

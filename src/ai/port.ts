@@ -1,7 +1,7 @@
 // The narrow port between the AI layer and the Firebase AI Logic SDK. Everything in src/ai except
 // sdk.ts talks to a ModelPort, so routing and retries are testable with a fake.
 
-import type { InferenceModeName, SpeechChunk } from '@/contracts';
+import type { InferenceModeName } from '@/contracts';
 import type { JsonSchema } from './schema';
 
 /** Where the SDK says a response was produced (`response.inferenceSource`). */
@@ -29,23 +29,8 @@ export interface GenerateResult {
   model?: string;
 }
 
-export interface TtsRequest {
-  text: string;
-  model: string;
-  voice: string;
-  /** Time allowed until the stream opens; the caller watches for stalls between chunks. */
-  timeoutMs: number;
-  signal: AbortSignal;
-}
-
-/** A speech chunk plus where the SDK says it came from, for telemetry. */
-export interface TtsChunk extends SpeechChunk {
-  source: ModelSource;
-}
-
 export interface ModelPort {
   generate(req: GenerateRequest): Promise<GenerateResult>;
-  ttsStream(req: TtsRequest): AsyncIterable<TtsChunk>;
   /** 'unsupported' when this browser has no LanguageModel API at all. */
   onDeviceAvailability(): Promise<AvailabilityStatus | 'unsupported'>;
   /** Starts (or joins) the model download. Must run inside a user gesture. Progress is 0–1. */

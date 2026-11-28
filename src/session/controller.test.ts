@@ -111,7 +111,6 @@ describe('session controller: start', () => {
     expect(h.speech.log).toEqual(['start']);
     expect(h.speaker.unlocks).toBe(1);
     expect(h.ai.prepared).toHaveLength(1);
-    expect(h.speaker.prefetched.length).toBeGreaterThan(0);
   });
 
   it('an unexpected failure while starting goes back to the Start button, and a second try works', async () => {

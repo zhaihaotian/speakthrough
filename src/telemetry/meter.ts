@@ -3,19 +3,14 @@
 // Everything the UI shows about on-device vs cloud comes from the records handed to this object.
 // Counts and averages cover calls that produced an answer (`ok: true`): a failed call has no
 // `response.inferenceSource`, so counting it would claim a model ran when none answered.
-//
-// The interviewer's cloud voice is counted on its own (`voice`), never as cloud inference: one
-// spoken line per turn would otherwise bury the two or three cloud calls that are the real story.
 
 import type {
   AiSource, CallRecord, CreateMeter, Meter, MeterSnapshot, PrivacyEntry, TaskName,
 } from '@/contracts';
 
-/** The per-task columns of the report. */
+/** Where a call ran: the two headline totals, and the per-task columns of the report. */
 type Bucket = 'onDevice' | 'cloud';
 type Counts = Record<Bucket, number>;
-/** The headline totals: the two buckets, with the cloud voice split out of `cloud`. Each has an average latency. */
-type Total = Bucket | 'voice';
 
 const BUCKET: Record<AiSource, Bucket> = { on_device: 'onDevice', cloud: 'cloud' };
 
@@ -29,12 +24,12 @@ function mean(sum: number, n: number): number | null {
   return n === 0 ? null : Math.round(sum / n);
 }
 
-function noTotals(): Record<Total, number> {
-  return { onDevice: 0, cloud: 0, voice: 0 };
+function noTotals(): Counts {
+  return { onDevice: 0, cloud: 0 };
 }
 
-function noLatency(): Record<Total, { sum: number; n: number }> {
-  return { onDevice: { sum: 0, n: 0 }, cloud: { sum: 0, n: 0 }, voice: { sum: 0, n: 0 } };
+function noLatency(): Record<Bucket, { sum: number; n: number }> {
+  return { onDevice: { sum: 0, n: 0 }, cloud: { sum: 0, n: 0 } };
 }
 
 export const createMeter: CreateMeter = (): Meter => {
@@ -55,7 +50,6 @@ export const createMeter: CreateMeter = (): Meter => {
       ...totals,
       avgOnDeviceMs: mean(latency.onDevice.sum, latency.onDevice.n),
       avgCloudMs: mean(latency.cloud.sum, latency.cloud.n),
-      avgVoiceMs: mean(latency.voice.sum, latency.voice.n),
       byTask,
     };
   }
@@ -75,17 +69,14 @@ export const createMeter: CreateMeter = (): Meter => {
     record(call: CallRecord): void {
       if (!call.ok || !isAiSource(call.source)) return;
       const bucket = BUCKET[call.source];
-      // A line read out by the cloud voice. Still listed under its task (byTask.speak.cloud), so
-      // the report can show it, but kept out of the cloud-inference total and its average.
-      const total: Total = call.task === 'speak' && bucket === 'cloud' ? 'voice' : bucket;
-      totals = { ...totals, [total]: totals[total] + 1 };
+      totals = { ...totals, [bucket]: totals[bucket] + 1 };
 
       const task = perTask.get(call.task) ?? NO_COUNTS;
       perTask.set(call.task, { ...task, [bucket]: task[bucket] + 1 });
 
       if (Number.isFinite(call.latencyMs) && call.latencyMs >= 0) {
-        latency[total].sum += call.latencyMs;
-        latency[total].n += 1;
+        latency[bucket].sum += call.latencyMs;
+        latency[bucket].n += 1;
       }
       current = build();
       notify();

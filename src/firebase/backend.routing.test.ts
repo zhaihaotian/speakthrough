@@ -95,7 +95,7 @@ describe('routing', () => {
     const { backend, port, log } = harness();
     backend.init();
     port.serverValue = JSON.stringify({
-      models: { reviewCode: 'not-a-model', speak: 'gemini-3.8-flash' },
+      models: { reviewCode: 'not-a-model', interviewerAct: 'gemini-3.8-flash-tts' },
       onDeviceTimeoutMs: 5_000,
     });
 
@@ -103,7 +103,7 @@ describe('routing', () => {
 
     expect(backend.routing()).toEqual({ ...DEFAULT_ROUTING, onDeviceTimeoutMs: 5_000 });
     expect(log.warn).toHaveBeenCalledTimes(1);
-    expect(String(log.warn.mock.calls[0]?.[0])).toContain('models.reviewCode, models.speak');
+    expect(String(log.warn.mock.calls[0]?.[0])).toContain('models.interviewerAct, models.reviewCode');
   });
 
   it('applies the hearing and floor fields, and refuses an out-of-order floor by name', async () => {

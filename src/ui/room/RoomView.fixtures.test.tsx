@@ -31,7 +31,7 @@ describe('room fixtures render their key content', () => {
     expect(container.querySelector('.pill')?.textContent).toBe('Listening');
     expect(screen.getByRole('timer').textContent).toBe('00:40 / 45:00');
     const badges = Array.from(container.querySelectorAll('.meter .badge')).map((b) => b.textContent);
-    expect(badges).toEqual(['⚡ 2 on-device · avg 0.6s', '☁ 0 cloud', '🔊 1 voice line']);
+    expect(badges).toEqual(['⚡ 2 on-device · avg 0.6s', '☁ 0 cloud']);
   });
 
   it('the problem card shows the statement with code spans and the examples', () => {

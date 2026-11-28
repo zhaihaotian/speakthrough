@@ -265,9 +265,6 @@ export function fakeServices(options: FakeOptions = {}): { services: Services; c
       // The narrowing above makes this the generateProblem output; TypeScript cannot follow it through K.
       return { value: value as TaskIO[K]['out'], source: 'cloud', latencyMs: 1, task, model: 'fake' };
     },
-    async *speakStream() {
-      throw new AiUnavailableError('speak', 'fakeServices has no voice');
-    },
     async warmUp() { calls.warmUp += 1; },
   };
 

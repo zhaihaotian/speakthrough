@@ -9,7 +9,6 @@ import { createCodeWork } from './codeWork';
 import { QUIET_MS, createCore } from './core';
 import { createEffects } from './effects';
 import { createLeadActor } from './lead/actor';
-import { openingLine } from './lines';
 import { createMic } from './mic';
 import { createPipeline } from './pipeline';
 import type { Pipeline } from './pipeline';
@@ -144,8 +143,6 @@ export function createController(deps: SessionDeps, options: ControllerOptions):
       if (!core.alive() || store.get().status !== 'idle') return;
       store.patch({ status: 'preparing' });
       try {
-        // The opening is spoken as soon as the microphone has answered: fetch its audio meanwhile.
-        voice.prefetch([openingLine(deps.problem.spoken, totalSec)]);
         mic.listen();
 
         // Called inside the click itself: the browser only opens the microphone and starts audio

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MicState, SpeechInput } from '@/contracts';
 import { CAPTURE_REASONS } from './capture/capture';
 import { createMicInputWith } from './micInput';
-import { readWav } from './pcm';
+import { readWav } from './testing/wav';
 import { FakeMic } from './testing/fakeCapture';
 import type { FakeMicOptions } from './testing/fakeCapture';
 import { FakeClock, flushMicrotasks } from './testing/fakeClock';

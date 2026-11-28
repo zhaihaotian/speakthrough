@@ -89,7 +89,7 @@ function demoSpeaker(): Speaker {
     settle = null;
     if (!done) return;
     setState('idle');
-    done({ voice: 'cloud', interrupted });
+    done({ voice: 'browser', interrupted });
   };
   return {
     get state() { return state; },
@@ -103,7 +103,6 @@ function demoSpeaker(): Speaker {
     },
     stop: () => end(true),
     unlock() {},
-    prefetch() {},
     on(_event, cb) {
       listeners.add(cb);
       return () => { listeners.delete(cb); };

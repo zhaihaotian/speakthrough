@@ -60,11 +60,6 @@ function view(patch: Partial<SessionView>): SessionView {
   return { ...baseView(), ...patch };
 }
 
-/** Every interviewer line in these scenes was read by the cloud voice: one voice line each. */
-function spoken(seeds: LineSeed[]): number {
-  return seeds.filter((seed) => seed.who === 'interviewer').length;
-}
-
 /** The interviewer's replies the cloud model wrote (the fixed lines are 'bank'). */
 function replies(seeds: LineSeed[]): number {
   return seeds.filter((seed) => seed.who === 'interviewer' && seed.source === 'cloud').length;
@@ -72,7 +67,7 @@ function replies(seeds: LineSeed[]): number {
 
 /** The meter for a scene: `onDevice` hearing and English calls, the scene's replies, `reviews` complexity checks. */
 function meterFor(seeds: LineSeed[], onDevice: number, reviews = 0) {
-  return meterOf(onDevice, replies(seeds) + reviews, spoken(seeds), reviews);
+  return meterOf(onDevice, replies(seeds) + reviews, reviews);
 }
 
 // ---------- the transcript, built up scene by scene as in the walkthrough ----------

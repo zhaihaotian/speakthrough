@@ -24,11 +24,10 @@ function rows(states: Partial<Record<CheckItem, CheckState>>): ChecklistRow[] {
   }));
 }
 
-// `cloud` is cloud inference only: the interviewer's reply to each turn, Chinese help, the
-// coaching, one complexity check and the report. The interviewer's lines read by the cloud voice
-// are counted apart, in `voice`, and still listed under `speak` in byTask.
+// `cloud`: the interviewer's reply to each turn, Chinese help, the coaching, one complexity check
+// and the report.
 const HYBRID_A: MeterSnapshot = {
-  onDevice: 14, cloud: 13, voice: 10, avgOnDeviceMs: 600, avgCloudMs: 1500, avgVoiceMs: 800,
+  onDevice: 14, cloud: 13, avgOnDeviceMs: 600, avgCloudMs: 1500,
   byTask: {
     hearTurn: { onDevice: 9, cloud: 0 },
     refineTurn: { onDevice: 4, cloud: 0 },
@@ -38,12 +37,11 @@ const HYBRID_A: MeterSnapshot = {
     coachTurns: { onDevice: 0, cloud: 1 },
     reviewCode: { onDevice: 0, cloud: 1 },
     finalReport: { onDevice: 0, cloud: 1 },
-    speak: { onDevice: 0, cloud: 10 },
   },
 };
 
 const HYBRID_B: MeterSnapshot = {
-  onDevice: 22, cloud: 16, voice: 14, avgOnDeviceMs: 600, avgCloudMs: 1400, avgVoiceMs: 800,
+  onDevice: 22, cloud: 16, avgOnDeviceMs: 600, avgCloudMs: 1400,
   byTask: {
     hearTurn: { onDevice: 13, cloud: 0 },
     refineTurn: { onDevice: 8, cloud: 0 },
@@ -53,7 +51,6 @@ const HYBRID_B: MeterSnapshot = {
     coachTurns: { onDevice: 0, cloud: 1 },
     reviewCode: { onDevice: 0, cloud: 1 },
     finalReport: { onDevice: 0, cloud: 1 },
-    speak: { onDevice: 0, cloud: 14 },
   },
 };
 
@@ -175,7 +172,7 @@ export const LOCAL_REPORT_A: Report = {
   nativeWalkthrough: '',
   nextTime: 'Keep narrating while you code: say what the next few lines will do before you type them.',
   hybrid: {
-    onDevice: 15, cloud: 1, voice: 7, avgOnDeviceMs: 600, avgCloudMs: 3000, avgVoiceMs: 800,
-    byTask: { hearTurn: { onDevice: 15, cloud: 0 }, reviewCode: { onDevice: 0, cloud: 1 }, speak: { onDevice: 0, cloud: 7 } },
+    onDevice: 15, cloud: 1, avgOnDeviceMs: 600, avgCloudMs: 3000,
+    byTask: { hearTurn: { onDevice: 15, cloud: 0 }, reviewCode: { onDevice: 0, cloud: 1 } },
   },
 };

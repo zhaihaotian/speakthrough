@@ -5,10 +5,10 @@ import type { TaskIO, TaskName } from '@/contracts';
 import type { JsonSchema } from '../schema';
 
 /**
- * Every task that sends a text prompt to a model (Gemini Nano or cloud Gemini). 'speak' is the
- * voice (voice.ts) and hearTurn is the speech engine (direct.ts, hearTurn.ts).
+ * Every task that sends a text prompt to a model (Gemini Nano or cloud Gemini). hearTurn is the
+ * speech engine (direct.ts, hearTurn.ts).
  */
-export type TextTaskName = Exclude<TaskName, 'speak' | 'hearTurn'>;
+export type TextTaskName = Exclude<TaskName, 'hearTurn'>;
 
 export interface TaskSpec<K extends TextTaskName> {
   name: K;

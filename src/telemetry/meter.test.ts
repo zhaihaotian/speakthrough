@@ -7,7 +7,7 @@ function call(patch: Partial<CallRecord> = {}): CallRecord {
   return { t: 0, task: 'refineTurn', source: 'on_device', latencyMs: 800, ok: true, ...patch };
 }
 
-const VOICE: PrivacyEntry = { t: 3, where: 'device', what: 'Speech → text' };
+const HEARD: PrivacyEntry = { t: 3, where: 'device', what: 'Speech → text' };
 
 describe('createMeter', () => {
   it('starts empty', () => {
@@ -70,111 +70,16 @@ describe('createMeter', () => {
     expect(cb).not.toHaveBeenCalled();
   });
 
-  describe('the cloud voice', () => {
-    const line = (patch: Partial<CallRecord> = {}): CallRecord =>
-      call({ task: 'speak', source: 'cloud', model: 'gemini-3.8-flash-tts', latencyMs: 800, ...patch });
-
-    it('is counted as voice lines, not as cloud inference', () => {
-      const meter = createMeter();
-      for (let i = 0; i < 9; i += 1) meter.record(line());
-      meter.record(call({ task: 'reviewCode', source: 'cloud', latencyMs: 5500 }));
-      meter.record(call({ task: 'finalReport', source: 'cloud', latencyMs: 4500 }));
-      meter.record(call());
-
-      const snap = meter.snapshot();
-      expect(snap.voice).toBe(9);
-      expect(snap.cloud).toBe(2);
-      expect(snap.onDevice).toBe(1);
-    });
-
-    it('has its own average (time to first audio), kept out of the cloud average', () => {
-      const meter = createMeter();
-      expect(meter.snapshot().avgVoiceMs).toBeNull();
-
-      meter.record(line({ latencyMs: 700 }));
-      meter.record(line({ latencyMs: 900 }));
-      expect(meter.snapshot().avgVoiceMs).toBe(800);
-      expect(meter.snapshot().avgCloudMs).toBeNull();
-
-      meter.record(call({ task: 'reviewCode', source: 'cloud', latencyMs: 5500 }));
-      expect(meter.snapshot().avgCloudMs).toBe(5500);
-      expect(meter.snapshot().avgVoiceMs).toBe(800);
-      expect(meter.snapshot().avgOnDeviceMs).toBeNull();
-    });
-
-    it('is still listed under its task, for the report', () => {
-      const meter = createMeter();
-      meter.record(line());
-      meter.record(line());
-      meter.record(call({ task: 'reviewCode', source: 'cloud' }));
-
-      expect(meter.snapshot().byTask).toEqual({
-        speak: { onDevice: 0, cloud: 2 },
-        reviewCode: { onDevice: 0, cloud: 1 },
-      });
-    });
-
-    it('does not count a line the cloud voice failed to speak', () => {
-      const meter = createMeter();
-      meter.record(line({ ok: false, latencyMs: 11000 }));
-      expect(meter.snapshot()).toEqual(EMPTY_METER);
-    });
-
-    it('counts a line with an unusable latency but keeps it out of the average', () => {
-      const meter = createMeter();
-      meter.record(line({ latencyMs: 600 }));
-      meter.record(line({ latencyMs: Number.NaN }));
-      expect(meter.snapshot().voice).toBe(2);
-      expect(meter.snapshot().avgVoiceMs).toBe(600);
-    });
-
-    it('only means the cloud: a speak record from any other source stays in that source\'s count', () => {
-      const meter = createMeter();
-      meter.record(line({ source: 'on_device' }));
-
-      const snap = meter.snapshot();
-      expect(snap.voice).toBe(0);
-      expect(snap.cloud).toBe(0);
-      expect(snap.onDevice).toBe(1);
-      expect(snap.avgVoiceMs).toBeNull();
-    });
-
-    it('notifies subscribers and hands out a new snapshot', () => {
-      const meter = createMeter();
-      const before = meter.snapshot();
-      const cb = vi.fn();
-      meter.subscribe(cb);
-      meter.record(line());
-      expect(cb).toHaveBeenCalledTimes(1);
-      expect(meter.snapshot()).not.toBe(before);
-    });
-
-    it('is cleared by reset, also when voice lines are all that was recorded', () => {
-      const meter = createMeter();
-      meter.record(line());
-      const cb = vi.fn();
-      meter.subscribe(cb);
-
-      meter.reset();
-
-      expect(meter.snapshot()).toEqual(EMPTY_METER);
-      expect(cb).toHaveBeenCalledTimes(1);
-      meter.record(line({ latencyMs: 300 }));
-      expect(meter.snapshot().voice).toBe(1);
-      expect(meter.snapshot().avgVoiceMs).toBe(300);
-    });
-  });
-
   it('adds up to the number of answered calls: every record lands in exactly one total', () => {
     const meter = createMeter();
     const records: CallRecord[] = [
-      call(), call({ task: 'hearTurn' }), call({ source: 'cloud' }), call({ task: 'speak', source: 'cloud' }),
-      call({ task: 'speak', source: 'cloud', ok: false }), call({ task: 'finalReport', source: 'cloud', ok: false }),
+      call(), call({ task: 'hearTurn' }), call({ source: 'cloud' }), call({ task: 'reviewCode', source: 'cloud' }),
+      call({ task: 'interviewerAct', source: 'cloud', ok: false }), call({ task: 'finalReport', source: 'cloud', ok: false }),
     ];
     for (const record of records) meter.record(record);
 
     const snap = meter.snapshot();
-    expect(snap.onDevice + snap.cloud + snap.voice).toBe(records.filter((r) => r.ok).length);
+    expect(snap.onDevice + snap.cloud).toBe(records.filter((r) => r.ok).length);
     const listed = Object.values(snap.byTask).reduce((n, c) => n + (c ? c.onDevice + c.cloud : 0), 0);
     expect(listed).toBe(records.filter((r) => r.ok).length);
   });
@@ -215,7 +120,7 @@ describe('createMeter', () => {
     expect(meter.snapshot()).toBe(second);
 
     // A privacy entry changes the log, not the counts.
-    meter.privacy(VOICE);
+    meter.privacy(HEARD);
     expect(meter.snapshot()).toBe(second);
   });
 
@@ -246,20 +151,20 @@ describe('createMeter', () => {
 
     const tests: PrivacyEntry = { t: 9, where: 'device', what: 'Hidden tests' };
     const review: PrivacyEntry = { t: 12, where: 'cloud', what: 'Complexity check' };
-    meter.privacy(VOICE);
+    meter.privacy(HEARD);
     const one = meter.privacyLog();
     meter.privacy(tests);
     meter.privacy(review);
 
-    expect(meter.privacyLog()).toEqual([VOICE, tests, review]);
+    expect(meter.privacyLog()).toEqual([HEARD, tests, review]);
     expect(meter.privacyLog()).toBe(meter.privacyLog());
-    expect(one).toEqual([VOICE]);
+    expect(one).toEqual([HEARD]);
     expect(empty).toEqual([]);
   });
 
   it('copies privacy entries, so later changes by the caller do not rewrite the log', () => {
     const meter = createMeter();
-    const entry = { ...VOICE };
+    const entry = { ...HEARD };
     meter.privacy(entry);
     entry.where = 'cloud';
     expect(meter.privacyLog()[0]?.where).toBe('device');
@@ -272,7 +177,7 @@ describe('createMeter', () => {
 
     meter.record(call());
     expect(cb).toHaveBeenCalledTimes(1);
-    meter.privacy(VOICE);
+    meter.privacy(HEARD);
     expect(cb).toHaveBeenCalledTimes(2);
 
     off();
@@ -330,7 +235,7 @@ describe('createMeter', () => {
     const meter = createMeter();
     meter.record(call());
     meter.record(call({ source: 'cloud' }));
-    meter.privacy(VOICE);
+    meter.privacy(HEARD);
     const cb = vi.fn();
     meter.subscribe(cb);
 
@@ -364,7 +269,7 @@ describe('createMeter', () => {
     const cb = vi.fn();
     subscribe(cb);
     record(call());
-    privacy(VOICE);
+    privacy(HEARD);
     expect(snapshot().onDevice).toBe(1);
     expect(privacyLog()).toHaveLength(1);
     reset();

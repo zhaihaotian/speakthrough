@@ -10,7 +10,7 @@ export type InferenceModeName = 'ONLY_ON_DEVICE' | 'ONLY_IN_CLOUD';
 
 /** Tasks that run on cloud Gemini (ONLY_IN_CLOUD), each on its one model (RoutingPolicy.models). */
 export const CLOUD_TASKS = [
-  'interviewerAct', 'howToSay', 'coachTurns', 'reviewCode', 'finalReport', 'generateProblem', 'speak',
+  'interviewerAct', 'howToSay', 'coachTurns', 'reviewCode', 'finalReport', 'generateProblem',
 ] as const satisfies readonly TaskName[];
 export type CloudTaskName = (typeof CLOUD_TASKS)[number];
 
@@ -24,10 +24,9 @@ export type DeviceTaskName = (typeof DEVICE_TASKS)[number];
 export interface RoutingPolicy {
   /** The one model of each cloud task. Remote Config may name another allowed model, never a second one. */
   models: Record<CloudTaskName, string>;
-  ttsVoice: string;
   /** Per Gemini Nano call. */
   onDeviceTimeoutMs: number;
-  /** Per try of an interactive cloud task (interviewerAct, howToSay, reviewCode) and of a voice line. */
+  /** Per try of an interactive cloud task (interviewerAct, howToSay, reviewCode). */
   cloudTimeoutMs: number;
   /** Per try of a long cloud answer (finalReport, generateProblem, coachTurns). */
   strongTimeoutMs: number;
@@ -72,9 +71,7 @@ export const DEFAULT_ROUTING: RoutingPolicy = {
     reviewCode: 'gemini-3.8-flash',
     finalReport: 'gemini-3.8-flash',
     generateProblem: 'gemini-3.8-flash',
-    speak: 'gemini-3.8-flash-tts',
   },
-  ttsVoice: 'Kore',
   onDeviceTimeoutMs: 8000,
   cloudTimeoutMs: 12000,
   strongTimeoutMs: 30000,
@@ -85,11 +82,8 @@ export const DEFAULT_ROUTING: RoutingPolicy = {
   floor: { addressedMs: 1200, completeMs: 2500, danglingMs: 4500, maxTurnMs: 45_000, unpromptedQuietMs: 2500, unpromptedGiveUpMs: 20_000 },
 };
 
-/** The models Remote Config may name: a text model for a text task, a voice model for `speak`. */
-export const ALLOWED_MODELS: { readonly text: readonly string[]; readonly voice: readonly string[] } = {
-  text: ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen'],
-  voice: ['gemini-3.8-flash-tts'],
-};
+/** The models Remote Config may name for a cloud task. */
+export const ALLOWED_MODELS: readonly string[] = ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen'];
 
 export const REMOTE_CONFIG_KEY = 'routing_policy';
 

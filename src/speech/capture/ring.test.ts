@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readWav } from '../pcm';
+import { readWav } from '../testing/wav';
 import { Resampler } from './resample';
 import { MAX_CLIP_MS, PcmRing, RATE } from './ring';
 import { wavBytes } from './wav';

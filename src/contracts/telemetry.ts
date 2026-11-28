@@ -28,21 +28,16 @@ export interface CallRecord {
 }
 
 /**
- * Counts successful calls only (`ok: true`). The interviewer's voice is counted apart from model
- * inference: `cloud` is cloud text inference and never includes the `speak` task; `voice` is the
- * number of lines spoken by the cloud voice.
+ * Counts successful calls only (`ok: true`). Only AI model calls are recorded: the interviewer's
+ * voice is the browser's own speech synthesis, not a model call, so it is not counted here.
  */
 export interface MeterSnapshot {
   onDevice: number;
   cloud: number;
-  /** Lines spoken by the cloud voice (task 'speak'). Not part of `cloud`. */
-  voice: number;
   /** Mean latency of on-device calls, ms; null when there were none. */
   avgOnDeviceMs: number | null;
-  /** Mean latency of cloud text-inference calls (not voice), ms. */
+  /** Mean latency of cloud calls, ms; null when there were none. */
   avgCloudMs: number | null;
-  /** Mean time to first audio of cloud voice lines, ms. */
-  avgVoiceMs: number | null;
   /** Per-task counts, for the report. */
   byTask: Partial<Record<TaskName, { onDevice: number; cloud: number }>>;
 }
@@ -66,5 +61,5 @@ export interface Meter {
 }
 
 export const EMPTY_METER: MeterSnapshot = {
-  onDevice: 0, cloud: 0, voice: 0, avgOnDeviceMs: null, avgCloudMs: null, avgVoiceMs: null, byTask: {},
+  onDevice: 0, cloud: 0, avgOnDeviceMs: null, avgCloudMs: null, byTask: {},
 };

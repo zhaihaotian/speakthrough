@@ -133,44 +133,29 @@ describe('ReportView: cloud report', () => {
     expect(within(act).getAllByRole('cell').map((c) => c.textContent)).toEqual(['0', '12']);
   });
 
-  it('lists the voice apart, and computes the share over on-device and cloud inference only', () => {
+  it('computes the share over on-device and cloud calls, and never mentions the voice', () => {
     show(CLOUD_REPORT_B, LINES_B);
     const hybrid = card('Where the AI ran');
-    expect(within(hybrid).getByText('🔊 14 voice lines · avg 0.8s to first audio')).toBeTruthy();
-    // 22 of 38 inference calls. Counting the 14 spoken lines as cloud calls would make it 42%.
+    // 22 of 38 calls.
     expect(hybrid.textContent).toContain('58% of the AI model calls ran on this device.');
-    expect(hybrid.textContent).toContain("A cloud voice read 14 of the interviewer's lines aloud; that is counted on its own, not as cloud inference.");
     fireEvent.click(within(hybrid).getByRole('button', { name: /Show the count per task/ }));
-    // The cloud column is inference: the spoken lines are not a row in it.
-    expect(within(hybrid).queryByRole('row', { name: /Interviewer voice/ })).toBeNull();
     const cloudColumn = within(hybrid).getAllByRole('row').slice(1).map((r) => Number(within(r).getAllByRole('cell')[1]!.textContent));
     expect(cloudColumn.reduce((a, b) => a + b, 0)).toBe(16);
+    expect(hybrid.textContent).not.toMatch(/🔊|voice/i);
   });
 
-  it('shows no voice badge when no line was spoken by the cloud voice', () => {
-    const hybrid: MeterSnapshot = { ...CLOUD_REPORT_A.hybrid, voice: 0, avgVoiceMs: null, byTask: { ...CLOUD_REPORT_A.hybrid.byTask, speak: undefined } };
-    show({ ...CLOUD_REPORT_A, hybrid }, LINES_A);
-    expect(card('Where the AI ran').textContent).not.toMatch(/🔊|voice line|cloud voice/);
-    expect(card('Where the AI ran').textContent).toContain('52% of the AI model calls ran on this device.');
-  });
-
-  it('reads a session saved before the voice was counted apart', () => {
+  it('opens a session saved by an older build that counted the voice, and ignores those fields', () => {
     const saved = {
-      onDevice: 21, cloud: 11, rule: 0, avgOnDeviceMs: 1600, avgCloudMs: 1400,
-      byTask: {
-        classifyUtterance: { onDevice: 21, cloud: 0, rule: 0 },
-        reviewCode: { onDevice: 0, cloud: 1, rule: 0 },
-        finalReport: { onDevice: 0, cloud: 1, rule: 0 },
-        speak: { onDevice: 0, cloud: 9, rule: 0 },
-      },
+      ...CLOUD_REPORT_B.hybrid, voice: 14, avgVoiceMs: 800,
+      byTask: { ...CLOUD_REPORT_B.hybrid.byTask, speak: { onDevice: 0, cloud: 14 } },
     } as unknown as MeterSnapshot;
-    show({ ...CLOUD_REPORT_A, hybrid: saved }, LINES_A);
+    show({ ...CLOUD_REPORT_B, hybrid: saved }, LINES_B);
     const hybrid = card('Where the AI ran');
-    expect(within(hybrid).getByText('⚡ 21 on-device · avg 1.6s')).toBeTruthy();
-    expect(within(hybrid).getByText('☁ 2 cloud')).toBeTruthy();
-    expect(within(hybrid).getByText('🔊 9 voice lines')).toBeTruthy();
-    expect(hybrid.textContent).toContain('91% of the AI model calls ran on this device.');
-    expect(hybrid.textContent).not.toMatch(/undefined|NaN/);
+    expect(within(hybrid).getByText('⚡ 22 on-device · avg 0.6s')).toBeTruthy();
+    expect(within(hybrid).getByText('☁ 16 cloud · avg 1.4s')).toBeTruthy();
+    expect(hybrid.textContent).toContain('58% of the AI model calls ran on this device.');
+    fireEvent.click(within(hybrid).getByRole('button', { name: /Show the count per task/ }));
+    expect(hybrid.textContent).not.toMatch(/🔊|voice|undefined|NaN/i);
   });
 
   it('follows whatever the meter recorded, including nothing at all', () => {
@@ -180,7 +165,6 @@ describe('ReportView: cloud report', () => {
     expect(within(hybrid).getByText('⚡ 0 on-device')).toBeTruthy();
     expect(within(hybrid).getByText('☁ 0 cloud')).toBeTruthy();
     expect(hybrid.textContent).toContain('No AI model calls were recorded for this session.');
-    expect(hybrid.textContent).not.toMatch(/🔊|voice line|cloud voice/);
     expect(within(hybrid).queryByRole('button')).toBeNull();
   });
 

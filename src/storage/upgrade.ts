@@ -12,22 +12,25 @@ function isObject(value: unknown): value is object {
   return typeof value === 'object' && value !== null;
 }
 
+function field(value: unknown, key: string): unknown {
+  return isObject(value) ? (value as Record<string, unknown>)[key] : undefined;
+}
+
 /**
- * Before the Hybrid meter counted the interviewer's voice on its own (`voice`), every spoken line
- * was part of `cloud` and of `avgCloudMs`. The per-task counts were already kept, so the split
- * can be redone for the counts. A meter that already has `voice` is returned as it is.
+ * Older builds also recorded the interviewer's cloud voice (task 'speak'). The first of them
+ * counted its lines inside `cloud` and `avgCloudMs`, and had no `voice` field: those lines are
+ * taken back out of `cloud` here. A meter with `voice` already kept them apart. The old voice
+ * fields themselves (`voice`, `avgVoiceMs`, `byTask.speak`) stay; readers ignore them.
  */
 export function upgradeMeter(hybrid: MeterSnapshot): MeterSnapshot {
-  if (typeof hybrid.voice === 'number') return hybrid;
-  const spoken = isObject(hybrid.byTask) && isObject(hybrid.byTask.speak) ? count(hybrid.byTask.speak.cloud) : 0;
+  if (typeof field(hybrid, 'voice') === 'number') return hybrid;
+  const spoken = count(field(field(hybrid.byTask, 'speak'), 'cloud'));
+  if (spoken === 0) return hybrid;
   return {
     ...hybrid,
     cloud: Math.max(0, count(hybrid.cloud) - spoken),
-    voice: spoken,
-    // The stored average mixed voice lines with model calls and cannot be taken apart again:
-    // showing nothing is honest, showing the mixed figure as "cloud inference" is not.
-    avgCloudMs: spoken > 0 ? null : hybrid.avgCloudMs ?? null,
-    avgVoiceMs: null,
+    // The stored average mixed voice lines with model calls and cannot be taken apart again.
+    avgCloudMs: null,
   };
 }
 

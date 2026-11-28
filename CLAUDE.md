@@ -75,7 +75,8 @@ python3 scripts/verify_problems.py [id ...]   # problem bank check (reference so
    place on exactly one model (`CLOUD_TASKS` / `DEVICE_TASKS` in `src/contracts/config.ts`;
    `ONLY_ON_DEVICE` or `ONLY_IN_CLOUD`, never `PREFER_*`). `hearTurn` runs on the one speech engine
    chosen in Setup (`'whisper'` or `'nano'`), for captions, turn text, Chinese help and the Setup
-   test. The voice is Gemini TTS only. Nothing switches to another engine, model, voice, mode or a
+   test. The voice is the browser's speech synthesis only (`window.speechSynthesis`; Chrome's
+   "Google US English" voice when it is listed; not an AI task, so no meter row). Nothing switches to another engine, model, voice, mode or a
    code-written replacement line when something is missing, slow or fails: retry the same call
    once, then show the failure plainly (an error line, a red Setup row, Retry). Remote Config may
    change a cloud task's model name, never add a second model or mode. Setup gets every requirement

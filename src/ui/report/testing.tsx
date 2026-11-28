@@ -64,7 +64,7 @@ export function fakeSpeaker(options: { failed?: boolean; reject?: boolean } = {}
     settle = null;
     if (!done) return;
     setState('idle');
-    done({ voice: 'cloud', interrupted });
+    done({ voice: 'browser', interrupted });
   };
   const speaker = {
     get state() { return state; },
@@ -77,7 +77,6 @@ export function fakeSpeaker(options: { failed?: boolean; reject?: boolean } = {}
     }),
     stop: vi.fn(() => end(true)),
     unlock: vi.fn(),
-    prefetch: vi.fn(),
     on: vi.fn((_event: 'state', cb: (s: SpeakerState) => void) => {
       listeners.add(cb);
       return () => { listeners.delete(cb); };

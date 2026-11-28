@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import type { AiClient } from '@/contracts';
 import { CAPTURE_REASONS } from './capture/capture';
 import { createSpeaker, createSpeechInput } from './index';
 
@@ -20,17 +19,11 @@ describe('speech factories without browser APIs', () => {
     expect(speech.problem).toBeNull();
   });
 
-  it('speaker without Web Audio: nothing plays, the line ends as failed, and its methods are safe', async () => {
-    const ai: AiClient = {
-      run: () => Promise.reject(new Error('unused')),
-      warmUp: () => Promise.resolve(),
-      speakStream: () => { throw new Error('unused'); },
-    };
-    const speaker = createSpeaker({ ai, online: () => true });
+  it('speaker without speech synthesis: nothing is said, the line ends as failed, and its methods are safe', async () => {
+    const speaker = createSpeaker();
     expect(speaker.state).toBe('idle');
     expect(() => { speaker.unlock(); }).not.toThrow();
     expect(await speaker.speak('Hello.')).toMatchObject({ voice: 'none', interrupted: false, failed: true });
-    expect(() => { speaker.prefetch(['Hello.', 'Go ahead.']); }).not.toThrow();
     speaker.stop();
     expect(speaker.state).toBe('idle');
   });

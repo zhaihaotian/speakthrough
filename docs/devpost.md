@@ -78,7 +78,8 @@ You pick a classic problem and start talking. The interviewer:
    out. The app's checks on a reply are mechanical: no code, no markdown, no line of the reference
    solution, at most about 45 words. An unusable reply means the same call is made once more; if it
    still fails, the screen says so. The app never puts its own words in the interviewer's mouth.
-5. **Voice.** Every interviewer line is spoken by Gemini TTS; a "Slower" button replays it at 0.8×.
+5. **Voice.** Every interviewer line is spoken by the browser's own speech synthesis; a "Slower"
+   button replays it at 0.8×.
 
 ### The hybrid split, concretely
 
@@ -88,7 +89,9 @@ Firebase AI Logic, `ONLY_ON_DEVICE`), running your Python (Pyodide).
 
 **In the cloud (Gemini through Firebase AI Logic, `ONLY_IN_CLOUD`):** the interviewer
 (`gemini-3.8-flash`, thinking off), the Chinese help, one complexity review after every hidden test
-passes, the final report with its per-turn coaching, problem generation, and the voice (Gemini TTS).
+passes, the final report with its per-turn coaching, problem generation.
+
+**In the browser, not AI:** the interviewer's voice (`window.speechSynthesis`).
 
 Every task runs in exactly one place with exactly one model. Each model reply shows ⚡ (on device)
 or ☁ (cloud) from `response.inferenceSource`, and a live meter counts the real calls.
@@ -130,11 +133,14 @@ Authentication (anonymous, optional Google), Firestore (scores and history), Hos
   model call per turn that decides, and an app that only executes and keeps facts. Withholding what
   the model must not say (the solution's steps, later hints) worked better than guarding its words.
 - **Fallbacks hide problems.** The early app had a backup for everything: a second recogniser, a
-  browser voice when the cloud voice was late, a rule-written report offline, a cheaper model when
+  second voice when the first was late, a rule-written report offline, a cheaper model when
   the good one was slow. Each backup made the app behave differently in ways I could not test, and
   the backups were where the worst moments came from. The final build has one path: Setup gets
   everything ready, each task has one model in one place, and a failure is retried once and then
   shown.
+- **A daily quota is a single point of failure.** The cloud voice model allowed 100 requests a day on
+  my tier, about eight interviews for everyone using the app. During judging week that would be a
+  silent interviewer by noon, so the final build reads lines with the browser's own speech synthesis.
 - **Where does the small model belong?** I first planned Gemini Nano as the interviewer's brain. I
   measured it with the real prompt: about 110 characters a second, so a full reply took 3.1 s on
   average and up to 5.1 s, and it was right in about 10 of 14 moments. So Nano does what it measured

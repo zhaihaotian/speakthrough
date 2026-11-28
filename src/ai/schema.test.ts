@@ -43,11 +43,11 @@ describe('schema hygiene, every task', () => {
     check(cloud);
   });
 
-  it('every text task has a spec; with hearTurn and the voice they are exactly the cloud and device tasks', () => {
+  it('every text task has a spec; they are exactly the cloud and device tasks', () => {
     expect([...TEXT_TASK_NAMES].sort()).toEqual([
       'coachTurns', 'finalReport', 'generateProblem', 'howToSay', 'interviewerAct', 'polishEnglish', 'refineTurn', 'reviewCode',
     ]);
-    expect([...TEXT_TASK_NAMES, 'speak'].sort()).toEqual([...CLOUD_TASKS, ...DEVICE_TASKS].sort());
+    expect([...TEXT_TASK_NAMES].sort()).toEqual([...CLOUD_TASKS, ...DEVICE_TASKS].sort());
     for (const spec of Object.values(TASKS)) expect(Object.keys(spec).sort()).toEqual(['buildPrompt', 'name', 'parse', 'schema', 'system']);
   });
 

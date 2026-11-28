@@ -3,7 +3,7 @@ import { EMPTY_METER } from '@/contracts';
 import type { MeterSnapshot, RunCaseResult } from '@/contracts';
 import {
   caseStatus, ENGINE_LABEL, errorText, meterText, OFFLINE_LINE, runSeconds, runnerNote, splitInlineCode, taskRows,
-  timeLevel, timerLabel, timerText, voiceNote, TASK_ORDER,
+  timeLevel, timerLabel, timerText, TASK_ORDER,
 } from './format';
 
 describe('timer', () => {
@@ -56,38 +56,11 @@ describe('Hybrid meter', () => {
     expect(text.label).toContain('0 in the cloud.');
   });
 
-  it('counts the voice in a badge of its own, never as cloud inference', () => {
-    const meter: MeterSnapshot = {
-      ...EMPTY_METER, onDevice: 21, cloud: 2, voice: 9, avgOnDeviceMs: 900, avgCloudMs: 5500, avgVoiceMs: 800,
-    };
+  it('never mentions the voice: reading a line aloud is not an AI call', () => {
+    const meter: MeterSnapshot = { ...EMPTY_METER, onDevice: 21, cloud: 2, avgOnDeviceMs: 900, avgCloudMs: 5500 };
     const text = meterText(meter);
-    expect([text.local, text.cloud, text.voice]).toEqual(['⚡ 21 on-device', '☁ 2 cloud', '🔊 9 voice lines']);
-    // The voice's own latency never stands in for the cloud's.
-    expect(text.cloudAvg).toBe('5.5s');
-    expect(text.label).toContain('2 in the cloud, average 5.5s');
-    expect(text.label).toContain('9 lines read aloud by the cloud voice, counted separately');
-    expect(meterText({ ...EMPTY_METER, voice: 1 }).voice).toBe('🔊 1 voice line');
-    expect(meterText(EMPTY_METER).voice).toBe('🔊 0 voice lines');
-  });
-
-  it('explains what the voice count is, with numbers from the snapshot only', () => {
-    const some = voiceNote({ ...EMPTY_METER, voice: 9, avgVoiceMs: 800 });
-    expect(some).toContain('read 9 interviewer lines aloud, with the first sound after 0.8s on average');
-    expect(some).toContain('not as cloud inference');
-    expect(voiceNote({ ...EMPTY_METER, voice: 1 })).toContain('read 1 interviewer line aloud.');
-    const none = voiceNote(EMPTY_METER);
-    expect(none).toContain('No line has been read by the cloud voice so far');
-    expect(none).toContain('not as cloud inference');
-    expect(none).not.toMatch(/\d/);
-  });
-
-  it('keeps the voice out of the per-task inference table', () => {
-    const rows = taskRows({
-      ...EMPTY_METER,
-      voice: 9,
-      byTask: { speak: { onDevice: 0, cloud: 9 }, reviewCode: { onDevice: 0, cloud: 1 } },
-    });
-    expect(rows.map((r) => r.task)).toEqual(['reviewCode']);
+    expect(Object.keys(text).sort()).toEqual(['cloud', 'cloudAvg', 'label', 'local', 'localAvg']);
+    expect(text.label).toBe('AI calls so far: 21 on this device, average 0.9s; 2 in the cloud, average 5.5s. Open for details.');
   });
 
   it('lists per-task counts in a fixed order and skips empty rows', () => {
@@ -167,9 +140,8 @@ describe('errorText', () => {
 });
 
 describe('meter table', () => {
-  it('lists the turn tasks first and leaves the voice out', () => {
+  it('lists the turn tasks first', () => {
     expect(TASK_ORDER.slice(0, 3)).toEqual(['hearTurn', 'interviewerAct', 'refineTurn']);
-    expect(TASK_ORDER).not.toContain('speak');
   });
 
   it('names the speech engine of the interview', () => {

@@ -4,7 +4,7 @@
 import { DEFAULT_ROUTING, EMPTY_METER } from '@/contracts';
 import type { AiDeps, CallRecord, CloudTaskName, DeviceTaskName, Meter, RoutingPolicy, TaskIO } from '@/contracts';
 import { ModelError } from './port';
-import type { GenerateRequest, GenerateResult, ModelPort, Timers, TtsChunk, TtsRequest } from './port';
+import type { GenerateRequest, GenerateResult, ModelPort, Timers } from './port';
 
 /** A clock that only moves when the test says so. */
 export class ManualTimers implements Timers {
@@ -60,13 +60,11 @@ export class FakePort implements ModelPort {
   cloudAsked: string[] = [];
   deviceAsked = 0;
   availabilityAsked = 0;
-  ttsRequests: TtsRequest[] = [];
 
   /** What the on-device model does. Throw a ModelError to fail; return NEVER to hang. */
   device: (req: GenerateRequest) => Reply = () => { throw new ModelError('device', 'on-device model not scripted'); };
   /** What a cloud model does. */
   cloud: (model: string, req: GenerateRequest) => Reply = () => { throw new ModelError('http', 'cloud not scripted', 500); };
-  tts: (req: TtsRequest) => AsyncIterable<TtsChunk> = () => { throw new ModelError('http', 'tts not scripted', 500); };
   probe: () => Promise<AvailabilityStatus | 'unsupported'> = () => Promise.resolve(this.availability);
   download: (onProgress: (fraction: number) => void) => Promise<void> = async () => {};
 
@@ -81,10 +79,6 @@ export class FakePort implements ModelPort {
     return { text: await this.cloud(model, req), source: 'cloud', model };
   }
 
-  ttsStream(req: TtsRequest): AsyncIterable<TtsChunk> {
-    this.ttsRequests.push(req);
-    return this.tts(req);
-  }
 
   onDeviceAvailability(): Promise<AvailabilityStatus | 'unsupported'> {
     this.availabilityAsked += 1;
@@ -161,7 +155,7 @@ export const DEVICE_REPLIES: Record<DeviceTaskName, string> = {
 
 export const DEVICE_TASK_NAMES = Object.keys(DEVICE_INPUTS) as DeviceTaskName[];
 
-/** The candidate's words go to the cloud only through these text tasks (the voice reads the interviewer's). */
+/** The candidate's words go to the cloud only through these text tasks. */
 type WordsTask = 'howToSay' | 'coachTurns';
 export const CLOUD_INPUTS: { [K in WordsTask]: TaskIO[K]['in'] } = {
   howToSay: { zh: '左边界只能往右移', recent: [], problemTitle: 'Longest Substring Without Repeating Characters', vocabulary: ['sliding window'] },

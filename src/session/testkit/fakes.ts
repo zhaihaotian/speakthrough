@@ -4,7 +4,7 @@
 import { AiMissError, AiUnavailableError, CLOUD_TASKS, EMPTY_METER } from '@/contracts';
 import type {
   AiClient, AiResult, AiSource, CallRecord, CodeRunner, HearingNotes, JudgeResult, Meter, MeterSnapshot, PrivacyEntry,
-  Problem, ProblemValidation, ReportAi, RunOpts, RunResult, RunTaskName, RunnerStatus, SpeechChunk, SyntaxCheck, TaskIO,
+  Problem, ProblemValidation, ReportAi, RunOpts, RunResult, RunTaskName, RunnerStatus, SyntaxCheck, TaskIO,
 } from '@/contracts';
 import { judgeResult, runResult } from './problem';
 
@@ -113,11 +113,6 @@ export class FakeAi implements AiClient {
     return result;
   }
 
-  // eslint-disable-next-line require-yield
-  async* speakStream(): AsyncIterable<SpeechChunk> {
-    throw new AiUnavailableError('speak', 'no voice in tests');
-  }
-
   async warmUp(): Promise<void> {
     this.warmUps += 1;
   }
@@ -195,11 +190,9 @@ export class FakeMeter implements Meter {
     this.records.push(call);
     const key = call.source === 'on_device' ? 'onDevice' : call.source;
     const task = this.current.byTask[call.task] ?? { onDevice: 0, cloud: 0 };
-    // As the real meter: the voice is counted apart from cloud inference, but still listed by task.
-    const total = call.task === 'speak' ? 'voice' : key;
     this.current = {
       ...this.current,
-      [total]: this.current[total] + 1,
+      [key]: this.current[key] + 1,
       byTask: { ...this.current.byTask, [call.task]: { ...task, [key]: task[key] + 1 } },
     };
     this.notify();

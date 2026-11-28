@@ -60,7 +60,7 @@ function reportFacts(record: SessionRecord): Pick<HistoryEntry, 'scores' | 'hint
   const report = record.report;
   if (!report) return null;
   try {
-    // Model inference only, as the report card counts it (the voice is not in `cloud`).
+    // The same totals the report card shows.
     const { onDevice, cloud, avgOnDeviceMs } = hybridCounts(report.hybrid);
     return {
       scores: scoresOf(Object.fromEntries(report.scores.map((s) => [s.dimension, s.score]))),

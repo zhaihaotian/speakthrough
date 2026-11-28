@@ -50,7 +50,6 @@ const FLOOR_ORDER: readonly (readonly (keyof RoutingPolicy['floor'])[])[] = [
 ];
 
 const MAX_WARNINGS = 5;
-const VOICE_NAME = /^[A-Za-z][A-Za-z0-9_-]{0,39}$/;
 
 export interface RoutingValidation {
   policy: RoutingPolicy;
@@ -72,10 +71,9 @@ function inRange(value: unknown, [min, max]: readonly [number, number]): value i
   return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
 }
 
-/** The voice task takes a voice model; every other cloud task a text model. One name, never a list. */
-function isAllowedModel(task: CloudTaskName, value: unknown): value is string {
-  const allowed = task === 'speak' ? ALLOWED_MODELS.voice : ALLOWED_MODELS.text;
-  return typeof value === 'string' && allowed.includes(value);
+/** One allowed model name, never a list. */
+function isAllowedModel(value: unknown): value is string {
+  return typeof value === 'string' && ALLOWED_MODELS.includes(value);
 }
 
 function validWarnings(value: unknown): number[] | null {
@@ -133,17 +131,11 @@ export function validateRouting(defaults: RoutingPolicy, remote: unknown): Routi
     // Only the cloud tasks the app knows; anything else in the remote object is ignored.
     for (const task of Object.keys(defaults.models) as CloudTaskName[]) {
       field(models, task, `models.${task}`, (value) => {
-        if (!isAllowedModel(task, value)) return false;
+        if (!isAllowedModel(value)) return false;
         policy.models[task] = value;
         return true;
       });
     }
-    return true;
-  });
-
-  field(root, 'ttsVoice', 'ttsVoice', (value) => {
-    if (typeof value !== 'string' || !VOICE_NAME.test(value)) return false;
-    policy.ttsVoice = value;
     return true;
   });
 

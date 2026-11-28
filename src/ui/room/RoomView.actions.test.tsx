@@ -121,11 +121,8 @@ describe('app bar', () => {
     expect(rows).toContain('Hearing what you said110');
     expect(rows).toContain(`Interviewer0${view.meter.cloud - 1}`);
     expect(rows).toContain('Complexity check of your code01');
-    // The voice is not a row of the inference table: it has its own sentence.
-    expect(rows.some((r) => r?.includes('voice'))).toBe(false);
-    expect(panel.querySelector('.aipanel-voice')?.textContent).toBe(
-      `The cloud voice read ${view.meter.voice} interviewer lines aloud, with the first sound after 0.8s on average. It only reads the interviewer's lines out, so it is counted here, not as cloud inference.`,
-    );
+    // Reading a line aloud is the browser's voice, not an AI call: the panel never mentions it.
+    expect(panel.textContent).not.toMatch(/voice/i);
     const log = Array.from(panel.querySelectorAll('.aipanel-log li')).map((li) => li.textContent);
     expect(log[0]).toBe('17:30☁ cloudComplexity check');
     expect(log[log.length - 1]).toBe('00:00⚡ on deviceHearing');
@@ -149,16 +146,15 @@ describe('app bar', () => {
     const panel = screen.getByRole('dialog');
     expect(panel.textContent).toContain('No AI calls yet.');
     expect(panel.textContent).toContain('Nothing yet.');
-    expect(panel.textContent).toContain('No line has been read by the cloud voice so far.');
   });
 
-  it('the meter button names all three counts for assistive tech', () => {
+  it('the meter button names both counts for assistive tech', () => {
     const view = fixture('offline');
     renderRoom(view);
     const meter = screen.getByRole('button', { name: /AI calls so far/ });
     expect(meter.getAttribute('aria-label')).toContain(`${view.meter.onDevice} on this device`);
     expect(meter.getAttribute('aria-label')).toContain(`${view.meter.cloud} in the cloud`);
-    expect(meter.getAttribute('aria-label')).toContain(`${view.meter.voice} lines read aloud by the cloud voice, counted separately`);
+    expect(meter.getAttribute('aria-label')).not.toMatch(/voice/i);
   });
 
   it('has no Cloud mode tag', () => {

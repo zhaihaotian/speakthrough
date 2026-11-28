@@ -28,18 +28,8 @@ export type CreateReadiness = (deps: Pick<AiDeps, 'getAi' | 'routing' | 'online'
 
 /** src/speech/index.ts → export const createSpeechInput */
 export type CreateSpeechInput = () => SpeechInput;
-/**
- * src/speech/index.ts → export const createSpeaker. When `meter` is given, the speaker records one
- * CallRecord { task: 'speak', source: 'cloud', ok: true, latencyMs: time to first audio (about 0 for
- * a cached line) } for every line it plays.
- */
-export type CreateSpeaker = (deps: {
-  ai: AiClient;
-  online: () => boolean;
-  meter?: Meter;
-  /** Seconds since the interview started, for CallRecord.t. */
-  sessionClock?: () => number;
-}) => Speaker;
+/** src/speech/index.ts → export const createSpeaker: the browser's voice. It records no telemetry. */
+export type CreateSpeaker = () => Speaker;
 /**
  * src/speech/index.ts → export const createMicCheck. Uses its own short-lived capture (not the
  * interview's) and `ai.run('hearTurn', …)` on the speech engine chosen in Setup for the second line.

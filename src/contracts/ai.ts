@@ -8,12 +8,12 @@ import type { ReportAi, SolutionVersion, TurnCoaching } from './report';
 import type { AiSource } from './telemetry';
 
 export type TaskName =
-  | 'interviewerAct' | 'howToSay' | 'coachTurns' | 'reviewCode' | 'finalReport' | 'generateProblem' | 'speak' // cloud Gemini
-  | 'refineTurn' | 'polishEnglish'                                                                          // Gemini Nano
-  | 'hearTurn';                                                                                             // the chosen speech engine
+  | 'interviewerAct' | 'howToSay' | 'coachTurns' | 'reviewCode' | 'finalReport' | 'generateProblem' // cloud Gemini
+  | 'refineTurn' | 'polishEnglish'                                                                // Gemini Nano
+  | 'hearTurn';                                                                                   // the chosen speech engine
 
-/** Tasks run through AiClient.run. The interviewer's voice ('speak') streams through AiClient.speakStream. */
-export type RunTaskName = Exclude<TaskName, 'speak'>;
+/** Tasks run through AiClient.run: all of them. (The interviewer's voice is the browser's, not an AI task.) */
+export type RunTaskName = TaskName;
 
 /**
  * The speech engine of an interview, chosen once in Setup. 'whisper' = Whisper large-v3-turbo on
@@ -294,14 +294,6 @@ export interface AiClient {
    * hearTurn) and with AiAbortedError when opts.signal aborts. Nothing else is asked instead.
    */
   run<K extends RunTaskName>(task: K, input: TaskIO[K]['in'], opts?: RunOpts): Promise<AiResult<TaskIO[K]['out']>>;
-  /**
-   * Streams cloud TTS audio for one line as it is generated, for a low time-to-first-audio.
-   * Yields one or more chunks. Throws AiUnavailableError when offline or when the voice model
-   * fails, and AiAbortedError when opts.signal aborts.
-   * Records no telemetry: the Speaker records one 'speak' call for each line it actually plays,
-   * so prefetched lines that are never spoken are not counted.
-   */
-  speakStream(text: string, opts?: RunOpts): AsyncIterable<SpeechChunk>;
   /** Creates and discards one Gemini Nano session so the first real call is not cold. Safe to call repeatedly. */
   warmUp(): Promise<void>;
   /**
@@ -310,12 +302,6 @@ export interface AiClient {
    * with other notes replaces it. Test fakes may leave it out.
    */
   prepareInterview?(notes: HearingNotes): Promise<void>;
-}
-
-export interface SpeechChunk {
-  data: ArrayBuffer;
-  /** As reported by the API, e.g. 'audio/L16;codec=pcm;rate=24000' (raw 16-bit mono PCM) or 'audio/wav'. */
-  mimeType: string;
 }
 
 /** State of the on-device model on this machine, with plain text for the Setup screen. */

@@ -20,7 +20,6 @@ interface FakeSdk {
   prompts: { prompt: unknown; options: Record<string, unknown> }[];
   loads: number;
   respond: () => unknown;
-  stream: () => unknown;
   initialize: (onProgress: (fraction: number) => void) => Promise<void>;
 }
 
@@ -28,7 +27,6 @@ function fakeSdk(): FakeSdk {
   const fake: FakeSdk = {
     models: [], prompts: [], loads: 0,
     respond: () => ({ response: { inferenceSource: 'on_device', text: () => '{"ok":true}' } }),
-    stream: () => ({ stream: (async function* () { /* empty */ })() }),
     initialize: async () => {},
     sdk: undefined as unknown as SdkModule,
   };
@@ -38,7 +36,6 @@ function fakeSdk(): FakeSdk {
       fake.models.push(params as Params);
       return {
         generateContent: async (prompt: unknown, options: Record<string, unknown>) => { fake.prompts.push({ prompt, options }); return fake.respond(); },
-        generateContentStream: async (prompt: unknown, options: Record<string, unknown>) => { fake.prompts.push({ prompt, options }); return fake.stream(); },
         initializeDeviceModel: (onProgress: (fraction: number) => void) => fake.initialize(onProgress),
       };
     },
@@ -215,40 +212,6 @@ describe('generate: results and errors', () => {
     const fake = fakeSdk();
     fake.respond = () => { throw new DOMException('unable to create a session', 'UnknownError'); };
     await expect(port(fake).generate(request())).rejects.toMatchObject({ name: 'ModelError', kind: 'device' });
-  });
-});
-
-describe('ttsStream', () => {
-  it('asks the voice model for audio and yields decoded chunks as they arrive', async () => {
-    const fake = fakeSdk();
-    const part = (text: string, mimeType: string) => ({ inlineData: { data: btoa(text), mimeType } });
-    fake.stream = () => ({
-      stream: (async function* () {
-        yield { inferenceSource: 'in_cloud', candidates: [{ content: { parts: [part('abc', 'audio/L16;codec=pcm;rate=24000')] } }] };
-        yield { inferenceSource: 'in_cloud', candidates: [{ content: { parts: [{ text: 'ignored' }, part('de', 'audio/L16;codec=pcm;rate=24000')] } }] };
-        yield { inferenceSource: 'in_cloud', candidates: [] };
-      })(),
-    });
-    const signal = new AbortController().signal;
-    const chunks = [];
-    for await (const c of port(fake).ttsStream({ text: 'Say calmly: Hi.', model: 'gemini-3.8-flash-tts', voice: 'Kore', timeoutMs: 12000, signal })) chunks.push(c);
-    expect(chunks.map((c) => [new TextDecoder().decode(c.data), c.mimeType, c.source])).toEqual([
-      ['abc', 'audio/L16;codec=pcm;rate=24000', 'cloud'], ['de', 'audio/L16;codec=pcm;rate=24000', 'cloud'],
-    ]);
-    expect(fake.models[0]).toEqual({
-      model: 'gemini-3.8-flash-tts',
-      generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } } } },
-    });
-    expect(fake.prompts[0]).toEqual({ prompt: 'Say calmly: Hi.', options: { signal, timeout: 12000 } });
-  });
-
-  it('normalises a failing stream', async () => {
-    const fake = fakeSdk();
-    fake.stream = () => { throw Object.assign(new Error('high demand'), { code: 'fetch-error', customErrorData: { status: 500 } }); };
-    const iterate = async (): Promise<void> => {
-      for await (const _ of port(fake).ttsStream({ text: 'x', model: 'm', voice: 'Kore', timeoutMs: 1, signal: new AbortController().signal })) { /* drain */ }
-    };
-    await expect(iterate()).rejects.toMatchObject({ kind: 'http', status: 500 });
   });
 });
 

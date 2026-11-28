@@ -5,7 +5,7 @@
 // and rejects when that engine did not answer: nothing else is asked instead.
 
 import { AiAbortedError, AiUnavailableError } from '@/contracts';
-import type { AiClient, AiDeps, AiResult, AiSource, HearingNotes, RunOpts, RunTaskName, SpeechChunk, TaskIO, TaskName } from '@/contracts';
+import type { AiClient, AiDeps, AiResult, AiSource, HearingNotes, RunOpts, RunTaskName, TaskIO, TaskName } from '@/contracts';
 import { callModel, withDeadline } from './attempt';
 import { createDirectRunner } from './direct';
 import { browserDeviceModel, createDeviceSessions } from './deviceSession';
@@ -21,7 +21,6 @@ import type { JsonSchema } from './schema';
 import type { SpeechServer } from './speechServer';
 import { TASKS } from './tasks';
 import type { TextTaskName } from './tasks';
-import { speakLine } from './voice';
 
 /** A device task that could not start within this long would arrive too late to help. */
 export const BACKGROUND_MAX_WAIT_MS = 10_000;
@@ -178,11 +177,6 @@ export function createClient(
     run<K extends RunTaskName>(task: K, input: TaskIO[K]['in'], opts?: RunOpts): Promise<AiResult<TaskIO[K]['out']>> {
       if (task === 'hearTurn') return direct.run(input as TaskIO['hearTurn']['in'], opts) as Promise<AiResult<TaskIO[K]['out']>>;
       return runText(task as TextTaskName, input as TaskIO[TextTaskName]['in'], opts) as Promise<AiResult<TaskIO[K]['out']>>;
-    },
-
-    speakStream(text: string, opts?: RunOpts): AsyncIterable<SpeechChunk> {
-      // No telemetry here: the Speaker records the lines it actually plays.
-      return speakLine(deps, port, timers, health, text, opts ?? {});
     },
 
     prepareInterview(notes: HearingNotes): Promise<void> {

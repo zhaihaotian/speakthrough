@@ -171,10 +171,9 @@ export function howto(clock: string, zh: string, better: string, alts: string[])
 /**
  * A meter snapshot with a plausible per-task split that adds up to the totals: the on-device calls
  * are hearing, the clean-up and English tips; the cloud calls are the interviewer's replies and
- * `reviews` complexity checks. `voice` is the number of lines the cloud voice read: counted apart
- * from inference, as the telemetry does, but still listed under the `speak` task.
+ * `reviews` complexity checks.
  */
-export function meterOf(onDevice: number, cloud: number, voice = 0, reviews = 0): MeterSnapshot {
+export function meterOf(onDevice: number, cloud: number, reviews = 0): MeterSnapshot {
   const heard = Math.ceil(onDevice / 2);
   const refined = Math.floor(onDevice / 3);
   const tips = onDevice - heard - refined;
@@ -184,12 +183,10 @@ export function meterOf(onDevice: number, cloud: number, voice = 0, reviews = 0)
   if (tips > 0) byTask.polishEnglish = { onDevice: tips, cloud: 0 };
   if (cloud - reviews > 0) byTask.interviewerAct = { onDevice: 0, cloud: cloud - reviews };
   if (reviews > 0) byTask.reviewCode = { onDevice: 0, cloud: reviews };
-  if (voice > 0) byTask.speak = { onDevice: 0, cloud: voice };
   return {
-    onDevice, cloud, voice,
+    onDevice, cloud,
     avgOnDeviceMs: onDevice > 0 ? 620 : null,
     avgCloudMs: cloud > 0 ? 1300 : null,
-    avgVoiceMs: voice > 0 ? 800 : null,
     byTask,
   };
 }

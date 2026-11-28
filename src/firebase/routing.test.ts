@@ -3,7 +3,7 @@ import { ALLOWED_MODELS, CLOUD_TASKS, DEFAULT_ROUTING } from '@/contracts';
 import type { RoutingPolicy } from '@/contracts';
 import { mergeRouting, ROUTING_GROUP_LIMITS, ROUTING_LIMITS, validateRouting } from './routing';
 
-const TEXT_TASKS = CLOUD_TASKS.filter((task) => task !== 'speak');
+const TEXT_TASKS = CLOUD_TASKS;
 
 /** Asserts that `remote` is refused at exactly `paths` and changes nothing. */
 function expectRejected(remote: unknown, paths: string[]): void {
@@ -84,13 +84,9 @@ describe('mergeRouting: the root value', () => {
 
 describe('mergeRouting: models', () => {
   it.each(TEXT_TASKS)('%s: takes any allowed text model, as its one model', (task) => {
-    for (const model of ALLOWED_MODELS.text) {
+    for (const model of ALLOWED_MODELS) {
       expect(merged({ models: { [task]: model } }).models).toEqual({ ...DEFAULT_ROUTING.models, [task]: model });
     }
-  });
-
-  it('speak takes an allowed voice model', () => {
-    expect(merged({ models: { speak: 'gemini-3.8-flash-tts' } }).models.speak).toBe('gemini-3.8-flash-tts');
   });
 
   it.each([
@@ -105,22 +101,10 @@ describe('mergeRouting: models', () => {
     expectRejected({ models: { reviewCode: model } }, ['models.reviewCode']);
   });
 
-  it.each([['a text model', 'gemini-3.8-flash'], ['an unknown voice model', 'gemini-9-tts'], ['a list', ['gemini-3.8-flash-tts']]])(
-    'refuses %s for the voice', (_label, model) => {
-      expectRejected({ models: { speak: model } }, ['models.speak']);
-    },
-  );
-
-  it('every allowed model is usable somewhere: text models for text tasks, voice models for speak', () => {
-    for (const model of [...ALLOWED_MODELS.text, ...ALLOWED_MODELS.voice]) {
-      const asText = validateRouting(DEFAULT_ROUTING, { models: { reviewCode: model } }).rejected;
-      const asVoice = validateRouting(DEFAULT_ROUTING, { models: { speak: model } }).rejected;
-      expect(asText.length + asVoice.length, model).toBe(1);
-    }
-  });
-
-  it('ignores task names it does not know, and a model for a Gemini Nano task', () => {
-    expect(merged({ models: { summariseEverything: 'gemini-3.8-flash', polishEnglish: 'gemini-3.8-flash' } })).toEqual(DEFAULT_ROUTING);
+  it('ignores task names it does not know (the old voice task too), and a model for a Gemini Nano task', () => {
+    expect(merged({
+      models: { summariseEverything: 'gemini-3.8-flash', polishEnglish: 'gemini-3.8-flash', speak: 'gemini-3.8-flash-tts' },
+    })).toEqual(DEFAULT_ROUTING);
   });
 
   it.each([['a string', 'x'], ['an array', []], ['null', null], ['a number', 3]])(
@@ -148,20 +132,9 @@ describe('mergeRouting: models', () => {
   });
 });
 
-describe('mergeRouting: voice', () => {
-  it('accepts a plain voice name', () => {
-    expect(merged({ ttsVoice: 'Puck' }).ttsVoice).toBe('Puck');
-  });
-
-  it.each([
-    ['an empty string', ''],
-    ['a name with spaces', 'Kore two'],
-    ['markup', '<b>Kore</b>'],
-    ['a very long name', 'K'.repeat(41)],
-    ['a number', 4],
-    ['null', null],
-  ])('refuses %s as the voice', (_label, ttsVoice) => {
-    expectRejected({ ttsVoice }, ['ttsVoice']);
+describe('mergeRouting: the old cloud voice', () => {
+  it('ignores a published voice name: the voice is the browser\'s', () => {
+    expect(merged({ ttsVoice: 'Puck' })).toEqual(DEFAULT_ROUTING);
   });
 });
 
@@ -371,7 +344,6 @@ describe('mergeRouting: a realistic override', () => {
   it('applies every valid field and keeps the default for each invalid one', () => {
     const result = validateRouting(DEFAULT_ROUTING, JSON.stringify({
       models: { finalReport: 'gemini-4-hydrogen', interviewerAct: 'made-up-model' },
-      ttsVoice: 'Zephyr',
       onDeviceTimeoutMs: 6_000,
       cloudTimeoutMs: 999_999,
       english: { enabled: false, minShowIntervalSec: 20 },
@@ -383,7 +355,6 @@ describe('mergeRouting: a realistic override', () => {
     expect(result.policy).toEqual({
       ...DEFAULT_ROUTING,
       models: { ...DEFAULT_ROUTING.models, finalReport: 'gemini-4-hydrogen' },
-      ttsVoice: 'Zephyr',
       onDeviceTimeoutMs: 6_000,
       english: { enabled: false, minShowIntervalSec: 20 },
       interviewer: { stuckAfterSec: 120, warnAtSecLeft: [600, 300], maxHintLevel: 5 },
@@ -399,7 +370,7 @@ describe('mergeRouting: a realistic override', () => {
     expect(policy.models).toEqual(DEFAULT_ROUTING.models);
     for (const task of CLOUD_TASKS) {
       expect(typeof policy.models[task]).toBe('string');
-      expect([...ALLOWED_MODELS.text, ...ALLOWED_MODELS.voice]).toContain(policy.models[task]);
+      expect(ALLOWED_MODELS).toContain(policy.models[task]);
     }
   });
 });

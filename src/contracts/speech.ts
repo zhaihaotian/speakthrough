@@ -53,39 +53,31 @@ export interface SpeechInput {
 export type SpeakerState = 'idle' | 'loading' | 'speaking';
 
 export interface SpeakOpts {
-  /** Playback rate; 1 = normal, 0.8 = "more slowly" (stretched at the voice's own pitch). */
+  /** Speaking rate; 1 = normal, 0.8 = "more slowly". */
   rate?: number;
 }
 
 export interface SpokenInfo {
-  /** 'cloud' once the Gemini voice was heard; 'none' when nothing played. */
-  voice: 'cloud' | 'none';
-  /** True when playback was cut off by stop() or by the next line. */
+  /** 'browser' once the browser's voice started speaking the line; 'none' when nothing was said. */
+  voice: 'browser' | 'none';
+  /** True when the line was cut off by stop() or by the next line. */
   interrupted: boolean;
   /**
-   * True when the voice could not speak the line: the request failed twice (it is retried once),
-   * the stream broke off in the middle, or audio could not start. The caption stands and the
-   * caller shows the failure. Absent = false.
+   * True when the voice could not speak the line: the browser has no speech synthesis, reported
+   * an error, or a sentence did not start. The caption stands and the caller shows the failure.
+   * Absent = false.
    */
   failed?: boolean;
 }
 
-/** The interviewer's voice: Gemini TTS (`AiClient.speakStream`), played through Web Audio. */
+/** The interviewer's voice: the browser's speech synthesis (window.speechSynthesis). */
 export interface Speaker {
   readonly state: SpeakerState;
-  /** Speaks one interviewer line; resolves when playback ends, is interrupted or fails. Never rejects. A new call stops the previous one. */
+  /** Speaks one interviewer line; resolves when it ends, is interrupted or fails. Never rejects. A new call stops the previous one. */
   speak(text: string, opts?: SpeakOpts): Promise<SpokenInfo>;
   stop(): void;
-  /**
-   * Creates or resumes the AudioContext. Call it synchronously inside the Start click: Chrome
-   * starts audio only from a user gesture. speak() does the same for a line asked for in a click.
-   */
+  /** Asks the browser for its voices, so they are listed by the first line. Call it in the Start click. */
   unlock(): void;
-  /**
-   * Fetches and caches the voice for lines that will probably be spoken soon (the opening), so
-   * their first play starts at once. Best effort, a few at a time, in the background.
-   */
-  prefetch(texts: string[]): void;
   on(event: 'state', cb: (state: SpeakerState) => void): Unsubscribe;
 }
 

@@ -17,7 +17,6 @@ const ai: AiClient = {
     if (answer instanceof Error) return Promise.reject(answer);
     return Promise.resolve({ value: { ...answer, original: null, engine: 'nano' }, source: 'on_device', latencyMs: 400, task });
   }) as AiClient['run'],
-  speakStream: () => { throw new Error('not used'); },
   warmUp: () => Promise.resolve(),
 };
 

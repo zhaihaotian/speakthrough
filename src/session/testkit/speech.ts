@@ -118,11 +118,9 @@ export class FakeSpeech implements SpeechInput {
 export class FakeSpeaker implements Speaker {
   state: SpeakerState = 'idle';
   readonly spoken: { text: string; opts: SpeakOpts | undefined }[] = [];
-  /** Every prefetch() call, in order. */
-  readonly prefetched: string[][] = [];
   /** true: speak() resolves at once. false: it plays until finish() or stop(). */
   auto = true;
-  voice: SpokenInfo['voice'] = 'cloud';
+  voice: SpokenInfo['voice'] = 'browser';
   stops = 0;
   unlocks = 0;
   private current: ((info: SpokenInfo) => void) | null = null;
@@ -162,10 +160,6 @@ export class FakeSpeaker implements Speaker {
 
   unlock(): void {
     this.unlocks += 1;
-  }
-
-  prefetch(texts: string[]): void {
-    this.prefetched.push([...texts]);
   }
 
   on(): Unsubscribe {

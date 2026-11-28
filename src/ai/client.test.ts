@@ -131,7 +131,7 @@ describe('Gemini Nano tasks (refineTurn, polishEnglish)', () => {
 });
 
 describe('cloud tasks', () => {
-  it.each(CLOUD_TASKS.filter((t) => t !== 'speak'))('%s runs ONLY_IN_CLOUD on its one model', async (task) => {
+  it.each(CLOUD_TASKS)('%s runs ONLY_IN_CLOUD on its one model', async (task) => {
     const asked: string[] = [];
     port.cloud = (model, req) => { asked.push(`${req.mode} ${model}`); throw new ModelError('http', 'bad request', 400); };
     await failure(client.run(task, CLOUD_TASK_INPUTS[task] as never));

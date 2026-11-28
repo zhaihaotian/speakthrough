@@ -106,13 +106,11 @@ describe('decisions 1 and 2: the interviewer\'s voice', () => {
     const { h } = await session();
     const spoken = h.speaker.spoken;
     expect(spoken.length).toBeGreaterThanOrEqual(5);
-    expect(h.speaker.prefetched.length).toBeGreaterThan(0);
   });
 
   it('decision 2: the speaker never gets a backtick; the transcript keeps them', async () => {
     const { h } = await session();
     for (const s of h.speaker.spoken) expect(s.text).not.toContain('`');
-    for (const batch of h.speaker.prefetched) for (const text of batch) expect(text).not.toContain('`');
     expect(h.interviewerLines()).toContain(CODE_LINE);
     expect(h.speaker.texts()).toContain(CODE_LINE.replace(/`/g, ''));
   });

@@ -44,8 +44,10 @@ says what failed.
    solution, at most about 45 words). When the model still gives no usable reply after its retry,
    nothing is spoken and the transcript says "The interviewer could not answer. Say it again or press
    Ask."
-4. **Voice.** Gemini TTS (voice Kore) speaks every interviewer line. The microphone waits while it
-   speaks. A line that fails is tried once more; then its caption stays with a short note.
+4. **Voice.** The browser's own speech synthesis speaks every interviewer line, sentence by sentence
+   (Chrome's "Google US English" voice when the browser lists it). It needs no model and has no
+   daily quota. The microphone waits while it speaks. A line it cannot speak keeps its caption with a
+   short note and a Replay button.
 5. **Report.** Right after the interview, cloud Gemini writes the report (`finalReport`) and the
    per-turn English coaching (`coachTurns`) in parallel. A failure shows an error with Retry, which
    sends the same request.
@@ -65,14 +67,14 @@ the problem, the time warnings, time's up, and the wrap-up question when you pre
 | `reviewCode`: complexity and quality, once every hidden test passes | ☁ `gemini-3.8-flash` |
 | `finalReport` and `coachTurns`: the report | ☁ `gemini-3.8-flash` |
 | `generateProblem`: a problem written for you | ☁ `gemini-3.8-flash` |
-| `speak`: the interviewer's voice | ☁ `gemini-3.8-flash-tts` |
+| The interviewer's voice | Chrome's speech synthesis (`window.speechSynthesis`); not an AI task, not on the meter |
 | Running your code and the hidden tests | ⚡ Pyodide in a web worker |
 | Turn ends, checklist, clock, crash facts, syntax check | Plain code, no AI |
 
 Remote Config (`routing_policy`) may change the model name of a cloud task and the timings; it
 never adds a second model or a second mode. What reaches the cloud is text: what you said, your
-code, your test results, the text of a Chinese help request, and the interviewer's lines for the
-voice. The ⚡ and ☁ badges and the meter show only what telemetry recorded
+code, your test results and the text of a Chinese help request. Chrome's "Google US English" voice is
+spoken by Google's speech service, so the interviewer's lines go there too. The ⚡ and ☁ badges and the meter show only what telemetry recorded
 (`response.inferenceSource`). Firestore stores scores and metadata only; transcripts and code stay
 in IndexedDB in your browser.
 

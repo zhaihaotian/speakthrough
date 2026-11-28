@@ -1,11 +1,10 @@
 import type { MeterSnapshot } from '@/contracts';
 import { Disclosure } from '../Disclosure';
-import { avgSuffix, hybridCounts, hybridSentences, taskRows, voiceText } from '../format';
+import { avgSuffix, hybridCounts, hybridSentence, taskRows } from '../format';
 
 /**
  * Counts and latencies exactly as telemetry recorded them for this session; nothing here is a
- * constant. On-device and cloud are model inference, and the share is computed over those two
- * only. The interviewer's voice is listed apart.
+ * constant.
  */
 export function HybridCard({ hybrid }: { hybrid: MeterSnapshot }) {
   const counts = hybridCounts(hybrid);
@@ -18,16 +17,11 @@ export function HybridCard({ hybrid }: { hybrid: MeterSnapshot }) {
         <span className="badge local" title="AI model calls that ran on this device">
           ⚡ {counts.onDevice} on-device{avgSuffix(counts.avgOnDeviceMs)}
         </span>
-        <span className="badge cloud" title="AI model calls that ran in the cloud (the voice is not counted here)">
+        <span className="badge cloud" title="AI model calls that ran in the cloud">
           ☁ {counts.cloud} cloud{avgSuffix(counts.avgCloudMs)}
         </span>
-        {counts.voice > 0 && (
-          <span className="badge plain" title="Interviewer lines read aloud by the cloud voice. Not counted as cloud inference.">
-            🔊 {voiceText(counts)}
-          </span>
-        )}
       </div>
-      <p>{hybridSentences(counts).join(' ')}</p>
+      <p>{hybridSentence(counts)}</p>
       {rows.length > 0 && (
         <Disclosure show="Show the count per task" hide="Hide the count per task" className="rp-tasks">
           <table>

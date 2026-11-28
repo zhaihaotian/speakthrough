@@ -3,8 +3,8 @@ import { EMPTY_METER } from '@/contracts';
 import type { MeterSnapshot } from '@/contracts';
 import { CLOUD_REPORT_A, CLOUD_REPORT_B, LINES_A, at } from './fixtures';
 import {
-  averageScore, belowPassMark, checklistRows, clampScore, hybridCounts, hybridSentences, nearestLine, onDeviceShare,
-  percent, taskRows, testsLine, versionPassed, voiceText,
+  averageScore, belowPassMark, checklistRows, clampScore, hybridCounts, hybridSentence, nearestLine, onDeviceShare,
+  percent, taskRows, testsLine, versionPassed,
 } from './format';
 
 describe('nearestLine', () => {
@@ -82,62 +82,34 @@ describe('hybrid numbers', () => {
     expect(taskRows(saved).map((r) => r.task)).toEqual(['hearTurn']);
   });
 
-  it('keeps the voice out of the per-task inference counts', () => {
-    expect(CLOUD_REPORT_B.hybrid.byTask.speak).toEqual({ onDevice: 0, cloud: 14 });
-    const rows = taskRows(CLOUD_REPORT_B.hybrid);
-    expect(rows.map((r) => r.task)).not.toContain('speak');
-    // What is left in the cloud column adds up to the cloud badge.
-    expect(rows.reduce((sum, r) => sum + r.cloud, 0)).toBe(CLOUD_REPORT_B.hybrid.cloud);
-  });
-
-  it('reads the voice apart from cloud inference', () => {
+  it('reads the totals and the share over on-device and cloud calls', () => {
     const counts = hybridCounts(CLOUD_REPORT_B.hybrid);
-    expect(counts).toEqual({
-      onDevice: 22, cloud: 16, voice: 14, avgOnDeviceMs: 600, avgCloudMs: 1400, avgVoiceMs: 800,
-    });
-    expect(voiceText(counts)).toBe('14 voice lines · avg 0.8s to first audio');
-    expect(voiceText({ ...counts, voice: 1, avgVoiceMs: null })).toBe('1 voice line');
-    expect(hybridSentences(counts)).toEqual([
-      '58% of the AI model calls ran on this device.',
-      "A cloud voice read 14 of the interviewer's lines aloud; that is counted on its own, not as cloud inference.",
-    ]);
+    expect(counts).toEqual({ onDevice: 22, cloud: 16, avgOnDeviceMs: 600, avgCloudMs: 1400 });
+    expect(hybridSentence(counts)).toBe('58% of the AI model calls ran on this device.');
+    // The cloud column adds up to the cloud badge.
+    expect(taskRows(CLOUD_REPORT_B.hybrid).reduce((sum, r) => sum + r.cloud, 0)).toBe(CLOUD_REPORT_B.hybrid.cloud);
   });
 
-  it('says so when no model was called, with or without a voice', () => {
-    expect(hybridSentences(hybridCounts(EMPTY_METER))).toEqual(['No AI model calls were recorded for this session.']);
-    const voiceOnly = hybridCounts({ ...EMPTY_METER, voice: 1, avgVoiceMs: 900, byTask: { speak: { onDevice: 0, cloud: 1 } } });
-    expect(hybridSentences(voiceOnly)).toEqual([
-      'No AI model calls were recorded for this session.',
-      "A cloud voice read 1 of the interviewer's lines aloud; that is counted on its own, not as cloud inference.",
-    ]);
+  it('says so when no model was called', () => {
+    expect(hybridSentence(hybridCounts(EMPTY_METER))).toBe('No AI model calls were recorded for this session.');
   });
 
-  it('splits the voice out of a snapshot saved before it was counted apart', () => {
-    // The first real run: 11 "cloud" calls, of which 9 were spoken lines.
+  it('ignores the voice fields of a snapshot saved by an older build', () => {
+    // An older build counted the cloud voice in `voice` (not in `cloud`) and listed it under `speak`.
     const saved = {
-      onDevice: 21, cloud: 11, rule: 4, avgOnDeviceMs: 1600, avgCloudMs: 1400,
-      byTask: {
-        classifyUtterance: { onDevice: 21, cloud: 0, rule: 4 },
-        reviewCode: { onDevice: 0, cloud: 1, rule: 0 },
-        finalReport: { onDevice: 0, cloud: 1, rule: 0 },
-        speak: { onDevice: 0, cloud: 9, rule: 0 },
-      },
+      onDevice: 22, cloud: 16, voice: 14, avgOnDeviceMs: 600, avgCloudMs: 1400, avgVoiceMs: 800,
+      byTask: { hearTurn: { onDevice: 22, cloud: 0 }, interviewerAct: { onDevice: 0, cloud: 16 }, speak: { onDevice: 0, cloud: 14 } },
     } as unknown as MeterSnapshot;
     const counts = hybridCounts(saved);
-    expect(counts).toMatchObject({ onDevice: 21, cloud: 2, voice: 9, avgOnDeviceMs: 1600 });
-    // The saved cloud average mixed voice and inference: it is dropped, not shown as if it were inference.
-    expect(counts.avgCloudMs).toBeNull();
-    expect(counts.avgVoiceMs).toBeNull();
-    expect(percent(onDeviceShare(counts.onDevice, counts.cloud) ?? -1)).toBe('91%');
-    // Without spoken lines there is nothing to split, and the average stands.
-    const quiet = hybridCounts({ ...saved, cloud: 2, byTask: {} } as unknown as MeterSnapshot);
-    expect(quiet).toMatchObject({ cloud: 2, voice: 0, avgCloudMs: 1400 });
+    expect(counts).toEqual({ onDevice: 22, cloud: 16, avgOnDeviceMs: 600, avgCloudMs: 1400 });
+    expect(percent(onDeviceShare(counts.onDevice, counts.cloud) ?? -1)).toBe('58%');
+    expect(taskRows(saved).map((r) => r.task)).toEqual(['hearTurn', 'interviewerAct']);
   });
 
   it('never shows a number the snapshot does not hold', () => {
-    const odd = { onDevice: Number.NaN, cloud: -3, voice: undefined, avgOnDeviceMs: 'fast', avgCloudMs: Infinity, byTask: undefined };
+    const odd = { onDevice: Number.NaN, cloud: -3, avgOnDeviceMs: 'fast', avgCloudMs: Infinity, byTask: undefined };
     expect(hybridCounts(odd as unknown as MeterSnapshot)).toEqual({
-      onDevice: 0, cloud: 0, voice: 0, avgOnDeviceMs: null, avgCloudMs: null, avgVoiceMs: null,
+      onDevice: 0, cloud: 0, avgOnDeviceMs: null, avgCloudMs: null,
     });
     expect(taskRows(odd as unknown as MeterSnapshot)).toEqual([]);
   });

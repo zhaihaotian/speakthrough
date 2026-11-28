@@ -55,52 +55,34 @@ export function averageScore(values: readonly number[]): number | null {
   return real.reduce((sum, v) => sum + v, 0) / real.length;
 }
 
-/** Share of model inference calls that ran on this device, 0–1. Voice lines are not in it. */
+/** Share of AI model calls that ran on this device, 0–1. */
 export function onDeviceShare(onDevice: number, cloud: number): number | null {
   const total = onDevice + cloud;
   if (!(total > 0)) return null;
   return onDevice / total;
 }
 
-/** The meter's totals as the report shows them: model inference and the voice, each apart. */
+/** The meter's totals as the report shows them. */
 export interface HybridCounts {
   onDevice: number;
-  /** Cloud model inference only; never the voice. */
   cloud: number;
-  /** Interviewer lines read aloud by the cloud voice. */
-  voice: number;
   avgOnDeviceMs: number | null;
   avgCloudMs: number | null;
-  /** Mean time to first audio. */
-  avgVoiceMs: number | null;
 }
 
 const count = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0);
 const mean = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null);
 
 /**
- * Reads a meter snapshot, including one saved before the voice was counted apart: those have no
- * `voice`, and their `cloud` (and its average latency) still contains the spoken lines.
+ * Reads a meter snapshot as saved, so a damaged record shows zeros instead of breaking the page.
+ * Fields older builds kept about the voice (`voice`, `avgVoiceMs`, `byTask.speak`) are ignored;
+ * the archive already took the voice out of `cloud` for the oldest records (storage/upgrade.ts).
  */
 export function hybridCounts(hybrid: MeterSnapshot): HybridCounts {
   const saved: Partial<MeterSnapshot> = hybrid;
-  const base = {
-    onDevice: count(saved.onDevice), avgOnDeviceMs: mean(saved.avgOnDeviceMs),
-  };
-  if (typeof saved.voice === 'number') {
-    return {
-      ...base, cloud: count(saved.cloud), voice: count(saved.voice),
-      avgCloudMs: mean(saved.avgCloudMs), avgVoiceMs: mean(saved.avgVoiceMs),
-    };
-  }
-  const spoken = count(saved.byTask?.speak?.cloud);
   return {
-    ...base,
-    cloud: Math.max(0, count(saved.cloud) - spoken),
-    voice: spoken,
-    // The saved average mixed inference with the voice; it cannot be split after the fact.
-    avgCloudMs: spoken > 0 ? null : mean(saved.avgCloudMs),
-    avgVoiceMs: null,
+    onDevice: count(saved.onDevice), cloud: count(saved.cloud),
+    avgOnDeviceMs: mean(saved.avgOnDeviceMs), avgCloudMs: mean(saved.avgCloudMs),
   };
 }
 
@@ -188,7 +170,6 @@ export const TASK_LABELS: Record<TaskName, string> = {
   reviewCode: 'Complexity check of your code',
   finalReport: 'Writing this report',
   generateProblem: 'Writing the problem notes',
-  speak: 'Interviewer voice',
 };
 
 export interface TaskRow {
@@ -199,14 +180,12 @@ export interface TaskRow {
 }
 
 /**
- * Per-task counts of model inference with at least one call, busiest first (ties keep the
- * TASK_LABELS order). The voice (`speak`)
- * is left out: it is not inference, and it has its own line.
+ * Per-task counts with at least one call, busiest first (ties keep the TASK_LABELS order). Only
+ * tasks in TASK_LABELS are read, so an old record's `speak` row is left out.
  */
 export function taskRows(hybrid: MeterSnapshot): TaskRow[] {
   const rows: TaskRow[] = [];
   for (const task of Object.keys(TASK_LABELS) as TaskName[]) {
-    if (task === 'speak') continue;
     const counts = hybrid.byTask?.[task];
     if (!counts) continue;
     const row = { task, label: TASK_LABELS[task], onDevice: count(counts.onDevice), cloud: count(counts.cloud) };
@@ -221,22 +200,12 @@ export function avgSuffix(ms: number | null): string {
   return ms === null || !Number.isFinite(ms) ? '' : ` · avg ${secs(ms)}`;
 }
 
-/** '14 voice lines · avg 0.8s to first audio'. */
-export function voiceText(counts: HybridCounts): string {
-  const avg = avgSuffix(counts.avgVoiceMs);
-  return `${plural(counts.voice, 'voice line')}${avg && `${avg} to first audio`}`;
-}
-
-/** The sentences under the badges: the share over model inference only, then how the voice is counted. */
-export function hybridSentences(counts: HybridCounts): string[] {
+/** The sentence under the badges. */
+export function hybridSentence(counts: HybridCounts): string {
   const share = onDeviceShare(counts.onDevice, counts.cloud);
-  const out = [share !== null
+  return share !== null
     ? `${percent(share)} of the AI model calls ran on this device.`
-    : 'No AI model calls were recorded for this session.'];
-  if (counts.voice > 0) {
-    out.push(`A cloud voice read ${counts.voice} of the interviewer's lines aloud; that is counted on its own, not as cloud inference.`);
-  }
-  return out;
+    : 'No AI model calls were recorded for this session.';
 }
 
 // ---------- wave 12: the per-turn English coaching (U1) ----------

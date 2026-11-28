@@ -90,8 +90,6 @@ export interface SessionCore {
   thinking(): () => void;
   /** Copies the meter and the privacy log into the view. */
   syncMeter(): void;
-  /** The cloud voice was given interviewer lines: one row in the privacy log, the first time. */
-  noteCloudVoice(): void;
   abort(): void;
 }
 
@@ -125,7 +123,6 @@ export function createCore(args: {
   let thinkingCount = 0;
   let lineSeq = 0;
   let lastAt = 0;
-  let cloudVoiceLogged = false;
 
   const alive = () => !controller.signal.aborted;
   const live = () => alive() && store.get().status === 'live';
@@ -161,19 +158,7 @@ export function createCore(args: {
 
   function syncMeter(): void {
     if (!alive()) return;
-    const meter = deps.meter.snapshot();
-    // The Speaker records one 'speak' call per line it played with the cloud voice, even for a
-    // line this session did not see played.
-    if (meter.voice > 0) noteCloudVoice();
-    store.patch({ meter, privacyLog: deps.meter.privacyLog() });
-  }
-
-  // The voice is not model inference and is counted apart from it (MeterSnapshot.voice); the call
-  // log lists it once.
-  function noteCloudVoice(): void {
-    if (cloudVoiceLogged || !alive()) return;
-    cloudVoiceLogged = true;
-    privacy('cloud', 'Interviewer voice');
+    store.patch({ meter: deps.meter.snapshot(), privacyLog: deps.meter.privacyLog() });
   }
 
   /** Only an answer says where a call ran (rule 9: the badge is what telemetry recorded). */
@@ -305,7 +290,6 @@ export function createCore(args: {
       };
     },
     syncMeter,
-    noteCloudVoice,
     abort() {
       controller.abort();
     },

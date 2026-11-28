@@ -102,7 +102,7 @@ export function createServices(overrides?: E2EOverrides): Services {
 
   // ---- devices ----------------------------------------------------------------------------
   const speech = createSpeechInput();
-  const speaker = createSpeaker({ ai, online, meter, sessionClock: () => sessionClock() });
+  const speaker = overrides?.speaker ?? createSpeaker();
   const runner = createRunner();
 
   const refreshOnDevice = async (): Promise<OnDeviceState> => {

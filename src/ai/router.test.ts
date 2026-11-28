@@ -8,7 +8,7 @@ import { resolveRoute } from './router';
 import { routingWith } from './testing';
 
 const ALL_TASKS: readonly TaskName[] = [
-  'interviewerAct', 'howToSay', 'coachTurns', 'reviewCode', 'finalReport', 'generateProblem', 'speak', 'refineTurn', 'polishEnglish', 'hearTurn',
+  'interviewerAct', 'howToSay', 'coachTurns', 'reviewCode', 'finalReport', 'generateProblem', 'refineTurn', 'polishEnglish', 'hearTurn',
 ];
 
 describe('resolveRoute', () => {
@@ -24,7 +24,6 @@ describe('resolveRoute', () => {
       reviewCode: 'gemini-3.8-flash interactive',
       finalReport: 'gemini-3.8-flash patient',
       generateProblem: 'gemini-3.8-flash patient',
-      speak: 'gemini-3.8-flash-tts interactive',
       refineTurn: 'device',
       polishEnglish: 'device',
       hearTurn: 'speech',

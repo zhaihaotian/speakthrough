@@ -5,8 +5,8 @@ import { DIMENSIONS, DIMENSION_LABELS } from '@/contracts';
 import type { CoachedTurn, Report, TranscriptLine } from '@/contracts';
 import { mmss } from '@/shared/format';
 import {
-  WHO_MATTERS, avgSuffix, checklistRows, clampScore, formatDate, hybridCounts, hybridSentences, plural,
-  scoreByDimension, taskRows, testsLine, voiceText, whoLabel,
+  WHO_MATTERS, avgSuffix, checklistRows, clampScore, formatDate, hybridCounts, hybridSentence, plural,
+  scoreByDimension, taskRows, testsLine, whoLabel,
   FLUENT_TITLE, SAY_IT_BETTER_TITLE, coachingEmptyText,
 } from './format';
 
@@ -76,13 +76,12 @@ function hybridSection(report: Report): string[] {
   const out = ['## Where the AI ran', ''];
   out.push(`- On this device: ${plural(h.onDevice, 'call')}${avgSuffix(h.avgOnDeviceMs)}`);
   out.push(`- In the cloud: ${plural(h.cloud, 'call')}${avgSuffix(h.avgCloudMs)}`);
-  if (h.voice > 0) out.push(`- Interviewer's voice, not counted as cloud inference: ${voiceText(h)}`);
   const rows = taskRows(report.hybrid);
   if (rows.length > 0) {
     out.push('- Per task:');
     for (const row of rows) out.push(`  - ${row.label}: ${row.onDevice} on-device, ${row.cloud} cloud`);
   }
-  out.push('', hybridSentences(h).join(' '));
+  out.push('', hybridSentence(h));
   return out;
 }
 

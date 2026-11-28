@@ -47,14 +47,13 @@ describe('reportToMarkdown', () => {
     expect(md).toContain('Hints used: 1');
   });
 
-  it('reports the recorded AI calls, with the voice apart from cloud inference', () => {
+  it('reports the recorded AI calls', () => {
     expect(md).toContain('- On this device: 22 calls · avg 0.6s');
     expect(md).toContain('- In the cloud: 16 calls · avg 1.4s');
     expect(md).not.toContain('Fixed rules');
-    expect(md).toContain("- Interviewer's voice, not counted as cloud inference: 14 voice lines · avg 0.8s to first audio");
     expect(md).toContain('- Per task:\n  - Hearing your words from the audio: 13 on-device, 0 cloud');
-    expect(md).not.toContain('Interviewer voice: 0 on-device, 14 cloud');
-    expect(md).toContain("58% of the AI model calls ran on this device. A cloud voice read 14 of the interviewer's lines aloud; that is counted on its own, not as cloud inference.\n");
+    expect(md).toContain('58% of the AI model calls ran on this device.\n');
+    expect(md).not.toMatch(/voice/i);
     expect(md).not.toMatch(/Sent to the cloud|ran in this browser/);
   });
 

@@ -14,7 +14,7 @@
 import type { AI, GenerationConfig, GenerativeModel, HybridParams, OnDeviceParams } from 'firebase/ai';
 import type { InferenceModeName } from '@/contracts';
 import { ModelError } from './port';
-import type { GenerateRequest, GenerateResult, ModelPort, ModelSource, TtsChunk, TtsRequest } from './port';
+import type { GenerateRequest, GenerateResult, ModelPort, ModelSource } from './port';
 import { toCloudSchema } from './schema';
 
 /** The part of `firebase/ai` this adapter uses; tests pass a fake with the same shape. */
@@ -75,13 +75,6 @@ function safeJson(value: unknown): string {
   }
 }
 
-function base64ToBuffer(base64: string): ArrayBuffer {
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-  return bytes.buffer;
-}
-
 function onDeviceParams(req: GenerateRequest): OnDeviceParams {
   // Chrome's prompt() options. The SDK's own type only lists responseConstraint, but the object
   // is passed through as-is, so signal and omitResponseConstraintInput reach Chrome.
@@ -108,7 +101,7 @@ function inCloudParams(req: GenerateRequest, model: string): NonNullable<HybridP
     ...(req.schema ? { responseMimeType: 'application/json', responseSchema: toCloudSchema(req.schema) } : {}),
     ...(req.temperature !== undefined ? { temperature: req.temperature } : {}),
     // 3.8 flash thinks by default (3-8 s a turn); with no thinking budget it answers in ~2.5 s.
-    ...(model.startsWith('gemini-3.8-flash') && !model.endsWith('-tts') ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+    ...(model.startsWith('gemini-3.8-flash') ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
   };
   const generationConfig: GenerationConfig | undefined = Object.keys(config).length > 0 ? config : undefined;
   return {
@@ -155,31 +148,6 @@ export function createSdkPort(getAi: () => unknown, loadSdk: () => Promise<SdkMo
         const text = response.text();
         if (!text.trim()) throw new ModelError('blocked', 'the model returned no text');
         return source === 'cloud' && req.cloudModel ? { text, source, model: req.cloudModel } : { text, source };
-      } catch (err) {
-        throw normalizeSdkError(err);
-      }
-    },
-
-    async *ttsStream(req: TtsRequest): AsyncGenerator<TtsChunk> {
-      const { sdk, ai } = await open();
-      try {
-        // Plain cloud model: speech has no on-device path, so there is no hybrid mode to set.
-        const model = sdk.getGenerativeModel(ai, {
-          model: req.model,
-          generationConfig: {
-            responseModalities: ['AUDIO'],
-            speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: req.voice } } },
-          },
-        });
-        const result = await model.generateContentStream(req.text, { signal: req.signal, timeout: req.timeoutMs });
-        for await (const chunk of result.stream) {
-          const source = mapSource(chunk.inferenceSource);
-          for (const part of chunk.candidates?.[0]?.content?.parts ?? []) {
-            if ('inlineData' in part && part.inlineData?.data) {
-              yield { data: base64ToBuffer(part.inlineData.data), mimeType: part.inlineData.mimeType, source };
-            }
-          }
-        }
       } catch (err) {
         throw normalizeSdkError(err);
       }
