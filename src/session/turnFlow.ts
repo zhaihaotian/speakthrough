@@ -2,9 +2,9 @@
 //   close → the turn's final text → the interviewer model → 'turn' dispatch,
 // one turn at a time, first in first out. Around it:
 // - floor {open:true} when a turn opens; floor {open:false} only when no turn is open AND no closed
-//   turn is still in the pipeline, after the last turn's dispatch (or its filler discard);
+//   turn is still in the pipeline, after the last turn's dispatch (or the discard of a turn with no words);
 // - a 'judged' (or any other late result) that arrives while a turn is open or in the pipeline is
-//   held and dispatched right after that turn's 'turn' (or its filler discard);
+//   held and dispatched right after that turn's 'turn' (or its discard);
 // - a turn closed while an interviewer line plays is decided after that line's 'spoken' event
 //   (bounded), so the model knows the line was said;
 // - lines that have not started playing are dropped before a real turn is decided (outbox).
@@ -20,7 +20,7 @@ import type { SerialQueue } from './queue';
 import type { ClosedTurn } from './turns';
 import { CONTINUE_MS, createTurnJoin } from './turnJoin';
 import { createSettle } from './turnSettle';
-import { isFillerOnly, liveTipAllowed } from './turnText';
+import { liveTipAllowed } from './turnText';
 import { UNPROMPTED, prompted } from './types';
 import type { Origin } from './types';
 
@@ -119,7 +119,7 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
     try {
       const settled = await settle.settle(turn);
       if (!core.live()) return;
-      if (settled === null || isFillerOnly(settled.text)) {
+      if (settled === null || settled.text.trim() === '') {
         await discard(turn);
         queued = true;
         inPipeline = Math.max(0, inPipeline - 1);
@@ -226,7 +226,7 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
       undecided.push(turn);
       // A newer turn with words: the model call for the turn before it stops at once. Its own
       // pipeline waits for that turn's job, so it cannot be told any later than here.
-      if (asking !== null && asking.turn !== turn && !isFillerOnly(turn.caption)) asking.stop.abort();
+      if (asking !== null && asking.turn !== turn && turn.caption.trim() !== '') asking.stop.abort();
       // Unprompted lines that waited for this turn are dropped before it is decided.
       deps.outbox.pump();
       chain = chain.then(() => run(turn));

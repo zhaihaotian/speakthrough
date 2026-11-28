@@ -93,15 +93,13 @@ describe('A24: one growing bubble per turn', () => {
     expect(note?.classList.contains('heardas')).toBe(true);
   });
 
-  it('a turn said in Chinese shows the English meaning with a "said in Chinese" tag', () => {
+  it('a turn said in Chinese has a "said in Chinese" tag that points to the "How to say it" tip', () => {
     const view = fixture('v03Thinking');
-    const { container, show } = renderRoom(withLast(view, { lang: 'mixed' }));
+    const { container, show } = renderRoom(withLast(view, { lang: 'mixed', text: '你 的 line' }));
     const tag = () => candidateLines(container).at(-1)?.querySelector<HTMLElement>('.tag.zh');
     expect(tag()?.textContent).toBe('said in Chinese');
-    expect(tag()?.title).toBe('You said this partly in Chinese. The line shows its English meaning.');
-    show(withLast(view, { lang: 'zh' }));
-    expect(tag()?.title).toBe('You said this in Chinese. The line shows its English meaning.');
-    show(withLast(view, { lang: 'zh', text: '你 的 line' }));
+    expect(tag()?.title).toBe('You said this in Chinese. Its English shows in the “How to say it” tip.');
+    show(withLast(view, { lang: 'zh', text: '你 的' }));
     expect(tag()?.title).toBe('You said this in Chinese. Its English shows in the “How to say it” tip.');
   });
 
@@ -131,10 +129,10 @@ describe('A24: one growing bubble per turn', () => {
     }
   });
 
-  it('interviewer lines keep the badge of where their words came from: the cloud model, or a fixed line', () => {
+  it('interviewer lines keep the badge of where their words came from; a scripted line has none', () => {
     const { container } = renderRoom(fixture('v03Growing'));
     const ivw = [...container.querySelectorAll('.line.ivw .who')].map((el) => el.textContent ?? '');
-    expect(ivw[0]).toContain('bank');
+    expect(container.querySelectorAll('.line.ivw')[0]?.querySelector('.badge')).toBeNull();
     expect(ivw.slice(1).every((t) => t.includes('☁ cloud'))).toBe(true);
     expect(ivw.filter((t) => t.includes('on-device'))).toHaveLength(0);
   });

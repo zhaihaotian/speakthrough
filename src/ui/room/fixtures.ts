@@ -89,13 +89,13 @@ const CLARIFY: LineSeed[] = [
   you('01:05', 'Can the string be empty? And is it case-sensitive?', 'question'),
   ivw('01:05', 'Yes, it can be empty. Return 0 in that case. And yes, uppercase and lowercase count as different characters.', 'cloud', 1400),
 ];
-const CHIP: LineSeed[] = [
+const EDGE: LineSeed[] = [
   ...CLARIFY,
-  you('01:40', 'Hmm… what if every character is the same?', 'not sure it was a question', { askChip: true }),
+  you('01:40', 'Hmm… what if every character is the same?', 'thinking aloud'),
 ];
 // Scenario A: straight to the optimal approach.
 const A_APPROACH: LineSeed[] = [
-  ...CHIP,
+  ...EDGE,
   you('02:40', "I think a sliding window works. I keep the last index where each character appeared, and when I see a repeat, I move the left edge past it. That's O(n) time and O(k) space.", 'approach · optimal'),
   ivw('02:40', 'Sounds good. Go ahead and code it.', 'cloud', 1200),
 ];
@@ -109,7 +109,7 @@ const A_ZH: LineSeed[] = [
 ];
 // Scenario B: brute force first.
 const B_RUN: LineSeed[] = [
-  ...CHIP,
+  ...EDGE,
   you('03:00', "The simplest way is to try every starting point and extend it until a character repeats. That's O(n²).", 'approach · brute force'),
   ivw('03:00', 'That works. Can you do better?', 'cloud', 1300),
   you('03:00', 'Probably. Let me code the brute force first, then improve it.', 'approach'),
@@ -182,9 +182,9 @@ export const FIXTURES: readonly RoomFixture[] = [
     }),
   },
   {
-    id: 'askChip', title: 'The Ask chip', note: 'Not sure it was a question: no interruption, only the chip under the line.',
+    id: 'edgeQuestion', title: 'Thinking aloud', note: 'A question the candidate asks themself: the interviewer model decides it expected no reply.',
     view: view({
-      elapsedSec: at('01:40'), lines: withIds(CHIP), meter: meterFor(CHIP, 5),
+      elapsedSec: at('01:40'), lines: withIds(EDGE), meter: meterFor(EDGE, 5),
       privacyLog: [CALL_HEARING],
     }),
   },

@@ -118,7 +118,7 @@ export function EngineCard({ engine, onPick, whisper, model, audio, ready, creat
             </>
           )}
         </Choice>
-        <Choice name={name} value="nano" title="Gemini Nano in Chrome" sub="Gemini Nano listens to the audio, on this laptop" on={engine === 'nano'} disabled={nano.impossible && engine !== 'nano'} onPick={onPick}>
+        <Choice name={name} value="nano" title="Gemini Nano in Chrome" sub="Gemini Nano's audio input" on={engine === 'nano'} disabled={nano.impossible && engine !== 'nano'} onPick={onPick}>
           {(engine === 'nano' || nano.impossible) && <Status tone={nano.tone} text={nano.text} />}
         </Choice>
       </fieldset>

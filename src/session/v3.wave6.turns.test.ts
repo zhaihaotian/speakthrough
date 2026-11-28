@@ -1,12 +1,12 @@
-// Wave 6, conversation package, the session side: one cut-off rule for the assembler (decision 1,
-// M1, m1), a continuation read with the part before it, and replies to explanations that wait for
-// real quiet (decision 4, M6).
+// Wave 6, conversation package, the session side: one cut-off rule for the turn-end silence
+// (decision 1, M1), turns read on their own (m1), and replies to explanations that wait for real
+// quiet (decision 4, M6).
 
 import { describe, expect, it } from 'vitest';
 import type { PolicyEvent } from '@/contracts';
 import { cutOff } from '@/shared/cutOff';
 import { endingOf } from './turnText';
-import { candidateLines, goTo, setupV3, speak } from './testkit/v3';
+import { candidateLines, fakeAct, goTo, setupV3, speak } from './testkit/v3';
 import type { V3Harness as Harness } from './testkit/v3';
 import { spokenText } from './spokenCode';
 
@@ -31,8 +31,8 @@ const FINISHED = [
 ];
 const CUT = ['so the idea is that we keep a table where', 'we take the minimum when', 'okay so we start by', 'I would go with'];
 
-describe('M1 / decision 1: the assembler and the policy share one cut-off rule', () => {
-  it('M1: the wave-5 odd endings are finished for both; "where" and "when" are cut off for both', () => {
+describe('M1 / decision 1: the cut-off rule sets the turn-end silence', () => {
+  it('M1: the wave-5 odd endings are finished; "where" and "when" are cut off and wait the longer silence', () => {
     for (const text of FINISHED) {
       expect(cutOff(text), text).toBe(false);
       expect(endingOf(text), text).not.toBe('dangling');
@@ -57,8 +57,8 @@ describe('M1 / decision 1: the assembler and the policy share one cut-off rule',
   });
 });
 
-describe('m1 / decision 1: a continuation within 5 s is read with the cut-off part before it', () => {
-  it('m1: "…a table where" then "for each amount …" 1 s after the close: the policy reads one text; the transcript keeps two lines', async () => {
+describe('m1: what a turn means is the model\'s to read, never joined by its words', () => {
+  it('m1: "…a table where" then "for each amount …" 1 s after the close: two turns; the model has the first one in its transcript', async () => {
     const h = setupV3();
     h.policy.onTurn({ move: 'silent' });
     await h.start();
@@ -67,14 +67,10 @@ describe('m1 / decision 1: a continuation within 5 s is read with the cut-off pa
     expect(turnsOf(h)).toHaveLength(1);
     await say(h, end + 5.6, 'for each amount we keep the fewest coins');
     await goTo(h, end + 15);
-    const turns = turnsOf(h).map((e) => e.turn.text);
-    expect(turns).toEqual([
-      'so the idea is that we keep a table where',
-      'so the idea is that we keep a table where for each amount we keep the fewest coins',
-    ]);
-    expect(candidateLines(h).map((l) => l.text)).toEqual([
-      'so the idea is that we keep a table where', 'for each amount we keep the fewest coins',
-    ]);
+    expect(turnsOf(h).map((e) => e.turn.text)).toEqual(['so the idea is that we keep a table where', 'for each amount we keep the fewest coins']);
+    const second = h.ai.callsOf('interviewerAct').at(-1)?.input;
+    expect(second?.turn).toBe('for each amount we keep the fewest coins');
+    expect(second?.transcript.map((t) => t.text)).toContain('so the idea is that we keep a table where');
   });
 
   it('m1: a continuation after more than 5 s, or after a finished turn, is a turn of its own', async () => {
@@ -97,9 +93,10 @@ const B_NATURAL = [
   'and take one plus the best answer for the amount minus that coin',
 ];
 
-describe('M6 / decision 4: a reply to an explanation waits for 3.5 s of quiet', () => {
+describe('M6 / decision 4: a reply to a turn the model says expected none waits for 3.5 s of quiet', () => {
   it('M6 (b2-natural): two 3 s pauses inside an explanation get no line; one reply after the third part, to all of it', async () => {
     const h = setupV3();
+    fakeAct(h, () => ({ addressed: false }));
     h.policy.on('start', { move: 'opening', say: 'Hi.' });
     h.policy.onTurn((e) => ({ move: 'react', say: `Reply to ${e.turn.text.split(/\s+/).length} words.` }));
     await h.start();
@@ -122,6 +119,7 @@ describe('M6 / decision 4: a reply to an explanation waits for 3.5 s of quiet', 
 
   it('decision 4: the reply to an explanation starts no earlier than 3.5 s after the last voice', async () => {
     const h = setupV3();
+    fakeAct(h, () => ({ addressed: false }));
     h.speaker.auto = false;
     h.policy.on('start', { move: 'opening', say: 'Hi.', effects: [] });
     h.policy.onTurn({ move: 'react', say: 'That makes sense.' });
@@ -134,8 +132,9 @@ describe('M6 / decision 4: a reply to an explanation waits for 3.5 s of quiet', 
     expect(h.speaker.texts()).toEqual(['Hi.', 'That makes sense.']);
   });
 
-  it('decision 4: direct questions and short answers keep the quick reply', async () => {
+  it('decision 4: a turn the model says expects a reply keeps the quick reply', async () => {
     const h = setupV3();
+    fakeAct(h, () => ({ addressed: true }));
     h.policy.onTurn({ move: 'ack', say: 'Okay.' });
     await h.start();
     const end = await say(h, 2, 'bottom up');

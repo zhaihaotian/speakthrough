@@ -54,16 +54,11 @@ function setup() {
   const lines: LineInit[] = [];
   const mic: boolean[] = [];
   const view = { status: 'live' };
-  const counted = { cloudLines: 0, noted: 0 };
-  const memory = {
-    get cloudVoiceLines() { return counted.cloudLines; },
-    set cloudVoiceLines(n: number) { counted.cloudLines = n; },
-  };
+  const counted = { noted: 0 };
   const core = {
     deps: { speech, speaker },
     timers,
     store: { get: () => view },
-    memory,
     alive: () => true,
     live: () => view.status === 'live',
     setMic: (flags: { speaking?: boolean }) => { if (flags.speaking !== undefined) mic.push(flags.speaking); },
@@ -125,7 +120,7 @@ describe('voice: a line the voice could not play', () => {
     await expect(done).resolves.toEqual({ interrupted: false, failed: true });
     expect(h.notes()).toEqual([VOICE_FAILED_NOTE]);
     expect(h.speech.log).toEqual(['pause:tts', 'resume:tts']);
-    expect(h.counted.cloudLines).toBe(0);
+    expect(h.counted.noted).toBe(0);
   });
 
   it('a speaker that throws is a failed line too, never a silent one', async () => {
@@ -221,7 +216,7 @@ describe('voice: the floor and the rest', () => {
     await h.clock.advance(250);
     expect(h.voice.lastLineStartMs()).toBe(1000);
     expect(h.voice.msSinceLine()).toBe(250);
-    expect(h.counted).toEqual({ cloudLines: 1, noted: 1 });
+    expect(h.counted).toEqual({ noted: 1 });
   });
 
   it('unlock() starts the speaker\'s audio; prefetch asks for each line once, only while preparing or live', async () => {

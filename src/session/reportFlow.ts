@@ -18,8 +18,6 @@ import { attemptNote, readAttempt, reportErrorText, waitingNote } from './report
 const PROGRESS_EVERY_MS = 1000;
 /** Tries of the report model the cap allows for (the AI layer retries the same model). */
 const REPORT_TRIES = 3;
-const UPLOADED = 'the transcript, code versions, checklist and phrasing tips';
-const COACHED = 'the text of your turns, for the per-turn English coaching';
 
 export interface ReportFlow {
   /** Ends the interview (effect 'finish', or End pressed twice) and starts the report. */
@@ -36,7 +34,6 @@ export function createReportFlow(core: SessionCore, hooks: { stopLive(): void })
   let coaching: Coaching | null = null;
   /** The one coaching request of this interview, once started. */
   let coachingRun: Promise<void> | null = null;
-  let coachingUpload: 'none' | 'sent' | 'unanswered' = 'none';
 
   function facts(): ReportFacts {
     const view = store.get();
@@ -53,20 +50,12 @@ export function createReportFlow(core: SessionCore, hooks: { stopLive(): void })
       durationSec: core.nowSec(),
       style: view.style,
       lines: view.lines,
-      privateLineIds: memory.privateLineIds,
       checklist: memory.checklist,
       versions: memory.versions,
       followUps,
       tips: memory.tips,
       meter: deps.meter.snapshot(),
       selfAssessment: memory.selfAssessment,
-      cloud: {
-        reviewedVersions: memory.reviewedVersions,
-        unansweredReviews: memory.unansweredReviews,
-        report: memory.reportUpload,
-        cloudVoiceLines: memory.cloudVoiceLines,
-        coaching: coachingUpload,
-      },
       coaching,
     };
   }
@@ -77,7 +66,7 @@ export function createReportFlow(core: SessionCore, hooks: { stopLive(): void })
    */
   function startCoaching(): Promise<void> {
     if (coachingRun) return coachingRun;
-    const input = coachingInput({ problemTitle: problem.title, lines: store.get().lines, privateLineIds: memory.privateLineIds });
+    const input = coachingInput({ problemTitle: problem.title, lines: store.get().lines });
     if (input.turns.length === 0) {
       coaching = NO_COACHING;
       coachingRun = Promise.resolve();
@@ -89,16 +78,12 @@ export function createReportFlow(core: SessionCore, hooks: { stopLive(): void })
         if (result.ok) {
           const source = result.value.source === 'cloud' ? 'cloud' : 'on_device';
           coaching = { items: coachedTurns(result.value.value?.items, input, store.get().lines), source };
-          if (source === 'cloud') {
-            coachingUpload = 'sent';
-            core.privacy('cloud', 'Report coaching', COACHED);
-          }
+          if (source === 'cloud') core.privacy('cloud', 'Report coaching');
           return;
         }
         coaching = NO_COACHING;
         if (result.reason === 'disposed') return;
-        coachingUpload = 'unanswered';
-        core.privacy('cloud', 'Report coaching (no answer)', COACHED);
+        core.privacy('cloud', 'Report coaching (no answer)');
         const err = result.reason === 'error' ? result.error : null;
         if (err !== null && !(err instanceof AiUnavailableError) && !(err instanceof AiAbortedError)) {
           console.warn('[session] the coaching could not be written', err);
@@ -187,12 +172,9 @@ export function createReportFlow(core: SessionCore, hooks: { stopLive(): void })
     if (!core.alive()) return;
     endProgress();
 
-    // The log says what is known: an answer proves the request was sent; without one it may or
-    // may not have arrived (and an earlier answered request stays "sent").
     if (!result.ok) {
       if (result.reason === 'disposed') return;
-      if (memory.reportUpload === 'none') memory.reportUpload = 'unanswered';
-      core.privacy('cloud', 'Report (no answer)', UPLOADED);
+      core.privacy('cloud', 'Report (no answer)');
       // The technical reason goes to the console; never the payload.
       console.warn('[session] the report could not be generated:', result.reason === 'error' ? result.error : 'no answer in time');
       setReport({
@@ -201,10 +183,7 @@ export function createReportFlow(core: SessionCore, hooks: { stopLive(): void })
       });
       return;
     }
-    if (result.value.source === 'cloud') {
-      memory.reportUpload = 'sent';
-      core.privacy('cloud', 'Report', UPLOADED);
-    }
+    if (result.value.source === 'cloud') core.privacy('cloud', 'Report');
     let report: Report;
     try {
       report = mergeCloudReport(result.value.value, facts());

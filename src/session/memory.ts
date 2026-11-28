@@ -15,8 +15,6 @@ export interface SessionMemory {
   tips: CoachTip[];
   moves: { t: number; move: InterviewerMove }[];
   selfAssessment: string | null;
-  /** Candidate lines that were requests for English help: kept out of AI context and uploads. */
-  privateLineIds: Set<string>;
   checklist: Checklist;
   lastJudge: JudgeResult | null;
   /**
@@ -26,13 +24,6 @@ export interface SessionMemory {
   judgedCodeSeen: string | null;
   /** Cloud review per version; null = asked for but failed. */
   reviews: Map<number, AiResult<CodeReview> | null>;
-  /** Versions whose code and problem the cloud review answered for: they were certainly sent. */
-  reviewedVersions: number[];
-  /** Versions whose review was attempted but got no answer: they may or may not have arrived. */
-  unansweredReviews: number[];
-  /** The report request: not made, answered by the cloud, or attempted without an answer. */
-  reportUpload: 'none' | 'sent' | 'unanswered';
-  cloudVoiceLines: number;
 }
 
 export function emptyMemory(): SessionMemory {
@@ -44,14 +35,9 @@ export function emptyMemory(): SessionMemory {
     tips: [],
     moves: [],
     selfAssessment: null,
-    privateLineIds: new Set(),
     checklist: { hintsUsed: 0, stuckSec: 0 },
     lastJudge: null,
     judgedCodeSeen: null,
     reviews: new Map(),
-    reviewedVersions: [],
-    unansweredReviews: [],
-    reportUpload: 'none',
-    cloudVoiceLines: 0,
   };
 }

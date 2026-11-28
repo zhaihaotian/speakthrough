@@ -2,7 +2,6 @@
 
 import type { Decision } from '@/contracts';
 import type { OutLine } from './outbox';
-import { endingOf, wordsOf } from './turnText';
 import type { Step } from './types';
 
 /**
@@ -21,19 +20,17 @@ export const LONG_PAUSE_MS = 2500;
 export const PAUSE_MARGIN_MS = 1000;
 /** The reply still starts well within 8 s of the end of the explanation. */
 export const EXPLAIN_MAX_QUIET_MS = 6500;
-/** Fewer words than this is a short answer ("bottom up", "yes, O of n"): it keeps the quick reply. */
-const SHORT_ANSWER_WORDS = 6;
 
 /**
- * The step is the reply to a spoken turn that explains something. Typed turns, Ask, questions and
- * short answers are answered at once.
+ * The step is the reply to a spoken turn the model says did not expect a reply (act.addressed
+ * false: the candidate is explaining or thinking aloud). Typed turns, Ask and addressed turns are
+ * answered at once.
  */
 export function explains({ event }: Step): boolean {
-  if (event.kind !== 'turn') return false;
+  if (event.kind !== 'turn' || event.act === null) return false;
   const turn = event.turn;
   if (turn.typed || turn.closedBy === 'ask') return false;
-  if (endingOf(turn.text) === 'addressed') return false;
-  return wordsOf(turn.text).length >= SHORT_ANSWER_WORDS;
+  return !event.act.addressed;
 }
 
 /** How long the line waits for quiet, and whether it yields to the candidate going on. */

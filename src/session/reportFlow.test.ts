@@ -112,7 +112,7 @@ describe('report flow: ending the interview', () => {
     });
     expect(report?.solutions).toHaveLength(1);
     expect(report?.hybrid).toEqual(h.meter.snapshot());
-    expect(report?.cloudNote).toContain('the report request (transcript');
+    expect(h.view().privacyLog.at(-1)).toMatchObject({ where: 'cloud', what: 'Report' });
 
     expect(h.persisted).toHaveLength(2);
     expect(h.persisted[1]?.report).toEqual(report);
@@ -136,7 +136,6 @@ describe('report flow: ending the interview', () => {
     expect(attempts).toBe(2);
     expect(h.ai.callsOf('finalReport')[1]?.input).toEqual(h.view().report.payload);
     expect(h.view().report).toMatchObject({ state: 'ready', error: null, report: { source: 'cloud' } });
-    expect(h.view().report.report?.cloudNote).toContain('the report request (transcript');
   });
 
   it('offline: the request fails plainly; Retry is the way on', async () => {

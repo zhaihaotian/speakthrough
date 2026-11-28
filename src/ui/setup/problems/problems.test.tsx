@@ -106,10 +106,10 @@ describe('Pick a problem: the bank', () => {
 describe('Pick a problem: paste your own', () => {
   const written = (overrides: Partial<Problem> = {}) => makeProblem({ id: 'model-made-id', title: 'Count Islands', topics: ['graphs'], difficulty: 'medium', ...overrides });
 
-  it('says where the pasted text goes, next to the button', async () => {
+  it('says what cloud Gemini does with the pasted text, next to the button', async () => {
     await renderSetup();
     openTab('Paste your own');
-    expect(screen.getByText(/Your pasted text is sent to cloud Gemini for this one request/)).toBeTruthy();
+    expect(screen.getByText(/Cloud Gemini writes the interviewer's notes and tests for this problem/)).toBeTruthy();
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Prepare this problem' }).disabled).toBe(true);
   });
 

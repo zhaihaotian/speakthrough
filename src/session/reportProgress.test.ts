@@ -153,7 +153,6 @@ describe('report progress: a busy cloud', () => {
     expect(calls).toBe(2);
     expect(h.view().report).toMatchObject({ state: 'ready', error: null, note: null, report: { source: 'cloud' } });
     expect(h.view().privacyLog.at(-1)).toMatchObject({ where: 'cloud', what: 'Report' });
-    expect(h.view().report.report?.cloudNote).toContain('the report request (transcript');
   });
 
   it('a progress callback that the client calls with nonsense is ignored', async () => {

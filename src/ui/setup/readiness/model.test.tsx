@@ -268,9 +268,9 @@ describe('Requirements: Gemini Nano audio input', () => {
     expect(controls.calls.onDeviceAudio).toBe(1);
   });
 
-  it('a device whose Nano takes no audio still meets the requirement: Whisper is the engine there', async () => {
+  it('a device whose Nano takes no audio still meets the requirement; the row says to choose Whisper', async () => {
     await renderSetup({ onDeviceAudio: 'unavailable', settings: { lastProblemId: 'two-sum', speechEngine: 'whisper' } });
-    expect(row().textContent).toContain('It cannot take audio on this device, so Whisper is the speech engine here.');
+    expect(row().textContent).toContain('It cannot take audio on this device; choose Whisper as the speech engine.');
     expect(row().querySelector('.tone-ok')).not.toBeNull();
   });
 });

@@ -87,8 +87,7 @@ export function PasteForm({ state, onSubmit }: { state: FormState; onSubmit(past
         onChange={(event) => setText(event.currentTarget.value)}
       />
       <p id={noteId} className="muted fineprint">
-        Your pasted text is sent to cloud Gemini for this one request, to write the interviewer&apos;s notes and
-        tests. The finished problem is saved in this browser only.
+        Cloud Gemini writes the interviewer&apos;s notes and tests for this problem. It is saved under Your problems.
       </p>
       <Submit state={state} label="Prepare this problem" canSubmit={canSubmit} why={why} />
     </form>
@@ -145,8 +144,7 @@ export function GenerateForm({ state, onSubmit }: { state: FormState; onSubmit(t
         disabled={running}
       />
       <p id={noteId} className="muted fineprint">
-        Cloud Gemini writes a new problem with its notes and tests. Only the topic and difficulty are sent.
-        The finished problem is saved in this browser.
+        Cloud Gemini writes a new problem with its notes and tests. It is saved under Your problems.
       </p>
       <Submit state={state} label="Generate a new one" canSubmit why={null} />
     </form>

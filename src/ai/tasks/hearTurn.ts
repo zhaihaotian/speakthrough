@@ -61,9 +61,8 @@ export function cleanTranscript(raw: string): string {
   return t.replace(/\s+/g, ' ').trim();
 }
 
-/** Why a hearing output cannot be used, or null. A runaway or an empty answer is a miss. */
+/** Why a hearing output cannot be used (more words than the clip can hold), or null. '' is no words heard. */
 export function hearingProblem(text: string, durationMs: number): string | null {
-  if (!text) return 'empty';
   const count = wordCount(text);
   if (count > maxWords(durationMs)) return `${count} words for ${Math.round(durationMs / 100) / 10} s of audio`;
   return null;
@@ -91,16 +90,6 @@ export function whisperPrompt(title: string | null, vocabulary: readonly string[
   }
   if (kept.length > 0) prompt += ` ${kept.join(', ')}.`;
   return prompt;
-}
-
-/** What Whisper writes for silence or noise (subtitle credits), never what a candidate says to an interviewer. */
-const WHISPER_NOISE = /^(?:you|thank you|thanks for watching|thank you for watching|bye|\.+)[.!]?$/i;
-
-/** Why a Whisper transcript cannot be used (silence filler, the prompt read back), or null. */
-export function whisperProblem(text: string): string | null {
-  if (WHISPER_NOISE.test(text.trim())) return 'silence filler';
-  if (text.toLowerCase().includes(WHISPER_PROMPT_LEAD.toLowerCase().replace(/\.$/, ''))) return 'the prompt read back';
-  return null;
 }
 
 /** For 'zhHold' the speech is Mandarin by definition, even when the transcript has no Han. */

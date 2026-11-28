@@ -27,7 +27,7 @@ describe('coach tips', () => {
   };
 
   it('a tip with nothing quoted has no empty "You said"', () => {
-    const { container } = render(<CoachCard tips={[base]} live onZhText={vi.fn()} />);
+    const { container } = render(<CoachCard tips={[base]} />);
     const tip = container.querySelector('.tip');
     expect(tip?.textContent).not.toContain('You said');
     expect(tip?.querySelector('.said')).toBeNull();
@@ -38,7 +38,7 @@ describe('coach tips', () => {
   });
 
   it('a tip with a blank quote is treated the same', () => {
-    const { container } = render(<CoachCard tips={[{ ...base, said: '   ' }]} live onZhText={vi.fn()} />);
+    const { container } = render(<CoachCard tips={[{ ...base, said: '   ' }]} />);
     expect(container.querySelector('.tip')?.textContent).not.toContain('You said');
   });
 });
@@ -83,23 +83,6 @@ describe('hidden tests, demo mode', () => {
     const row = largeRow(withLarge({ ok: true, tooSlow: true, ms: 2310, refMs: 30 }));
     expect(row).toContain('too slow ⏱ 2.31 s (reference 0.03 s)');
     expect(row).not.toContain('wrong answer');
-  });
-});
-
-describe('Ask and the coach box', () => {
-  it('Ctrl+Enter in the coach box sends it to the coach, and the interviewer is not asked', () => {
-    const { actions } = renderRoom(fixture('thinkingAloud'));
-    const coach = screen.getByLabelText('Type Chinese, or ask how to say something') as HTMLInputElement;
-    coach.focus();
-    fireEvent.change(coach, { target: { value: ' how do you say 滑动窗口 ' } });
-    fireEvent.keyDown(coach, { key: 'Enter', ctrlKey: true });
-    expect(actions.zhText).toHaveBeenCalledWith('how do you say 滑动窗口');
-    expect(actions.ask).not.toHaveBeenCalled();
-    expect(coach.value).toBe('');
-    // Empty, it is the shortcut as everywhere else.
-    fireEvent.keyDown(coach, { key: 'Enter', ctrlKey: true });
-    expect(actions.ask).toHaveBeenCalledTimes(1);
-    expect(actions.say).not.toHaveBeenCalled();
   });
 });
 

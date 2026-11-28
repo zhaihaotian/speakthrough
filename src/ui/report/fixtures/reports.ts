@@ -100,7 +100,6 @@ export const CLOUD_REPORT_A: Report = {
     { zh: '左边界只能往右移，不能往回跳', en: 'The left edge only moves forward. It never jumps back.', alts: ['Left never moves backwards.'], atSec: at('05:10') },
   ],
   hybrid: HYBRID_A,
-  cloudNote: "Cloud calls: the interviewer's reply to each of your turns, one Chinese help request, the English coaching, one complexity check, and this report.",
   selfAssessment: 'I think it went well. I explained my idea before coding and checked the tricky case.',
 };
 
@@ -150,7 +149,6 @@ export const CLOUD_REPORT_B: Report = {
     { zh: '一旦遇到重复的字符，就停止往右扩展', en: 'As soon as I hit a repeated character, I stop extending to the right.', alts: ['I stop expanding once I see a duplicate.'], atSec: at('04:20') },
   ],
   hybrid: HYBRID_B,
-  cloudNote: "Cloud calls: the interviewer's reply to each of your turns, one Chinese help request, the English coaching, one complexity check of v3, and this report.",
   selfAssessment: 'I got there in the end, but I needed one hint, and I missed "abba" at first.',
 };
 
@@ -180,5 +178,4 @@ export const LOCAL_REPORT_A: Report = {
     onDevice: 15, cloud: 1, voice: 7, avgOnDeviceMs: 600, avgCloudMs: 3000, avgVoiceMs: 800,
     byTask: { hearTurn: { onDevice: 15, cloud: 0 }, reviewCode: { onDevice: 0, cloud: 1 }, speak: { onDevice: 0, cloud: 7 } },
   },
-  cloudNote: 'Cloud calls: one complexity check.',
 };

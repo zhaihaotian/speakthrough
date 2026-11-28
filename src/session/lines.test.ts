@@ -18,9 +18,6 @@ describe('the fixed lines', () => {
   it('ends the problem with exactly one full stop, whatever the bank wrote', () => {
     expect(lines.openingLine('reverse a linked list', null)).toContain("Here's the problem: reverse a linked list. Feel free");
     expect(lines.openingLine('  is it a palindrome?  ', null)).toContain("Here's the problem: is it a palindrome? Feel free");
-    expect(lines.openingLine('  ', 2700)).toBe(
-      'Hi, thanks for joining. We have 45 minutes. The problem is on your screen. Feel free to ask questions, and think out loud as you go.',
-    );
   });
 
   it.each([

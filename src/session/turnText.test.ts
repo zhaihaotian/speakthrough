@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_ROUTING } from '@/contracts';
 import { EVIDENCE_SEGMENTS, EVIDENCE_TURNS } from './fixtures/evidenceCoinChange';
-import { PROFANITY, closeAfterMs, endingOf, isFillerOnly, joinText, liveTipAllowed } from './turnText';
+import { closeAfterMs, endingOf, joinText, liveTipAllowed } from './turnText';
 
 const FLOOR = DEFAULT_ROUTING.floor;
 
@@ -53,25 +53,15 @@ describe('turn text rules', () => {
     expect(closeAfterMs('dangling', FLOOR)).toBe(4500);
   });
 
-  it('A10 (session part): filler-only text is recognised, words are not', () => {
-    expect(isFillerOnly('Um ah')).toBe(true);
-    expect(isFillerOnly('uh, hmm...')).toBe(true);
-    expect(isFillerOnly('')).toBe(true);
-    expect(isFillerOnly('Um ah okay')).toBe(false);
-  });
-
   it('pieces of text join with single spaces, nothing empty', () => {
     expect(joinText([' so dp of i', '', 'is the fewest coins '])).toBe('so dp of i is the fewest coins');
   });
 
-  it('A22: no live tip under 6 words, on profanity, on Chinese turns', () => {
+  it('A22: no live tip under 6 words or on Chinese turns; what the words say is the model\'s to judge', () => {
     const long = 'So I will keep an array where each entry holds the fewest coins';
     expect(liveTipAllowed({ text: long })).toBe(true);
     expect(liveTipAllowed({ text: 'I think I know it' })).toBe(false);
-    expect(liveTipAllowed({ text: `${long} ${PROFANITY[0] ?? ''}` })).toBe(false);
     expect(liveTipAllowed({ text: long, lang: 'mixed' })).toBe(false);
-    expect(liveTipAllowed({ text: 'Oh no this is so frustrating' })).toBe(false);
-    // Ordinary words that merely start like a banned one are fine.
-    expect(liveTipAllowed({ text: 'hello there, I assume the class passes every test' })).toBe(true);
+    expect(liveTipAllowed({ text: 'I hate nested loops so I would use a set here' })).toBe(true);
   });
 });

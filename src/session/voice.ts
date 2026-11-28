@@ -140,10 +140,7 @@ export function createVoice(core: SessionCore): Voice {
         interrupted = result.value.interrupted;
         failed = result.value.failed === true;
         audible = result.value.voice !== 'none';
-        if (result.value.voice === 'cloud') {
-          core.memory.cloudVoiceLines += 1;
-          core.noteCloudVoice();
-        }
+        if (result.value.voice === 'cloud') core.noteCloudVoice();
       } else if (result.reason === 'timeout') {
         stop();
         interrupted = true;

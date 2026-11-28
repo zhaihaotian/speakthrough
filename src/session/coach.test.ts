@@ -130,7 +130,7 @@ describe('English coach: phrasing tips', () => {
   });
 });
 
-describe('Chinese help: how to say it (Chinese typed)', () => {
+describe('Chinese help: how to say it (Chinese typed through the test API)', () => {
   it('howToSay gets the Chinese, the problem title and its vocabulary; the card shows at once', async () => {
     const h = setup();
     await h.start();
@@ -140,7 +140,7 @@ describe('Chinese help: how to say it (Chinese typed)', () => {
       say: 'The left edge only moves forward.', alts: ['Left never moves back.', '', 'The left edge only moves forward.'],
       meant: '左边界只往右移',
     }, { source: 'cloud' }));
-    h.actions.zhText('左边界只能往右');
+    h.actions.say('左边界只能往右');
     await h.settle();
     const [call] = h.ai.callsOf('howToSay');
     expect(call?.input).toMatchObject({ zh: '左边界只能往右', problemTitle: h.deps.problem.title });
@@ -174,13 +174,13 @@ describe('Chinese help: how to say it (Chinese typed)', () => {
     const h = setup();
     await h.start();
     h.ai.on('howToSay', () => { throw new AiUnavailableError('howToSay', 'the cloud did not answer'); });
-    h.actions.zhText('你好');
+    h.actions.say('你好');
     await h.settle();
     expect(h.systemLines().at(-1)).toBe(NO_ENGLISH);
     expect(h.view().tips).toEqual([]);
 
     h.ai.on('howToSay', () => ({ say: 'Shrink the window from the left.', alts: null } as unknown as TaskIO['howToSay']['out']));
-    h.actions.zhText('窗口变小');
+    h.actions.say('窗口变小');
     await h.settle();
     expect(h.view().tips).toMatchObject([{ kind: 'howto', zh: '窗口变小', better: 'Shrink the window from the left.', alts: [] }]);
   });

@@ -1,5 +1,5 @@
 // Pure report assembly: the exact report request, and cloud Gemini's part of the report (scores,
-// coaching) joined with the facts of the session (checklist, versions, follow-ups, call log).
+// coaching) joined with the facts of the session (checklist, versions, follow-ups, call counts).
 
 import { CHECK_ITEMS, CHECK_LABELS, DIMENSIONS } from '@/contracts';
 import type {
@@ -11,20 +11,6 @@ import type { Coaching } from './coaching';
 /** Most rewrites a report lists (SPEC 4.8: the top five). */
 const MAX_SAY_IT_BETTER = 5;
 
-/** What was sent to the cloud during the session. Every field is recorded, none is assumed. */
-export interface CloudFacts {
-  /** Versions the cloud complexity check answered for (code and problem certainly left the device). */
-  reviewedVersions: number[];
-  /** Versions whose check was attempted without an answer (may or may not have left the device). */
-  unansweredReviews: number[];
-  /** The report request: not made, answered, or attempted without an answer. */
-  report: 'none' | 'sent' | 'unanswered';
-  /** Interviewer lines the Speaker reported as read aloud by the cloud voice. */
-  cloudVoiceLines: number;
-  /** Wave 12, S5: the coaching request sent with the report: not made, answered, or attempted without an answer. Absent = 'none'. */
-  coaching?: 'none' | 'sent' | 'unanswered';
-}
-
 export interface ReportFacts {
   id: string;
   problem: Pick<Problem, 'id' | 'title' | 'statement' | 'source'>;
@@ -33,8 +19,6 @@ export interface ReportFacts {
   durationSec: number;
   style: InterviewerStyle;
   lines: TranscriptLine[];
-  /** Lines that were private requests for English help: never uploaded. */
-  privateLineIds: ReadonlySet<string>;
   checklist: Checklist;
   versions: SolutionVersion[];
   /** Follow-up questions that were asked, in order. */
@@ -43,7 +27,6 @@ export interface ReportFacts {
   tips: CoachTip[];
   meter: MeterSnapshot;
   selfAssessment: string | null;
-  cloud: CloudFacts;
   /** Wave 12, S5: the per-turn coaching once it is known; absent or null while it is being written. */
   coaching?: Coaching | null;
 }
@@ -55,7 +38,7 @@ export function checklistRows(checklist: Checklist): ChecklistRow[] {
 export function howToSayEntries(tips: CoachTip[]): HowToSayEntry[] {
   return tips
     .filter((tip) => tip.kind === 'howto')
-    .map((tip) => ({ zh: tip.zh ?? tip.said ?? '', en: tip.better, alts: [...tip.alts], atSec: tip.t }));
+    .map((tip) => ({ zh: tip.zh ?? '', en: tip.better, alts: [...tip.alts], atSec: tip.t }));
 }
 
 function phrasingTips(tips: CoachTip[]): (CoachTip & { said: string })[] {
@@ -66,8 +49,8 @@ function phrasingTips(tips: CoachTip[]): (CoachTip & { said: string })[] {
 export function buildReportInput(facts: ReportFacts): ReportInput {
   const transcript: ReportInput['transcript'] = [];
   for (const line of facts.lines) {
-    // System notes are not conversation, and help requests stay on this device.
-    if (line.who === 'system' || facts.privateLineIds.has(line.id)) continue;
+    // System notes are not conversation.
+    if (line.who === 'system') continue;
     transcript.push({ t: line.t, who: line.who, text: line.text });
   }
   return {
@@ -86,65 +69,6 @@ export function buildReportInput(facts: ReportFacts): ReportInput {
   };
 }
 
-function list(parts: string[]): string {
-  if (parts.length <= 1) return parts.join('');
-  return `${parts.slice(0, -1).join('; ')}; and ${parts[parts.length - 1]}`;
-}
-
-function cloudCalls(meter: MeterSnapshot, task: 'interviewerAct' | 'howToSay'): number {
-  return meter.byTask[task]?.cloud ?? 0;
-}
-
-/** A plain, checkable sentence about what went to the cloud. Built only from recorded facts. */
-export function buildCloudNote(facts: Pick<ReportFacts, 'cloud' | 'meter' | 'problem'>): string {
-  const { cloud } = facts;
-  const sent: string[] = [];
-  const turns = cloudCalls(facts.meter, 'interviewerAct');
-  if (turns > 0) {
-    sent.push(`${turns === 1 ? 'one interviewer call' : `${turns} interviewer calls`} (what you said, your code and the test results)`);
-  }
-  const reviewed = [...new Set(cloud.reviewedVersions)].sort((a, b) => a - b);
-  if (reviewed.length === 1) {
-    sent.push(`one complexity check of v${reviewed[0]} (your code and the problem)`);
-  } else if (reviewed.length > 1) {
-    sent.push(`${reviewed.length} complexity checks (${reviewed.map((v) => `v${v}`).join(', ')}: your code and the problem)`);
-  }
-  const lost = [...new Set(cloud.unansweredReviews)].filter((v) => !reviewed.includes(v)).sort((a, b) => a - b);
-  if (lost.length > 0) {
-    sent.push(`${lost.length === 1 ? 'a complexity check' : `${lost.length} complexity checks`} of `
-      + `${lost.map((v) => `v${v}`).join(', ')} that got no answer and may not have arrived (your code and the problem)`);
-  }
-  const reportData = '(transcript, code versions, checklist and phrasing tips)';
-  if (cloud.report === 'sent') sent.push(`the report request ${reportData}`);
-  else if (cloud.report === 'unanswered') {
-    sent.push(`a report request, which got no answer and may not have arrived ${reportData}`);
-  }
-  const coachingData = '(the text of your turns, to write the per-turn English coaching)';
-  if (cloud.coaching === 'sent') sent.push(`the coaching request with the report ${coachingData}`);
-  else if (cloud.coaching === 'unanswered') {
-    sent.push(`a coaching request with the report, which got no answer and may not have arrived ${coachingData}`);
-  }
-  const helpCalls = cloudCalls(facts.meter, 'howToSay');
-  if (helpCalls > 0) {
-    sent.push(`${helpCalls === 1 ? 'one English help request' : `${helpCalls} English help requests`} `
-      + '(the text you asked about or said in Chinese, and the problem title)');
-  }
-  // The voice reads the interviewer's lines, not anything the candidate said: it is not a model
-  // call about the candidate, so it is listed apart from the calls above.
-  if (cloud.cloudVoiceLines > 0 || facts.meter.voice > 0) {
-    sent.push("the text of the interviewer's lines, to be read aloud by a cloud voice");
-  }
-
-  const sentences: string[] = [
-    ...(sent.length > 0 ? [`Sent to the cloud: ${list(sent)}.`] : []),
-    facts.problem.source === 'bank'
-      ? 'The hidden notes came with the problem bank.'
-      : 'The hidden notes for this problem were written by a cloud model when you added it.',
-    'Your code ran in this browser.',
-  ];
-  return sentences.join(' ');
-}
-
 function sessionFacts(facts: ReportFacts): Omit<Report, keyof ReportAi | 'source'> {
   return {
     id: facts.id,
@@ -159,7 +83,6 @@ function sessionFacts(facts: ReportFacts): Omit<Report, keyof ReportAi | 'source
     followUps: [...facts.followUps],
     howToSay: howToSayEntries(facts.tips),
     hybrid: facts.meter,
-    cloudNote: buildCloudNote(facts),
     selfAssessment: facts.selfAssessment,
     // Absent while it is being written (the report screen then shows the older list).
     ...(facts.coaching ? {

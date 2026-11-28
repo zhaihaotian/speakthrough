@@ -38,7 +38,7 @@ function endOf(lastSeg: number): number {
 function heardTurn(lastSeg: number, tag: string): LineSeed {
   return {
     t: endOf(lastSeg), who: 'you', text: turnText(lastSeg, 'heard'), tag, source: null, latencyMs: null, hintLevel: null,
-    askChip: false, typed: false, open: false, stage: 'heard', heardBy: 'on_device', lang: turnLang(lastSeg),
+    typed: false, open: false, stage: 'heard', heardBy: 'on_device', lang: turnLang(lastSeg),
   };
 }
 
@@ -48,7 +48,7 @@ function reply(lastSeg: number, latencyMs: number): LineSeed {
   if (say === null) throw new Error(`no scripted reply for turn ${lastSeg}`);
   return {
     t: endOf(lastSeg), who: 'interviewer', text: say, tag: null, source: 'cloud', latencyMs, hintLevel: null,
-    askChip: false, typed: false, words: 'brain',
+    typed: false, words: 'brain',
   };
 }
 
@@ -56,7 +56,7 @@ function reply(lastSeg: number, latencyMs: number): LineSeed {
 const SETTLED: LineSeed[] = [
   {
     t: 0, who: 'interviewer', text: EVIDENCE_OPENING, tag: null, source: 'bank', latencyMs: null, hintLevel: null,
-    askChip: false, typed: false, words: 'bank',
+    typed: false, words: 'bank',
   },
   heardTurn(2, 'question'),
   reply(2, 1100),
@@ -71,7 +71,7 @@ const SETTLED: LineSeed[] = [
 /** "I think I finished", still being spoken: the caption so far, growing in place. */
 const GROWING: LineSeed = {
   t: endOf(37), who: 'you', text: EVIDENCE_SEGMENTS[37]?.heard ?? '', tag: null, source: null, latencyMs: null,
-  hintLevel: null, askChip: false, typed: false, open: true, stage: 'draft', heardBy: null, lang: 'en',
+  hintLevel: null, typed: false, open: true, stage: 'draft', heardBy: null, lang: 'en',
 };
 
 /** The same turn closed: its final text, while the interviewer model is at work on it. */
@@ -94,10 +94,10 @@ const METER: MeterSnapshot = {
 };
 
 const CALLS: SessionView['privacyLog'] = [
-  { t: endOf(2), where: 'device', what: 'Hearing', data: 'your voice (one turn)' },
-  { t: endOf(2), where: 'cloud', what: 'Interviewer turn', data: 'your words + code + test results' },
-  { t: endOf(34), where: 'device', what: 'Hearing', data: 'your voice (one turn)' },
-  { t: endOf(34), where: 'cloud', what: 'Interviewer turn', data: 'your words + code + test results' },
+  { t: endOf(2), where: 'device', what: 'Hearing' },
+  { t: endOf(2), where: 'cloud', what: 'Interviewer turn' },
+  { t: endOf(34), where: 'device', what: 'Hearing' },
+  { t: endOf(34), where: 'cloud', what: 'Interviewer turn' },
 ];
 
 /** The coin-change scenes; `view` is the base-view builder of fixtures.ts. */

@@ -118,7 +118,6 @@ function MeterPanel({ id, meter, calls, speechEngine, onClose }: HybridMeterProp
                 ? <span className="badge cloud">☁ cloud</span>
                 : <span className="badge local">⚡ on device</span>}
               <span className="what">{entry.what}</span>
-              <span className="muted">{entry.data}</span>
             </li>
           ))}
         </ul>

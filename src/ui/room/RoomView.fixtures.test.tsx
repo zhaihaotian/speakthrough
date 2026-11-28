@@ -54,16 +54,8 @@ describe('room fixtures render their key content', () => {
     expect(within(answer as HTMLElement).getByRole('button', { name: /^Slower/ })).toBeTruthy();
     expect(container.querySelector('.pill')?.textContent).toBe('Interviewer speaking');
     expect(container.querySelector('.pill')?.classList.contains('speaking')).toBe(true);
-    // The opening came from the problem bank, not from a model.
-    expect(container.querySelectorAll('.line.ivw')[0]?.querySelector('.badge.plain')?.textContent).toBe('bank');
-  });
-
-  it('the chip appears under the unsure line only', () => {
-    const { container } = renderRoom(fixture('askChip'));
-    const chips = screen.getAllByRole('button', { name: /Ask the interviewer\?/ });
-    expect(chips).toHaveLength(1);
-    expect(chips[0]?.closest('.line')?.textContent).toContain('what if every character is the same?');
-    expect(text(container)).toContain('not sure it was a question');
+    // The opening is a scripted line, not a model's: it has no badge.
+    expect(container.querySelectorAll('.line.ivw')[0]?.querySelector('.badge')).toBeNull();
   });
 
   it('a tip: You said (struck through) → Try', () => {

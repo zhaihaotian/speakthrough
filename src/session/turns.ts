@@ -10,7 +10,7 @@ import type { SessionCore } from './core';
 import type { Hearing } from './hearing';
 import { POLL_MS, createCaptioner } from './liveHearing';
 import type { Captioner } from './liveHearing';
-import { closeAfterMs, endingOf, isFillerOnly } from './turnText';
+import { closeAfterMs, endingOf } from './turnText';
 import type { ClosedTurn, TurnHooks, Turns } from './turnTypes';
 import type { Voice } from './voice';
 
@@ -42,7 +42,8 @@ interface OpenTurn {
   captioner: Captioner;
 }
 
-const hasWords = (text: string): boolean => text.trim() !== '' && !isFillerOnly(text);
+/** The engine wrote something: what it means is the interviewer model's to decide. */
+const hasWords = (text: string): boolean => text.trim() !== '';
 
 export function createTurns(
   core: SessionCore, voice: Voice, hearing: Hearing, hooks: TurnHooks, vocabulary: () => string[],

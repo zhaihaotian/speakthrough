@@ -30,7 +30,6 @@ export const MIC_CHECK_PROBLEMS = {
 export function engineProblem(engine: SpeechEngine, err: unknown): string {
   const name = ENGINE_NAMES[engine];
   if (!(err instanceof AiMissError)) return `${name} could not hear the clip.`;
-  if (err.reason === 'badOutput') return MIC_CHECK_PROBLEMS.nothingHeard;
   if (err.reason === 'timeout') return `${name} did not answer in time.`;
   if (err.reason === 'offline' || err.reason === 'unavailable') return `${name} is not ready.`;
   return `${name} could not hear the clip.`;

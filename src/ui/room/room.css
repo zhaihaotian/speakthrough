@@ -94,9 +94,6 @@
 .room .tips { min-height: 170px; }
 .room .tip { overflow-wrap: anywhere; flex: none; }
 .room .tip .lbl .badge { float: right; font-size: 10px; padding: 0 5px; text-transform: none; letter-spacing: 0; }
-.room .coachform { display: flex; gap: 6px; margin-top: 8px; }
-.room .coachform input { flex: 1; min-width: 0; padding: 4px 8px; font-size: 12.5px; }
-.room .coachform button { border: 1px solid var(--border); background: var(--panel); border-radius: 8px; padding: 2px 10px; font-size: 12.5px; }
 .room .hintcard { flex: none; }
 .room .lasthint { margin-top: 6px; font-size: 12.5px; border-left: 2px solid var(--warn); padding-left: 8px; }
 .room .lasthint .lbl { display: block; font-size: 10.5px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); }

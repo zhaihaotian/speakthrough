@@ -48,14 +48,19 @@ describe('hearTurn on the device', () => {
     expect(result.value).toEqual({ text: 'dynamic programming', lang: 'mixed', original: 'dynamic programming', engine: 'nano' });
   });
 
-  it('runaway or empty output is a miss (badOutput): more than 4.5 words a second + 6', async () => {
+  it('a runaway is a miss (badOutput): more than 4.5 words a second + 6', async () => {
     const { lm, client } = rig();
     lm.answer = () => Array.from({ length: 25 }, () => 'word').join(' ');
     expect(await missOf(client.run('hearTurn', HEAR_IN))).toMatchObject({ reason: 'badOutput', engine: 'nano' });
     lm.answer = () => Array.from({ length: 24 }, () => 'word').join(' ');
     expect((await client.run('hearTurn', HEAR_IN)).value.text.split(' ')).toHaveLength(24);
+  });
+
+  it('an empty answer is no words heard, not a miss', async () => {
+    const { lm, client } = rig();
     lm.answer = () => '  ';
-    expect(await missOf(client.run('hearTurn', HEAR_IN))).toMatchObject({ reason: 'badOutput' });
+    expect((await client.run('hearTurn', HEAR_IN)).value).toEqual({ text: '', lang: 'en', original: null, engine: 'nano' });
+    expect((await client.run('hearTurn', { ...HEAR_IN, purpose: 'zhHold' })).value).toMatchObject({ text: '', lang: 'en' });
   });
 
   it('the call fits in hearing.deadlineMs; a hang is aborted at the deadline through the signal', async () => {

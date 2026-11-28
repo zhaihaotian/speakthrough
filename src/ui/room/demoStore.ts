@@ -74,7 +74,7 @@ export function createDemoStore(initial: SessionView, options: DemoStoreOptions 
     counter += 1;
     return {
       id: `demo-${counter}`, t: view.elapsedSec, tag: null, source: null, latencyMs: null, hintLevel: null,
-      askChip: false, typed: false, ...seed,
+      typed: false, ...seed,
     };
   };
 
@@ -108,9 +108,8 @@ export function createDemoStore(initial: SessionView, options: DemoStoreOptions 
         lines: [...view.lines, line({ who: 'system', text: "I'm done · hidden tests ran silently in your browser" })],
       });
     },
-    ask(lineId) {
-      said('ask', ...(lineId === undefined ? [] : [lineId]));
-      patch({ lines: view.lines.map((l) => (lineId === undefined || l.id === lineId ? { ...l, askChip: false } : l)) });
+    ask() {
+      said('ask');
     },
     replay(lineId, rate) {
       said('replay', ...(rate === undefined ? [lineId] : [lineId, rate]));
@@ -122,17 +121,6 @@ export function createDemoStore(initial: SessionView, options: DemoStoreOptions 
     zhEnd() {
       said('zhEnd');
       patch({ mic: 'listening', liveCaption: '' });
-    },
-    zhText(text) {
-      said('zhText', text);
-      counter += 1;
-      // A stand-in card, so the flow can be seen end to end; the real one comes from howToSay in the cloud.
-      patch({
-        tips: [...view.tips, {
-          id: `demo-tip-${counter}`, t: view.elapsedSec, kind: 'howto', said: text, zh: null,
-          better: 'In the real room, the English way to say it appears here.', alts: [], why: null, source: 'cloud',
-        }],
-      });
     },
     end() {
       said('end');

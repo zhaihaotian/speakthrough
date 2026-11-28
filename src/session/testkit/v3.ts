@@ -67,8 +67,7 @@ export function fakeEngine(h: Harness): FakeEngine {
     const miss = engine.misses.shift();
     if (miss) throw new AiMissError('hearTurn', input.engine, miss, `scripted ${miss}`);
     const text = engine.heard(from, to, h.clock.now());
-    if (text === '') throw new AiMissError('hearTurn', input.engine, 'badOutput', 'empty');
-    const lang = input.purpose === 'zhHold' && langOf(text) === 'en' ? 'mixed' : langOf(text);
+    const lang = text === '' ? 'en' : input.purpose === 'zhHold' && langOf(text) === 'en' ? 'mixed' : langOf(text);
     return answered({ text, lang, original: lang === 'en' ? null : text, engine: input.engine }, { source: 'on_device', latencyMs: 300 });
   });
   return engine;

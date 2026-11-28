@@ -146,12 +146,15 @@ describe('v0.3 ordering', () => {
     expect(h.speaker.texts()).toEqual(['Reply 2.']);
   });
 
-  it('Ordering 4: when the new turn is filler the waiting reply plays', async () => {
+  it('Ordering 4: a new turn of only filler is a turn like any other: the waiting reply is dropped and the model reads both', async () => {
     const h = setupV3();
     const gate = defer<void>();
+    let n = 0;
     h.ai.on('interviewerAct', async () => {
-      await gate.promise;
-      return answered(interviewerAct({ reply: 'There are at most twelve coin values.' }), { source: 'cloud' });
+      n += 1;
+      const mine = n;
+      if (mine === 1) await gate.promise;
+      return answered(interviewerAct({ reply: `Reply ${mine}.` }), { source: 'cloud' });
     });
     h.policy.onTurn((e) => ({ move: 'react', say: e.act?.reply ?? null, words: 'brain' }));
     await h.start();
@@ -161,13 +164,14 @@ describe('v0.3 ordering', () => {
     await words(h, 'um');
     gate.resolve();
     await goTo(h, 7.6);
-    // Held while the filler turn is open.
+    // Held while the new turn is open.
     expect(h.speaker.spoken).toHaveLength(0);
     h.speech.voiceOff();
-    await goTo(h, 13);
-    expect(h.speaker.texts()).toEqual(['There are at most twelve coin values.']);
-    expect(spokenOf(h.policy.events)).toEqual([expect.objectContaining({ outcome: 'played' })]);
-    expect(candidateLines(h)).toHaveLength(1);
+    await goTo(h, 15);
+    expect(h.ai.callsOf('interviewerAct')[1]?.input.turn).toBe('how many coins um');
+    expect(spokenOf(h.policy.events)[0]).toMatchObject({ outcome: 'dropped', line: 'Reply 1.' });
+    expect(h.speaker.texts()).toEqual(['Reply 2.']);
+    expect(candidateLines(h)).toHaveLength(2);
     // The model's words reach the transcript as such.
     expect(h.view().lines.find((l) => l.who === 'interviewer')).toMatchObject({ words: 'brain', source: 'cloud' });
   });

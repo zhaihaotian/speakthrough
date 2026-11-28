@@ -34,7 +34,7 @@ describe('ReportView: cloud report', () => {
     expect(screen.getByRole('heading', { level: 2, name: 'Interview report' })).toBeTruthy();
     expect(screen.getByText('Longest Substring Without Repeating Characters · 22:00 · pass mark is 2 on every dimension')).toBeTruthy();
     expect(document.querySelector('[data-source]')).toBeNull();
-    expect(screen.getByText(/strict interviewer · one problem in 45 minutes/)).toBeTruthy();
+    expect(document.querySelector('.rp-sub')?.textContent).not.toMatch(/interviewer ·|one problem/);
   });
 
   it('shows the five score cards in order with value, pips and evidence', () => {
@@ -124,7 +124,8 @@ describe('ReportView: cloud report', () => {
     expect(within(hybrid).getByText('☁ 16 cloud · avg 1.4s')).toBeTruthy();
     expect(hybrid.textContent).not.toMatch(/rule/i);
     expect(hybrid.textContent).toContain('58% of the AI model calls ran on this device.');
-    expect(hybrid.textContent).toContain(CLOUD_REPORT_B.cloudNote);
+    // Counts only: no sentence about what data went where.
+    expect(hybrid.textContent).not.toMatch(/Sent to the cloud|ran in this browser/);
     fireEvent.click(within(hybrid).getByRole('button', { name: /Show the count per task/ }));
     const row = within(hybrid).getByRole('row', { name: /Hearing your words from the audio/ });
     expect(within(row).getAllByRole('cell').map((c) => c.textContent)).toEqual(['13', '0']);

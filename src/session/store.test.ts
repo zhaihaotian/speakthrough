@@ -61,7 +61,7 @@ describe('store', () => {
     const h = setup();
     const view = initialView(h.deps, 's1');
     const line: TranscriptLine = {
-      id: 'l1', t: 3, who: 'you', text: 'hello', tag: null, source: null, latencyMs: null, hintLevel: null, askChip: false, typed: false,
+      id: 'l1', t: 3, who: 'you', text: 'hello', tag: null, source: null, latencyMs: null, hintLevel: null, typed: false,
     };
     const one = withLine(view, line);
     expect(view.lines).toEqual([]);
@@ -72,7 +72,7 @@ describe('store', () => {
     expect(one.lines[0]?.tag).toBeNull();
     // No such line, or nothing new: the very same view.
     expect(withLinePatch(tagged, 'nope', { tag: 'x' })).toBe(tagged);
-    expect(withLinePatch(tagged, 'l1', { tag: 'question', askChip: false })).toBe(tagged);
+    expect(withLinePatch(tagged, 'l1', { tag: 'question' })).toBe(tagged);
   });
 });
 

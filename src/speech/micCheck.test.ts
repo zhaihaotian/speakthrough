@@ -70,12 +70,20 @@ describe('Setup mic test', () => {
     expect(await check.stop()).toEqual({ heard: null, lang: null, problem: 'Whisper is not ready.' });
   });
 
-  it('no words heard is said as such', async () => {
-    answer = new AiMissError('hearTurn', 'nano', 'badOutput', 'empty');
+  it('no words heard (an empty answer) is said as such', async () => {
+    answer = { text: '', lang: 'en' };
     const check = make();
     await check.start('nano');
     mic.feed(1000, 0.2, 0.001);
     expect((await check.stop()).problem).toBe(MIC_CHECK_PROBLEMS.nothingHeard);
+  });
+
+  it('an answer that cannot be used is a failure to hear, not "no words"', async () => {
+    answer = new AiMissError('hearTurn', 'nano', 'badOutput', 'a runaway');
+    const check = make();
+    await check.start('nano');
+    mic.feed(1000, 0.2, 0.001);
+    expect((await check.stop()).problem).toBe('Gemini Nano could not hear the clip.');
   });
 
   it('a blocked microphone is a plain problem, and nothing is heard', async () => {

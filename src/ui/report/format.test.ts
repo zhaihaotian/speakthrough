@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_STYLE, EMPTY_METER } from '@/contracts';
+import { EMPTY_METER } from '@/contracts';
 import type { MeterSnapshot } from '@/contracts';
 import { CLOUD_REPORT_A, CLOUD_REPORT_B, LINES_A, at } from './fixtures';
 import {
   averageScore, belowPassMark, checklistRows, clampScore, hybridCounts, hybridSentences, nearestLine, onDeviceShare,
-  percent, styleLabel, taskRows, testsLine, versionPassed, voiceText,
+  percent, taskRows, testsLine, versionPassed, voiceText,
 } from './format';
 
 describe('nearestLine', () => {
@@ -160,15 +160,6 @@ describe('solution lines', () => {
 });
 
 describe('labels', () => {
-  it('describes the interview settings without naming a company', () => {
-    expect(styleLabel(DEFAULT_STYLE)).toBe('strict interviewer · one problem in 45 minutes');
-    expect(styleLabel({ format: 'practice', strictness: 'collaborative', allowRun: false }))
-      .toBe('collaborative interviewer · untimed practice · no Run button');
-    for (const format of ['google', 'meta', 'practice'] as const) {
-      expect(styleLabel({ ...DEFAULT_STYLE, format })).not.toMatch(/google|meta/i);
-    }
-  });
-
   it('always yields the seven checklist rows in the fixed order', () => {
     const rows = checklistRows([{ item: 'verify', label: '', state: null }]);
     expect(rows.map((r) => r.item)).toEqual(['clarify', 'approach', 'complexity', 'edgeCases', 'verify', 'hiddenTests', 'followUp']);

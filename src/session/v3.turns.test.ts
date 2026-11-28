@@ -111,12 +111,10 @@ describe('turns from the speech engine', () => {
     expect(turnsOf(h.policy.events)[0]?.turn.text).toBe('so the answer is is that okay');
   });
 
-  it('A10 (session part): voice with only filler, or no words, is the room: no line, no turn, no floor', async () => {
+  it('A10 (session part): voice with no words is the room: no line, no turn, no floor', async () => {
     const h = setupV3();
     await h.start();
     await goTo(h, 5);
-    await talk(h, h.engine, 'um uh');
-    await h.clock.advance(WORDLESS_CLOSE_MS + 500);
     // A cough: voice, and the engine hears nothing.
     h.speech.voiceOn();
     await h.clock.advance(400);
@@ -126,6 +124,17 @@ describe('turns from the speech engine', () => {
     expect(h.policy.count('turn')).toBe(0);
     expect(h.policy.count('floor')).toBe(0);
     expect(h.engine.finals).toBe(0);
+  });
+
+  it('A10 (session part): a turn of only filler words is a turn: the interviewer model hears it', async () => {
+    const h = setupV3();
+    await h.start();
+    await goTo(h, 5);
+    await talk(h, h.engine, 'um uh');
+    await h.clock.advance(10_000);
+    expect(candidateLines(h).map((l) => l.text)).toEqual(['um uh']);
+    expect(turnsOf(h.policy.events).map((e) => e.turn.text)).toEqual(['um uh']);
+    expect(h.ai.callsOf('interviewerAct')[0]?.input.turn).toBe('um uh');
   });
 
   it(`voice with no word for ${WORDLESS_MAX_MS} ms is discarded unheard, and the next voice starts fresh`, async () => {

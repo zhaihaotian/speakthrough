@@ -7,23 +7,20 @@ import { compareBigO, normalizeBigO, sameBigO } from '@/shared/bigO';
 import { BadOutputError, extractObject, looseText, textList } from '../json';
 import { clipEnd, packCode, sections } from '../packer';
 import { arr, obj, str } from '../schema';
-import { asSentence, firstSentences } from '../text';
 import type { TaskSpec } from './types';
 
 type In = TaskIO['reviewCode']['in'];
 
 const MAX_QUALITY_NOTES = 3;
-const DEFAULT_PRAISE = 'Okay, that works.';
 
 const SYSTEM = `You review a Python solution a candidate wrote in a coding interview. It already passes every test, so do not look for bugs and do not judge correctness. Work out its time and space complexity from the code itself, then compare it with the known approaches.
 
 Reply with JSON only:
-{"time": "O(...)", "space": "O(...)", "approachId": "...", "quality": ["..."], "praise": "..."}
+{"time": "O(...)", "space": "O(...)", "approachId": "...", "quality": ["..."]}
 
 - "time", "space": worst-case big-O of this code. Use the same notation and variable names as the approach list: O(1), O(log n), O(n), O(n log n), O(n^2), O(n*m), O(k). Space means extra space, not counting the input. Judge the code as written: a slice, a sort or a membership test on a list inside a loop all cost time.
 - "approachId": the id of the listed approach this code implements, or "none".
-- "quality": up to 3 short notes (under 15 words each) about the code itself: naming, structure, leftovers, readability, handling of edge cases. Mention what is good as well as what to improve. [] when nothing is worth saying.
-- "praise": one short, honest sentence an interviewer would say first, such as "Nice, that's clean." or "Okay, that works." No hint, no complexity, no question.`;
+- "quality": up to 3 short notes (under 15 words each) about the code itself: naming, structure, leftovers, readability, handling of edge cases. Mention what is good as well as what to improve. [] when nothing is worth saying.`;
 
 /** `a` grows no faster than `b`. Falls back to exact equality when either side is not a known class. */
 function atMost(a: string, b: string): boolean {
@@ -35,7 +32,7 @@ function atMost(a: string, b: string): boolean {
 export const reviewCode: TaskSpec<'reviewCode'> = {
   name: 'reviewCode',
   system: SYSTEM,
-  schema: obj({ time: str(), space: str(), approachId: str(), quality: arr(str()), praise: str() }),
+  schema: obj({ time: str(), space: str(), approachId: str(), quality: arr(str()) }),
 
   buildPrompt(input: In) {
     const approaches = input.approaches.map((a) => `${a.id} | ${a.name} | time ${a.time} | space ${a.space}`).join('\n');
@@ -57,14 +54,6 @@ export const reviewCode: TaskSpec<'reviewCode'> = {
     const matched = input.approaches.find((a) => a.id.toLowerCase() === id);
     const optimal = input.approaches.some((a) => a.tier === 'optimal' && atMost(time, a.time) && atMost(space, a.space));
     const quality = textList(out.quality).map((note) => clipEnd(note, 160)).slice(0, MAX_QUALITY_NOTES);
-    const praise = firstSentences(looseText(out.praise), 1);
-    return {
-      time,
-      space,
-      optimal,
-      approachId: matched ? matched.id : null,
-      quality,
-      praise: praise ? asSentence(praise) : DEFAULT_PRAISE,
-    };
+    return { time, space, optimal, approachId: matched ? matched.id : null, quality };
   },
 };

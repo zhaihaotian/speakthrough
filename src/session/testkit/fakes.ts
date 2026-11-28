@@ -68,7 +68,7 @@ export class FakeAi implements AiClient {
     this.on('polishEnglish', () => ({ said: null, better: null, why: null }));
     this.on('refineTurn', (input) => ({ text: input.text }));
     this.on('reviewCode', () => ({
-      time: 'O(n)', space: 'O(k)', optimal: true, approachId: 'window', quality: [], praise: "Nice, that's clean.",
+      time: 'O(n)', space: 'O(k)', optimal: true, approachId: 'window', quality: [],
     }));
     this.on('finalReport', () => CLOUD_REPORT);
     // By default hearing misses, as on a machine whose speech engine is not ready.

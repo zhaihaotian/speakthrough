@@ -41,16 +41,8 @@ export function RoomView({ view, actions, onLeave, speechEngine = null, permissi
     }, [actions, zhBlocked]),
     useCallback(() => actions.zhEnd(), [actions]),
   );
-  const coachInput = useRef<HTMLInputElement>(null);
   const ask = useCallback(() => {
-    if (!live) return;
-    // Ctrl+Enter in the coach box sends that box (its button is "Ask" too); the interviewer is not involved.
-    const coach = coachInput.current;
-    if (coach !== null && document.activeElement === coach && coach.value.trim() !== '') {
-      coach.form?.requestSubmit();
-      return;
-    }
-    actions.ask();
+    if (live) actions.ask();
   }, [actions, live]);
   useRoomHotkeys(live, ask, hold);
 
@@ -59,8 +51,6 @@ export function RoomView({ view, actions, onLeave, speechEngine = null, permissi
     (id: string, rate?: number) => (rate === undefined ? actions.replay(id) : actions.replay(id, rate)),
     [actions],
   );
-  const askLine = useCallback((id: string) => actions.ask(id), [actions]);
-  const zhText = useCallback((text: string) => actions.zhText(text), [actions]);
 
   // `view.wrapUp` says when the interviewer has begun to wrap up. A press of "End interview" asks
   // for exactly that, and the next press skips to the report whether or not the session has got
@@ -101,14 +91,13 @@ export function RoomView({ view, actions, onLeave, speechEngine = null, permissi
               thinking={view.interviewer?.thinking ?? false}
               debug={debug.enabled}
               onReplay={replay}
-              onAsk={askLine}
             />
           </div>
           <div className="col">
             <EditorCard view={view} actions={actions} onAsk={ask} />
           </div>
           <div className="col">
-            <CoachCard tips={view.tips} live={live} onZhText={zhText} inputRef={coachInput} />
+            <CoachCard tips={view.tips} />
             <HintsCard hints={view.hints} />
             {debug.enabled && (
               <ChecklistCard checklist={debug.checklist} lastMove={debug.lastMove} elapsedSec={view.elapsedSec} />

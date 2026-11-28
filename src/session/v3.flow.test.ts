@@ -33,14 +33,14 @@ describe('the final text of a turn', () => {
     expect(candidateLines(h)[0]).toMatchObject({ text: 'we fill it from the bottom up', heardWith: 'whisper' });
   });
 
-  it('a final hearing that misses once is asked again, the same call; the second answer is the text', async () => {
+  it.each(['timeout', 'badOutput'] as const)('a final hearing that misses once (%s) is asked again, the same call; the second answer is the text', async (miss) => {
     const h = setupV3();
     await h.start();
     await goTo(h, 5);
     h.engine.gate = new Promise(() => {});
     await talk(h, h.engine, 'so I would use');
     h.engine.gate = null;
-    h.engine.misses = ['timeout'];
+    h.engine.misses = [miss];
     h.actions.ask();
     await goTo(h, 10);
     const finals = h.ai.callsOf('hearTurn').filter((c) => c.opts?.speculative !== true);
@@ -101,13 +101,13 @@ describe('A22 / A16: the coach gate', () => {
     expect(h.ai.callsOf('polishEnglish')).toHaveLength(0);
   });
 
-  it('A16 (session part): no coach tip on the frustration turn; the interview continues', async () => {
+  it('A16 (session part): whether the frustration turn gets a tip is Gemini Nano\'s call (here none); the interview continues', async () => {
     const h = setupV3();
-    h.ai.on('polishEnglish', () => ({ said: 'so frustrating', better: 'quite frustrating', why: null }));
+    h.ai.on('polishEnglish', () => ({ said: null, better: null, why: null }));
     await h.start();
     await speak(h, segment(39));
     await goTo(h, 556);
-    expect(h.ai.callsOf('polishEnglish')).toHaveLength(0);
+    expect(h.ai.callsOf('polishEnglish')).toHaveLength(1);
     expect(h.view().tips).toHaveLength(0);
     expect(h.policy.count('turn')).toBe(1);
     expect(h.view().status).toBe('live');

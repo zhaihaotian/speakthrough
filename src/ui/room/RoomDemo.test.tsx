@@ -38,7 +38,7 @@ function manualTimers() {
 describe('fixtures', () => {
   it('cover the walkthrough scenes the brief names', () => {
     const ids = FIXTURES.map((f) => f.id);
-    for (const id of ['thinkingAloud', 'clarifying', 'askChip', 'tip', 'zhHelp', 'runOutput', 'hint', 'abba', 'offline', 'debugOn']) {
+    for (const id of ['thinkingAloud', 'clarifying', 'edgeQuestion', 'tip', 'zhHelp', 'runOutput', 'hint', 'abba', 'offline', 'debugOn']) {
       expect(ids, id).toContain(id);
     }
     expect(new Set(ids).size).toBe(ids.length);
@@ -82,22 +82,15 @@ describe('demo store', () => {
   });
 
   it('reports each action in a readable form', () => {
-    const store = createDemoStore(fixture('askChip'));
+    const store = createDemoStore(fixture('edgeQuestion'));
     const calls: string[] = [];
     const off = store.onAction((text) => calls.push(text));
     store.actions.replay('line-3', 0.8);
-    store.actions.ask('line-5');
+    store.actions.ask();
     store.actions.say('hello');
     off();
     store.actions.end();
-    expect(calls).toEqual(['replay("line-3", 0.8)', 'ask("line-5")', 'say("hello")']);
-    expect(store.getState().lines.find((l) => l.id === 'line-5')?.askChip).toBe(false);
-  });
-
-  it('answers typed Chinese with a stand-in card', () => {
-    const store = createDemoStore(fixture('thinkingAloud'));
-    store.actions.zhText('边界情况');
-    expect(store.getState().tips.at(-1)).toMatchObject({ kind: 'howto', said: '边界情况', source: 'cloud' });
+    expect(calls).toEqual(['replay("line-3", 0.8)', 'ask()', 'say("hello")']);
   });
 
   it('drops pending fake work when stopped or reloaded, and still resolves', async () => {

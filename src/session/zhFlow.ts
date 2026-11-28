@@ -1,7 +1,8 @@
 // Chinese help. While the hold key is down, the candidate's Mandarin is captioned live by the
 // interview's speech engine (hearTurn purpose 'zhHold'); at key up the hold's final text goes to
 // howToSay as Chinese, and a how-to-say card shows it with the English once that arrives. Mandarin
-// spoken inside a turn, and Chinese typed, get the same card. The interviewer never gets held speech.
+// spoken inside a turn (and Chinese sent through the test API actions.say) gets the same card. The
+// interviewer never gets held speech.
 
 import type { CoachTip } from '@/contracts';
 import type { SessionCore } from './core';
@@ -15,7 +16,7 @@ import type { Voice } from './voice';
 /** Shown in the card until the English is known. */
 export const ENGLISH_PENDING = 'The English will show here once it is ready.';
 export const NOT_CAUGHT = 'Chinese help heard no words. Hold the key and say it again.';
-export const NO_ENGLISH = 'Chinese help could not get the English for that. Say it again, or type it.';
+export const NO_ENGLISH = 'Chinese help could not get the English for that. Hold the key and say it again.';
 /** A release that never arrives (the window lost focus while the key was down) ends the hold here. */
 export const ZH_MAX_HOLD_MS = 30_000;
 const MAX_ALTS = 3;
@@ -75,7 +76,7 @@ export function createZhFlow(
       if (core.live()) core.addLine({ who: 'system', text: NO_ENGLISH });
       return;
     }
-    core.privacy('cloud', 'Chinese help', 'the text of what you said in Chinese, and the problem title');
+    core.privacy('cloud', 'Chinese help');
     const given: unknown = result.value.alts;
     const alts = (Array.isArray(given) ? given : []).map(str)
       .filter((a, i, list) => a !== '' && a !== say && list.indexOf(a) === i).slice(0, MAX_ALTS);

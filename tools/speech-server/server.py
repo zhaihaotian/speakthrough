@@ -68,6 +68,10 @@ def transcribe(audio: np.ndarray, lang: str, prompt: str | None) -> tuple[str, s
             condition_on_previous_text=False,
             without_timestamps=True,
             vad_filter=False,
+            # Whisper's own silence signal: a window it rates as no speech, with words it is unsure
+            # of, gives no text (so silence comes back as "", not as invented credits).
+            no_speech_threshold=0.6,
+            log_prob_threshold=-1.0,
         )
         text = " ".join(s.text.strip() for s in segments).strip()
     return text, info.language

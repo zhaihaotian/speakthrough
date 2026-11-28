@@ -60,7 +60,6 @@ describe('wave 2: fetching the voice ahead', () => {
     const practice = setup({ createPolicy: createLeadPolicy, style: { format: 'practice' } });
     await practice.start();
     expect(practice.speaker.prefetched[0]?.[0]).toBe(practice.speaker.texts()[0]);
-    expect(openingLine('', null)).toContain('The problem is on your screen.');
   });
 
   it('does not ask after the session has gone, and a prefetch that throws does not stop the interview', async () => {
@@ -98,15 +97,10 @@ describe('wave 2: the cloud review', () => {
     expect(h.view().mic).toBe('listening');
     expect(h.ai.callsOf('reviewCode')[0]?.opts?.signal?.aborted).toBe(true);
     expect(h.view().privacyLog.at(-1)).toMatchObject({ where: 'cloud', what: 'Complexity check (no answer)' });
-
-    h.policy.on('endPressed', { effects: ['finish'] });
-    h.actions.end();
-    await h.settle();
-    expect(h.view().report.report?.cloudNote).toContain('a complexity check of v1 that got no answer and may not have arrived');
   });
 });
 
-describe('wave 2: the voice is not cloud inference, but it is in the privacy log', () => {
+describe('wave 2: the voice is not cloud inference, but it is in the call log', () => {
   it('logs the cloud voice once, the first time it reads a line, and not for a line that never played', async () => {
     const h = setup();
     h.policy.on('start', { move: 'opening', say: 'Hi, thanks for joining.' });
@@ -114,9 +108,7 @@ describe('wave 2: the voice is not cloud inference, but it is in the privacy log
     await h.start();
     await h.say('hello there');
 
-    expect(h.view().privacyLog.filter((e) => e.what === 'Interviewer voice')).toEqual([{
-      t: 0, where: 'cloud', what: 'Interviewer voice', data: "the text of the interviewer's lines (read aloud by a cloud voice)",
-    }]);
+    expect(h.view().privacyLog.filter((e) => e.what === 'Interviewer voice')).toEqual([{ t: 0, where: 'cloud', what: 'Interviewer voice' }]);
     // Reading lines aloud is not a cloud model call about the candidate.
     expect(h.view().meter.cloud).toBe(0);
 
@@ -127,7 +119,7 @@ describe('wave 2: the voice is not cloud inference, but it is in the privacy log
     expect(silent.view().privacyLog.some((e) => e.what === 'Interviewer voice')).toBe(false);
   });
 
-  it('a line that was only fetched ahead also went to the cloud voice: the meter proves it, the log says it', async () => {
+  it('a line that was only fetched ahead also went to the cloud voice: the meter counts it, the log lists it', async () => {
     const h = setup();
     await h.start();
     expect(h.view().privacyLog.some((e) => e.what === 'Interviewer voice')).toBe(false);
@@ -143,6 +135,5 @@ describe('wave 2: the voice is not cloud inference, but it is in the privacy log
     await h.settle();
     const report = h.view().report.report;
     expect(report?.hybrid).toMatchObject({ voice: 2 });
-    expect(report?.cloudNote).toContain("the text of the interviewer's lines, to be read aloud by a cloud voice");
   });
 });

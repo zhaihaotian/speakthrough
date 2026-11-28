@@ -42,7 +42,7 @@ export function at(stamp: string): number {
   return Number(m) * 60 + Number(s);
 }
 
-type Extra = Partial<Pick<TranscriptLine, 'hintLevel' | 'askChip' | 'typed'>>;
+type Extra = Partial<Pick<TranscriptLine, 'hintLevel' | 'typed'>>;
 
 function builder(prefix: string) {
   let n = 0;
@@ -50,7 +50,7 @@ function builder(prefix: string) {
     n += 1;
     return {
       id: `${prefix}-${n}`, t: at(stamp), who, text, tag: null, source: null, latencyMs: null,
-      hintLevel: null, askChip: false, typed: false, ...rest,
+      hintLevel: null, typed: false, ...rest,
     };
   };
   return {
@@ -67,7 +67,7 @@ function common(b: ReturnType<typeof builder>): TranscriptLine[] {
     b.you('00:40', 'thinking aloud', 'Okay, so I need the longest stretch of the string where no character shows up twice…'),
     b.you('01:05', 'question', 'Can the string be empty? And is it case-sensitive?'),
     b.ivw('01:08', 'on_device', 700, 'Yes, it can be empty. Return 0 in that case. And yes, uppercase and lowercase count as different characters.'),
-    b.you('01:40', 'not sure it was a question', 'Hmm… what if every character is the same?', { askChip: true }),
+    b.you('01:40', 'thinking aloud', 'Hmm… what if every character is the same?'),
   ];
 }
 

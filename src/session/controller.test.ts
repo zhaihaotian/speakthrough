@@ -206,7 +206,7 @@ describe('session controller: End', () => {
     h.actions.ask();
     h.actions.zhBegin();
     h.actions.zhEnd();
-    h.actions.zhText('你好');
+    h.actions.say('你好');
     h.actions.replay('l1');
     await h.actions.run();
     await h.settle();
@@ -263,7 +263,7 @@ describe('session controller: dispose', () => {
     h.speech.voiceOff();
     h.speech.setState('listening');
     h.runner.setStatus('running');
-    h.meter.privacy({ t: 0, where: 'device', what: 'x', data: 'y' });
+    h.meter.privacy({ t: 0, where: 'device', what: 'x' });
     h.actions.say('typed after dispose');
     h.actions.setCode('late');
     h.actions.done();

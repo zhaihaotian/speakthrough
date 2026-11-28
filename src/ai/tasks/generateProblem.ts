@@ -7,7 +7,7 @@ import type {
   TaskIO, TestKind,
 } from '@/contracts';
 import { normalizeBigO } from '@/shared/bigO';
-import { BadOutputError, extractObject, list, looseText, record, text, textList } from '../json';
+import { BadOutputError, enumValue, extractObject, list, looseText, record, text, textList } from '../json';
 import { clipEnd, sections } from '../packer';
 import { arr, obj, oneOf, str } from '../schema';
 import { asSentence } from '../text';
@@ -92,11 +92,6 @@ function lowerList(value: unknown): string[] {
   return [...new Set(textList(value).map((k) => k.toLowerCase()))];
 }
 
-function pick<T extends string>(value: unknown, allowed: readonly T[], otherwise: T): T {
-  const wanted = looseText(value).toLowerCase();
-  return allowed.find((a) => a.toLowerCase() === wanted) ?? otherwise;
-}
-
 function parseJson(value: unknown, what: string): unknown {
   const raw = looseText(value);
   if (!raw) throw new BadOutputError(`${what} is empty`);
@@ -145,7 +140,7 @@ function parseApproaches(raw: unknown): Approach[] {
   const approaches = list(raw).map((entry): Approach => {
     const row = record(entry, 'approach');
     const name = text(row.name, 'approach name');
-    const tier = pick(row.tier, TIERS, 'better');
+    const tier = enumValue(row.tier, TIERS, 'approach tier');
     const approach: Approach = {
       id: uniqueId(row.id, name, taken),
       name,
@@ -164,30 +159,37 @@ function parseApproaches(raw: unknown): Approach[] {
   return approaches;
 }
 
+/** One test's kind and input. Throws BadOutputError when either cannot be read. */
+function readTest(row: Record<string, unknown>): HiddenTest {
+  const test: HiddenTest = { kind: enumValue(row.kind, TEST_KINDS, 'test kind') };
+  const argsPy = looseText(row.argsPy);
+  if (argsPy) {
+    test.argsPy = argsPy;
+  } else {
+    test.args = parseArgs(row.argsJson, 'test argsJson');
+    // Without an expected value the runner takes the reference solution's answer.
+    if (looseText(row.expectedJson)) test.expected = parseJson(row.expectedJson, 'test expectedJson');
+  }
+  return test;
+}
+
 function parseTests(raw: unknown, edgeIds: ReadonlySet<string>): HiddenTest[] {
   const tests: HiddenTest[] = [];
   let hasLarge = false;
   for (const entry of list(raw)) {
     if (typeof entry !== 'object' || entry === null) continue;
     const row = entry as Record<string, unknown>;
-    const kind = pick(row.kind, TEST_KINDS, 'random');
-    // Exactly one large test: the judge times it against the reference solution.
-    if (kind === 'large' && hasLarge) continue;
-    const test: HiddenTest = { kind };
-    const argsPy = looseText(row.argsPy);
+    let test: HiddenTest;
     try {
-      if (argsPy) {
-        test.argsPy = argsPy;
-      } else {
-        test.args = parseArgs(row.argsJson, 'test argsJson');
-        // Without an expected value the runner takes the reference solution's answer.
-        if (looseText(row.expectedJson)) test.expected = parseJson(row.expectedJson, 'test expectedJson');
-      }
+      test = readTest(row);
     } catch (err) {
       // One unreadable test is dropped; the rest of the package is still good.
       if (err instanceof BadOutputError) continue;
       throw err;
     }
+    const { kind } = test;
+    // Exactly one large test: the judge times it against the reference solution.
+    if (kind === 'large' && hasLarge) continue;
     const label = looseText(row.label);
     if (label) test.label = clipEnd(label, 80);
     const edgeId = slug(looseText(row.edgeId));
@@ -230,7 +232,7 @@ function parseProblem(raw: string, input: In): Problem {
   const hints = record(out.hints, 'hints');
   const followUps = list(out.followUps).map((item): FollowUp => {
     const row = record(item, 'follow-up');
-    return { kind: pick(row.kind, FOLLOW_UP_KINDS, 'variant'), ask: text(row.ask, 'follow-up ask'), goodAnswer: text(row.goodAnswer, 'follow-up goodAnswer') };
+    return { kind: enumValue(row.kind, FOLLOW_UP_KINDS, 'follow-up kind'), ask: text(row.ask, 'follow-up ask'), goodAnswer: text(row.goodAnswer, 'follow-up goodAnswer') };
   });
   if (followUps.length === 0) throw new BadOutputError('no follow-ups');
 
@@ -238,7 +240,7 @@ function parseProblem(raw: string, input: In): Problem {
   return {
     id: `${source}-${slug(title) || 'problem'}-${hash(statement)}`,
     title,
-    difficulty: pick(out.difficulty, DIFFICULTIES, input.difficulty ?? 'medium'),
+    difficulty: enumValue(out.difficulty, DIFFICULTIES, 'difficulty'),
     topics: lowerList(out.topics).slice(0, 6),
     source,
     statement,
@@ -247,7 +249,7 @@ function parseProblem(raw: string, input: In): Problem {
     entry,
     functionName,
     starterCode: `${entry}:\n    pass\n`,
-    compare: pick(out.compare, COMPARE_MODES, 'exact'),
+    compare: enumValue(out.compare, COMPARE_MODES, 'compare'),
     speechPhrases: textList(out.speechPhrases).slice(0, 16),
     hidden: {
       constraints,
@@ -263,7 +265,7 @@ function parseProblem(raw: string, input: In): Problem {
       },
       tests: parseTests(out.tests, edgeIds),
       followUps,
-      largeInputSpoken: looseText(out.largeInputSpoken) || 'a very large input',
+      largeInputSpoken: text(out.largeInputSpoken, 'largeInputSpoken'),
     },
   };
 }

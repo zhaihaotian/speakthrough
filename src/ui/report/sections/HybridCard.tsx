@@ -7,7 +7,7 @@ import { avgSuffix, hybridCounts, hybridSentences, taskRows, voiceText } from '.
  * constant. On-device and cloud are model inference, and the share is computed over those two
  * only. The interviewer's voice is listed apart.
  */
-export function HybridCard({ hybrid, cloudNote }: { hybrid: MeterSnapshot; cloudNote: string }) {
+export function HybridCard({ hybrid }: { hybrid: MeterSnapshot }) {
   const counts = hybridCounts(hybrid);
   const rows = taskRows(hybrid);
 
@@ -28,7 +28,6 @@ export function HybridCard({ hybrid, cloudNote }: { hybrid: MeterSnapshot; cloud
         )}
       </div>
       <p>{hybridSentences(counts).join(' ')}</p>
-      {cloudNote.trim() && <p className="rp-text rp-cloudnote">{cloudNote.trim()}</p>}
       {rows.length > 0 && (
         <Disclosure show="Show the count per task" hide="Hide the count per task" className="rp-tasks">
           <table>

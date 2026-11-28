@@ -23,8 +23,6 @@ export interface TranscriptLine {
   latencyMs: number | null;
   /** Interviewer lines that are hints: the rung (1–5). */
   hintLevel: number | null;
-  /** Candidate lines the system was unsure about: show "Ask the interviewer?". */
-  askChip: boolean;
   /** Sent as text through `actions.say` (the test API) instead of spoken. */
   typed: boolean;
   // ---- Optional: absent = the value after '='. ----------------------------------------------
@@ -47,7 +45,7 @@ export interface TranscriptLine {
 export interface CoachTip {
   id: string;
   t: number;
-  /** tip: "You said … → Try …". howto: answer to Chinese help or "how do you say…". */
+  /** tip: "You said … → Try …". howto: the English for what the candidate said in Chinese. */
   kind: 'tip' | 'howto';
   said: string | null;
   zh: string | null;
@@ -138,8 +136,8 @@ export interface SessionActions {
   removeCustomInput(index: number): void;
   /** The "I'm done" button. Same effect as saying it. */
   done(): void;
-  /** Ctrl+Enter (no id: the latest candidate line) or the "Ask the interviewer?" chip (that line). */
-  ask(lineId?: string): void;
+  /** Ask / Ctrl+Enter: the latest candidate turn is the interviewer's to answer now. */
+  ask(): void;
   /** A typed message, treated exactly like a spoken utterance. */
   say(text: string): void;
   /** Replay an interviewer line; rate 0.8 = slower. */
@@ -147,8 +145,6 @@ export interface SessionActions {
   /** Hold-key Chinese help. */
   zhBegin(): void;
   zhEnd(): void;
-  /** Typed Chinese (or "how do you say …"). */
-  zhText(text: string): void;
   /** "End interview": moves to the self-assessment and wrap-up. Calling it again skips straight to the report. */
   end(): void;
   /** After a failed report: the same finalReport request again. */

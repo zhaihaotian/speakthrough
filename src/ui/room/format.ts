@@ -1,7 +1,7 @@
 // Pure text helpers for the room. Everything a test wants to pin down about wording lives here,
 // so the components stay markup only.
 
-import type { MeterSnapshot, RunCaseResult, RunnerStatus, SpeechEngine, TaskName, TranscriptLine } from '@/contracts';
+import type { MeterSnapshot, RunCaseResult, RunnerStatus, SpeechEngine, TaskName } from '@/contracts';
 import { mmss, secs } from '@/shared/format';
 
 /** "02:40 / 45:00", or only the elapsed time in practice mode. */
@@ -183,12 +183,5 @@ export function errorText(err: unknown): string {
   return message === '' ? 'something went wrong' : message;
 }
 
-const HAN = /\p{Script=Han}/u;
-
-/** The "said in Chinese" tag's hover. A line whose English is not on it yet keeps its Chinese text. */
-export function saidInChineseTitle(line: Pick<TranscriptLine, 'text' | 'lang'>): string {
-  if (HAN.test(line.text)) return 'You said this in Chinese. Its English shows in the “How to say it” tip.';
-  return line.lang === 'mixed'
-    ? 'You said this partly in Chinese. The line shows its English meaning.'
-    : 'You said this in Chinese. The line shows its English meaning.';
-}
+/** The "said in Chinese" tag's hover. */
+export const SAID_IN_CHINESE_TITLE = 'You said this in Chinese. Its English shows in the “How to say it” tip.';

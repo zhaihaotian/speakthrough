@@ -2,7 +2,7 @@
 
 import { CHECK_ITEMS, CHECK_LABELS, DIMENSIONS } from '@/contracts';
 import type {
-  ChecklistRow, Dimension, DimensionScore, InterviewerStyle, MeterSnapshot, Report, SolutionVersion, TaskName,
+  ChecklistRow, Dimension, DimensionScore, MeterSnapshot, Report, SolutionVersion, TaskName,
   TranscriptLine,
 } from '@/contracts';
 import { secs } from '@/shared/format';
@@ -129,16 +129,6 @@ export function formatDate(ms: number): string {
 /** 'Nov 23, 2026, 9:40 AM'. */
 export function formatDateTime(ms: number): string {
   return safeFormat(DATE_TIME, ms);
-}
-
-/** How the interview was run, without naming any company's format. */
-export function styleLabel(style: InterviewerStyle): string {
-  const format = style.format === 'practice' ? 'untimed practice'
-    : style.format === 'meta' ? 'two problems in 40 minutes'
-    : 'one problem in 45 minutes';
-  const parts = [`${style.strictness} interviewer`, format];
-  if (!style.allowRun) parts.push('no Run button');
-  return parts.join(' · ');
 }
 
 // What the session writes into `firstFail` when no hidden test ran at all (src/session/versions.ts):

@@ -47,7 +47,7 @@ export function createCodeWork(core: SessionCore, ports: Pick<Ports, 'enqueue'>)
   async function judge(origin: Origin): Promise<void> {
     const code = store.get().code;
     store.patch({ judging: true });
-    core.privacy('device', 'Hidden tests', 'your code');
+    core.privacy('device', 'Hidden tests');
     const capMs = problem.hidden.tests.length * RUNNER_LIMITS.caseTimeoutMs + 2 * RUNNER_LIMITS.largeTimeoutMs + RUNNER_SLACK_MS;
     const outcome = await timers.withTimeout(Promise.resolve().then(() => deps.runner.judge(code, problem)), capMs);
     if (!core.alive()) return;
@@ -99,27 +99,18 @@ export function createCodeWork(core: SessionCore, ports: Pick<Ports, 'enqueue'>)
     };
     // The call itself, one retry of it in the AI layer, and a margin.
     const capMs = deps.routing().cloudTimeoutMs * 2 + REVIEW_SLACK_MS;
-    // The log and the transcript say what is known to have happened, so they are written when the
-    // call settles: an answer from the cloud proves the code was sent; no answer means it may or
-    // may not have arrived.
+    // The call log is written when the call settles.
     core.call('reviewCode', input, { capMs })
       .then((res) => {
         if (!res.ok) {
           if (res.reason === 'disposed') return;
           memory.reviews.set(n, null);
-          memory.unansweredReviews.push(n);
-          core.privacy('cloud', 'Complexity check (no answer)', 'your code + the problem');
+          core.privacy('cloud', 'Complexity check (no answer)');
           console.warn('[session] the cloud review failed', res.reason === 'timeout' ? 'no answer in time' : res.error);
           return;
         }
         const answer = res.value;
-        if (answer.source === 'cloud') {
-          memory.reviewedVersions.push(n);
-          core.privacy('cloud', 'Complexity check', 'your code + the problem');
-          if (core.live()) {
-            core.addLine({ who: 'system', text: 'Your code and the problem were sent to the cloud for a complexity check' });
-          }
-        }
+        if (answer.source === 'cloud') core.privacy('cloud', 'Complexity check');
         // Model output: a review without its two complexities is no review.
         if (typeof answer.value?.time !== 'string' || typeof answer.value?.space !== 'string') {
           memory.reviews.set(n, null);
@@ -137,7 +128,7 @@ export function createCodeWork(core: SessionCore, ports: Pick<Ports, 'enqueue'>)
     const view = store.get();
     if (!core.live() || !view.style.allowRun || view.running) return;
     store.patch({ running: true });
-    core.privacy('device', 'Run', 'your code');
+    core.privacy('device', 'Run');
     const cases = problem.examples.length + view.customInputs.length + 1;
     const outcome = await timers.withTimeout(
       Promise.resolve().then(() => deps.runner.run(view.code, problem, view.customInputs)),

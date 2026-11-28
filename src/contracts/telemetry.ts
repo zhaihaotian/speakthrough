@@ -48,13 +48,12 @@ export interface MeterSnapshot {
 }
 
 /** One line of the call log: what happened to which data, and where. */
+/** One row of the call log: when, where it ran, and what the call was. */
 export interface PrivacyEntry {
   t: number;
   where: 'device' | 'cloud';
-  /** Short English label: 'Speech → text', 'Hidden tests', 'Complexity check', 'Report'. */
+  /** Short English label: 'Hearing', 'Hidden tests', 'Complexity check', 'Report'. */
   what: string;
-  /** What data was involved: 'your voice', 'your code + the problem'. */
-  data: string;
 }
 
 export interface Meter {

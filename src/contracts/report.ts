@@ -63,7 +63,7 @@ export interface SolutionVersion {
 }
 
 export interface HowToSayEntry {
-  /** The Chinese as the speech engine heard it (or as typed). */
+  /** The Chinese as the speech engine heard it. */
   zh: string;
   en: string;
   alts: string[];
@@ -114,8 +114,6 @@ export interface Report extends ReportAi {
   turnCoaching?: CoachedTurn[];
   coachingSource?: 'cloud' | 'on_device' | null;
   hybrid: MeterSnapshot;
-  /** Plain sentence listing exactly what went to the cloud. */
-  cloudNote: string;
   selfAssessment: string | null;
 }
 

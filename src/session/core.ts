@@ -71,7 +71,8 @@ export interface SessionCore {
   patchLine(id: string, patch: Partial<TranscriptLine>): void;
   /** Recent conversation, oldest first, optionally only what came before a given line. */
   recent(beforeLineId?: string): Turn[];
-  privacy(where: 'device' | 'cloud', what: string, data: string): void;
+  /** One row of the call log: where a call ran and what it was. */
+  privacy(where: 'device' | 'cloud', what: string): void;
   /** Runs an AI task with the session's abort signal and a deadlock guard. Never rejects. */
   call<K extends RunTaskName>(task: K, input: TaskIO[K]['in'], opts?: AskOpts): Promise<TimedResult<AiResult<TaskIO[K]['out']>>>;
   /** call() that logs a failure: null = no usable answer. */
@@ -141,12 +142,12 @@ export function createCore(args: {
     store.patch({ mic });
   }
 
-  function privacy(where: 'device' | 'cloud', what: string, data: string): void {
+  function privacy(where: 'device' | 'cloud', what: string): void {
     if (!alive()) return;
     try {
-      deps.meter.privacy({ t: nowSec(), where, what, data });
+      deps.meter.privacy({ t: nowSec(), where, what });
     } catch (err) {
-      console.error('[session] could not write the privacy log', err);
+      console.error('[session] could not write the call log', err);
     }
     syncMeter();
   }
@@ -154,18 +155,18 @@ export function createCore(args: {
   function syncMeter(): void {
     if (!alive()) return;
     const meter = deps.meter.snapshot();
-    // The Speaker records one 'speak' call per line it played with the cloud voice: proof that
-    // the interviewer's lines went to it, even for a line this session did not see played.
+    // The Speaker records one 'speak' call per line it played with the cloud voice, even for a
+    // line this session did not see played.
     if (meter.voice > 0) noteCloudVoice();
     store.patch({ meter, privacyLog: deps.meter.privacyLog() });
   }
 
-  // The voice is not model inference and is counted apart from it (MeterSnapshot.voice), but the
-  // text of the interviewer's lines does leave this device, and the log says so.
+  // The voice is not model inference and is counted apart from it (MeterSnapshot.voice); the call
+  // log lists it once.
   function noteCloudVoice(): void {
     if (cloudVoiceLogged || !alive()) return;
     cloudVoiceLogged = true;
-    privacy('cloud', 'Interviewer voice', "the text of the interviewer's lines (read aloud by a cloud voice)");
+    privacy('cloud', 'Interviewer voice');
   }
 
   async function call<K extends RunTaskName>(
@@ -251,7 +252,6 @@ export function createCore(args: {
         source: null,
         latencyMs: null,
         hintLevel: null,
-        askChip: false,
         typed: false,
         ...init,
       };
@@ -267,7 +267,7 @@ export function createCore(args: {
       const upTo = end < 0 ? all : all.slice(0, end);
       const turns: Turn[] = [];
       for (const line of upTo) {
-        if (line.who === 'system' || memory.privateLineIds.has(line.id)) continue;
+        if (line.who === 'system') continue;
         turns.push({ who: line.who, text: line.text });
       }
       return turns.slice(-RECENT_TURNS);

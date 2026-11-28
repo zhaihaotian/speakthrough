@@ -42,7 +42,7 @@ export const REPORT: ReportAi = {
 };
 
 const REVIEW: CodeReview = {
-  time: 'O(n)', space: 'O(k)', optimal: true, approachId: 'window-last-seen', quality: [], praise: 'Clean and clear.',
+  time: 'O(n)', space: 'O(k)', optimal: true, approachId: 'window-last-seen', quality: [],
 };
 
 export function act(patch: Partial<InterviewerAct> = {}): InterviewerAct {

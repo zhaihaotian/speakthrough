@@ -52,7 +52,7 @@ describe('versions', () => {
   });
 
   it('labels a version from the review or from the described approach', () => {
-    const review = { time: 'O(n)', space: 'O(k)', optimal: true, approachId: 'window', quality: [], praise: '' };
+    const review = { time: 'O(n)', space: 'O(k)', optimal: true, approachId: 'window', quality: [] };
     expect(reviewLabel(TEST_PROBLEM, review)).toBe('Sliding window · O(n) time, O(k) space');
     expect(reviewLabel(TEST_PROBLEM, { ...review, approachId: null, time: 'O(n^2)' })).toBe('O(n²) time, O(k) space');
     expect(reviewLabel(TEST_PROBLEM, { ...review, approachId: 'unknown', time: '', space: '' })).toBeNull();

@@ -48,12 +48,14 @@ describe('createTurnJoin', () => {
     expect(join.read(turn(HOLD_MAX_MS + 2000, HOLD_MAX_MS + 3000), 'new part', false)).toMatchObject({ text: 'new part', joined: false });
   });
 
-  it('a cut-off turn is continued by one that starts within CONTINUE_MS; a finished one is not', () => {
+  it('a turn whose reply was not said is continued by one that starts within CONTINUE_MS; its words never decide', () => {
     const join = createTurnJoin();
-    const cut = turn(0, 2000);
-    join.decided(cut, { text: 'so I would fill a table where', joined: false, pauseMs: 0 });
-    expect(join.read(turn(2000 + CONTINUE_MS - 100, 9000), 'each entry is the fewest coins', false).joined).toBe(true);
-    join.decided(turn(10_000, 12_000), { text: 'That is my plan.', joined: false, pauseMs: 0 });
-    expect(join.read(turn(12_500, 14_000), 'next part', false).joined).toBe(false);
+    join.decided(turn(0, 2000), { text: 'so I would fill a table where', joined: false, pauseMs: 0 });
+    // The reply was said: each turn is read on its own, however the last one ended.
+    expect(join.read(turn(2000 + CONTINUE_MS - 100, 9000), 'each entry is the fewest coins', false).joined).toBe(false);
+    expect(join.read(turn(2000 + CONTINUE_MS - 100, 9000), 'each entry is the fewest coins', true)).toMatchObject({
+      text: 'so I would fill a table where each entry is the fewest coins', joined: true,
+    });
+    expect(join.read(turn(2000 + CONTINUE_MS + 100, 9000), 'later', true).joined).toBe(false);
   });
 });

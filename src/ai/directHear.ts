@@ -11,7 +11,7 @@ import { ModelError } from './port';
 import type { Timers } from './port';
 import type { SpeechServer } from './speechServer';
 import {
-  TRANSCRIBE_INSTRUCTION, cleanTranscript, hearingProblem, hearingSystem, langFor, problemLine, whisperPrompt, whisperProblem,
+  TRANSCRIBE_INSTRUCTION, cleanTranscript, hearingProblem, hearingSystem, langFor, problemLine, whisperPrompt,
 } from './tasks/hearTurn';
 
 /** Set once a model was really asked (the queue started the job, the request went out). */
@@ -42,8 +42,9 @@ export interface Hearer {
   hear(input: HearIn, signal: AbortSignal, _caller: AbortSignal | null, speculative: boolean, reached: Reached, deadlineAt: number): Promise<HearOut>;
 }
 
+/** '' is a real answer: the engine heard no words in the clip. */
 function heard(text: string, purpose: HearIn['purpose'], engine: SpeechEngine): HearOut {
-  const lang = langFor(purpose, text);
+  const lang = text === '' ? 'en' : langFor(purpose, text);
   return { text, lang, original: lang === 'en' ? null : text, engine };
 }
 
@@ -61,7 +62,7 @@ export function createHearer(h: HearerDeps): Hearer {
       signal,
     });
     const text = cleanTranscript(got.text);
-    const problem = hearingProblem(text, input.durationMs) ?? whisperProblem(text);
+    const problem = hearingProblem(text, input.durationMs);
     if (problem) throw new ModelError('bad_output', `hearing (Whisper): ${problem}`);
     return heard(text, input.purpose, 'whisper');
   }

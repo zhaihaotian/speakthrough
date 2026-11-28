@@ -1,15 +1,14 @@
-// Which turns continue the one before them (split out of turnFlow.ts). A spoken turn that starts
-// soon after the last one closed is read together with it when that one stopped mid-sentence
-// (wave 6, decision 1) or the reply to it was not said because the candidate went on talking (a
-// reply dropped before it started, wave 6 decision 4, or talked into, wave 7 decision 3). The
-// transcript keeps each part as it was said; the model reads the joined text.
+// Which turns continue the one before them (split out of turnFlow.ts), on mechanical facts only. A
+// spoken turn that starts soon after the last one closed is read together with it when the reply to
+// it was not said because the candidate went on talking (a reply dropped before it started, wave 6
+// decision 4, or talked into, wave 7 decision 3). The transcript keeps each part as it was said; the
+// model reads the joined text.
 // A turn whose model call was stopped because the candidate spoke again is owed: the candidate's
 // next turn is read with it, however it is closed (typed too). The hold-over carries at most ONE
 // earlier turn (an owed joined turn holds over only its own new part), and a held-over turn older
 // than HOLD_MAX_MS when the next turn closes is not joined.
 
 import type { Turn } from '@/contracts';
-import { cutOff } from '@/shared/cutOff';
 import type { ClosedTurn } from './turns';
 
 /** A continuation must start this soon after the last turn closed. */
@@ -49,8 +48,7 @@ export function createTurnJoin(): TurnJoin {
         if (turn.closedMs - prev.closedMs > HOLD_MAX_MS) return alone;
         return { text: `${prev.text} ${text}`, joined: true, pauseMs: Math.max(prev.pauseMs, own) };
       }
-      if (prev.typed || turn.typed || turn.startMs - prev.closedMs > CONTINUE_MS) return alone;
-      if (!cutOff(prev.text) && !droppedReply) return alone;
+      if (!droppedReply || prev.typed || turn.typed || turn.startMs - prev.closedMs > CONTINUE_MS) return alone;
       const gap = Math.max(0, turn.startMs - prev.lastVoiceMs);
       return { text: `${prev.text} ${text}`, joined: true, pauseMs: Math.max(prev.pauseMs, gap, own) };
     },

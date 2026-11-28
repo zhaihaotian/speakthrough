@@ -14,11 +14,11 @@ describe('reviewCode', () => {
     code: 'def length_of_longest_substring(s: str) -> int:\n    last = {}\n    best = left = 0\n    return best\n',
   };
   const reply = (patch: Record<string, unknown> = {}): string =>
-    json({ time: 'O(n)', space: 'O(k)', approachId: 'window-last-seen', quality: ['Clear names.'], praise: "Nice, that's clean.", ...patch });
+    json({ time: 'O(n)', space: 'O(k)', approachId: 'window-last-seen', quality: ['Clear names.'], ...patch });
 
   it('returns canonical big-O and decides "optimal" itself', () => {
     expect(reviewCode.parse(reply(), input)).toEqual({
-      time: 'O(n)', space: 'O(k)', optimal: true, approachId: 'window-last-seen', quality: ['Clear names.'], praise: "Nice, that's clean.",
+      time: 'O(n)', space: 'O(k)', optimal: true, approachId: 'window-last-seen', quality: ['Clear names.'],
     });
     expect(reviewCode.parse(reply({ time: 'O(N^2)', approachId: 'brute' }), input)).toMatchObject({ time: 'O(n^2)', optimal: false, approachId: 'brute' });
     expect(reviewCode.parse(reply({ time: 'big O of n log n' }), input)).toMatchObject({ time: 'O(n log n)', optimal: false });
@@ -31,9 +31,9 @@ describe('reviewCode', () => {
   });
 
   it('cleans up the soft fields', () => {
-    const out = reviewCode.parse(reply({ approachId: 'none', quality: ['a', ' ', 'b', 'c', 'd'], praise: '' }), input);
-    expect(out).toMatchObject({ approachId: null, quality: ['a', 'b', 'c'], praise: 'Okay, that works.' });
-    expect(reviewCode.parse(reply({ approachId: 'made-up', praise: 'Nice work. Next, think about streams.' }), input)).toMatchObject({ approachId: null, praise: 'Nice work.' });
+    const out = reviewCode.parse(reply({ approachId: 'none', quality: ['a', ' ', 'b', 'c', 'd'] }), input);
+    expect(out).toEqual({ time: 'O(n)', space: 'O(k)', optimal: true, approachId: null, quality: ['a', 'b', 'c'] });
+    expect(reviewCode.parse(reply({ approachId: 'made-up' }), input)).toMatchObject({ approachId: null });
   });
 
   it('throws when the complexity is not big-O, or there is no JSON', () => {
@@ -189,7 +189,7 @@ describe('generateProblem', () => {
       { kind: 'large', argsJson: '', expectedJson: '', argsPy: '[list(range(5)), 7]', label: 'second large', edgeId: '' },
       { kind: 'random', argsJson: '[[5, 5, 1], 6]', expectedJson: '[0, 2]', argsPy: '', label: '', edgeId: '' },
     ],
-    followUps: [{ kind: 'variant', ask: 'What if the list were sorted?', goodAnswer: 'Two pointers from both ends, O(1) extra space.' }, { kind: 'bogus', ask: 'And all pairs?', goodAnswer: 'Collect them in a list.' }],
+    followUps: [{ kind: 'variant', ask: 'What if the list were sorted?', goodAnswer: 'Two pointers from both ends, O(1) extra space.' }, { kind: 'optimize', ask: 'And all pairs?', goodAnswer: 'Collect them in a list.' }],
     largeInputSpoken: '100,000 numbers',
     ...patch,
   });
@@ -212,7 +212,7 @@ describe('generateProblem', () => {
       { id: 'map', name: 'hash map', summary: 'Look up the complement in a map.', time: 'O(n)', space: 'O(n)', tier: 'optimal', keywords: ['hash map'] },
     ]);
     expect(p.hidden.referenceSolution.endsWith('seen[x] = i\n')).toBe(true);
-    expect(p.hidden.followUps.map((f) => f.kind)).toEqual(['variant', 'variant']);
+    expect(p.hidden.followUps.map((f) => f.kind)).toEqual(['variant', 'optimize']);
     expect(p.hidden.largeInputSpoken).toBe('100,000 numbers');
   });
 
@@ -236,11 +236,15 @@ describe('generateProblem', () => {
     expect(tests.filter((t) => t.kind === 'large')).toHaveLength(1);
   });
 
-  it("source is 'pasted' when a problem was pasted, and the difficulty falls back to the request", () => {
-    const p = parse({ difficulty: 'impossible' }, { pasted: 'Two sum, but from my notes', difficulty: 'hard' });
+  it("source is 'pasted' when a problem was pasted", () => {
+    const p = parse({}, { pasted: 'Two sum, but from my notes', difficulty: 'hard' });
     expect(p.source).toBe('pasted');
-    expect(p.difficulty).toBe('hard');
     expect(p.id.startsWith('pasted-')).toBe(true);
+  });
+
+  it('a test of an unknown kind is dropped like any unreadable test', () => {
+    const tests = (wire().tests as Record<string, unknown>[]).map((t, i) => (i === 0 ? { ...t, kind: 'bogus' } : t));
+    expect(parse({ tests }).hidden.tests.map((t) => t.kind)).toEqual(['edge', 'edge', 'random', 'large', 'random']);
   });
 
   it.each<[string, Record<string, unknown>]>([
@@ -254,6 +258,12 @@ describe('generateProblem', () => {
     ['a missing hint', { hints: { leading: 'a', narrower: 'b', technique: 'c', keyStep: '' } }],
     ['no follow-ups', { followUps: [] }],
     ['no statement', { statement: ' ' }],
+    // Required choices are never filled in by code: the generation fails and can be asked again.
+    ['a difficulty that is not one of the levels', { difficulty: 'impossible' }],
+    ['no compare mode', { compare: '' }],
+    ['an unknown follow-up kind', { followUps: [{ kind: 'bogus', ask: 'And all pairs?', goodAnswer: 'Collect them.' }] }],
+    ['an unknown approach tier', { approaches: [{ id: 'map', name: 'map', summary: 's', time: 'O(n)', space: 'O(n)', tier: 'best', keywords: [], nudge: '' }] }],
+    ['no spoken size of the large input', { largeInputSpoken: '' }],
   ])('throws on %s', (_label, patch) => {
     expect(() => parse(patch)).toThrow(BadOutputError);
   });

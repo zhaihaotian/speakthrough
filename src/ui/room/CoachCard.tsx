@@ -1,29 +1,16 @@
-import { memo, useState } from 'react';
-import type { FormEvent, RefObject } from 'react';
+import { memo } from 'react';
 import type { CoachTip } from '@/contracts';
 import { SourceBadge } from '@/ui/components/SourceBadge';
 
 export interface CoachCardProps {
   tips: CoachTip[];
-  live: boolean;
-  onZhText(text: string): void;
-  /** Lets the room's Ctrl+Enter send this box while it has the focus. */
-  inputRef?: RefObject<HTMLInputElement | null>;
 }
 
 /**
- * The quiet side panel: phrasing tips while you talk, and "how to say it" cards you asked for.
- * Memoised: nothing here changes with the timer or the editor.
+ * The quiet side panel: phrasing tips while you talk, and "how to say it" cards for what you said
+ * in Chinese. Memoised: nothing here changes with the timer or the editor.
  */
-export const CoachCard = memo(function CoachCard({ tips, live, onZhText, inputRef }: CoachCardProps) {
-  const [draft, setDraft] = useState('');
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    const text = draft.trim();
-    if (text === '') return;
-    onZhText(text);
-    setDraft('');
-  };
+export const CoachCard = memo(function CoachCard({ tips }: CoachCardProps) {
   // Newest first, as in the walkthrough: the card you just asked for is where your eyes land.
   const newestFirst = tips.slice().reverse();
   return (
@@ -39,20 +26,6 @@ export const CoachCard = memo(function CoachCard({ tips, live, onZhText, inputRe
           newestFirst.map((tip) => <Tip key={tip.id} tip={tip} />)
         )}
       </div>
-      <form className="coachform" onSubmit={submit}>
-        <label className="sr-only" htmlFor="room-coach-input">Type Chinese, or ask how to say something</label>
-        <input
-          id="room-coach-input"
-          ref={inputRef}
-          type="text"
-          value={draft}
-          disabled={!live}
-          placeholder="Type Chinese, or ask how to say something"
-          autoComplete="off"
-          onChange={(e) => setDraft(e.target.value)}
-        />
-        <button type="submit" disabled={!live || draft.trim() === ''}>Ask</button>
-      </form>
     </section>
   );
 });
@@ -62,10 +35,9 @@ function Tip({ tip }: { tip: CoachTip }) {
     return (
       <div className="tip howto enter">
         <span className="lbl">
-          How to say it{tip.zh !== null ? ' · you asked in Chinese' : ''} <SourceBadge source={tip.source} />
+          How to say it · you asked in Chinese <SourceBadge source={tip.source} />
         </span>
         {tip.zh !== null && <div className="zh" lang="zh">{tip.zh}</div>}
-        {tip.zh === null && tip.said !== null && <div className="zh">{tip.said}</div>}
         <span className="lbl">Say</span>
         <div className="better">{tip.better}</div>
         {tip.alts.map((alt, i) => <div className="alt" key={i}>Or: “{alt}”</div>)}

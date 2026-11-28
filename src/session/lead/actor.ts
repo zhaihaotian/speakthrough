@@ -114,7 +114,7 @@ export function createLeadActor(core: SessionCore, enqueue: (make: () => PolicyE
     const all = store.get().lines;
     const end = beforeId === null ? -1 : all.findIndex((l) => l.id === beforeId);
     let turns: Turn[] = (end < 0 ? all : all.slice(0, end))
-      .filter((l) => l.who !== 'system' && !memory.privateLineIds.has(l.id))
+      .filter((l) => l.who !== 'system')
       .map((l) => ({ who: l.who === 'you' ? 'you' : 'interviewer', text: l.text }));
     if (read !== own) turns = withoutJoinedParts(turns, read, own);
     return { lines: turns.slice(-TRANSCRIPT_LINES), earlier: Math.max(0, turns.length - TRANSCRIPT_LINES) };
@@ -133,7 +133,7 @@ export function createLeadActor(core: SessionCore, enqueue: (make: () => PolicyE
         capMs: ACT_CAP_MS, ...(signal ? { signal } : {}),
       });
       if (signal?.aborted || !core.alive()) return null;
-      if (core.deps.online()) core.privacy('cloud', 'Interviewer turn', 'your words + code + test results');
+      if (core.deps.online()) core.privacy('cloud', 'Interviewer turn');
       if (!result.ok) continue;
       last = { act: result.value.value, latencyMs: result.value.latencyMs };
       if (cleanReply(last.act.reply, reference) !== '' || !(needWords || last.act.addressed)) return last;
@@ -150,7 +150,7 @@ export function createLeadActor(core: SessionCore, enqueue: (make: () => PolicyE
     const result = await core.ask('refineTurn', { text: heard, vocabulary }, { capMs: REFINE_CAP_MS });
     const text = result?.value.text.replace(/\s+/g, ' ').trim() ?? '';
     if (!result || text === '' || text === heard || !core.alive()) return;
-    if (result.source !== 'cloud') core.privacy('device', 'Clean up your words', 'your words');
+    if (result.source !== 'cloud') core.privacy('device', 'Clean up your words');
     // Fixing words keeps their number; a model that rewrote or answered is not used.
     const before = heard.split(' ').length;
     const after = text.split(' ').length;

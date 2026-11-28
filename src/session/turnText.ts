@@ -1,5 +1,5 @@
 // Pure rules about the words of one candidate turn: how it ends (and so how long the silence
-// before it closes must be), filler-only turns, and the coach's gate. No clock, no I/O.
+// before it closes must be), and the coach's length gate. No clock, no I/O.
 
 import { FILLER_WORDS } from '@/contracts';
 import type { RoutingPolicy, TurnLang } from '@/contracts';
@@ -14,11 +14,6 @@ const FILLERS: ReadonlySet<string> = new Set(FILLER_WORDS);
 /** Lowercase words, apostrophes kept ("you're"), numbers and Han characters included. */
 export function wordsOf(text: string): string[] {
   return text.toLowerCase().replace(/[‘’]/g, "'").match(/[\p{L}\p{N}]+(?:'[\p{L}]+)*/gu) ?? [];
-}
-
-/** Nothing but filler words ("um", "uh ah", "hmm"), or nothing at all. */
-export function isFillerOnly(text: string): boolean {
-  return wordsOf(text).every((w) => FILLERS.has(w));
 }
 
 // Words that open a clause without carrying it ("okay so", "like", "wait"): skipped before a cue.
@@ -82,25 +77,9 @@ export function joinText(parts: readonly string[]): string {
 
 // ---- the coach's gate -------------------------------------------------------------------------
 
-// Kept as ROT13 so that the source holds no profanity (rule: none in code, tests or fixtures).
-const ROT13_PROFANITY = ['shpx', 'fuvg', 'qnza', 'ovgpu', 'penc', 'nff', 'ohyyfuvg', 'cvff', 'onfgneq', 'uryy'];
-const rot13 = (s: string): string => s.replace(/[a-z]/g, (c) => String.fromCharCode(((c.charCodeAt(0) - 97 + 13) % 26) + 97));
-export const PROFANITY: readonly string[] = ROT13_PROFANITY.map(rot13);
-const FRUSTRATION = /\bfrustrat\w*|\bannoying\b|\bi give up\b|\bugh+\b|\bi hate\b/i;
 export const MIN_TIP_WORDS = 6;
 
-export function hasProfanity(text: string): boolean {
-  const forms = (p: string) => [p, `${p}s`, `${p}es`, `${p}ing`, `${p}ed`, `${p}er`, `${p}y`, `${p}ty`, `${p}ting`, `${p}ted`];
-  return wordsOf(text).some((w) => PROFANITY.some((p) => forms(p).includes(w)));
-}
-
-/**
- * May the coach give a live phrasing tip on this turn? Not on short turns, not on profanity or
- * frustration, not on Chinese turns.
- */
+/** May the coach be asked for a live phrasing tip on this turn? English turns of some length only. */
 export function liveTipAllowed(line: { text: string; lang?: TurnLang }): boolean {
-  if ((line.lang ?? 'en') !== 'en') return false;
-  if (wordsOf(line.text).length < MIN_TIP_WORDS) return false;
-  if (hasProfanity(line.text) || FRUSTRATION.test(line.text)) return false;
-  return true;
+  return (line.lang ?? 'en') === 'en' && wordsOf(line.text).length >= MIN_TIP_WORDS;
 }

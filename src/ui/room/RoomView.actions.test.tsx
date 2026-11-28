@@ -27,13 +27,6 @@ describe('conversation buttons', () => {
     expect(actions.replay).toHaveBeenLastCalledWith('line-4', 0.8);
     expect(actions.replay).toHaveBeenCalledTimes(2);
   });
-
-  it('the chip asks about its own line', () => {
-    const { actions } = renderRoom(fixture('askChip'));
-    fireEvent.click(screen.getByRole('button', { name: /Ask the interviewer\?/ }));
-    expect(actions.ask).toHaveBeenCalledTimes(1);
-    expect(actions.ask).toHaveBeenCalledWith('line-5');
-  });
 });
 
 describe('editor card', () => {
@@ -101,15 +94,10 @@ describe('editor card', () => {
   });
 });
 
-describe('coach input', () => {
-  it('sends typed Chinese (or a how-do-you-say question) and clears', () => {
-    const { actions } = renderRoom(fixture('tip'));
-    const input = screen.getByLabelText('Type Chinese, or ask how to say something') as HTMLInputElement;
-    expect(input.placeholder).toBe('Type Chinese, or ask how to say something');
-    fireEvent.change(input, { target: { value: ' 边界情况 ' } });
-    fireEvent.submit(input.closest('form') as HTMLFormElement);
-    expect(actions.zhText).toHaveBeenCalledWith('边界情况');
-    expect(input.value).toBe('');
+describe('coach panel', () => {
+  it('has no text box: Chinese help is the hold key only', () => {
+    renderRoom(fixture('tip'));
+    expect(screen.queryByRole('textbox', { name: /Chinese/i })).toBeNull();
   });
 
   it('shows the friendly empty state before the first tip', () => {
@@ -139,8 +127,8 @@ describe('app bar', () => {
       `The cloud voice read ${view.meter.voice} interviewer lines aloud, with the first sound after 0.8s on average. It only reads the interviewer's lines out, so it is counted here, not as cloud inference.`,
     );
     const log = Array.from(panel.querySelectorAll('.aipanel-log li')).map((li) => li.textContent);
-    expect(log[0]).toBe('17:30☁ cloudComplexity checkyour code + the problem');
-    expect(log[log.length - 1]).toBe('00:00⚡ on deviceHearingyour voice (one turn)');
+    expect(log[0]).toBe('17:30☁ cloudComplexity check');
+    expect(log[log.length - 1]).toBe('00:00⚡ on deviceHearing');
   });
 
   it('closes the panel on Escape and on a click elsewhere', () => {

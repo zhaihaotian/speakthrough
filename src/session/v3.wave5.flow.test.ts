@@ -26,23 +26,23 @@ async function words(h: V3Harness, text: string, wordMs = 150): Promise<void> {
 }
 
 describe('flow-review m1: a filler turn', () => {
-  it('a later spoken turn that is only filler does not cost the earlier turn its model call', async () => {
+  it('a later spoken turn that is only filler is a turn like any other: it stops the earlier call, and the model reads both', async () => {
     const h = setupV3();
     const gate = defer<void>();
     h.ai.on('interviewerAct', async () => {
       await gate.promise;
       return answered(interviewerAct({ reply: TWELVE }), { source: 'cloud' });
     });
-    h.policy.onTurn((e) => ({ move: 'react', say: e.act?.reply ?? 'Yes, it can.', words: e.act ? 'brain' : 'bank' }));
+    h.policy.onTurn((e) => ({ move: 'react', say: e.act?.reply ?? null, words: 'brain' }));
     await h.start();
     await speak(h, { startedAt: 10, endedAt: 11, text: 'can the amount be zero' });
     await goTo(h, 14);
     await speak(h, { startedAt: 14, endedAt: 14.5, text: 'um' });
-    await goTo(h, 19);
+    await goTo(h, 21);
     gate.resolve();
     await goTo(h, 25);
-    expect(turnsOf(h.policy.events).map((e) => e.turn.text)).toEqual(['can the amount be zero']);
-    expect(h.ai.callsOf('interviewerAct')).toHaveLength(1);
+    expect(turnsOf(h.policy.events).map((e) => e.turn.text)).toEqual(['can the amount be zero um']);
+    expect(h.ai.callsOf('interviewerAct').map((c) => c.input.turn)).toEqual(['can the amount be zero', 'can the amount be zero um']);
     expect(turnsOf(h.policy.events)[0]?.act?.reply).toBe(TWELVE);
   });
 });

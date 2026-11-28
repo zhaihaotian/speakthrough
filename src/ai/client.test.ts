@@ -14,7 +14,7 @@ const FLASH = DEFAULT_ROUTING.models.interviewerAct;
 const INPUT = DEVICE_INPUTS.refineTurn;
 const REPLY = DEVICE_REPLIES.refineTurn;
 const REVIEW_INPUT = { statement: 's', entry: 'def f(s: str) -> int', code: 'def f(s):\n    return 0\n', approaches: [{ id: 'a', name: 'a', time: 'O(n)', space: 'O(1)', tier: 'optimal' }] };
-const REVIEW_REPLY = json({ time: 'O(n)', space: 'O(1)', approachId: 'a', quality: [], praise: 'Nice.' });
+const REVIEW_REPLY = json({ time: 'O(n)', space: 'O(1)', approachId: 'a', quality: [] });
 const NOTES = { title: 'T', statement: 's', examples: [], entry: 'def f(s)', constraints: [], approaches: [], hints: [], followUps: [], edgeCases: [] };
 /** One valid input per cloud text task. */
 const CLOUD_TASK_INPUTS = {

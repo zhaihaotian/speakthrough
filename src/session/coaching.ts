@@ -34,12 +34,8 @@ function clip(text: string, max: number): string {
   return t.length <= max ? t : t.slice(0, max).trimEnd();
 }
 
-/** The `coachTurns` input for a transcript: candidate turns in order, private help requests left out. */
-export function coachingInput(args: {
-  problemTitle: string;
-  lines: readonly CoachLine[];
-  privateLineIds: ReadonlySet<string>;
-}): CoachTurnsInput {
+/** The `coachTurns` input for a transcript: candidate turns in order. */
+export function coachingInput(args: { problemTitle: string; lines: readonly CoachLine[] }): CoachTurnsInput {
   const turns: CoachTurnsInput['turns'] = [];
   let before: string | null = null;
   for (const line of args.lines) {
@@ -47,7 +43,7 @@ export function coachingInput(args: {
       before = line.text.trim() === '' ? before : clip(line.text, COACH_BEFORE_CHARS);
       continue;
     }
-    if (line.who !== 'you' || args.privateLineIds.has(line.id)) continue;
+    if (line.who !== 'you') continue;
     if (wordsOf(line.text).length < COACH_MIN_WORDS) continue;
     if (turns.length >= COACH_MAX_TURNS) break;
     turns.push({ id: line.id, text: clip(line.text, COACH_TEXT_CHARS), before });

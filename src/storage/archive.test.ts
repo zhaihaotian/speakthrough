@@ -16,11 +16,11 @@ function session(id: string, startedAt: number, patch: Partial<SessionRecord> = 
     lines: [
       {
         id: 'l1', t: 5, who: 'interviewer', text: 'Here is the problem.', tag: null, source: 'bank',
-        latencyMs: null, hintLevel: null, askChip: false, typed: false,
+        latencyMs: null, hintLevel: null, typed: false,
       },
       {
         id: 'l2', t: 40, who: 'you', text: 'Can the string be empty?', tag: 'question', source: null,
-        latencyMs: null, hintLevel: null, askChip: false, typed: false,
+        latencyMs: null, hintLevel: null, typed: false,
       },
     ],
     tips: [],

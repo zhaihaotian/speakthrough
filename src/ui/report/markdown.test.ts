@@ -14,7 +14,7 @@ describe('reportToMarkdown', () => {
       'A model explanation of the solution', 'Phrases you asked for', 'Checklist', 'Where the AI ran',
       'Next time', 'Your self-assessment', 'Transcript',
     ]);
-    expect(md).toContain('22:00 · strict interviewer · one problem in 45 minutes\n');
+    expect(md).toMatch(/· 22:00\n/);
     expect(md).not.toMatch(/Full report written in the cloud|on-device report/);
     expect(md).toContain('Pass mark is 2 on every dimension.');
   });
@@ -54,7 +54,8 @@ describe('reportToMarkdown', () => {
     expect(md).toContain("- Interviewer's voice, not counted as cloud inference: 14 voice lines · avg 0.8s to first audio");
     expect(md).toContain('- Per task:\n  - Hearing your words from the audio: 13 on-device, 0 cloud');
     expect(md).not.toContain('Interviewer voice: 0 on-device, 14 cloud');
-    expect(md).toContain(`58% of the AI model calls ran on this device. A cloud voice read 14 of the interviewer's lines aloud; that is counted on its own, not as cloud inference.\n\n${CLOUD_REPORT_B.cloudNote}`);
+    expect(md).toContain("58% of the AI model calls ran on this device. A cloud voice read 14 of the interviewer's lines aloud; that is counted on its own, not as cloud inference.\n");
+    expect(md).not.toMatch(/Sent to the cloud|ran in this browser/);
   });
 
   it('includes the transcript with time stamps and tags', () => {

@@ -4,7 +4,7 @@ import type { ReportViewProps } from '@/contracts';
 import { DIMENSIONS, DIMENSION_LABELS } from '@/contracts';
 import { mmss } from '@/shared/format';
 import { CopyButton } from '@/ui/components/CopyButton';
-import { belowPassMark, formatDateTime, nearestLine, styleLabel } from './format';
+import { belowPassMark, formatDateTime, nearestLine } from './format';
 import type { Jump } from './format';
 import { reportToMarkdown } from './markdown';
 import { ChecklistCard } from './sections/ChecklistCard';
@@ -59,7 +59,7 @@ export function ReportBody({ report, lines, onAgain, actions }: ReportBodyProps)
       </div>
       <p className="rp-sub muted">
         <span>{report.problemTitle} · {mmss(report.durationSec)} · pass mark is 2 on every dimension</span>
-        <span>{formatDateTime(report.startedAt)} · {styleLabel(report.style)}</span>
+        <span>{formatDateTime(report.startedAt)}</span>
       </p>
 
       {manualCopy !== null && (
@@ -89,7 +89,7 @@ export function ReportBody({ report, lines, onAgain, actions }: ReportBodyProps)
         </div>
         <div className="rleft">
           <ChecklistCard checklist={report.checklist} hintsUsed={report.hintsUsed} onJump={onJump} />
-          <HybridCard hybrid={report.hybrid} cloudNote={report.cloudNote} />
+          <HybridCard hybrid={report.hybrid} />
           {report.nextTime.trim() && (
             <section className="card" aria-labelledby="rp-next">
               <h3 id="rp-next">Next time</h3>

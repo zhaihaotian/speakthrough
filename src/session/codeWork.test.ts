@@ -32,7 +32,7 @@ describe('code: Run', () => {
     expect(h.runner.runs).toEqual([{ code: 'def longest_run(s):\n    return 5\n', customInputs: ['""'] }]);
     expect(h.view()).toMatchObject({ running: false, runResult: runResult() });
     expect(h.policy.kinds()).toEqual(['start', 'codeChanged']);
-    expect(h.view().privacyLog.at(-1)).toMatchObject({ where: 'device', what: 'Run', data: 'your code' });
+    expect(h.view().privacyLog.at(-1)).toMatchObject({ where: 'device', what: 'Run' });
   });
 
   it('shows a broken runner as a message instead of a run', async () => {
@@ -141,8 +141,9 @@ describe("code: I'm done", () => {
         { id: 'window', name: 'sliding window', time: 'O(n)', space: 'O(k)', tier: 'optimal' },
       ],
     });
-    expect(h.view().privacyLog.at(-1)).toMatchObject({ where: 'cloud', what: 'Complexity check', data: 'your code + the problem' });
-    expect(h.systemLines().at(-1)).toBe('Your code and the problem were sent to the cloud for a complexity check');
+    expect(h.view().privacyLog.at(-1)).toMatchObject({ where: 'cloud', what: 'Complexity check' });
+    // The call log lists the call; the transcript gets no line about it.
+    expect(h.systemLines().some((l) => /complexity check/i.test(l))).toBe(false);
     expect(h.view().version).toBe(2);
   });
 
@@ -164,9 +165,7 @@ describe("code: I'm done", () => {
 
     pending.reject(new Error('503'));
     await h.settle();
-    // No answer: the code may or may not have arrived, and the log says so instead of guessing.
-    expect(h.view().privacyLog.at(-1)).toMatchObject({ where: 'cloud', what: 'Complexity check (no answer)', data: 'your code + the problem' });
-    expect(h.systemLines().some((l) => /sent to the cloud/.test(l))).toBe(false);
+    expect(h.view().privacyLog.at(-1)).toMatchObject({ where: 'cloud', what: 'Complexity check (no answer)' });
   });
 
   it('treats a review of the wrong shape as no review', async () => {
@@ -190,8 +189,8 @@ describe("code: I'm done", () => {
     h.policy.state = { ...h.policy.state, approach: { id: 'brute', quality: 'brute' } };
     h.runner.judgeOutcomes = [judgeResult({ tooSlow: true }), judgeResult({ fail: ABBA }), judgeResult()];
     h.ai.on('reviewCode', (input: TaskIO['reviewCode']['in']) => (input.code.includes('v3')
-      ? { time: 'O(n)', space: 'O(k)', optimal: true, approachId: 'window', quality: [], praise: 'Nice.' }
-      : { time: 'O(n^2)', space: 'O(k)', optimal: false, approachId: 'brute', quality: [], praise: 'Okay.' }));
+      ? { time: 'O(n)', space: 'O(k)', optimal: true, approachId: 'window', quality: [] }
+      : { time: 'O(n^2)', space: 'O(k)', optimal: false, approachId: 'brute', quality: [] }));
 
     h.actions.setCode('# v1');
     h.actions.done();

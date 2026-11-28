@@ -32,21 +32,21 @@ describe('transcript and coach cards', () => {
   });
 
   it('render the one new line when the transcript grows', () => {
-    const view = fixture('askChip');
+    const view = fixture('edgeQuestion');
     const { show, container } = renderRoom(view);
     const afterMount = badgeRenders.count;
     const last = view.lines[view.lines.length - 1];
     if (!last) throw new Error('fixture has no lines');
-    show({ ...view, lines: [...view.lines, { ...last, id: 'line-new', text: 'One more thought.', askChip: false }] });
+    show({ ...view, lines: [...view.lines, { ...last, id: 'line-new', text: 'One more thought.' }] });
     expect(badgeRenders.count).toBe(afterMount + 1);
     expect(container.querySelectorAll('.line')).toHaveLength(view.lines.length + 1);
   });
 
   it('still call the latest actions after many renders', () => {
-    const view = fixture('askChip');
+    const view = fixture('edgeQuestion');
     const { show, actions } = renderRoom(view);
     show({ ...view, elapsedSec: view.elapsedSec + 5 });
-    fireEvent.click(screen.getByRole('button', { name: /Ask the interviewer\?/ }));
-    expect(actions.ask).toHaveBeenCalledWith('line-5');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Replay this line' })[0] as HTMLElement);
+    expect(actions.replay).toHaveBeenCalledWith('line-1');
   });
 });

@@ -7,7 +7,7 @@ function call(patch: Partial<CallRecord> = {}): CallRecord {
   return { t: 0, task: 'refineTurn', source: 'on_device', latencyMs: 800, ok: true, ...patch };
 }
 
-const VOICE: PrivacyEntry = { t: 3, where: 'device', what: 'Speech → text', data: 'your voice' };
+const VOICE: PrivacyEntry = { t: 3, where: 'device', what: 'Speech → text' };
 
 describe('createMeter', () => {
   it('starts empty', () => {
@@ -244,8 +244,8 @@ describe('createMeter', () => {
     const empty = meter.privacyLog();
     expect(meter.privacyLog()).toBe(empty);
 
-    const tests: PrivacyEntry = { t: 9, where: 'device', what: 'Hidden tests', data: 'your code' };
-    const review: PrivacyEntry = { t: 12, where: 'cloud', what: 'Complexity check', data: 'your code + the problem' };
+    const tests: PrivacyEntry = { t: 9, where: 'device', what: 'Hidden tests' };
+    const review: PrivacyEntry = { t: 12, where: 'cloud', what: 'Complexity check' };
     meter.privacy(VOICE);
     const one = meter.privacyLog();
     meter.privacy(tests);

@@ -3,7 +3,7 @@
 // the device queue's speculative priority and is not retried (the next caption is); a final hearing
 // is interactive and is asked once more after a failure, then the failure is the caller's to show.
 
-import { AiAbortedError, AiMissError } from '@/contracts';
+import { AiAbortedError } from '@/contracts';
 import type { AiSource, SpeechEngine, TurnLang } from '@/contracts';
 import type { SessionCore } from './core';
 
@@ -64,10 +64,6 @@ export function createHearing(core: SessionCore): Hearing {
       return { kind: 'heard', heard: { text, lang: text === '' ? 'en' : lang, source: result.value.source, engine } };
     }
     if (result.reason === 'error' && result.error instanceof AiAbortedError) return { kind: 'aborted' };
-    // Nothing usable in the audio (silence, a noise): the engine heard no words.
-    if (result.reason === 'error' && result.error instanceof AiMissError && result.error.reason === 'badOutput') {
-      return { kind: 'heard', heard: { text: '', lang: 'en', source: 'on_device', engine } };
-    }
     if (result.reason === 'error' && !request.caption) console.warn(`[session] ${ENGINE_NAMES[engine]} did not hear a clip`, result.error);
     return 'retry';
   }
@@ -82,7 +78,7 @@ export function createHearing(core: SessionCore): Hearing {
     }
     if (request.signal.aborted || !core.alive()) return { kind: 'aborted' };
     if (!audio) return { kind: 'failed', error: NO_RECORDING };
-    if (!request.caption) core.privacy('device', 'Hearing', 'your voice (one turn)');
+    if (!request.caption) core.privacy('device', 'Hearing');
     const first = await once(request, audio);
     if (first !== 'retry') return first;
     if (request.caption) return { kind: 'failed', error: hearingFailed(engine) };

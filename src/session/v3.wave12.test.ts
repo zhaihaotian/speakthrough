@@ -94,7 +94,6 @@ describe('S5: per-turn coaching at report time', () => {
       id: line?.id, meant: 'I would use a sliding window.', better: 'I would use a sliding window over the string.', why: 'more direct',
       said: 'I would keep a window over the string.', atSec: line?.t,
     }]);
-    expect(report?.cloudNote).toContain('the coaching request with the report');
     expect(h.meter.privacyLog().some((e) => e.what === 'Report coaching')).toBe(true);
   });
 
@@ -111,7 +110,7 @@ describe('S5: per-turn coaching at report time', () => {
     await h.clock.advance(1500);
     expect(h.view().report.state).toBe('ready');
     expect(h.view().report.report).toMatchObject({ source: 'cloud', turnCoaching: [], coachingSource: null });
-    expect(h.view().report.report?.cloudNote).toContain('a coaching request with the report, which got no answer');
+    expect(h.meter.privacyLog().some((e) => e.what === 'Report coaching (no answer)')).toBe(true);
     late.resolve();
     await h.settle();
     expect(h.view().report.report).toMatchObject({ turnCoaching: [], coachingSource: null });
@@ -124,16 +123,16 @@ describe('S5: per-turn coaching at report time', () => {
     expect(h.view().report.report).toMatchObject({ source: 'cloud', turnCoaching: [], coachingSource: null });
   });
 
-  it('selection: at least four words, at most 60 turns, clipped text and interviewer line, private lines left out', () => {
+  it('selection: at least four words, at most 60 turns, clipped text and interviewer line', () => {
     const lines: CoachLine[] = [{ id: 'i0', t: 0, who: 'interviewer', text: 'q'.repeat(300) }];
     for (let i = 0; i < 70; i += 1) lines.push({ id: `y${i}`, t: i + 1, who: 'you', text: `word ${'x'.repeat(500)} two three four` });
-    lines.splice(1, 0, { id: 'short', t: 0.5, who: 'you', text: 'okay go ahead' }, { id: 'help', t: 0.6, who: 'you', text: 'how do you say this word' });
-    const input = coachingInput({ problemTitle: 'T', lines, privateLineIds: new Set(['help']) });
+    lines.splice(1, 0, { id: 'short', t: 0.5, who: 'you', text: 'okay go ahead' });
+    const input = coachingInput({ problemTitle: 'T', lines });
     expect(input.turns).toHaveLength(COACH_MAX_TURNS);
     expect(input.turns[0]?.id).toBe('y0');
     expect(input.turns.every((t) => t.text.length <= COACH_TEXT_CHARS)).toBe(true);
     expect(input.turns[0]?.before?.length).toBe(COACH_BEFORE_CHARS);
-    expect(coachingInput({ problemTitle: 'T', lines: [{ id: 'a', t: 1, who: 'you', text: 'one two three four' }], privateLineIds: new Set() }).turns)
+    expect(coachingInput({ problemTitle: 'T', lines: [{ id: 'a', t: 1, who: 'you', text: 'one two three four' }] }).turns)
       .toEqual([{ id: 'a', text: 'one two three four', before: null }]);
   });
 
@@ -142,7 +141,7 @@ describe('S5: per-turn coaching at report time', () => {
       { id: 'a', t: 5, who: 'you', text: 'one two three four' },
       { id: 'b', t: 9, who: 'you', text: 'five six seven eight' },
     ];
-    const input = coachingInput({ problemTitle: 'T', lines, privateLineIds: new Set() });
+    const input = coachingInput({ problemTitle: 'T', lines });
     const out = coachedTurns([
       { id: 'b', meant: 'm b', better: 'b b', why: '' },
       { id: 'a', meant: 'm a', better: 'b a', why: 'article' },

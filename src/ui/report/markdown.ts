@@ -6,7 +6,7 @@ import type { CoachedTurn, Report, TranscriptLine } from '@/contracts';
 import { mmss } from '@/shared/format';
 import {
   WHO_MATTERS, avgSuffix, checklistRows, clampScore, formatDate, hybridCounts, hybridSentences, plural,
-  scoreByDimension, styleLabel, taskRows, testsLine, voiceText, whoLabel,
+  scoreByDimension, taskRows, testsLine, voiceText, whoLabel,
   FLUENT_TITLE, SAY_IT_BETTER_TITLE, coachingEmptyText,
 } from './format';
 
@@ -83,7 +83,6 @@ function hybridSection(report: Report): string[] {
     for (const row of rows) out.push(`  - ${row.label}: ${row.onDevice} on-device, ${row.cloud} cloud`);
   }
   out.push('', hybridSentences(h).join(' '));
-  if (report.cloudNote.trim()) out.push('', report.cloudNote.trim());
   return out;
 }
 
@@ -127,7 +126,7 @@ export function reportToMarkdown(report: Report, lines: readonly TranscriptLine[
   blocks.push([
     `# Interview report: ${oneLine(report.problemTitle)}`,
     '',
-    [formatDate(report.startedAt), mmss(report.durationSec), styleLabel(report.style)].join(' · '),
+    [formatDate(report.startedAt), mmss(report.durationSec)].join(' · '),
     '',
     'Pass mark is 2 on every dimension.',
   ]);
@@ -152,7 +151,7 @@ export function reportToMarkdown(report: Report, lines: readonly TranscriptLine[
       '',
       ...report.howToSay.map((p) => {
         const alts = p.alts.length ? ` (or: ${p.alts.map(oneLine).join(' / ')})` : '';
-        return `- ${oneLine(p.zh) || 'Asked in English'} → ${oneLine(p.en)}${alts}`;
+        return `- ${oneLine(p.zh)} → ${oneLine(p.en)}${alts}`;
       }),
     ]);
   }

@@ -157,8 +157,6 @@ export interface CodeReview {
   approachId: string | null;
   /** Up to 3 short code-quality notes for the report. */
   quality: string[];
-  /** One short sentence the interviewer can open with: "Nice, that's clean." */
-  praise: string;
 }
 
 /** Events the session controller feeds to the policy. `at` is seconds since the interview started. */

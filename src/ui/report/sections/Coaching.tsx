@@ -69,7 +69,7 @@ export function SayItBetterCard({ items, emptyNote }: { items: readonly SayItBet
   );
 }
 
-/** What the candidate asked for in Chinese (or with "how do you say…"), and the English they got. */
+/** What the candidate said in Chinese for help, and the English they got. */
 export function PhrasesCard({ phrases, onJump }: { phrases: readonly HowToSayEntry[]; onJump: Jump | null }) {
   if (phrases.length === 0) return null;
   return (
@@ -79,7 +79,7 @@ export function PhrasesCard({ phrases, onJump }: { phrases: readonly HowToSayEnt
         {phrases.map((p, i) => (
           <div className="sayrow" key={i}>
             <div className="said">
-              {p.zh.trim() ? <span lang="zh-CN">{p.zh}</span> : 'Asked in English'}
+              <span lang="zh-CN">{p.zh}</span>
               <small><TimeLink sec={p.atSec} onJump={onJump} /></small>
             </div>
             <div className="better">

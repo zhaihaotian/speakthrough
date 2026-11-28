@@ -183,7 +183,7 @@ export interface TaskIO {
       purpose: 'turn' | 'zhHold';
     };
     out: {
-      /** What was said, as the engine wrote it. Never empty. */
+      /** What was said, as the engine wrote it; '' when the engine heard no words. */
       text: string;
       /** 'en': no Han characters; 'zh': mostly Han; 'mixed': Han and English words. Decided in code, never by the model. */
       lang: TurnLang;
@@ -266,7 +266,7 @@ export type MissReason =
   | 'timeout'     // the deadline passed
   | 'offline'     // the speech server could not be reached
   | 'unavailable' // the engine is not ready here (no Nano audio input, no speech server)
-  | 'badOutput'   // nothing usable came back (empty, a made-up text)
+  | 'badOutput'   // nothing usable came back (a runaway, a malformed reply)
   | 'quota'       // HTTP 429
   | 'error';      // anything else
 

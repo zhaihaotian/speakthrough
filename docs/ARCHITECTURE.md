@@ -171,7 +171,7 @@ Setup with the error.
 
 `SessionView` (`src/contracts/session.ts`) is everything the room and the report render;
 `SessionActions` is everything they can do (`start`, `setCode`, `run`, `done`, `ask`, `replay`,
-`zhBegin`/`zhEnd`, `zhText`, `end`, `retryReport`, `setDebug`, `dispose`, and `say`, the typed test
+`zhBegin`/`zhEnd`, `end`, `retryReport`, `setDebug`, `dispose`, and `say`, the typed test
 API). `Policy` (`src/contracts/interview.ts`) is a deterministic `dispatch(event) → Decision`;
 `AiClient.run(task, input)` (`src/contracts/ai.ts`) is the only way to call a model; `SpeechInput`
 and `Speaker` (`src/contracts/speech.ts`) are the microphone and the voice.
@@ -224,16 +224,18 @@ closes after a silence that depends on how the latest caption ends (`closeAfterM
 in `turnText.ts`: `floor.addressedMs` 1.2 s after a question or "is that okay", `completeMs` 2.5 s
 after a complete sentence, `danglingMs` 4.5 s after a cut-off ending or a filler, the cut-off rule
 being `src/shared/cutOff.ts`), measured from the last voiced moment, and only once the caption
-covering that moment has landed or the hearing deadline has passed. Ask (Ctrl+Enter or the chip)
-closes it at once; 45 s is the cap. A turn in which the engine heard no words (a cough, a click) is
-dropped; a turn whose captions failed closes so the error is shown.
+covering that moment has landed or the hearing deadline has passed. Ask (the button or Ctrl+Enter)
+closes it at once; 45 s is the cap. A turn in which the engine heard no words at all (a cough, a
+click) is dropped; any other turn, filler words included, goes to the model. A turn whose captions
+failed closes so the error is shown.
 
 `turnFlow.ts` then runs one turn at a time: the final text, Nano's `refineTurn` in parallel (the
 line takes its words), the `interviewerAct` call, and the `'turn'` dispatch, all through one serial
 queue (`pipeline.ts`) so the policy sees events in the order they happened. A newer turn that
 closes while the model is asked about this one stops that call, and the two are read as one
-(`turnJoin.ts`); a turn that stopped mid-sentence is read with the next one too. A reply that has
-not started playing when a real turn closes is dropped (`outbox.ts`).
+(`turnJoin.ts`); so is a turn whose reply was dropped or talked into. A reply that has not started
+playing when a new turn closes is dropped (`outbox.ts`). Whether a reply is quick or waits for real
+quiet (and yields to the candidate going on) follows the model's own `addressed`.
 
 ### 7.4 The lead interviewer
 
@@ -307,8 +309,8 @@ Firestore when signed in.
 
 The report shows five scores, the checklist with a one-line explanation per item, the code
 versions, per-turn English coaching ("You said", "You meant", "Better", why), the Chinese help
-requests, a model explanation of the solution, the call counts, and the cloud note (the calls that
-went to the cloud).
+requests, a model explanation of the solution, and the call counts (⚡ on device / ☁ cloud, per
+task).
 
 ### 7.8 What fails, and what the candidate sees
 

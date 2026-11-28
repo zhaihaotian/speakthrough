@@ -121,16 +121,15 @@ describe('A13 (session part): Mandarin inside a turn, and Chinese typed', () => 
     expect(h.ai.callsOf('howToSay')).toHaveLength(0);
   });
 
-  it('typed Chinese (the message box, or the help field) goes to howToSay with the Chinese, title and vocabulary', async () => {
+  it('Chinese typed through the test API goes to howToSay with the Chinese, title and vocabulary', async () => {
     const h = setupV3();
     h.ai.on('howToSay', () => ({ say: 'the left boundary', alts: [] }));
     await h.start();
     await goTo(h, 5);
-    h.actions.zhText('左边界');
-    h.actions.say('右边界');
+    h.actions.say('左边界');
     await goTo(h, 6);
     const inputs = h.ai.callsOf('howToSay').map((c) => c.input);
-    expect(inputs.map((i) => i.zh)).toEqual(['左边界', '右边界']);
+    expect(inputs.map((i) => i.zh)).toEqual(['左边界']);
     expect(inputs[0]?.problemTitle).toBe(h.deps.problem.title);
     expect(inputs[0]?.vocabulary.length).toBeGreaterThan(0);
     expect(h.policy.count('turn')).toBe(0);

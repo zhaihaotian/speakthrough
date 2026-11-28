@@ -76,7 +76,7 @@ describe('local archive under stress', () => {
     const long = session('long', 1_000, {
       lines: Array.from({ length: 5_000 }, (_, i) => ({
         id: `l${i}`, t: i, who: i % 2 ? 'you' : 'interviewer', text: 'word '.repeat(60), tag: null, source: null,
-        latencyMs: null, hintLevel: null, askChip: false, typed: false,
+        latencyMs: null, hintLevel: null, typed: false,
       })) as SessionRecord['lines'],
       versions: Array.from({ length: 20 }, (_, i) => ({
         version: i + 1, atSec: i * 60, code: 'x = 1\n'.repeat(2_000), passed: i, total: 20, tooSlow: false,

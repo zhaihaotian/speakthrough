@@ -138,8 +138,7 @@ type LineSeed = Omit<TranscriptLine, 'id'>;
 
 export function you(clock: string, text: string, tag: string, extra: Partial<LineSeed> = {}): LineSeed {
   return {
-    t: at(clock), who: 'you', text, tag, source: null, latencyMs: null, hintLevel: null, askChip: false,
-    typed: false, ...extra,
+    t: at(clock), who: 'you', text, tag, source: null, latencyMs: null, hintLevel: null, typed: false, ...extra,
   };
 }
 
@@ -147,13 +146,12 @@ export function ivw(
   clock: string, text: string, source: TranscriptLine['source'], latencyMs: number | null = null,
   hintLevel: number | null = null,
 ): LineSeed {
-  return { t: at(clock), who: 'interviewer', text, tag: null, source, latencyMs, hintLevel, askChip: false, typed: false };
+  return { t: at(clock), who: 'interviewer', text, tag: null, source, latencyMs, hintLevel, typed: false };
 }
 
 export function sys(clock: string, text: string): LineSeed {
   return {
-    t: at(clock), who: 'system', text, tag: null, source: null, latencyMs: null, hintLevel: null, askChip: false,
-    typed: false,
+    t: at(clock), who: 'system', text, tag: null, source: null, latencyMs: null, hintLevel: null, typed: false,
   };
 }
 
@@ -196,11 +194,11 @@ export function meterOf(onDevice: number, cloud: number, voice = 0, reviews = 0)
   };
 }
 
-export const CALL_HEARING: PrivacyEntry = { t: 0, where: 'device', what: 'Hearing', data: 'your voice (one turn)' };
-export const CALL_RUN: PrivacyEntry = { t: at('07:30'), where: 'device', what: 'Run', data: 'your code' };
-export const CALL_JUDGE: PrivacyEntry = { t: at('08:10'), where: 'device', what: 'Hidden tests', data: 'your code' };
+export const CALL_HEARING: PrivacyEntry = { t: 0, where: 'device', what: 'Hearing' };
+export const CALL_RUN: PrivacyEntry = { t: at('07:30'), where: 'device', what: 'Run' };
+export const CALL_JUDGE: PrivacyEntry = { t: at('08:10'), where: 'device', what: 'Hidden tests' };
 export const CALL_REVIEW: PrivacyEntry = {
-  t: at('17:30'), where: 'cloud', what: 'Complexity check', data: 'your code + the problem',
+  t: at('17:30'), where: 'cloud', what: 'Complexity check',
 };
 
 export function check(clock: string, by: CheckState['by'], detail: string): CheckState {

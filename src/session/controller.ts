@@ -145,7 +145,7 @@ export function createController(deps: SessionDeps, options: ControllerOptions):
       store.patch({ status: 'preparing' });
       try {
         // The opening is spoken as soon as the microphone has answered: fetch its audio meanwhile.
-        voice.prefetch([openingLine(deps.problem.spoken ?? '', totalSec)]);
+        voice.prefetch([openingLine(deps.problem.spoken, totalSec)]);
         mic.listen();
 
         // Called inside the click itself: the browser only opens the microphone and starts audio
@@ -252,10 +252,6 @@ export function createController(deps: SessionDeps, options: ControllerOptions):
 
     zhEnd() {
       v3.zh.end().catch((err: unknown) => { console.warn('[session] Chinese help failed', err); });
-    },
-
-    zhText(text) {
-      v3.zh.card(text);
     },
 
     end() {

@@ -12,10 +12,7 @@ function sentence(text: string): string {
 
 export function openingLine(problemSpoken: string, totalSec: number | null): string {
   const length = totalSec === null ? '' : ` We have ${lengthSpoken(totalSec)}.`;
-  const spoken = sentence(problemSpoken);
-  // A pasted problem may come without a spoken version; the statement is on screen either way.
-  const problem = spoken === '' ? 'The problem is on your screen.' : `Here's the problem: ${spoken}`;
-  return `Hi, thanks for joining.${length} ${problem} Feel free to ask questions, and think out loud as you go.`;
+  return `Hi, thanks for joining.${length} Here's the problem: ${sentence(problemSpoken)} Feel free to ask questions, and think out loud as you go.`;
 }
 
 /** Rung 1 of the hint ladder; rungs 2–5 come from the problem's hidden notes. */

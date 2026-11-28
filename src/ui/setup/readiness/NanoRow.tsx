@@ -45,7 +45,7 @@ function describe(model: OnDeviceModel, audio: NanoAudio): { tone: StatusTone; t
     case 'not_responding':
       return { tone: 'ok', text: 'Gemini Nano is ready. Its audio input did not answer the check.' };
     default:
-      return { tone: 'ok', text: 'Gemini Nano is ready. It cannot take audio on this device, so Whisper is the speech engine here.' };
+      return { tone: 'ok', text: 'Gemini Nano is ready. It cannot take audio on this device; choose Whisper as the speech engine.' };
   }
 }
 

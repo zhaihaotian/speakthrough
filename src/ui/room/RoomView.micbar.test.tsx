@@ -156,10 +156,10 @@ describe('"Hold to say it in Chinese" button', () => {
 });
 
 describe('hotkeys in the room', () => {
-  it('Ctrl+Enter asks, also from inside the editor and the coach box', () => {
+  it('Ctrl+Enter (or Cmd+Enter) asks, also from inside the editor', () => {
     const { actions } = renderRoom(fixture('thinkingAloud'));
     fireEvent.keyDown(screen.getByTestId('code-editor'), { key: 'Enter', ctrlKey: true });
-    fireEvent.keyDown(screen.getByRole('textbox', { name: /Chinese|how do you say/i }), { key: 'Enter', metaKey: true });
+    fireEvent.keyDown(document.body, { key: 'Enter', metaKey: true });
     fireEvent.keyDown(document.body, { key: 'Enter', ctrlKey: true });
     expect(actions.ask).toHaveBeenCalledTimes(3);
     expect(actions.ask.mock.calls.every((call) => call.length === 0)).toBe(true);

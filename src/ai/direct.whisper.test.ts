@@ -67,15 +67,21 @@ describe('hearTurn on Whisper', () => {
   it.each([
     ['an error', () => ({ status: 500, body: { error: 'CUDA out of memory' } }), 'error'],
     ['no connection', () => new TypeError('Failed to fetch'), 'offline'],
-    ['empty text', () => said(''), 'badOutput'],
-    ['silence filler', () => said('Thank you.'), 'badOutput'],
-    ['the prompt read back', () => said('A Python coding interview. Coin Change.'), 'badOutput'],
+    ['a reply without text', () => ({ status: 200, body: { language: 'en' } }), 'badOutput'],
     ['a runaway', () => said(Array.from({ length: 40 }, () => 'word').join(' ')), 'badOutput'],
   ] as const)('%s is a miss of Whisper (%s); Gemini Nano is never asked instead', async (_what, reply, reason) => {
     const { client, fake, lm } = rig();
     fake.transcribe = reply;
     expect(await missOf(client.run('hearTurn', HEAR_IN))).toMatchObject({ engine: 'whisper', reason });
     expect(lm.prompts).toEqual([]);
+  });
+
+  it("silence comes back as no words; a short turn is kept exactly as said", async () => {
+    const { client, fake } = rig();
+    fake.transcribe = () => said('');
+    expect((await client.run('hearTurn', HEAR_IN)).value).toEqual({ text: '', lang: 'en', original: null, engine: 'whisper' });
+    fake.transcribe = () => said('Thank you.');
+    expect((await client.run('hearTurn', HEAR_IN)).value.text).toBe('Thank you.');
   });
 
   it('a server that hangs is cut at the hearing deadline: a timeout miss', async () => {
