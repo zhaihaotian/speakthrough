@@ -66,8 +66,9 @@ describe('schema hygiene, every task', () => {
 
 describe('hearing prompts', () => {
   it('hearing prompts: plain text, the measured wording, never a word about Mandarin in the transcription prompt', () => {
-    const system = hearingSystem('Coin Change. You have coins of the values listed in `coins`.', ['coins', 'amount', 'dp of i']);
-    expect(system).toBe('You transcribe what a candidate says in a coding interview. The problem: Coin Change. You have coins of the values listed in `coins`. Words likely to come up: coins, amount, dp of i.');
+    const system = hearingSystem(['coins', 'amount', 'dp of i']);
+    expect(system).toBe('You transcribe what a candidate says in a coding interview. Words likely to come up: coins, amount, dp of i.');
+    expect(system).not.toMatch(/problem/i);
     for (const text of [system, TRANSCRIBE_INSTRUCTION]) {
       expect(text).not.toMatch(/mandarin|chinese|accent|hesitat|lang|json/i);
     }

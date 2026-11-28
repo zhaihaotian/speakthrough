@@ -147,7 +147,7 @@ export function createLeadActor(core: SessionCore, enqueue: (make: () => PolicyE
     if (!line || turn.typed || line.typed === true || (line.lang ?? 'en') !== 'en') return;
     const heard = line.text;
     const vocabulary = [...problem.hidden.approaches.map((a) => a.name), ...buildVocabulary(problem, store.get().code)];
-    const result = await core.ask('refineTurn', { text: heard, vocabulary }, { capMs: REFINE_CAP_MS });
+    const result = await core.ask('refineTurn', { text: heard, vocabulary, problemTitle: problem.title, statement: problem.statement }, { capMs: REFINE_CAP_MS });
     const text = result?.value.text.replace(/\s+/g, ' ').trim() ?? '';
     if (!result || text === '' || text === heard || !core.alive()) return;
     if (result.source !== 'cloud') core.privacy('device', 'Clean up your words');

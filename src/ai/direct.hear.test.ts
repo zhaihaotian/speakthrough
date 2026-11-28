@@ -4,7 +4,8 @@
 import { describe, expect, it } from 'vitest';
 import { AiAbortedError } from '@/contracts';
 import type { AiResult, TaskIO } from '@/contracts';
-import { TRANSCRIBE_INSTRUCTION } from './tasks/hearTurn';
+import { wavBlob } from '@/speech/capture/wav';
+import { NANO_TAIL_SILENCE_MS, TRANSCRIBE_INSTRUCTION } from './tasks/hearTurn';
 import { NEVER } from './testing';
 import { hasAudio, promptText } from './testingDevice';
 import { HEARING_NOTES, HEAR_IN, missOf, rig } from './testingDirect';
@@ -27,6 +28,18 @@ describe('hearTurn on the device', () => {
     expect(call?.options?.signal).toBeDefined();
     expect(String(call?.session.base?.options.initialPrompts?.[0]?.content)).toContain('Words likely to come up: coins, amount, dp of i.');
     expect(world.meter.records).toEqual([expect.objectContaining({ task: 'hearTurn', source: 'on_device', ok: true })]);
+  });
+
+  it('Nano hears the clip with NANO_TAIL_SILENCE_MS of silence after it (a clip that stops at the voice made it go on talking)', async () => {
+    const { lm, client } = rig();
+    lm.answer = () => 'Okay.';
+    const audio = wavBlob(new Int16Array(8000), 16000);
+    await client.run('hearTurn', { ...HEAR_IN, audio, durationMs: 500 });
+    const sent = lm.prompts[0]?.input;
+    const part = typeof sent === 'string' ? undefined : sent?.[0]?.content;
+    const value = typeof part === 'string' ? undefined : part?.find((c) => c.type === 'audio')?.value;
+    expect(value).toBeInstanceOf(Blob);
+    expect((value as Blob).size).toBe(44 + (8000 + (16000 * NANO_TAIL_SILENCE_MS) / 1000) * 2);
   });
 
   it('A13 (ai part): Mandarin comes back as written, in one call: lang zh / mixed, no meaning prompt', async () => {
@@ -213,12 +226,12 @@ describe('A28 (ai part): speculative hearing', () => {
 });
 
 describe('prepareInterview', () => {
-  it('creates the hearing base (audio + English text) with the problem and the words', async () => {
+  it('creates the hearing base (audio + English text) with the words and no problem statement', async () => {
     const { lm, client } = rig();
     await client.prepareInterview?.(HEARING_NOTES);
     expect(lm.hearingBases).toHaveLength(1);
     const system = String(lm.hearingBases[0]?.options.initialPrompts?.[0]?.content);
-    expect(system).toContain('Coin Change');
+    expect(system).not.toMatch(/problem/i);
     expect(system).toContain('Words likely to come up: coins, amount, dp of i.');
   });
 

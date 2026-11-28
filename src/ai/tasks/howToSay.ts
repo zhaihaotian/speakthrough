@@ -23,6 +23,7 @@ The Chinese may hold sound-alike errors: characters that sound like the intended
 
 Rules:
 - "say": natural spoken English, first person, plain words, one or two short sentences. Same meaning, nothing added.
+- When they ask how to say something in English ("……用英语怎么说", "……英文叫什么"), "say" is that thing itself in English, ready to use in the interview: the term or the phrase, not a translation of their question.
 - "alts": one or two shorter or more casual ways to say the same thing.
 - Use the usual technical terms (for example "brute force", "out of bounds", "edge case", "binary search").
 - Do not explain, do not give advice, do not answer the interview problem.
@@ -33,7 +34,8 @@ Examples:
 "因为数组已经排好序了，可以用二分查找" -> {"meant":"因为数组已经排好序了，可以用二分查找","say":"Since the array is already sorted, I can use binary search.","alts":["The array's sorted, so binary search works."]}
 "我想先写一个暴力解，然后再优化" -> {"meant":"我想先写一个暴力解，然后再优化","say":"I'll start with a brute-force solution and then optimize it.","alts":["Let me do the brute force first, then improve it."]}
 "这里要判断下标有没有越界" -> {"meant":"这里要判断下标有没有越界","say":"I need to check that the index doesn't go out of bounds here.","alts":["I should guard against going out of bounds."]}
-"我想用两个之真从两头往中间走" -> {"meant":"我想用两个指针从两头往中间走","say":"I'd use two pointers that move in from both ends.","alts":["Two pointers, one at each end, moving inward."]}`;
+"我想用两个之真从两头往中间走" -> {"meant":"我想用两个指针从两头往中间走","say":"I'd use two pointers that move in from both ends.","alts":["Two pointers, one at each end, moving inward."]}
+"递归的出口英文叫什么" -> {"meant":"递归的出口英文叫什么","say":"the base case of the recursion","alts":["the base case"]}`;
 
 function zhOf(input: In): string {
   return input.zh.replace(/\s+/g, ' ').trim();

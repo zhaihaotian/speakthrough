@@ -94,7 +94,7 @@ describe('prompt budgets, every Gemini Nano task', () => {
   const recent = turns(300, 2_000);
   const worst: { [K in (typeof DEVICE_TASK_NAMES)[number]]: TaskIO[K]['in'] } = {
     polishEnglish: { utterance: HUGE },
-    refineTurn: { text: HUGE, vocabulary: Array.from({ length: 500 }, () => HUGE) },
+    refineTurn: { text: HUGE, vocabulary: Array.from({ length: 500 }, () => HUGE), problemTitle: HUGE, statement: HUGE },
   };
 
   it.each(DEVICE_TASK_NAMES)('%s: the worst input stays under the hard cap', (name) => {

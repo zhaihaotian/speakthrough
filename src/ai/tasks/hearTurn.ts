@@ -1,8 +1,13 @@
 // hearTurn: Gemini Nano hears one turn's audio (Prompt API audio input, device only). The wording
 // below is the one measured to transcribe, not invent (device-measurements.md, addendum
-// 11:15): a literal "transcribe word for word" instruction, a system prompt with the problem and
-// the words likely to come up, plain-text output and NO mention of Mandarin. Mandarin comes back
-// as it was said; its language is read from the Han characters.
+// 11:15): a literal "transcribe word for word" instruction, a system prompt with the words likely
+// to come up, plain-text output and NO mention of Mandarin. Mandarin comes back as it was said;
+// its language is read from the Han characters.
+//
+// No problem statement in the system prompt (measured 2026-11-28 in Chrome, 39 short and cut
+// clips): with it, Nano answered a short clip by reciting the problem ("Okay, so the problem is
+// Container With Most Water...") or ran past the deadline in 8 of 39; without it, and with
+// NANO_TAIL_SILENCE_MS of silence after the clip, in 0 of 39.
 
 import type { TaskIO, TurnLang } from '@/contracts';
 
@@ -12,20 +17,20 @@ export const MAX_VOCABULARY = 80;
 
 export const TRANSCRIBE_INSTRUCTION = 'Transcribe this audio word for word. Output only the words that are spoken in the audio, nothing else.';
 
-/** The hearing base session's system prompt. `problem` is a one-line summary, null when unknown. */
-export function hearingSystem(problem: string | null, vocabulary: readonly string[]): string {
+/**
+ * Silence added after every clip Gemini Nano hears. A clip that stops right after the voice (a live
+ * caption, a short turn) made Nano go on talking; with this much silence after it, it wrote what was
+ * said (measured: see the top of this file). Whisper gets the clip as it is.
+ */
+export const NANO_TAIL_SILENCE_MS = 600;
+
+/** The hearing base session's system prompt. */
+export function hearingSystem(vocabulary: readonly string[]): string {
   const terms = [...new Set(vocabulary.map((v) => v.replace(/\s+/g, ' ').trim()).filter(Boolean))].slice(0, MAX_VOCABULARY);
   return [
     'You transcribe what a candidate says in a coding interview.',
-    problem ? `The problem: ${problem}` : '',
     terms.length > 0 ? `Words likely to come up: ${terms.join(', ')}.` : '',
   ].filter(Boolean).join(' ');
-}
-
-/** "Coin Change: You have coins of …" cut to its first sentence. */
-export function problemLine(title: string, statement: string): string {
-  const first = statement.replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s/)[0] ?? '';
-  return `${title}. ${first.slice(0, 300)}`.trim();
 }
 
 const HAN = /\p{Script=Han}/gu;

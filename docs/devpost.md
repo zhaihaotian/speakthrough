@@ -1,6 +1,6 @@
 # Devpost submission text (draft)
 
-> Draft updated 2026-11-27 for the final build (wave 13): the model-led interviewer, one speech
+> Draft updated 2026-11-28 for the final build (wave 13): the model-led interviewer, one speech
 > engine chosen in Setup (Whisper on your GPU or Gemini Nano), Gemini's voice, and no fallback paths.
 > Numbers come from replays of the author's own spoken interviews (typed back into the app with the
 > real cloud), a hearing test on 130 real recordings from a public accent corpus, `docs/ARCHITECTURE.md`
@@ -146,7 +146,11 @@ Authentication (anonymous, optional Google), Firestore (scores and history), Hos
 - **Prompt wording decides whether a model listens or invents.** A literal "transcribe word for word"
   prompt never invented in my clean clips. A prompt that said "expect an accent and restarts" made
   Nano invent a whole monologue. Any mention of Mandarin in the prompt made it write English speech
-  as Chinese.
+  as Chinese. Naming the problem in the hearing prompt made Nano answer a short clip by reciting the
+  problem; without it, and with 0.6 s of silence added after each clip, invented captions went from
+  8 in 39 short clips to 0. The text clean-up needed the opposite: with the problem's opening
+  sentences it kept 20 of 20 correct sentences unchanged; without them it turned "two lines" into
+  "two container".
 - **Waiting for the end of a thought.** Replies to explanations wait for 3.5 to 6.5 s of quiet,
   depending on the pauses the speaker already took, and step back if the candidate goes on.
 - **On-device traps.** Aborting a streamed answer leaves the model busy (one wait of 76 s), so the app

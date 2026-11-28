@@ -150,7 +150,7 @@ export const json = (value: unknown): string => JSON.stringify(value);
 /** One valid input per Gemini Nano task. */
 export const DEVICE_INPUTS: { [K in DeviceTaskName]: TaskIO[K]['in'] } = {
   polishEnglish: { utterance: 'I will use a set to remember the chars I already see' },
-  refineTurn: { text: 'I will use a hash mat for the window', vocabulary: ['hash map', 'sliding window'] },
+  refineTurn: { text: 'I will use a hash mat for the window', vocabulary: ['hash map', 'sliding window'], problemTitle: 'Longest Substring', statement: 'Find the longest substring without repeating characters.' },
 };
 
 /** A well-formed model answer for each of those inputs. */

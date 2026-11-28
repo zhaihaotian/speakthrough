@@ -161,7 +161,8 @@ export interface TaskIO {
 
   /** Gemini Nano, background: the turn as heard with obvious recognition errors fixed, nothing else changed. */
   refineTurn: {
-    in: { text: string; vocabulary: string[] };
+    /** `problemTitle` and `statement` give the words their context (without them "lines" became "container"). */
+    in: { text: string; vocabulary: string[]; problemTitle: string; statement: string };
     out: { text: string };
   };
 

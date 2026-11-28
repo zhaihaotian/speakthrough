@@ -73,14 +73,28 @@ describe('howToSay', () => {
   });
 });
 
+describe('howToSay: a question for a word', () => {
+  it('asks for the term itself when the candidate asks how to say something (a translation of the question was shown before)', () => {
+    expect(howToSay.system).toMatch(/用英语怎么说/);
+    expect(howToSay.system).toMatch(/not a translation of their question/);
+  });
+});
+
 describe('refineTurn', () => {
   it('parse: the fixed text; an empty one is not an answer', () => {
-    expect(refineTurn.parse(json({ text: 'I will use a hash map for the window' }), { text: 'I will use a hash mat for the window', vocabulary: [] })).toEqual({ text: 'I will use a hash map for the window' });
-    expect(() => refineTurn.parse(json({ text: '' }), { text: 'x', vocabulary: [] })).toThrow(BadOutputError);
+    expect(refineTurn.parse(json({ text: 'I will use a hash map for the window' }), { text: 'I will use a hash mat for the window', vocabulary: [], problemTitle: 'T', statement: 'S.' })).toEqual({ text: 'I will use a hash map for the window' });
+    expect(() => refineTurn.parse(json({ text: '' }), { text: 'x', vocabulary: [], problemTitle: 'T', statement: 'S.' })).toThrow(BadOutputError);
   });
 
-  it('buildPrompt: the vocabulary and the heard words', () => {
-    const prompt = refineTurn.buildPrompt({ text: 'I will use a hash mat', vocabulary: ['hash map'] });
-    expect(prompt).toBe('Vocabulary: hash map\n\nHeard: "I will use a hash mat"');
+  it('buildPrompt: the problem\'s opening, the vocabulary and the heard words', () => {
+    const prompt = refineTurn.buildPrompt({
+      text: 'I will use a hash mat', vocabulary: ['hash map'], problemTitle: 'Container With Most Water',
+      statement: 'You are given a list of integers `heights`. Vertical line `i` stands at position `i`. Pick two lines.',
+    });
+    expect(prompt).toBe('Problem: Container With Most Water. You are given a list of integers heights. Vertical line i stands at position i.\n\nVocabulary: hash map\n\nHeard: "I will use a hash mat"');
+  });
+
+  it('the prompt gives no example words the model could copy into a turn', () => {
+    expect(refineTurn.system).not.toMatch(/"[^"]*" ->|coins|hash/);
   });
 });

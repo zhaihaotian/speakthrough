@@ -28,3 +28,20 @@ export function wavBytes(samples: Int16Array, sampleRate: number): ArrayBuffer {
 export function wavBlob(samples: Int16Array, sampleRate: number): Blob {
   return new Blob([wavBytes(samples, sampleRate)], { type: 'audio/wav' });
 }
+
+/**
+ * The same WAV with `ms` of digital silence after it. Takes the canonical 44-byte-header PCM16 mono
+ * WAV this file writes; anything else is returned unchanged.
+ */
+export async function withTrailingSilence(wav: Blob, ms: number): Promise<Blob> {
+  const bytes = await wav.arrayBuffer();
+  if (ms <= 0 || bytes.byteLength < 44) return wav;
+  const view = new DataView(bytes);
+  const tag = (offset: number): string => String.fromCharCode(...new Uint8Array(bytes, offset, 4));
+  if (tag(0) !== 'RIFF' || tag(8) !== 'WAVE' || tag(36) !== 'data' || view.getUint16(22, true) !== 1 || view.getUint16(34, true) !== 16) return wav;
+  const sampleRate = view.getUint32(24, true);
+  const samples = new Int16Array(bytes.slice(44, 44 + view.getUint32(40, true)));
+  const padded = new Int16Array(samples.length + Math.round((sampleRate * ms) / 1000));
+  padded.set(samples);
+  return wavBlob(padded, sampleRate);
+}

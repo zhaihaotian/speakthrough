@@ -10,8 +10,9 @@ import type { DeviceSessions } from './deviceSession';
 import { ModelError } from './port';
 import type { Timers } from './port';
 import type { SpeechServer } from './speechServer';
+import { withTrailingSilence } from '@/speech/capture/wav';
 import {
-  TRANSCRIBE_INSTRUCTION, cleanTranscript, hearingProblem, hearingSystem, langFor, problemLine, whisperPrompt,
+  NANO_TAIL_SILENCE_MS, TRANSCRIBE_INSTRUCTION, cleanTranscript, hearingProblem, hearingSystem, langFor, whisperPrompt,
 } from './tasks/hearTurn';
 
 /** Set once a model was really asked (the queue started the job, the request went out). */
@@ -30,7 +31,7 @@ export interface HearerDeps {
   speechServer: SpeechServer | null;
   /** Gemini Nano takes audio here (cached probe, direct.ts). */
   deviceReady(kind: 'audio', signal: AbortSignal): Promise<boolean>;
-  /** The interview's notes once known: the problem line and title for the prompts. */
+  /** The interview's notes once known: the title for Whisper's prompt. */
   notes(): HearingNotes | null;
 }
 
@@ -69,11 +70,11 @@ export function createHearer(h: HearerDeps): Hearer {
 
   async function onNano(input: HearIn, signal: AbortSignal, speculative: boolean, reached: Reached): Promise<HearOut> {
     if (!(await h.deviceReady('audio', signal))) throw new ModelError('unavailable', 'Gemini Nano cannot take audio here');
-    const notes = h.notes();
-    const system = hearingSystem(notes ? problemLine(notes.title, notes.statement) : null, input.vocabulary);
+    const system = hearingSystem(input.vocabulary);
+    const audio = await withTrailingSilence(input.audio, NANO_TAIL_SILENCE_MS);
     return queue.run(async (slot): Promise<HearOut> => {
       reached.model = true;
-      const text = cleanTranscript(await device.promptHearing(system, input.audio, TRANSCRIBE_INSTRUCTION, slot));
+      const text = cleanTranscript(await device.promptHearing(system, audio, TRANSCRIBE_INSTRUCTION, slot));
       const problem = hearingProblem(text, input.durationMs);
       if (problem) throw new ModelError('bad_output', `hearing (Gemini Nano): ${problem}`);
       return heard(text, input.purpose, 'nano');

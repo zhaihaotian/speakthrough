@@ -12,7 +12,7 @@ import type { Timers } from './port';
 import { createHearer } from './directHear';
 import type { Reached } from './directHear';
 import type { SpeechServer } from './speechServer';
-import { hearingSystem, problemLine } from './tasks/hearTurn';
+import { hearingSystem } from './tasks/hearTurn';
 
 type HearIn = TaskIO['hearTurn']['in'];
 type HearOut = TaskIO['hearTurn']['out'];
@@ -150,7 +150,7 @@ export function createDirectRunner(d: DirectDeps): DirectRunner {
       try {
         // Only a model that is already here: creating a session for a 'downloadable' one would start a download.
         if (!(await deviceReady('audio', new AbortController().signal))) return;
-        await device.prepare(hearingSystem(problemLine(next.title, next.statement), next.vocabulary));
+        await device.prepare(hearingSystem(next.vocabulary));
       } catch {
         // Best effort: the first hearing call creates it.
       }
