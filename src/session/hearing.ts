@@ -55,6 +55,8 @@ export function createHearing(core: SessionCore): Hearing {
       signal: request.signal,
       capMs: deadlineMs + 250,
       run: { deadlineMs, ...(request.caption ? { speculative: true } : {}) },
+      // Every caption too: each one is a call the meter counts.
+      log: 'Hearing',
     });
     if (request.signal.aborted || !core.alive()) return { kind: 'aborted' };
     if (result.ok) {
@@ -78,7 +80,6 @@ export function createHearing(core: SessionCore): Hearing {
     }
     if (request.signal.aborted || !core.alive()) return { kind: 'aborted' };
     if (!audio) return { kind: 'failed', error: NO_RECORDING };
-    if (!request.caption) core.privacy('device', 'Hearing');
     const first = await once(request, audio);
     if (first !== 'retry') return first;
     if (request.caption) return { kind: 'failed', error: hearingFailed(engine) };

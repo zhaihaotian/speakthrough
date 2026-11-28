@@ -14,7 +14,7 @@ describe('SetupDemo', () => {
     window.history.replaceState(null, '', '/?model=unsupported&picked&python=error&engine=whisper&whisper=blocked');
     render(<SetupDemo />);
     await flush();
-    expect(screen.getByText('Speakthrough needs Chrome with Gemini Nano. This browser does not have it.')).toBeTruthy();
+    expect(screen.getByText('Speakthrough needs desktop Chrome with Gemini Nano. This browser does not have it.')).toBeTruthy();
     expect(screen.getByText(/Python did not load \(The Python files could not be downloaded\)/)).toBeTruthy();
     expect(screen.getAllByRole('radio').filter((el) => el.closest('.problem-row')).length).toBeGreaterThan(5);
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Start interview' }).disabled).toBe(true);

@@ -1,6 +1,7 @@
 // What every part of the session controller shares: the store, the clock, the transcript, the
 // session's memory for the report, the microphone pill, and one guarded way to call the AI layer.
 
+import { AiAbortedError, CLOUD_TASKS } from '@/contracts';
 import type {
   AiResult, MicView, Policy, Problem,
   RunOpts, RunTaskName, SessionDeps, SessionView, TaskIO, TranscriptLine, Turn,
@@ -38,6 +39,12 @@ export interface AskOpts {
   onAttempt?: (...info: unknown[]) => void;
   /** Run options passed through to the client as they are. */
   run?: Pick<RunOpts, 'deadlineMs' | 'speculative'>;
+  /**
+   * The call log row of this call ('Hearing'), written when it settles, so that the log lists
+   * every call the meter counts: where its result says it ran, or '… (no answer)'. A call its
+   * caller withdrew ran for nobody (the meter does not count it either): no row.
+   */
+  log?: string;
 }
 
 /** RunOpts plus the optional progress callback (wave 2: not in the contract, see AskOpts.onAttempt). */
@@ -169,6 +176,16 @@ export function createCore(args: {
     privacy('cloud', 'Interviewer voice');
   }
 
+  function logCall(task: RunTaskName, what: string, result: TimedResult<AiResult<unknown>>, withdrawn: boolean): void {
+    if (result.ok) {
+      privacy(result.value.source === 'cloud' ? 'cloud' : 'device', what);
+      return;
+    }
+    if (withdrawn || (result.reason === 'error' && result.error instanceof AiAbortedError)) return;
+    // No answer means no inferenceSource: the row names the one place the task runs (config.ts).
+    privacy((CLOUD_TASKS as readonly string[]).includes(task) ? 'cloud' : 'device', `${what} (no answer)`);
+  }
+
   async function call<K extends RunTaskName>(
     task: K, input: TaskIO[K]['in'], opts: AskOpts = {},
   ): Promise<TimedResult<AiResult<TaskIO[K]['out']>>> {
@@ -200,6 +217,7 @@ export function createCore(args: {
       const result = await timers.withTimeout(pending, capMs);
       settled = true;
       if (!alive()) return { ok: false, reason: 'disposed' };
+      if (opts.log !== undefined) logCall(task, opts.log, result, opts.signal?.aborted === true);
       // Stop the model working on an answer nobody is waiting for any more.
       if (!result.ok) attempt.abort();
       return result;

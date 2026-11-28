@@ -150,7 +150,7 @@ describe('lead mode: the model interviewer', () => {
     expect(notes(h)).toHaveLength(0);
   });
 
-  it('the model ends the interview without words: it ends, and nothing is spoken for it', async () => {
+  it('the model ends the interview without words: asked again once, then the note shows and the interview goes on', async () => {
     const { h, acts } = lead();
     await h.start();
     const before = h.speaker.texts().length;
@@ -158,8 +158,8 @@ describe('lead mode: the model interviewer', () => {
     h.actions.say('No questions, thank you.');
     await goTo(h, 10);
     expect(h.speaker.texts()).toHaveLength(before);
-    expect(notes(h)).toHaveLength(0);
-    expect(h.view().status).not.toBe('live');
+    expect(notes(h)).toHaveLength(1);
+    expect(h.view().status).toBe('live');
   });
 
   it('give_hint records the level for the report and the "Hint n of 5" label', async () => {

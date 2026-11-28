@@ -40,6 +40,8 @@ export function createLeadPolicy(init: PolicyInit): Policy {
   const { problem, config } = init;
   let phase: InterviewPhase = 'opening';
   let pending: PendingAsk | null = null;
+  /** The candidate line that answered the self-assessment question. */
+  let selfAssessId: string | null = null;
   const checklist: Checklist = { hintsUsed: 0, stuckSec: 0 };
   let hintLevel = 0;
   let approach: ApproachMatch | null = null;
@@ -92,9 +94,9 @@ export function createLeadPolicy(init: PolicyInit): Policy {
 
   /**
    * Executes the model's decision; null: the call and its retry failed. `reason` 'turn': a
-   * candidate turn.
+   * candidate turn; `asked`: they closed it with Ask, so a reply is owed whatever the model says.
    */
-  function execute(act: InterviewerAct | null, at: number, reason: 'turn' | LeadActReason): Decision {
+  function execute(act: InterviewerAct | null, at: number, reason: 'turn' | LeadActReason, asked = false): Decision {
     if (act === null) return reason === 'silence' ? blank() : noReply();
     const d = blank();
     record(act, at, d);
@@ -123,7 +125,8 @@ export function createLeadPolicy(init: PolicyInit): Policy {
         break;
       }
       case 'ask_follow_up': {
-        const index = Number(/^f(\d+)$/i.exec(act.followUpId ?? '')?.[1] ?? 0) - 1;
+        // The notes name them f1, f2, …; a bare "2" is the same follow-up.
+        const index = Number(/^f?(\d+)$/i.exec(act.followUpId ?? '')?.[1] ?? 0) - 1;
         out = say('followUp');
         if (out.say !== null && problem.hidden.followUps[index]) {
           if (!followUpsAsked.includes(index)) followUpsAsked.push(index);
@@ -141,17 +144,23 @@ export function createLeadPolicy(init: PolicyInit): Policy {
         }
         break;
       case 'end':
+        out = say('wrapUp');
+        // The goodbye is the model's to say: without one the interview is not ended silently. The
+        // failure shows, and the candidate can still press End.
+        if (out.say === null) {
+          out.note = NO_REPLY_NOTE;
+          break;
+        }
         ended = true;
         phase = 'ended';
-        out = say('wrapUp');
         out.effects = [...out.effects, 'finish'];
         break;
       default:
         out = say('react');
     }
     // Words were owed (an addressed turn, the hidden-test result) and none came, nor did anything
-    // happen that the candidate can see (the hidden tests starting, the end).
-    const owed = reason === 'judged' || (reason === 'turn' && act.addressed);
+    // happen that the candidate can see (the hidden tests starting).
+    const owed = reason === 'judged' || (reason === 'turn' && (act.addressed || asked));
     if (out.say === null && out.effects.length === 0 && owed) return { ...out, note: NO_REPLY_NOTE };
     if (reason === 'silence' && out.say !== null) out.unprompted = true;
     return out;
@@ -191,9 +200,13 @@ export function createLeadPolicy(init: PolicyInit): Policy {
         lastTurnAt = event.at;
         activeAt = event.at;
         checkedIn = false;
-        const selfAssessing = pending === 'selfAssess';
-        if (selfAssessing) pending = null;
-        const d = execute(event.act, event.at, 'turn');
+        // The same turn again (Ask after no reply) is still the self-assessment it was.
+        const selfAssessing = pending === 'selfAssess' || event.turn.id === selfAssessId;
+        if (pending === 'selfAssess') {
+          pending = null;
+          selfAssessId = event.turn.id;
+        }
+        const d = execute(event.act, event.at, 'turn', event.turn.closedBy === 'ask');
         return selfAssessing ? { ...d, tag: 'self-assessment' } : d;
       }
       case 'acted':

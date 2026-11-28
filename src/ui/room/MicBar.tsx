@@ -43,7 +43,7 @@ export function MicBar({ view, hold, permission, zhBlocked, onAsk, wrapUp, onEnd
       <button
         type="button"
         className="askbtn"
-        disabled={!live}
+        disabled={!live || view.askable === false}
         aria-keyshortcuts="Control+Enter Meta+Enter"
         title="Have the interviewer respond to what you just said"
         onClick={onAsk}

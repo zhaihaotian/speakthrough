@@ -1,5 +1,5 @@
 // The turn path for one session (assembler, live hearing, the interviewer model, outbox, Chinese
-// help), and the parts of the view it keeps current (interviewer, turnOpen).
+// help), and the parts of the view it keeps current (interviewer, turnOpen, askable).
 
 import type { PolicyEvent } from '@/contracts';
 import type { Coach } from './coach';
@@ -97,14 +97,24 @@ export function createV3(core: SessionCore, parts: {
     isOpen: () => turns.isOpen,
     considerTip: (line) => parts.coach.consider(line),
     chineseCard: (text) => zh.card(text),
+    interviewerBusy: () => parts.voice.speaking || parts.lead.busy,
+    changed: syncAskable,
   });
   flowRef = flow;
-  // Ask / Ctrl+Enter just after a turn closed by silence asks for a reply to that turn
-  // (controller: turns.ask()).
+  // Ask / Ctrl+Enter with no turn open goes to the turn flow: a turn closed by silence just before
+  // is answered as closed by Ask, and one that got no reply is asked about again (controller:
+  // turns.ask()).
   const closeByAsk = turns.ask.bind(turns);
   turns.ask = () => closeByAsk() || flow.ask();
 
-  store.patch({ interviewer: { thinking: false }, turnOpen: false });
+  store.patch({ interviewer: { thinking: false }, turnOpen: false, askable: false });
+  // The Ask button follows what Ask reads: the view (lines, the open turn, thinking, speaking) and
+  // what the turn flow reports through changed().
+  const unsubscribe = store.subscribe(syncAskable);
+
+  function syncAskable(): void {
+    if (core.alive()) store.patch({ askable: core.live() && (turns.isOpen || flow.askable()) });
+  }
 
   function rebuildVocabulary(): void {
     cancelRebuild = null;
@@ -140,6 +150,7 @@ export function createV3(core: SessionCore, parts: {
       cancelRebuild = null;
     },
     stop() {
+      unsubscribe();
       turns.dispose();
       zh.dispose();
     },

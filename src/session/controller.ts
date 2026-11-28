@@ -226,7 +226,8 @@ export function createController(deps: SessionDeps, options: ControllerOptions):
 
     ask() {
       flushCode();
-      // Ask / Ctrl+Enter closes the open turn at once (closedBy 'ask').
+      // Ask / Ctrl+Enter closes the open turn at once (closedBy 'ask'), or asks again about the
+      // newest turn when it got no reply (v3).
       v3.turns.ask();
     },
 

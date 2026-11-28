@@ -68,10 +68,36 @@ function Average({ value }: { value: string | null }) {
   return <>{' · '}<span className="avgword">avg </span>{value}</>;
 }
 
+/** One row of the call log: a run of the same call in a row, at the time of its latest one. */
+interface CallRun {
+  /** Index of the run's first call in the log: stable while the run grows. */
+  key: number;
+  entry: PrivacyEntry;
+  count: number;
+}
+
+/**
+ * Runs of the same call (a live caption every second or two) as one row with a count, so that every
+ * call the meter counts is listed without burying the others.
+ */
+function callRuns(calls: PrivacyEntry[]): CallRun[] {
+  const runs: CallRun[] = [];
+  calls.forEach((entry, i) => {
+    const last = runs.at(-1);
+    if (last && last.entry.where === entry.where && last.entry.what === entry.what) {
+      last.entry = entry;
+      last.count += 1;
+    } else {
+      runs.push({ key: i, entry, count: 1 });
+    }
+  });
+  return runs;
+}
+
 function MeterPanel({ id, meter, calls, speechEngine, onClose }: HybridMeterProps & { id: string; onClose(): void }) {
   const rows = taskRows(meter);
   // Newest first, so the latest entry is visible without scrolling the small panel.
-  const log = calls.slice().reverse();
+  const log = callRuns(calls).reverse();
   return (
     <div className="aipanel card" id={id} role="dialog" aria-label="Where the AI ran">
       <div className="aipanel-head">
@@ -111,13 +137,13 @@ function MeterPanel({ id, meter, calls, speechEngine, onClose }: HybridMeterProp
         <p className="muted">Nothing yet.</p>
       ) : (
         <ul className="aipanel-log">
-          {log.map((entry, i) => (
-            <li key={`${log.length - i}-${entry.t}-${entry.what}`}>
+          {log.map(({ key, entry, count }) => (
+            <li key={key}>
               <span className="mono muted">{mmss(entry.t)}</span>
               {entry.where === 'cloud'
                 ? <span className="badge cloud">☁ cloud</span>
                 : <span className="badge local">⚡ on device</span>}
-              <span className="what">{entry.what}</span>
+              <span className="what">{count > 1 ? `${entry.what} ×${count}` : entry.what}</span>
             </li>
           ))}
         </ul>

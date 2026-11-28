@@ -264,12 +264,10 @@ describe('ReportView: time links and transcript', () => {
     expect(lines).toHaveLength(LINES_B.length);
     expect(lines[2]!.textContent).toContain('01:05');
     expect(within(lines[2]!).getByText('question')).toBeTruthy();
-    expect(lines[3]!.textContent).toContain('⚡ on-device · 0.7s');
+    expect(lines[3]!.textContent).toContain('☁ cloud · 1.4s');
     const hint = lines.find((l) => l.textContent?.includes('Think about it this way'))!;
     expect(within(hint).getByText('Hint 1')).toBeTruthy();
-    const typed = lines.find((l) => l.textContent?.includes('could you say that more slowly'))!;
-    expect(within(typed).getByText('typed')).toBeTruthy();
-    const system = lines.find((l) => l.textContent?.includes('No talking or typing for 90 seconds'))!;
+    const system = lines.find((l) => l.textContent?.includes("I'm done · hidden tests ran silently in your browser"))!;
     expect(system.className).toContain('sys');
     fireEvent.click(within(transcript).getByRole('button', { name: /Hide the transcript/ }));
     expect(within(transcript).queryByRole('list')).toBeNull();

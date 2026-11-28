@@ -148,7 +148,7 @@ describe('Requirements: Gemini Nano in Chrome', () => {
 
   it('a machine without Gemini Nano gets a red row and cannot start', async () => {
     await renderSetup({ onDevice: 'unsupported', settings: { lastProblemId: 'two-sum' } });
-    expect(row().textContent).toContain('Speakthrough needs Chrome with Gemini Nano. This browser does not have it.');
+    expect(row().textContent).toContain('Speakthrough needs desktop Chrome with Gemini Nano. This browser does not have it.');
     expect(row().querySelector('.tone-error')).not.toBeNull();
     expect(startButton().disabled).toBe(true);
     expect(screen.queryByText(/cloud mode|runs in the cloud/i)).toBeNull();
@@ -157,7 +157,7 @@ describe('Requirements: Gemini Nano in Chrome', () => {
   it('lets the user check again when the browser says this device cannot run the model', async () => {
     // Chrome can answer "unavailable" for a moment right after it starts.
     const { controls } = await renderSetup({ onDevice: 'unavailable', settings: { lastProblemId: 'two-sum' } });
-    expect(row().textContent).toContain('Speakthrough needs Chrome with Gemini Nano. This device cannot run it.');
+    expect(row().textContent).toContain('Speakthrough needs desktop Chrome with Gemini Nano. This device cannot run it.');
     expect(startButton().disabled).toBe(true);
 
     controls.setOnDevice('available');

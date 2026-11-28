@@ -7,9 +7,10 @@ import { StatusIcon } from '@/ui/components/StatusIcon';
 import type { StatusTone } from '@/ui/components/StatusIcon';
 import type { NanoAudio } from '../readiness/useNanoAudio';
 import type { OnDeviceModel } from '../readiness/useOnDeviceModel';
-import { WHISPER_COMMAND } from './engineText';
+import { WHISPER_COMMAND, WHISPER_WHERE } from './engineText';
 import { EngineTest } from './EngineTest';
 import type { Whisper, WhisperStatus } from './useWhisper';
+import './engine.css';
 
 interface EngineCardProps {
   engine: SpeechEngine | null;
@@ -109,6 +110,7 @@ export function EngineCard({ engine, onPick, whisper, model, audio, ready, creat
                 <code className={manualCopy ? 'mono picked' : 'mono'}>{WHISPER_COMMAND}</code>
                 <CopyButton label="Copy" getText={() => WHISPER_COMMAND} onBlocked={() => setManualCopy(true)} />
               </div>
+              <p className="engine-where">{WHISPER_WHERE}</p>
               <Status tone={w.tone} text={w.text} />
               {whisper.status !== 'ready' && whisper.status !== 'blocked' && (
                 <BusyButton className="small primary" busy={whisper.status === 'checking'} busyLabel="Connecting…" onClick={whisper.connect}>

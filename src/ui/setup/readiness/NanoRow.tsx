@@ -7,7 +7,8 @@ import type { NanoAudio } from './useNanoAudio';
 import type { OnDeviceModel } from './useOnDeviceModel';
 
 export const NANO_TITLE = 'Gemini Nano in Chrome';
-const NEEDS_NANO = 'Speakthrough needs Chrome with Gemini Nano.';
+// A phone's Chrome has no Gemini Nano for pages, so "Chrome" alone would not say what is missing.
+const NEEDS_NANO = 'Speakthrough needs desktop Chrome with Gemini Nano.';
 
 function pct(fraction: number | null): string {
   return fraction === null ? '' : ` ${Math.round(fraction * 100)}%`;

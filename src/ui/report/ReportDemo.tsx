@@ -10,7 +10,7 @@ import type {
 import { ServicesProvider } from '@/app/context';
 import { HistoryScreen } from '@/ui/history/HistoryScreen';
 import {
-  CLOUD_REPORT_A, CLOUD_REPORT_B, LINES_A, LINES_B, PAYLOAD_A, RECORD_A, RECORD_A_LOCAL, RECORD_B, SUMMARY_ELSEWHERE,
+  CLOUD_REPORT_A, CLOUD_REPORT_B, LINES_A, LINES_B, PAYLOAD_A, RECORD_A, RECORD_B, SUMMARY_ELSEWHERE,
   summaryFor, viewFor,
 } from './fixtures';
 import { ReportScreen } from './ReportScreen';
@@ -171,8 +171,8 @@ function demoServices(): DemoServices {
 
   const seed = (full: boolean) => {
     records.clear();
-    if (full) for (const r of [RECORD_A, RECORD_B, RECORD_A_LOCAL]) records.set(r.id, r);
-    synced = full ? [summaryFor(CLOUD_REPORT_A), summaryFor(CLOUD_REPORT_B), SUMMARY_ELSEWHERE] : [];
+    if (full) for (const r of [RECORD_A, RECORD_B]) records.set(r.id, r);
+    synced = full ? [summaryFor(CLOUD_REPORT_A), summaryFor(CLOUD_REPORT_B), { ...SUMMARY_ELSEWHERE, hybrid: { onDevice: 24, cloud: 17, avgOnDeviceMs: 600 } }] : [];
   };
   seed(true);
 

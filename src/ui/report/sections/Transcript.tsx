@@ -12,6 +12,9 @@ export interface JumpTarget {
   n: number;
 }
 
+/** `container` (Chrome 140+) is not in TypeScript's DOM types yet. */
+type NearestScroll = ScrollIntoViewOptions & { container: 'nearest' };
+
 interface TranscriptProps {
   lines: readonly TranscriptLine[];
   open: boolean;
@@ -53,7 +56,10 @@ export function Transcript({ lines, open, onToggle, target }: TranscriptProps) {
     if (!open || targetId === null) return;
     const el = document.getElementById(targetId);
     if (!el) return;
-    if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center' });
+    // Only the report's own scroller moves: by default every scrollable ancestor (the app frame,
+    // the page) would be scrolled too, sliding the app bar out of view.
+    const nearest: NearestScroll = { block: 'center', container: 'nearest' };
+    if (typeof el.scrollIntoView === 'function') el.scrollIntoView(nearest);
     // Focus follows the jump so the keyboard and screen readers continue from that line.
     el.focus({ preventScroll: true });
   }, [open, targetId, targetN]);

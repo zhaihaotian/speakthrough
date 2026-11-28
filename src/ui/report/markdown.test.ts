@@ -61,7 +61,7 @@ describe('reportToMarkdown', () => {
   it('includes the transcript with time stamps and tags', () => {
     expect(md).toContain('- `01:05` **You** (question): Can the string be empty? And is it case-sensitive?');
     expect(md).toContain('- `11:00` **Interviewer** (hint 1): Think about it this way:');
-    expect(md).toContain('- `11:20` **You** (repeat request, typed): Sorry, could you say that more slowly?');
+    expect(md).toContain('- `11:20` **You** (repeat request): Sorry, could you say that more slowly?');
     expect(md).toContain("- `08:11` _I'm done · hidden tests ran silently in your browser_");
   });
 

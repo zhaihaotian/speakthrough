@@ -39,7 +39,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .mono { font-family: ui-monospace, "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace; }
 
 /* ---------- app frame ---------- */
-.app { flex: 1; display: flex; flex-direction: column; background: var(--panel); min-height: 0; height: 100vh; overflow: hidden; position: relative; }
+/* clip, not hidden: a hidden box is still a scroll container, and the screen-reader-only texts
+   (absolutely positioned against this frame) overflow it, so scrollIntoView and focus() scrolled
+   the frame and pushed the app bar off the top. Only the panes inside (.view, .cols) scroll. */
+.app { flex: 1; display: flex; flex-direction: column; background: var(--panel); min-height: 0; height: 100vh; overflow: clip; position: relative; }
 .appbar { display: flex; align-items: center; gap: 14px; padding: 8px 14px; border-bottom: 1px solid var(--border); background: var(--panel2); }
 .logo { font-weight: 700; letter-spacing: .2px; }
 .logo span { color: var(--accent); }

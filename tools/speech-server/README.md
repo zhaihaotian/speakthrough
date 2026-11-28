@@ -40,5 +40,8 @@ computer (the dev server) is not asked.
 
 The app sends `lang=en` for a turn and `lang=auto` for the Chinese help hold. Every reply, errors
 included, carries `Access-Control-Allow-Origin` for the app's origins (the two hosted origins, the
-dev servers on `127.0.0.1:5173`, `:5175`, `:5176`, `localhost:5173`, and the e2e server on
-`127.0.0.1:5199`), and `OPTIONS` answers the CORS preflight. The server listens on `127.0.0.1` only.
+dev servers on `127.0.0.1:5173`, `:5175`, `:5176`, `localhost:5173`, `npm run preview` on
+`127.0.0.1:4173` and `localhost:4173`, and the e2e server on `127.0.0.1:5199`), and `OPTIONS` answers
+the CORS preflight, including Chrome's Private Network Access question
+(`Access-Control-Allow-Private-Network: true`). The server listens on `127.0.0.1` only. Its tests:
+`python3 -m unittest discover -s tools/speech-server`.

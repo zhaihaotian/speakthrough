@@ -21,6 +21,8 @@ export const ACT_CAP_MS = 8000;
 export const REFINE_CAP_MS = 2000;
 export const TRANSCRIPT_LINES = 14;
 export const RETRY_NOTE = 'Your last answer could not be used (no words, or it held code). The candidate is waiting: reply now in one or two plain sentences.';
+/** Told with a turn closed by Ask (or asked about again with Ask): the candidate wants a reply. */
+export const ASK_NOTE = 'The candidate pressed Ask: they want you to respond to this turn now.';
 
 type ActInput = TaskIO['interviewerAct']['in'];
 
@@ -73,16 +75,22 @@ export interface LeadActor {
   /**
    * One interviewerAct call (plus one retry) for a closed turn; null when both failed or `signal`
    * stopped it. `turn.text` is what the turn is read as (a joined turn holds the part before it).
+   * A turn closed by Ask comes with ASK_NOTE, and a reply without words is asked for again.
    */
   turn(args: { turn: CandidateTurn; code: string; signal?: AbortSignal }): Promise<TurnAct | null>;
   /** Effect 'act': asks the model about a session moment, then queues an 'acted' event. */
   act(step: Step): void;
+  /** An interviewerAct call is in flight (a turn's or a session moment's). */
+  readonly busy: boolean;
 }
 
 export function createLeadActor(core: SessionCore, enqueue: (make: () => PolicyEvent, origin: Origin) => void): LeadActor {
   const { problem, store, memory } = core;
   const notes = leadNotes(problem);
   const reference = problem.hidden.referenceSolution;
+  let calls = 0;
+  /** Lines refineTurn was asked about: a turn asked about again with Ask is not cleaned twice. */
+  const refined = new Set<string>();
 
   function facts(): string[] {
     const view = core.policy.view();
@@ -122,24 +130,30 @@ export function createLeadActor(core: SessionCore, enqueue: (make: () => PolicyE
 
   /**
    * The model's decision, asked again once when the call failed (the same request) or (`needWords`,
-   * or the model says the candidate addressed it) when it left no usable words (then the model is
-   * told why). null when both calls failed or `signal` stopped them.
+   * the model says the candidate addressed it, or it ends the interview) when it left no usable
+   * words (then the model is told why). null when both calls failed or `signal` stopped them.
    */
   async function ask(input: Omit<ActInput, 'note'>, note: string | null, needWords: boolean, signal?: AbortSignal): Promise<TurnAct | null> {
     let last: TurnAct | null = null;
     let retry: string | null = null;
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      const result = await core.call('interviewerAct', { ...input, note: [note, retry].filter(Boolean).join(' ') || null }, {
-        capMs: ACT_CAP_MS, ...(signal ? { signal } : {}),
-      });
-      if (signal?.aborted || !core.alive()) return null;
-      if (core.deps.online()) core.privacy('cloud', 'Interviewer turn');
-      if (!result.ok) continue;
-      last = { act: result.value.value, latencyMs: result.value.latencyMs };
-      if (cleanReply(last.act.reply, reference) !== '' || !(needWords || last.act.addressed)) return last;
-      retry = RETRY_NOTE;
+    calls += 1;
+    try {
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const result = await core.call('interviewerAct', { ...input, note: [note, retry].filter(Boolean).join(' ') || null }, {
+          capMs: ACT_CAP_MS, log: 'Interviewer turn', ...(signal ? { signal } : {}),
+        });
+        if (signal?.aborted || !core.alive()) return null;
+        if (!result.ok) continue;
+        last = { act: result.value.value, latencyMs: result.value.latencyMs };
+        // The goodbye is owed words too: an end without them is not carried out.
+        const owed = needWords || last.act.addressed || last.act.action === 'end';
+        if (cleanReply(last.act.reply, reference) !== '' || !owed) return last;
+        retry = RETRY_NOTE;
+      }
+      return last;
+    } finally {
+      calls -= 1;
     }
-    return last;
   }
 
   async function refine(turn: CandidateTurn): Promise<void> {
@@ -147,10 +161,11 @@ export function createLeadActor(core: SessionCore, enqueue: (make: () => PolicyE
     if (!line || turn.typed || line.typed === true || (line.lang ?? 'en') !== 'en') return;
     const heard = line.text;
     const vocabulary = [...problem.hidden.approaches.map((a) => a.name), ...buildVocabulary(problem, store.get().code)];
-    const result = await core.ask('refineTurn', { text: heard, vocabulary, problemTitle: problem.title, statement: problem.statement }, { capMs: REFINE_CAP_MS });
+    const result = await core.ask(
+      'refineTurn', { text: heard, vocabulary, problemTitle: problem.title, statement: problem.statement }, { capMs: REFINE_CAP_MS, log: 'Clean up your words' },
+    );
     const text = result?.value.text.replace(/\s+/g, ' ').trim() ?? '';
     if (!result || text === '' || text === heard || !core.alive()) return;
-    if (result.source !== 'cloud') core.privacy('device', 'Clean up your words');
     // Fixing words keeps their number; a model that rewrote or answered is not used.
     const before = heard.split(' ').length;
     const after = text.split(' ').length;
@@ -161,10 +176,19 @@ export function createLeadActor(core: SessionCore, enqueue: (make: () => PolicyE
   }
 
   async function turn(args: { turn: CandidateTurn; code: string; signal?: AbortSignal }): Promise<TurnAct | null> {
-    void refine(args.turn).catch((err: unknown) => { console.warn('[session] refineTurn failed', err); });
-    const own = store.get().lines.find((l) => l.id === args.turn.id)?.text ?? args.turn.text;
+    if (!refined.has(args.turn.id)) {
+      refined.add(args.turn.id);
+      void refine(args.turn).catch((err: unknown) => { console.warn('[session] refineTurn failed', err); });
+    }
+    const line = store.get().lines.find((l) => l.id === args.turn.id);
+    // The words as heard, also once refineTurn changed the line: a turn asked about again is read
+    // against the same transcript as the first time.
+    const own = line ? line.heardLocal ?? line.text : args.turn.text;
     const { lines, earlier } = transcript(args.turn.id, args.turn.text, own);
-    return ask({ notes, facts: facts(), code: args.code, transcript: lines, earlier, turn: args.turn.text }, null, false, args.signal);
+    const asked = args.turn.closedBy === 'ask';
+    return ask(
+      { notes, facts: facts(), code: args.code, transcript: lines, earlier, turn: args.turn.text }, asked ? ASK_NOTE : null, asked, args.signal,
+    );
   }
 
   function act(step: Step): void {
@@ -189,5 +213,11 @@ export function createLeadActor(core: SessionCore, enqueue: (make: () => PolicyE
     })().catch((err: unknown) => { console.warn('[session] the interviewer could not act', err); });
   }
 
-  return { turn, act };
+  return {
+    turn,
+    act,
+    get busy() {
+      return calls > 0;
+    },
+  };
 }

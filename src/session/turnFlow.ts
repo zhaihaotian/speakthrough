@@ -11,6 +11,8 @@
 // The final text arrives outside the serial queue; the model call and the dispatch are one queue job, so the
 // model reads the state the dispatch meets. A newer turn that closes while the model is asked about
 // this one stops that call (never a failure): the two are then read as one turn.
+// Ask after the newest turn got no reply (the call failed, or the model stayed silent) asks the
+// model about that turn again as one closed by Ask: the same call and dispatch, no new line.
 
 import type { CandidateTurn, PolicyEvent, TranscriptLine } from '@/contracts';
 import type { SessionCore } from './core';
@@ -28,6 +30,16 @@ import type { Origin } from './types';
 export const PLAYING_WAIT_MS = 6000;
 export { CONTINUE_MS };
 
+/** The model call was stopped by a newer turn. */
+const STOPPED = Symbol('stopped');
+
+/** A turn the policy was told about: the turn, what it was told, and when the turn was heard. */
+interface Decided {
+  turn: ClosedTurn;
+  candidate: CandidateTurn;
+  heardAt: number;
+}
+
 export interface TurnFlowDeps {
   queue: SerialQueue;
   dispatch(event: PolicyEvent, origin: Origin): Promise<unknown>;
@@ -39,6 +51,10 @@ export interface TurnFlowDeps {
   considerTip(line: TranscriptLine): void;
   /** A how-to-say card for Chinese the candidate spoke. */
   chineseCard(zh: string): void;
+  /** The interviewer is speaking, or a model call is in flight. */
+  interviewerBusy(): boolean;
+  /** What askable() reads changed without the view changing. */
+  changed(): void;
 }
 
 export interface TurnFlow {
@@ -49,9 +65,13 @@ export interface TurnFlow {
   deliver(make: () => PolicyEvent, origin: Origin): void;
   /**
    * Ask / Ctrl+Enter with no turn open: when the newest line is a turn still in the pipeline (in
-   * its hearing window), that turn is answered as if Ask had closed it. False when there is none.
+   * its hearing window), that turn is answered as if Ask had closed it. When the newest candidate
+   * line was decided and no interviewer line came after it, and the interviewer is neither thinking
+   * nor speaking, the model is asked about that turn again, closed by Ask. False when neither.
    */
   ask(): boolean;
+  /** ask() would do something now. */
+  askable(): boolean;
   /** Closed turns not dispatched yet (the floor is still the candidate's). */
   readonly inPipeline: number;
   /** A turn's decision is being carried out: its reply may still be on the way to the outbox. */
@@ -70,6 +90,8 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
   const settle = createSettle(core, deps);
   /** The turn whose model call is running, and its stop: a newer turn's close stops it. */
   let asking: { turn: ClosedTurn; stop: AbortController } | null = null;
+  /** The last turn the policy was told about, as it was told. */
+  let lastDecided: Decided | null = null;
 
   function markDecided(turn: ClosedTurn): void {
     const i = undecided.indexOf(turn);
@@ -111,6 +133,62 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
   async function discard(turn: ClosedTurn): Promise<void> {
     markDecided(turn);
     removeLine(turn.lineId);
+    deps.outbox.pump();
+    deps.changed();
+  }
+
+  /** The newest closed turn, when it still waits for its decision and is the newest candidate line. */
+  function waitingTurn(): ClosedTurn | null {
+    const turn = undecided[undecided.length - 1];
+    const last = store.get().lines.findLast((l) => l.who === 'you');
+    return turn && last && last.id === turn.lineId ? turn : null;
+  }
+
+  /**
+   * The last decided turn when Ask may ask about it again: it is the newest candidate line, only
+   * system notes came after it, and nothing else is under way.
+   */
+  function unanswered(): Decided | null {
+    if (!lastDecided || deps.isOpen() || deciding > 0 || !deps.outbox.idle || deps.interviewerBusy() || policy.view().ended) return null;
+    const lines = store.get().lines;
+    const i = lines.findLastIndex((l) => l.who === 'you');
+    if (lines[i]?.id !== lastDecided.turn.lineId || lines.slice(i + 1).some((l) => l.who === 'interviewer')) return null;
+    return lastDecided;
+  }
+
+  /** The model's decision for `candidate`; STOPPED when a newer turn stopped the call. */
+  async function callModel(turn: ClosedTurn, candidate: CandidateTurn): Promise<TurnAct | null | typeof STOPPED> {
+    const stop = new AbortController();
+    const mine = { turn, stop };
+    asking = mine;
+    try {
+      const got = await deps.ask({ turn: candidate, code: store.get().code, signal: stop.signal });
+      return stop.signal.aborted ? STOPPED : got;
+    } finally {
+      if (asking === mine) asking = null;
+    }
+  }
+
+  /** The 'turn' dispatch: the turn leaves the pipeline count as its decision is carried out. */
+  async function tell(turn: ClosedTurn, candidate: CandidateTurn, got: TurnAct | null, heardAt: number, origin: Origin): Promise<void> {
+    const at = core.eventAt();
+    inPipeline -= 1;
+    deciding += 1;
+    try {
+      await deps.dispatch(
+        { kind: 'turn', at, heardAt: Math.min(heardAt, at), turn: candidate, act: got?.act ?? null, latencyMs: got?.latencyMs ?? null },
+        origin,
+      );
+    } finally {
+      deciding -= 1;
+    }
+    lastDecided = { turn, candidate, heardAt };
+  }
+
+  /** Gives the floor back after a job that never reached tell(). */
+  async function uncount(): Promise<void> {
+    inPipeline = Math.max(0, inPipeline - 1);
+    await release(false);
     deps.outbox.pump();
   }
 
@@ -162,40 +240,19 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
         id: turn.lineId, text: reading.text, draft: turn.caption, typed: turn.typed, lang, closedBy: turn.closedBy,
         startedAt: core.secAt(turn.startMs),
       };
-      const heardAt = core.secAt(turn.lastVoiceMs);
       // Text typed after this turn (wave 4 decision 4, wave 5 decision 5): this turn's reply cannot
       // play before the typed turn drops it, so a model call would only delay the typed turn.
       const laterWaits = undecided.some((t) => t.typed);
-      const stop = new AbortController();
-      const mine = { turn, stop };
-      asking = mine;
-      let got: TurnAct | null = null;
-      try {
-        if (!laterWaits && !policy.view().ended) {
-          got = await deps.ask({ turn: candidate, code: store.get().code, signal: stop.signal });
-          if (!core.live()) return;
-        }
-      } finally {
-        if (asking === mine) asking = null;
-      }
+      const got = laterWaits || policy.view().ended ? null : await callModel(turn, candidate);
+      if (!core.live()) return;
       // The candidate spoke again: this turn is read with their next one (counted: the finally).
-      if (stop.signal.aborted) {
+      if (got === STOPPED) {
         join.owe(turn, text);
         return;
       }
-      const at = core.eventAt();
       join.decided(turn, reading);
-      inPipeline -= 1;
       counted = false;
-      deciding += 1;
-      try {
-        await deps.dispatch(
-          { kind: 'turn', at, heardAt: Math.min(heardAt, at), turn: candidate, act: got?.act ?? null, latencyMs: got?.latencyMs ?? null },
-          prompted(turn.lineId, reading.joined, reading.pauseMs),
-        );
-      } finally {
-        deciding -= 1;
-      }
+      await tell(turn, candidate, got, core.secAt(turn.lastVoiceMs), prompted(turn.lineId, reading.joined, reading.pauseMs));
       if (!core.live()) return;
       // The coach's live tip, on the line as it finally reads.
       const line = lineOf(turn.lineId);
@@ -203,11 +260,33 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
       await release(true);
       deps.outbox.pump();
     } finally {
-      if (counted) {
-        inPipeline = Math.max(0, inPipeline - 1);
-        await release(false);
-        deps.outbox.pump();
-      }
+      if (counted) await uncount();
+      deps.changed();
+    }
+  }
+
+  /**
+   * Ask after no reply: the model is asked about the last decided turn again, closed by Ask. The
+   * turn keeps its line, its place in the model's transcript and its coach tip; only the decision
+   * is new.
+   */
+  async function askAgain(prev: Decided): Promise<void> {
+    let counted = true;
+    try {
+      // A new turn, or a line on its way, came while this job waited: there is nothing to ask again.
+      if (!core.live() || unanswered() !== prev) return;
+      const candidate: CandidateTurn = { ...prev.candidate, closedBy: 'ask' };
+      const got = await callModel(prev.turn, candidate);
+      // The candidate spoke again: their new turn is answered instead (counted: the finally).
+      if (!core.live() || got === STOPPED) return;
+      counted = false;
+      await tell(prev.turn, candidate, got, prev.heardAt, prompted(prev.turn.lineId));
+      if (!core.live()) return;
+      await release(true);
+      deps.outbox.pump();
+    } finally {
+      if (counted) await uncount();
+      deps.changed();
     }
   }
 
@@ -230,6 +309,7 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
       // Unprompted lines that waited for this turn are dropped before it is decided.
       deps.outbox.pump();
       chain = chain.then(() => run(turn));
+      deps.changed();
     },
     deliver(make, origin) {
       if (!core.live()) return;
@@ -237,11 +317,21 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
       else push(make, origin);
     },
     ask() {
-      const turn = undecided[undecided.length - 1];
-      const last = store.get().lines.findLast((l) => l.who === 'you');
-      if (!turn || !last || last.id !== turn.lineId) return false;
-      if (turn.closedBy === 'silence' || turn.closedBy === 'cap') turn.closedBy = 'ask';
+      const turn = waitingTurn();
+      if (turn) {
+        if (turn.closedBy === 'silence' || turn.closedBy === 'cap') turn.closedBy = 'ask';
+        return true;
+      }
+      const prev = inPipeline === 0 ? unanswered() : null;
+      if (!prev || !core.live()) return false;
+      // Counted like a closed turn: other lines wait for it, and late results are held until its dispatch.
+      inPipeline += 1;
+      void deps.queue.push(() => askAgain(prev));
+      deps.changed();
       return true;
+    },
+    askable() {
+      return waitingTurn() !== null || (inPipeline === 0 && unanswered() !== null);
     },
     get inPipeline() {
       return inPipeline;

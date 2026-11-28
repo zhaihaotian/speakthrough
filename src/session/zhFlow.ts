@@ -68,7 +68,9 @@ export function createZhFlow(
 
   /** howToSay gets the Chinese, the problem's title and its vocabulary (to resolve sound-alike words). */
   async function fill(id: string, zh: string): Promise<void> {
-    const result = await core.ask('howToSay', { zh, recent: core.recent(), problemTitle: deps.problem.title, vocabulary: parts.vocabulary() });
+    const result = await core.ask(
+      'howToSay', { zh, recent: core.recent(), problemTitle: deps.problem.title, vocabulary: parts.vocabulary() }, { log: 'Chinese help' },
+    );
     if (!core.alive()) return;
     const say = str(result?.value?.say);
     if (!result || say === '') {
@@ -76,7 +78,6 @@ export function createZhFlow(
       if (core.live()) core.addLine({ who: 'system', text: NO_ENGLISH });
       return;
     }
-    core.privacy('cloud', 'Chinese help');
     const given: unknown = result.value.alts;
     const alts = (Array.isArray(given) ? given : []).map(str)
       .filter((a, i, list) => a !== '' && a !== say && list.indexOf(a) === i).slice(0, MAX_ALTS);
@@ -89,7 +90,8 @@ export function createZhFlow(
     if (text === '' || !core.live()) return;
     seq += 1;
     const id = `z${seq}`;
-    const tip: CoachTip = { id, t: core.nowSec(), kind: 'howto', said: null, zh: text, better: ENGLISH_PENDING, alts: [], why: null, source: 'cloud' };
+    // No source until howToSay has answered: the badge shows only where an answer really came from.
+    const tip: CoachTip = { id, t: core.nowSec(), kind: 'howto', said: null, zh: text, better: ENGLISH_PENDING, alts: [], why: null, source: null };
     memory.tips.push(tip);
     store.update((view) => ({ ...view, tips: [...view.tips, tip] }));
     void fill(id, text).catch((err: unknown) => { console.warn('[session] Chinese help failed', err); });

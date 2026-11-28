@@ -11,6 +11,8 @@ function sameChecklist(a: Checklist, b: Checklist): boolean {
 
 export function createRecord(core: SessionCore): (step: Step) => void {
   const { memory, store, policy } = core;
+  /** Turns already in the self-assessment: one asked about again with Ask is not added twice. */
+  const assessed = new Set<string>();
 
   return function record({ decision, event, origin }: Step): void {
     const checklist: Checklist = { ...memory.checklist, ...policy.view().checklist };
@@ -40,7 +42,8 @@ export function createRecord(core: SessionCore): (step: Step) => void {
 
     if (origin.lineId !== null && decision.tag !== null) core.patchLine(origin.lineId, { tag: decision.tag });
 
-    if (event.kind === 'turn' && decision.tag === 'self-assessment') {
+    if (event.kind === 'turn' && decision.tag === 'self-assessment' && !assessed.has(event.turn.id)) {
+      assessed.add(event.turn.id);
       const said = event.turn.text;
       memory.selfAssessment = memory.selfAssessment === null ? said : `${memory.selfAssessment} ${said}`;
     }

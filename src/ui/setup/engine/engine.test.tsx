@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { deferred } from '../fakeServices';
 import { flush, renderSetup } from '../renderSetup';
-import { WHISPER_COMMAND } from './engineText';
+import { WHISPER_COMMAND, WHISPER_WHERE } from './engineText';
 import { WHISPER_POLL_MS } from './useWhisper';
 
 afterEach(() => {
@@ -58,6 +58,7 @@ describe('Speech engine: Whisper on your GPU', () => {
   it('shows the one-line start command and asks nothing before the Connect click', async () => {
     const { controls } = await renderSetup({ settings: WHISPER });
     expect(card().getByText(WHISPER_COMMAND)).toBeTruthy();
+    expect(card().getByText(WHISPER_WHERE)).toBeTruthy();
     expect(controls.calls.speechServer).toBe(0);
     expect(card().getByText(/then press Connect/)).toBeTruthy();
     expect(screen.getByText('Waiting for: the Whisper server.')).toBeTruthy();

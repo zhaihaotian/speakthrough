@@ -1,5 +1,5 @@
 // Report fixtures with the walkthrough's numbers (SCORES_A/B, SOLUTIONS_A/B, REPORT_A/B):
-// a full cloud report for each scenario and the short on-device report of scenario A.
+// the cloud report of each scenario, and scenario A as an earlier version saved it (source 'local').
 
 import { CHECK_LABELS, DEFAULT_STYLE } from '@/contracts';
 import type {
@@ -89,7 +89,7 @@ export const CLOUD_REPORT_A: Report = {
     { said: 'I explained my idea before coding', better: 'I walked through my approach before coding', why: 'more natural' },
   ],
   nativeWalkthrough: "I'd use a sliding window. I keep a map from each character to the last index where I saw it, and two pointers for the edges of the window. As I move the right edge, if the current character was last seen inside the window, I move the left edge just past that position. The left edge only ever moves forward. After each step I update the best length. That's one pass, so O(n) time, and O(k) space for the map.",
-  nextTime: 'Try a harder problem, or switch to the two-problem format: two problems in 40 minutes.',
+  nextTime: 'Try a harder problem, and keep tracing one tricky input out loud before you say you are done.',
   checklist: CHECKLIST_A,
   hintsUsed: 0,
   solutions: [

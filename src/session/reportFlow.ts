@@ -2,7 +2,8 @@
 // session at once, and have cloud Gemini write the report. A failure shows an error with Retry,
 // which sends the same request again.
 // Wave 12, S5: the per-turn English coaching (`coachTurns`) is written in parallel with finalReport.
-// The report waits for it up to COACHING_WAIT_MS; a later answer is dropped.
+// The report waits for it up to COACHING_WAIT_MS; a later answer is dropped. Retry sends the
+// coaching request again too when the last one got no answer.
 
 import { AiAbortedError, AiUnavailableError } from '@/contracts';
 import type { Report, SessionView } from '@/contracts';
@@ -22,7 +23,7 @@ const REPORT_TRIES = 3;
 export interface ReportFlow {
   /** Ends the interview (effect 'finish', or End pressed twice) and starts the report. */
   finish(): void;
-  /** After a failed report: the same request again. */
+  /** After a failed report: the same request again, and the coaching request if it got no answer. */
   retry(): void;
 }
 
@@ -32,7 +33,7 @@ export function createReportFlow(core: SessionCore, hooks: { stopLive(): void })
   let stopProgress: (() => void) | null = null;
   /** The coaching once it is known (null while it is being written or not asked for yet). */
   let coaching: Coaching | null = null;
-  /** The one coaching request of this interview, once started. */
+  /** The coaching request that answered or is still running (null: none yet, or the last got no answer). */
   let coachingRun: Promise<void> | null = null;
 
   function facts(): ReportFacts {
@@ -61,8 +62,9 @@ export function createReportFlow(core: SessionCore, hooks: { stopLive(): void })
   }
 
   /**
-   * Starts the coaching once (S5). Resolves when it is known, at most COACHING_WAIT_MS after it
-   * started (a later answer is dropped: no coaching, null source).
+   * Starts the coaching (S5) unless a request answered or is still running. Resolves when it is
+   * known, at most COACHING_WAIT_MS after it started (a later answer is dropped: no coaching, null
+   * source).
    */
   function startCoaching(): Promise<void> {
     if (coachingRun) return coachingRun;
@@ -72,7 +74,10 @@ export function createReportFlow(core: SessionCore, hooks: { stopLive(): void })
       coachingRun = Promise.resolve();
       return coachingRun;
     }
-    coachingRun = core.call('coachTurns', input, { capMs: COACHING_WAIT_MS })
+    coaching = null;
+    // A request that got no answer has already settled (core.call settles once and drops a later
+    // answer), so the next request is the only one that can still write `coaching`.
+    const run = core.call('coachTurns', input, { capMs: COACHING_WAIT_MS })
       .then((result) => {
         if (!core.alive()) return;
         if (result.ok) {
@@ -82,6 +87,8 @@ export function createReportFlow(core: SessionCore, hooks: { stopLive(): void })
           return;
         }
         coaching = NO_COACHING;
+        // A Retry of the report asks again.
+        coachingRun = null;
         if (result.reason === 'disposed') return;
         core.privacy('cloud', 'Report coaching (no answer)');
         const err = result.reason === 'error' ? result.error : null;
@@ -89,7 +96,8 @@ export function createReportFlow(core: SessionCore, hooks: { stopLive(): void })
           console.warn('[session] the coaching could not be written', err);
         }
       });
-    return coachingRun;
+    coachingRun = run;
+    return run;
   }
 
   function setReport(patch: Partial<SessionView['report']>, status?: SessionView['status']): void {

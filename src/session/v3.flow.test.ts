@@ -49,7 +49,7 @@ describe('the final text of a turn', () => {
     expect(turnsOf(h.policy.events)[0]?.turn.text).toBe('so I would use');
   });
 
-  it('call log: one device row per final hearing, none for captions', async () => {
+  it('call log: one device row per hearing call the meter counts, captions included', async () => {
     const h = setupV3();
     await h.start();
     await goTo(h, 5);
@@ -57,7 +57,8 @@ describe('the final text of a turn', () => {
     h.actions.ask();
     await goTo(h, 12);
     const rows = h.view().privacyLog.filter((e) => e.what === 'Hearing');
-    expect(rows).toHaveLength(h.engine.finals);
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows).toHaveLength(h.meter.snapshot().byTask.hearTurn?.onDevice ?? 0);
     expect(rows.every((r) => r.where === 'device')).toBe(true);
   });
 });

@@ -93,6 +93,39 @@ function tipWords(text: string): string[] {
     });
 }
 
+function forms(starts: readonly string[], ending: string, ...fulls: readonly string[]): [string, string[]][] {
+  return starts.map((start) => [start + ending, fulls.map((full) => `${start} ${full}`)]);
+}
+
+// Contractions and their full forms. Words reach here lowercased with straight apostrophes.
+const CONTRACTIONS = new Map<string, string[]>([
+  ["i'm", ['i am']], ["let's", ['let us']], ['cannot', ['can not']], ["can't", ['can not']], ["won't", ['will not']],
+  ...forms(['do', 'does', 'did', 'is', 'are', 'was', 'were', 'have', 'has', 'had', 'would', 'could', 'should', 'must', 'need'], "n't", 'not'),
+  ...forms(['we', 'you', 'they'], "'re", 'are'),
+  ...forms(['i', 'we', 'you', 'they', 'could', 'would', 'should', 'might', 'must'], "'ve", 'have'),
+  ...forms(['i', 'we', 'you', 'they', 'he', 'she', 'it', 'that', 'there'], "'ll", 'will'),
+  // "'s" and "'d" read two ways, and only after these words is "'s" never a possessive ("John's" stays).
+  ...forms(['it', 'that', 'there', 'what', 'he', 'she', 'here', 'where', 'who', 'how'], "'s", 'is', 'has'),
+  ...forms(['i', 'we', 'you', 'they', 'he', 'she', 'it', 'that', 'who'], "'d", 'would', 'had'),
+]);
+
+/**
+ * Every bag of full words the phrase can stand for, order dropped, as a sorted string. A two-way
+ * contraction gives both readings. Equal bags are kept once: the bag depends only on how many of
+ * them read each way, so the count stays small however many there are.
+ */
+function fullBags(text: string): Set<string> {
+  let bags = new Set(['']);
+  for (const word of tipWords(text)) {
+    const next = new Set<string>();
+    for (const bag of bags) {
+      for (const full of CONTRACTIONS.get(word) ?? [word]) next.add(`${bag} ${full}`.trim().split(' ').sort().join(' '));
+    }
+    bags = next;
+  }
+  return bags;
+}
+
 function difference(from: readonly string[], minus: readonly string[]): string[] {
   const left = [...minus];
   return from.filter((word) => {
@@ -114,9 +147,12 @@ export function tipProblem(utterance: string, said: string, better: string): str
   // Sentence punctuation inside the quote: it runs from one sentence into the next.
   if (/[.!?]["'”)]?\s+\S/.test(said)) return 'said crosses a sentence';
   if (DANGLING_END.has(saidWords[saidWords.length - 1] ?? '')) return 'said cuts a clause';
+  // Seen with real Gemini Nano: "I am done" → "I'm done" on a sentence that was fine.
+  const saidBags = fullBags(said);
+  if ([...fullBags(better)].some((bag) => saidBags.has(bag))) return 'better only changes punctuation, word order or contractions';
+  // On the words as written: "I am not understand" → "I don't understand" fixes "am", not one small word.
   const removed = difference(tipWords(said), tipWords(better));
   const added = difference(tipWords(better), tipWords(said));
-  if (removed.length === 0 && added.length === 0) return 'better only changes punctuation or word order';
   if (removed.length <= 1 && added.length <= 1 && [...removed, ...added].every((word) => FUNCTION_WORDS.has(word))) return 'better changes one small word';
   return null;
 }

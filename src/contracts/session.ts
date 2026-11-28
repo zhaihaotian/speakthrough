@@ -52,7 +52,8 @@ export interface CoachTip {
   better: string;
   alts: string[];
   why: string | null;
-  source: AiSource;
+  /** Where the answer was written; null while a how-to-say card waits for it. */
+  source: AiSource | null;
 }
 
 export type MicView =
@@ -106,6 +107,12 @@ export interface SessionView {
   interviewer?: InterviewerView;
   /** A candidate turn is open (the interviewer waits). Absent = false. */
   turnOpen?: boolean;
+  /**
+   * Ask / Ctrl+Enter has a turn to answer now: one is open, the newest one is still being heard,
+   * or the newest one got no interviewer reply (the call failed, or the interviewer stayed silent)
+   * and the interviewer is neither thinking nor speaking. Absent = true while live.
+   */
+  askable?: boolean;
 
   /** Demo/debug panels (hidden notes, checklist, hidden-test results). Off for real practice. */
   debug: {
@@ -136,7 +143,10 @@ export interface SessionActions {
   removeCustomInput(index: number): void;
   /** The "I'm done" button. Same effect as saying it. */
   done(): void;
-  /** Ask / Ctrl+Enter: the latest candidate turn is the interviewer's to answer now. */
+  /**
+   * Ask / Ctrl+Enter: the latest candidate turn is the interviewer's to answer now. A turn that got
+   * no reply is asked about again (closedBy 'ask'); after a reply it does nothing.
+   */
   ask(): void;
   /** A typed message, treated exactly like a spoken utterance. */
   say(text: string): void;

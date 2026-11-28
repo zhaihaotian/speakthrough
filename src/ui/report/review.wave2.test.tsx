@@ -76,13 +76,13 @@ describe('review: a report with no scores', () => {
 describe('review: time links that land on a system note', () => {
   it('marks the line it jumped to as current, whoever the line belongs to', () => {
     const { services } = fakeServices();
-    // The line nearest to 10:51 is the system note "No talking or typing for 90 seconds" (10:50).
-    const report = { ...CLOUD_REPORT_B, scores: CLOUD_REPORT_B.scores.map((s) => (s.dimension === 'communicate' ? { ...s, atSec: at('10:50') } : s)) };
+    // The line at 08:11 is the system note "I'm done" adds.
+    const report = { ...CLOUD_REPORT_B, scores: CLOUD_REPORT_B.scores.map((s) => (s.dimension === 'communicate' ? { ...s, atSec: at('08:11') } : s)) };
     render(<Provide services={services}><ReportView report={report} lines={LINES_B} /></Provide>);
-    fireEvent.click(within(screen.getByRole('list', { name: 'Scores' })).getByRole('button', { name: 'Show 10:50 in the transcript' }));
+    fireEvent.click(within(screen.getByRole('list', { name: 'Scores' })).getByRole('button', { name: 'Show 08:11 in the transcript' }));
     const current = document.querySelectorAll('[aria-current="true"]');
     expect(current).toHaveLength(1);
-    expect(current[0]!.textContent).toContain('No talking or typing for 90 seconds');
+    expect(current[0]!.textContent).toContain("I'm done · hidden tests ran silently in your browser");
     expect(document.activeElement).toBe(current[0]);
   });
 });

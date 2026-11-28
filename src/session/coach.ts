@@ -72,7 +72,7 @@ export function createCoach(core: SessionCore): Coach {
   }
 
   async function polish(line: TranscriptLine): Promise<void> {
-    const result = await core.ask('polishEnglish', { utterance: line.text });
+    const result = await core.ask('polishEnglish', { utterance: line.text }, { log: 'English tip' });
     if (!result || !core.live()) return;
     const said = str(result.value?.said);
     const better = str(result.value?.better);

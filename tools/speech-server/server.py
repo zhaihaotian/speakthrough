@@ -8,8 +8,9 @@ disk.
     GET  /health                                                             -> {"model", "device", "ready"}
 
 Any page of the app may call it (the hosted site too): every reply, errors included, carries
-Access-Control-Allow-Origin for the app's origins, and the CORS preflight (OPTIONS) is answered.
-Chrome asks the user once per site before a page may reach this loopback address.
+Access-Control-Allow-Origin for the app's origins, and the CORS preflight (OPTIONS) is answered,
+its Private Network Access question too. Chrome asks the user once per site before a page may
+reach this loopback address.
 
 Start it with tools/speech-server/setup.sh (creates the environment the first time, then run.sh).
 """
@@ -35,6 +36,8 @@ ORIGINS = {
     "http://127.0.0.1:5175",
     "http://127.0.0.1:5176",
     "http://localhost:5173",
+    "http://127.0.0.1:4173",  # npm run preview (the production build)
+    "http://localhost:4173",
     "http://127.0.0.1:5199",  # the Playwright e2e server
 }
 MAX_BYTES = 64 * 1024 * 1024
@@ -114,6 +117,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
         self.send_header("Access-Control-Max-Age", "7200")
+        # Chrome versions before the Local Network Access prompt ask this in the preflight of a
+        # public page's request to 127.0.0.1 (Private Network Access), and block it without the yes.
+        if self.headers.get("Access-Control-Request-Private-Network", "").lower() == "true":
+            self.send_header("Access-Control-Allow-Private-Network", "true")
         self.send_header("Content-Length", "0")
         self.end_headers()
 
