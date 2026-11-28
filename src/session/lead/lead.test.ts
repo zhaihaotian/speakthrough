@@ -7,7 +7,7 @@ import { RETRY_NOTE } from './actor';
 import { WRAP_UP_LINE, createLeadPolicy } from './policy';
 import { DEFAULT_STYLE } from '@/contracts';
 import { TEST_PROBLEM } from '../testkit/problem';
-import { NO_REPLY_NOTE, cleanReply } from './reply';
+import { NO_ACT_NOTE, NO_REPLY_NOTE, cleanReply } from './reply';
 
 function act(patch: Partial<InterviewerAct> = {}): InterviewerAct {
   return {
@@ -134,7 +134,9 @@ describe('lead mode: the model interviewer', () => {
     expect(inputs[1]?.note).toMatch(/hidden tests just finished/);
     expect(inputs[2]).toEqual(inputs[1]);
     expect(h.speaker.texts().slice(1)).toEqual(['Sure, let me run them.']);
-    expect(notes(h)).toHaveLength(1);
+    // No candidate turn waits for this reply: the note does not offer Ask.
+    expect(h.systemLines().filter((t) => t === NO_ACT_NOTE)).toHaveLength(1);
+    expect(notes(h)).toHaveLength(0);
     expect(h.view().lines.some((l) => /hidden tests pass/i.test(l.text))).toBe(false);
   });
 

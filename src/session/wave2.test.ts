@@ -96,7 +96,7 @@ describe('wave 2: the cloud review', () => {
 
     expect(h.view().mic).toBe('listening');
     expect(h.ai.callsOf('reviewCode')[0]?.opts?.signal?.aborted).toBe(true);
-    expect(h.view().privacyLog.at(-1)).toMatchObject({ where: 'cloud', what: 'Complexity check (no answer)' });
+    expect(h.view().privacyLog.some((e) => /Complexity check/.test(e.what))).toBe(false);
   });
 });
 

@@ -6,7 +6,7 @@
 
 import { MAX_REPLY_WORDS, cleanReply } from './reply';
 import type {
-  CandidateTurn, InterviewerAct, LeadNotes, PolicyEvent, PolicyView, Problem, RunResult, TaskIO, Turn,
+  CandidateTurn, InterviewerAct, LeadNotes, PolicyEvent, PolicyView, Problem, RunResult, TaskIO, TranscriptLine, Turn,
 } from '@/contracts';
 import { buildVocabulary } from '../codeFacts';
 import type { SessionCore } from '../core';
@@ -121,10 +121,14 @@ export function createLeadActor(core: SessionCore, enqueue: (make: () => PolicyE
   function transcript(beforeId: string | null, read = '', own = ''): { lines: Turn[]; earlier: number } {
     const all = store.get().lines;
     const end = beforeId === null ? -1 : all.findIndex((l) => l.id === beforeId);
-    let turns: Turn[] = (end < 0 ? all : all.slice(0, end))
-      .filter((l) => l.who !== 'system')
-      .map((l) => ({ who: l.who === 'you' ? 'you' : 'interviewer', text: l.text }));
-    if (read !== own) turns = withoutJoinedParts(turns, read, own);
+    const before = (end < 0 ? all : all.slice(0, end)).filter((l) => l.who !== 'system');
+    const who = (l: TranscriptLine): Turn['who'] => (l.who === 'you' ? 'you' : 'interviewer');
+    // The joined text holds the earlier parts as heard: refineTurn may have rewritten their lines
+    // since, so the parts are found by the heard words. Only trailing lines are left out, so the
+    // lines kept are sent as they read now.
+    const heard: Turn[] = before.map((l) => ({ who: who(l), text: l.heardLocal ?? l.text }));
+    const kept = read !== own ? withoutJoinedParts(heard, read, own).length : heard.length;
+    const turns: Turn[] = before.slice(0, kept).map((l) => ({ who: who(l), text: l.text }));
     return { lines: turns.slice(-TRANSCRIPT_LINES), earlier: Math.max(0, turns.length - TRANSCRIPT_LINES) };
   }
 

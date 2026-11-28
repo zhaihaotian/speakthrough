@@ -110,7 +110,7 @@ describe('S5: per-turn coaching at report time', () => {
     await h.clock.advance(1500);
     expect(h.view().report.state).toBe('ready');
     expect(h.view().report.report).toMatchObject({ source: 'cloud', turnCoaching: [], coachingSource: null });
-    expect(h.meter.privacyLog().some((e) => e.what === 'Report coaching (no answer)')).toBe(true);
+    expect(h.meter.privacyLog().some((e) => e.what.startsWith('Report coaching'))).toBe(false);
     late.resolve();
     await h.settle();
     expect(h.view().report.report).toMatchObject({ turnCoaching: [], coachingSource: null });

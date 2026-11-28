@@ -25,6 +25,8 @@ export interface TurnHooks {
   /** `openedMs`: when the turn began (its first voice), which can be before its first word. */
   opened(lineId: string, openedMs: number): void;
   closed(turn: ClosedTurn): void;
+  /** A turn that never had words was let go unheard (never announced): what waited for it can go. */
+  dropped(): void;
 }
 
 export interface Turns {

@@ -86,6 +86,7 @@ export function createV3(core: SessionCore, parts: {
   const turns: Turns = createTurns(core, parts.voice, hearing, {
     opened: (lineId, openedMs) => flowRef?.opened(lineId, openedMs),
     closed: (turn) => flowRef?.closed(turn),
+    dropped: () => flowRef?.dropped(),
   }, () => vocabulary);
   turnsRef = turns;
   const zh = createZhFlow(core, { hearing, turns, voice: parts.voice, vocabulary: () => vocabulary });
@@ -95,6 +96,7 @@ export function createV3(core: SessionCore, parts: {
     ask,
     outbox,
     isOpen: () => turns.isOpen,
+    openHasWords: () => turns.hasWords,
     considerTip: (line) => parts.coach.consider(line),
     chineseCard: (text) => zh.card(text),
     interviewerBusy: () => parts.voice.speaking || parts.lead.busy,
@@ -103,17 +105,19 @@ export function createV3(core: SessionCore, parts: {
   flowRef = flow;
   // Ask / Ctrl+Enter with no turn open goes to the turn flow: a turn closed by silence just before
   // is answered as closed by Ask, and one that got no reply is asked about again (controller:
-  // turns.ask()).
+  // turns.ask()). An open turn is closed by Ask even with no words yet: a word whose caption is
+  // still on the way is heard; heard empty, the turn flow asks again about the one with no reply.
   const closeByAsk = turns.ask.bind(turns);
   turns.ask = () => closeByAsk() || flow.ask();
 
   store.patch({ interviewer: { thinking: false }, turnOpen: false, askable: false });
   // The Ask button follows what Ask reads: the view (lines, the open turn, thinking, speaking) and
-  // what the turn flow reports through changed().
+  // what the turn flow reports through changed(). An open turn lights it only once it has words: a
+  // cough alone gives Ask nothing to answer.
   const unsubscribe = store.subscribe(syncAskable);
 
   function syncAskable(): void {
-    if (core.alive()) store.patch({ askable: core.live() && (turns.isOpen || flow.askable()) });
+    if (core.alive()) store.patch({ askable: core.live() && (turns.hasWords || flow.askable()) });
   }
 
   function rebuildVocabulary(): void {

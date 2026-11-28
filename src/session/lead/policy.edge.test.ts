@@ -1,5 +1,6 @@
 // Edge cases of executing the model's decision: a follow-up named by its bare number, and an end
-// that came without words (asked again once, then the failure is shown and the interview goes on).
+// that came without words (asked again once, then the failure is shown and the interview goes on;
+// after a silence check-in nothing was owed, so nothing shows).
 
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_STYLE } from '@/contracts';
@@ -61,12 +62,13 @@ describe('lead policy: an end without words', () => {
     expect(p.dispatch({ kind: 'endPressed', at: 8 }).say).toBe(WRAP_UP_LINE);
   });
 
-  it('a reply the checks empty (only code) is no goodbye either, also after a silence', () => {
+  it('a reply the checks empty (only code) is no goodbye either, also after a silence (which owed no note)', () => {
     const p = init();
     p.dispatch({ kind: 'start', at: 0 });
     const d = p.dispatch({ kind: 'acted', at: 100, askedAt: 95, reason: 'silence', latencyMs: 300, act: act({ reply: '```\nreturn 1\n```', addressed: false, action: 'end' }) });
     expect(d.effects).not.toContain('finish');
-    expect(d.note).toBe(NO_REPLY_NOTE);
+    expect(d.say).toBeNull();
+    expect(d.note).toBeNull();
     expect(p.view().ended).toBe(false);
   });
 

@@ -10,7 +10,7 @@ import type {
   PendingAsk, Policy, PolicyEvent, PolicyInit, PolicyView,
 } from '@/contracts';
 import { doneNote, openingLine, timeWarningLine } from '../lines';
-import { NO_REPLY_NOTE, cleanReply } from './reply';
+import { NO_ACT_NOTE, NO_REPLY_NOTE, cleanReply } from './reply';
 
 export const WRAP_UP_LINE = "Okay, let's stop here. How do you think it went?";
 export const TIME_UP_LINE = "We're out of time, so let's stop here. How do you think it went?";
@@ -31,9 +31,12 @@ function line(move: InterviewerMove, say: string): Decision {
   return { ...blank(), move, say };
 }
 
-/** Nothing is spoken; the transcript says the interviewer could not answer. */
-function noReply(): Decision {
-  return { ...blank(), note: NO_REPLY_NOTE };
+/**
+ * The note when no words came where some were owed: "press Ask" only for the reply to a candidate
+ * turn, the one thing Ask can ask about again; a session moment gets the plain note.
+ */
+function failedNote(reason: 'turn' | LeadActReason): string {
+  return reason === 'turn' ? NO_REPLY_NOTE : NO_ACT_NOTE;
 }
 
 export function createLeadPolicy(init: PolicyInit): Policy {
@@ -97,7 +100,8 @@ export function createLeadPolicy(init: PolicyInit): Policy {
    * candidate turn; `asked`: they closed it with Ask, so a reply is owed whatever the model says.
    */
   function execute(act: InterviewerAct | null, at: number, reason: 'turn' | LeadActReason, asked = false): Decision {
-    if (act === null) return reason === 'silence' ? blank() : noReply();
+    // A silence check-in owes nothing to a candidate who said nothing.
+    if (act === null) return reason === 'silence' ? blank() : { ...blank(), note: failedNote(reason) };
     const d = blank();
     record(act, at, d);
     const reply = cleanReply(act.reply, problem.hidden.referenceSolution);
@@ -146,9 +150,10 @@ export function createLeadPolicy(init: PolicyInit): Policy {
       case 'end':
         out = say('wrapUp');
         // The goodbye is the model's to say: without one the interview is not ended silently. The
-        // failure shows, and the candidate can still press End.
+        // failure shows (not after a silence check-in, which owed nothing), and the candidate can
+        // still press End.
         if (out.say === null) {
-          out.note = NO_REPLY_NOTE;
+          if (reason !== 'silence') out.note = failedNote(reason);
           break;
         }
         ended = true;
@@ -161,7 +166,7 @@ export function createLeadPolicy(init: PolicyInit): Policy {
     // Words were owed (an addressed turn, the hidden-test result) and none came, nor did anything
     // happen that the candidate can see (the hidden tests starting).
     const owed = reason === 'judged' || (reason === 'turn' && (act.addressed || asked));
-    if (out.say === null && out.effects.length === 0 && owed) return { ...out, note: NO_REPLY_NOTE };
+    if (out.say === null && out.effects.length === 0 && owed) return { ...out, note: failedNote(reason) };
     if (reason === 'silence' && out.say !== null) out.unprompted = true;
     return out;
   }

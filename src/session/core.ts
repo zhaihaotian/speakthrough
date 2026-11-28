@@ -1,7 +1,6 @@
 // What every part of the session controller shares: the store, the clock, the transcript, the
 // session's memory for the report, the microphone pill, and one guarded way to call the AI layer.
 
-import { AiAbortedError, CLOUD_TASKS } from '@/contracts';
 import type {
   AiResult, MicView, Policy, Problem,
   RunOpts, RunTaskName, SessionDeps, SessionView, TaskIO, TranscriptLine, Turn,
@@ -40,9 +39,10 @@ export interface AskOpts {
   /** Run options passed through to the client as they are. */
   run?: Pick<RunOpts, 'deadlineMs' | 'speculative'>;
   /**
-   * The call log row of this call ('Hearing'), written when it settles, so that the log lists
-   * every call the meter counts: where its result says it ran, or '… (no answer)'. A call its
-   * caller withdrew ran for nobody (the meter does not count it either): no row.
+   * The call log row of this call ('Hearing'), written when it answers, where its result says it
+   * ran: the log lists exactly the calls the meter counts. A call with no answer gets no row; it
+   * may never have reached an engine (rejected offline, device work that never ran), and the meter
+   * does not count it.
    */
   log?: string;
 }
@@ -176,14 +176,9 @@ export function createCore(args: {
     privacy('cloud', 'Interviewer voice');
   }
 
-  function logCall(task: RunTaskName, what: string, result: TimedResult<AiResult<unknown>>, withdrawn: boolean): void {
-    if (result.ok) {
-      privacy(result.value.source === 'cloud' ? 'cloud' : 'device', what);
-      return;
-    }
-    if (withdrawn || (result.reason === 'error' && result.error instanceof AiAbortedError)) return;
-    // No answer means no inferenceSource: the row names the one place the task runs (config.ts).
-    privacy((CLOUD_TASKS as readonly string[]).includes(task) ? 'cloud' : 'device', `${what} (no answer)`);
+  /** Only an answer says where a call ran (rule 9: the badge is what telemetry recorded). */
+  function logCall(what: string, result: TimedResult<AiResult<unknown>>): void {
+    if (result.ok) privacy(result.value.source === 'cloud' ? 'cloud' : 'device', what);
   }
 
   async function call<K extends RunTaskName>(
@@ -217,7 +212,7 @@ export function createCore(args: {
       const result = await timers.withTimeout(pending, capMs);
       settled = true;
       if (!alive()) return { ok: false, reason: 'disposed' };
-      if (opts.log !== undefined) logCall(task, opts.log, result, opts.signal?.aborted === true);
+      if (opts.log !== undefined) logCall(opts.log, result);
       // Stop the model working on an answer nobody is waiting for any more.
       if (!result.ok) attempt.abort();
       return result;

@@ -90,7 +90,6 @@ export function createReportFlow(core: SessionCore, hooks: { stopLive(): void })
         // A Retry of the report asks again.
         coachingRun = null;
         if (result.reason === 'disposed') return;
-        core.privacy('cloud', 'Report coaching (no answer)');
         const err = result.reason === 'error' ? result.error : null;
         if (err !== null && !(err instanceof AiUnavailableError) && !(err instanceof AiAbortedError)) {
           console.warn('[session] the coaching could not be written', err);
@@ -182,7 +181,6 @@ export function createReportFlow(core: SessionCore, hooks: { stopLive(): void })
 
     if (!result.ok) {
       if (result.reason === 'disposed') return;
-      core.privacy('cloud', 'Report (no answer)');
       // The technical reason goes to the console; never the payload.
       console.warn('[session] the report could not be generated:', result.reason === 'error' ? result.error : 'no answer in time');
       setReport({

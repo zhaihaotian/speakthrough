@@ -146,7 +146,7 @@ describe('report progress: a busy cloud', () => {
       state: 'error', note: null, report: null,
       error: 'The cloud model is busy right now and did not write the report after 6 tries. Try again in a minute.',
     });
-    expect(h.view().privacyLog.at(-1)).toMatchObject({ where: 'cloud', what: 'Report (no answer)' });
+    expect(h.view().privacyLog.some((e) => e.what.startsWith('Report'))).toBe(false);
 
     h.actions.retryReport();
     await h.settle();

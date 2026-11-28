@@ -165,7 +165,8 @@ describe("code: I'm done", () => {
 
     pending.reject(new Error('503'));
     await h.settle();
-    expect(h.view().privacyLog.at(-1)).toMatchObject({ where: 'cloud', what: 'Complexity check (no answer)' });
+    // A review that got no answer ran nowhere the meter counts: it is not listed either.
+    expect(h.view().privacyLog.some((e) => /Complexity check/.test(e.what))).toBe(false);
   });
 
   it('treats a review of the wrong shape as no review', async () => {

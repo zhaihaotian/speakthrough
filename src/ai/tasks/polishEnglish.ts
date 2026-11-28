@@ -104,26 +104,50 @@ const CONTRACTIONS = new Map<string, string[]>([
   ...forms(['we', 'you', 'they'], "'re", 'are'),
   ...forms(['i', 'we', 'you', 'they', 'could', 'would', 'should', 'might', 'must'], "'ve", 'have'),
   ...forms(['i', 'we', 'you', 'they', 'he', 'she', 'it', 'that', 'there'], "'ll", 'will'),
-  // "'s" and "'d" read two ways, and only after these words is "'s" never a possessive ("John's" stays).
+  // "'s" and "'d" read two ways (see PERFECT_ONLY), and only after these words is "'s" never a
+  // possessive ("John's" stays).
   ...forms(['it', 'that', 'there', 'what', 'he', 'she', 'here', 'where', 'who', 'how'], "'s", 'is', 'has'),
   ...forms(['i', 'we', 'you', 'they', 'he', 'she', 'it', 'that', 'who'], "'d", 'would', 'had'),
 ]);
 
-/**
- * Every bag of full words the phrase can stand for, order dropped, as a sorted string. A two-way
- * contraction gives both readings. Equal bags are kept once: the bag depends only on how many of
- * them read each way, so the count stays small however many there are.
- */
-function fullBags(text: string): Set<string> {
-  let bags = new Set(['']);
-  for (const word of tipWords(text)) {
-    const next = new Set<string>();
-    for (const bag of bags) {
-      for (const full of CONTRACTIONS.get(word) ?? [word]) next.add(`${bag} ${full}`.trim().split(' ').sort().join(' '));
+// After "'s" and "'d" these words read only as "has" and "had": "is been", "would been" and "is
+// happened" are not English, so "it is been" → "it's been" fixes the auxiliary and is a real tip.
+const PERFECT_ONLY = new Set(['been', 'happened', 'occurred', 'existed']);
+// The auxiliaries an "n't" can hang on. "Isn't it" expands to "is not it", but English says "is it
+// not": a "not" right after one of these is read one word later, on both sides, so the expansion
+// that moves the subject matches ("why don't we" = "why do we not") while "I not have" stays wrong.
+const NOT_AUX = new Set(['do', 'does', 'did', 'is', 'are', 'was', 'were', 'have', 'has', 'had', 'would', 'could', 'should', 'must', 'need', 'can', 'will']);
+
+function notAfterSubject(reading: string): string {
+  const w = reading.split(' ');
+  for (let i = 1; i < w.length - 1; i += 1) {
+    if (w[i] === 'not' && NOT_AUX.has(w[i - 1] ?? '')) {
+      [w[i], w[i + 1]] = [w[i + 1] ?? '', 'not'];
+      i += 1;
     }
-    bags = next;
   }
-  return bags;
+  return w.join(' ');
+}
+
+// Two-way contractions double the readings each time; past this many the rest are not tried, so a
+// long phrase stays cheap (a pure contraction then may show, which costs one weak tip, not a hang).
+const MAX_READINGS = 64;
+
+/**
+ * Every full-word sequence the phrase can stand for, in its own word order: a two-way contraction
+ * gives both readings, so "it's" matches "it is" and "it has" but never "is it".
+ */
+function fullReadings(text: string): Set<string> {
+  const tokens = tipWords(text);
+  let readings = [''];
+  tokens.forEach((word, i) => {
+    let fulls = CONTRACTIONS.get(word) ?? [word];
+    if (fulls.length > 1 && PERFECT_ONLY.has(tokens[i + 1] ?? '')) fulls = fulls.filter((full) => /\bha[sd]$/.test(full));
+    const next = new Set<string>();
+    for (const reading of readings) for (const full of fulls) next.add(`${reading} ${full}`);
+    readings = [...next].slice(0, MAX_READINGS);
+  });
+  return new Set(readings.map((reading) => notAfterSubject(reading.trim())));
 }
 
 function difference(from: readonly string[], minus: readonly string[]): string[] {
@@ -148,12 +172,15 @@ export function tipProblem(utterance: string, said: string, better: string): str
   if (/[.!?]["'”)]?\s+\S/.test(said)) return 'said crosses a sentence';
   if (DANGLING_END.has(saidWords[saidWords.length - 1] ?? '')) return 'said cuts a clause';
   // Seen with real Gemini Nano: "I am done" → "I'm done" on a sentence that was fine.
-  const saidBags = fullBags(said);
-  if ([...fullBags(better)].some((bag) => saidBags.has(bag))) return 'better only changes punctuation, word order or contractions';
+  // In order: "where is it" → "where it is" moves words, which is a real fix for an embedded question.
+  const saidReadings = fullReadings(said);
+  if ([...fullReadings(better)].some((reading) => saidReadings.has(reading))) return 'better only changes punctuation or contractions';
   // On the words as written: "I am not understand" → "I don't understand" fixes "am", not one small word.
+  // No word added or removed here means the order changed, which the check above found real.
   const removed = difference(tipWords(said), tipWords(better));
   const added = difference(tipWords(better), tipWords(said));
-  if (removed.length <= 1 && added.length <= 1 && [...removed, ...added].every((word) => FUNCTION_WORDS.has(word))) return 'better changes one small word';
+  const changed = [...removed, ...added];
+  if (changed.length > 0 && removed.length <= 1 && added.length <= 1 && changed.every((word) => FUNCTION_WORDS.has(word))) return 'better changes one small word';
   return null;
 }
 

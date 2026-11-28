@@ -12,7 +12,8 @@
 // model reads the state the dispatch meets. A newer turn that closes while the model is asked about
 // this one stops that call (never a failure): the two are then read as one turn.
 // Ask after the newest turn got no reply (the call failed, or the model stayed silent) asks the
-// model about that turn again as one closed by Ask: the same call and dispatch, no new line.
+// model about that turn again as one closed by Ask: the same call and dispatch, no new line. A
+// scripted line (a time warning) is no reply to it, and a cough just before Ask does not swallow it.
 
 import type { CandidateTurn, PolicyEvent, TranscriptLine } from '@/contracts';
 import type { SessionCore } from './core';
@@ -47,6 +48,8 @@ export interface TurnFlowDeps {
   ask: LeadActor['turn'];
   outbox: Outbox;
   isOpen(): boolean;
+  /** A turn is open and the engine has heard words in it. */
+  openHasWords(): boolean;
   /** The coach's live phrasing tip (already gated here). */
   considerTip(line: TranscriptLine): void;
   /** A how-to-say card for Chinese the candidate spoke. */
@@ -64,13 +67,21 @@ export interface TurnFlow {
   /** Delivers a late result (judged, acted): held while a turn is open or in the pipeline. */
   deliver(make: () => PolicyEvent, origin: Origin): void;
   /**
+   * A wordless turn (a cough) was let go unheard: the results held for it go out now. It never
+   * took the floor, so no floor event is sent.
+   */
+  dropped(): void;
+  /**
    * Ask / Ctrl+Enter with no turn open: when the newest line is a turn still in the pipeline (in
    * its hearing window), that turn is answered as if Ask had closed it. When the newest candidate
-   * line was decided and no interviewer line came after it, and the interviewer is neither thinking
-   * nor speaking, the model is asked about that turn again, closed by Ask. False when neither.
+   * line was decided and no line in the model's words came after it, and the interviewer is neither
+   * thinking nor speaking, the model is asked about that turn again, closed by Ask. False when neither.
    */
   ask(): boolean;
-  /** ask() would do something now. */
+  /**
+   * ask() would do something now, or would once the open turn is closed by Ask when it has no words
+   * (a cough: heard empty, it is discarded and the turn that got no reply is asked about again).
+   */
   askable(): boolean;
   /** Closed turns not dispatched yet (the floor is still the candidate's). */
   readonly inPipeline: number;
@@ -145,15 +156,31 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
   }
 
   /**
-   * The last decided turn when Ask may ask about it again: it is the newest candidate line, only
-   * system notes came after it, and nothing else is under way.
+   * The last decided turn when Ask may ask about it again: it is the newest candidate line, no line
+   * in the model's own words came after it, and nothing else is under way. A scripted line (a time
+   * warning) is no reply to the turn; the scripted wrap-up question waits for a new turn instead.
+   * A turn open without words (a cough) is not in the way: Ask closes it, and a turn closed by Ask
+   * that is heard empty asks about this one (run()).
    */
   function unanswered(): Decided | null {
-    if (!lastDecided || deps.isOpen() || deciding > 0 || !deps.outbox.idle || deps.interviewerBusy() || policy.view().ended) return null;
-    const lines = store.get().lines;
+    if (!lastDecided || deps.openHasWords() || deciding > 0 || !deps.outbox.idle || deps.interviewerBusy()) return null;
+    const { ended, pending } = policy.view();
+    if (ended || pending === 'selfAssess') return null;
+    const lines = store.get().lines.filter((l) => l.open !== true);
     const i = lines.findLastIndex((l) => l.who === 'you');
-    if (lines[i]?.id !== lastDecided.turn.lineId || lines.slice(i + 1).some((l) => l.who === 'interviewer')) return null;
+    if (lines[i]?.id !== lastDecided.turn.lineId || lines.slice(i + 1).some((l) => l.who === 'interviewer' && l.words === 'brain')) return null;
     return lastDecided;
+  }
+
+  /** Asks the model again about the turn that got no reply; false when there is none. */
+  function askAgainIfUnanswered(): boolean {
+    const prev = inPipeline === 0 ? unanswered() : null;
+    if (!prev || !core.live()) return false;
+    // Counted like a closed turn: other lines wait for it, and late results are held until its dispatch.
+    inPipeline += 1;
+    void deps.queue.push(() => askAgain(prev));
+    deps.changed();
+    return true;
   }
 
   /** The model's decision for `candidate`; STOPPED when a newer turn stopped the call. */
@@ -202,6 +229,10 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
         queued = true;
         inPipeline = Math.max(0, inPipeline - 1);
         await release(false);
+        // Ask closed a turn with no words in it (a cough just before Ask): that Ask was for the
+        // turn that got no reply. Words in the caption were the candidate's: their Ask was for them.
+        // A failed hearing (null) may have missed new words, and its note asks them to say it again.
+        if (settled !== null && turn.closedBy === 'ask' && turn.caption.trim() === '') askAgainIfUnanswered();
         return;
       }
       // A line still playing ends first: its 'spoken' event reaches the policy before this turn.
@@ -311,6 +342,10 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
       chain = chain.then(() => run(turn));
       deps.changed();
     },
+    dropped() {
+      if (!core.live() || inPipeline > 0 || deps.isOpen()) return;
+      for (const { make, origin } of held.splice(0)) push(make, origin);
+    },
     deliver(make, origin) {
       if (!core.live()) return;
       if (inPipeline > 0 || deps.isOpen()) held.push({ make, origin });
@@ -322,13 +357,7 @@ export function createTurnFlow(core: SessionCore, deps: TurnFlowDeps): TurnFlow 
         if (turn.closedBy === 'silence' || turn.closedBy === 'cap') turn.closedBy = 'ask';
         return true;
       }
-      const prev = inPipeline === 0 ? unanswered() : null;
-      if (!prev || !core.live()) return false;
-      // Counted like a closed turn: other lines wait for it, and late results are held until its dispatch.
-      inPipeline += 1;
-      void deps.queue.push(() => askAgain(prev));
-      deps.changed();
-      return true;
+      return askAgainIfUnanswered();
     },
     askable() {
       return waitingTurn() !== null || (inPipeline === 0 && unanswered() !== null);

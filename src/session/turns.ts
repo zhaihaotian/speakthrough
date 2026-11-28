@@ -126,6 +126,7 @@ export function createTurns(
     release(o);
     o.captioner.dispose();
     store.update((view) => ({ ...view, lines: view.lines.filter((l) => l.id !== o.lineId) }));
+    hooks.dropped();
   }
 
   function close(by: ClosedTurn['closedBy']): void {

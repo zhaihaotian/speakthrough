@@ -129,7 +129,7 @@ describe('report flow: ending the interview', () => {
       state: 'error', error: 'The cloud model is not available right now. Try again in a minute.', report: null, note: null,
     });
     expect(h.view().status).toBe('finishing');
-    expect(h.view().privacyLog.at(-1)).toMatchObject({ where: 'cloud', what: 'Report (no answer)' });
+    expect(h.view().privacyLog.some((e) => e.what.startsWith('Report'))).toBe(false);
 
     h.actions.retryReport();
     await h.settle();

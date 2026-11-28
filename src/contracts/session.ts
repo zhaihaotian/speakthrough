@@ -108,9 +108,10 @@ export interface SessionView {
   /** A candidate turn is open (the interviewer waits). Absent = false. */
   turnOpen?: boolean;
   /**
-   * Ask / Ctrl+Enter has a turn to answer now: one is open, the newest one is still being heard,
-   * or the newest one got no interviewer reply (the call failed, or the interviewer stayed silent)
-   * and the interviewer is neither thinking nor speaking. Absent = true while live.
+   * Ask / Ctrl+Enter has a turn to answer now: one is open with words, the newest one is still
+   * being heard, or the newest one got no reply in the interviewer's own words (the call failed,
+   * or the interviewer stayed silent; a scripted line such as a time warning is no reply) and the
+   * interviewer is neither thinking nor speaking. Absent = true while live.
    */
   askable?: boolean;
 

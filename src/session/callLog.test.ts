@@ -1,6 +1,7 @@
 // The call log ("Calls this session") tells the same story as the Hybrid meter's totals: every
-// model call the meter counts is a row, with the source its result reported; a call that got no
-// answer is a "(no answer)" row and is not counted.
+// model call the meter counts is a row, with the source its result reported, and nothing else. A
+// call that got no answer is neither counted nor listed (it may never have reached an engine:
+// rejected offline, or device work that never ran).
 
 import { describe, expect, it } from 'vitest';
 import type { InterviewerAct, MeterSnapshot, Policy, PrivacyEntry, TaskName } from '@/contracts';
@@ -77,7 +78,7 @@ describe('the call log matches the meter', () => {
     expect(log.filter((e) => e.what === 'Clean up your words')).toEqual([expect.objectContaining({ where: 'cloud' })]);
   });
 
-  it('an interviewer call that failed is listed as "(no answer)" and is not counted', async () => {
+  it('an interviewer call that failed is neither listed nor counted', async () => {
     const { h } = lead();
     h.ai.on('interviewerAct', () => { throw new Error('the cloud is busy'); });
     await h.start();
@@ -85,14 +86,11 @@ describe('the call log matches the meter', () => {
     await goTo(h, 20);
     const log = h.view().privacyLog;
     expect(h.ai.callsOf('interviewerAct')).toHaveLength(2);
-    expect(log.filter((e) => e.what === 'Interviewer turn')).toHaveLength(0);
-    expect(log.filter((e) => e.what === 'Interviewer turn (no answer)')).toEqual([
-      expect.objectContaining({ where: 'cloud' }), expect.objectContaining({ where: 'cloud' }),
-    ]);
+    expect(log.filter((e) => e.what.startsWith('Interviewer turn'))).toEqual([]);
     expect(h.meter.snapshot().byTask.interviewerAct).toBeUndefined();
   });
 
-  it('a failed English tip or clean-up is listed as "(no answer)" on the device', async () => {
+  it('a failed English tip or clean-up is neither listed nor counted', async () => {
     const { h } = lead();
     h.ai.on('interviewerAct', () => answered(act({ reply: 'Sure.', addressed: false }), { source: 'cloud' }));
     h.ai.on('polishEnglish', () => { throw new Error('no on-device model'); });
@@ -101,9 +99,25 @@ describe('the call log matches the meter', () => {
     await speak(h, { startedAt: 3, endedAt: 9, text: 'so I keep a window of the characters I have seen so far' });
     await goTo(h, 20);
     const log = h.view().privacyLog;
-    expect(log.filter((e) => e.what === 'English tip (no answer)')).toEqual([expect.objectContaining({ where: 'device' })]);
-    expect(log.filter((e) => e.what === 'Clean up your words (no answer)')).toEqual([expect.objectContaining({ where: 'device' })]);
-    expect(log.some((e) => e.what === 'English tip' || e.what === 'Clean up your words')).toBe(false);
+    expect(h.ai.callsOf('polishEnglish')).toHaveLength(1);
+    expect(h.ai.callsOf('refineTurn')).toHaveLength(1);
+    expect(log.some((e) => e.what.startsWith('English tip') || e.what.startsWith('Clean up your words'))).toBe(false);
+    expect(h.meter.snapshot().byTask.polishEnglish).toBeUndefined();
+    expect(h.meter.snapshot().byTask.refineTurn).toBeUndefined();
+  });
+
+  it('hearing calls that missed are not listed: the rows are the meter\'s count', async () => {
+    const { h } = lead();
+    h.ai.on('interviewerAct', () => answered(act({ reply: 'Sure.', addressed: false }), { source: 'cloud' }));
+    await h.start();
+    h.engine.misses.push('unavailable', 'unavailable');
+    await speak(h, { startedAt: 3, endedAt: 9, text: 'so I keep a window of the characters I have seen so far' });
+    await goTo(h, 20);
+    const log = h.view().privacyLog;
+    const { meter: counted, log: listed } = tally(h.meter.snapshot(), log, 'hearTurn', 'Hearing');
+    expect(h.engine.calls.length).toBeGreaterThan(counted.onDevice);
+    expect(listed).toEqual(counted);
+    expect(log.some((e) => e.what.endsWith('(no answer)'))).toBe(false);
   });
 });
 
@@ -127,12 +141,13 @@ describe('Chinese help: the card and its call log row follow the real answer', (
     expect(h.view().privacyLog.filter((e) => e.what.startsWith('Chinese help'))).toEqual([expect.objectContaining({ where: 'device', what: 'Chinese help' })]);
   });
 
-  it('howToSay that fails is a "(no answer)" row', async () => {
+  it('howToSay that fails is no row', async () => {
     const { h } = lead();
     h.ai.on('howToSay', () => { throw new Error('the cloud is busy'); });
     await h.start();
     h.actions.say('滑动窗口');
     await h.settle();
-    expect(h.view().privacyLog.filter((e) => e.what.startsWith('Chinese help'))).toEqual([expect.objectContaining({ where: 'cloud', what: 'Chinese help (no answer)' })]);
+    expect(h.ai.callsOf('howToSay')).toHaveLength(1);
+    expect(h.view().privacyLog.filter((e) => e.what.startsWith('Chinese help'))).toEqual([]);
   });
 });

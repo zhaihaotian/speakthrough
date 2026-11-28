@@ -105,7 +105,6 @@ export function createCodeWork(core: SessionCore, ports: Pick<Ports, 'enqueue'>)
         if (!res.ok) {
           if (res.reason === 'disposed') return;
           memory.reviews.set(n, null);
-          core.privacy('cloud', 'Complexity check (no answer)');
           console.warn('[session] the cloud review failed', res.reason === 'timeout' ? 'no answer in time' : res.error);
           return;
         }

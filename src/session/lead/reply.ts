@@ -1,8 +1,16 @@
 // The only checks on the model's words, all mechanical (nothing here reads what the candidate
 // said): whitespace, code, a line of the reference solution, length.
 
-/** The transcript note when the model still gave no usable reply after its one retry; nothing is spoken. */
+/**
+ * The transcript note when the model still gave no usable reply to a candidate turn after its one
+ * retry; nothing is spoken. Ask asks the model about that turn again (turnFlow), so it says so.
+ */
 export const NO_REPLY_NOTE = 'The interviewer could not answer. Say it again or press Ask.';
+/**
+ * The same for a session moment (the hidden tests finished): no candidate turn is waiting, so Ask
+ * has nothing to ask again and the note does not offer it.
+ */
+export const NO_ACT_NOTE = 'The interviewer could not answer.';
 export const MAX_REPLY_WORDS = 45;
 /** Reference-solution lines shorter than this are too generic to count as a leak ("return 0"). */
 const MIN_LEAK_CHARS = 12;
