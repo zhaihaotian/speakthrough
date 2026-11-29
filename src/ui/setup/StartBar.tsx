@@ -29,7 +29,7 @@ export function StartBar({ blocker, problemTitle, engineName, starting, error, o
           )}
         </p>
         <BusyButton
-          className="primary setup-go-btn"
+          className="primary signal setup-go-btn"
           busy={starting}
           busyLabel="Starting…"
           disabled={blocker !== null}

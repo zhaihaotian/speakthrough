@@ -39,20 +39,20 @@ describe('timer', () => {
 describe('Hybrid meter', () => {
   it('shows only counts when nothing has been timed yet', () => {
     const text = meterText(EMPTY_METER);
-    expect(text).toMatchObject({ local: '⚡ 0 on-device', cloud: '☁ 0 cloud', localAvg: null, cloudAvg: null });
+    expect(text).toMatchObject({ local: '0 on-device', cloud: '0 cloud', localAvg: null, cloudAvg: null });
   });
 
   it('adds each side\'s average latency from the snapshot', () => {
     const meter: MeterSnapshot = { ...EMPTY_METER, onDevice: 15, cloud: 2, avgOnDeviceMs: 620, avgCloudMs: 3140 };
     const text = meterText(meter);
-    expect(text).toMatchObject({ local: '⚡ 15 on-device', localAvg: '0.6s', cloud: '☁ 2 cloud', cloudAvg: '3.1s' });
+    expect(text).toMatchObject({ local: '15 on-device', localAvg: '0.6s', cloud: '2 cloud', cloudAvg: '3.1s' });
     expect(text.label).toContain('15 on this device, average 0.6s');
     expect(text.label).toContain('2 in the cloud, average 3.1s');
   });
 
   it('leaves out the average of a side with no calls', () => {
     const text = meterText({ ...EMPTY_METER, onDevice: 3, avgOnDeviceMs: 480 });
-    expect(text).toMatchObject({ local: '⚡ 3 on-device', localAvg: '0.5s', cloud: '☁ 0 cloud', cloudAvg: null });
+    expect(text).toMatchObject({ local: '3 on-device', localAvg: '0.5s', cloud: '0 cloud', cloudAvg: null });
     expect(text.label).toContain('0 in the cloud.');
   });
 

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { DIMENSIONS, DIMENSION_LABELS } from '@/contracts';
 import { mmss } from '@/shared/format';
+import { Icon } from '@/ui/components/Icon';
 import { ReportView } from '@/ui/report';
 import { MAX_SCORE, formatDateTime, onDeviceShare, percent, plural } from '@/ui/report/format';
 import { Pips } from '@/ui/report/sections/ScoreCards';
@@ -27,7 +28,7 @@ function Facts({ entry }: { entry: HistoryEntry }) {
   return (
     <p className="muted hs-facts">
       {plural(entry.hintsUsed, 'hint')} used
-      {entry.hybrid && <> · ⚡ {entry.hybrid.onDevice} on-device and ☁ {entry.hybrid.cloud} cloud AI calls</>}
+      {entry.hybrid && <> · <Icon name="device" />{entry.hybrid.onDevice} on-device and <Icon name="cloud" />{entry.hybrid.cloud} cloud AI calls</>}
       {share !== null && <> ({percent(share)} on this device)</>}
     </p>
   );

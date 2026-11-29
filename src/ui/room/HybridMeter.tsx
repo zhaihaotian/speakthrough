@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { MeterSnapshot, PrivacyEntry, SpeechEngine } from '@/contracts';
 import { mmss } from '@/shared/format';
+import { Icon } from '@/ui/components/Icon';
 import { ENGINE_LABEL, meterText, taskRows } from './format';
 
 export interface HybridMeterProps {
@@ -11,7 +12,7 @@ export interface HybridMeterProps {
 }
 
 /**
- * The ⚡ / ☁ counter in the app bar and its "Where the AI ran" panel. Every number and every
+ * The on-device / cloud counter in the app bar and its "Where the AI ran" panel. Every number and every
  * device / cloud label is read from telemetry (the snapshot and the call log).
  */
 export function HybridMeter({ meter, calls, speechEngine }: HybridMeterProps) {
@@ -52,8 +53,8 @@ export function HybridMeter({ meter, calls, speechEngine }: HybridMeterProps) {
         title="Where the AI ran"
         onClick={() => setOpen((v) => !v)}
       >
-        <span className="badge local">{text.local}<Average value={text.localAvg} /></span>
-        <span className="badge cloud">{text.cloud}<Average value={text.cloudAvg} /></span>
+        <span className="badge local"><Icon name="device" />{text.local}<Average value={text.localAvg} /></span>
+        <span className="badge cloud"><Icon name="cloud" />{text.cloud}<Average value={text.cloudAvg} /></span>
       </button>
       {open && <MeterPanel id={panelId} meter={meter} calls={calls} speechEngine={speechEngine} onClose={() => setOpen(false)} />}
     </div>
@@ -113,8 +114,8 @@ function MeterPanel({ id, meter, calls, speechEngine, onClose }: HybridMeterProp
           <thead>
             <tr>
               <th scope="col">Task</th>
-              <th scope="col" title="On this device">⚡</th>
-              <th scope="col" title="In the cloud">☁</th>
+              <th scope="col" title="On this device"><Icon name="device" /><span className="sr-only">On this device</span></th>
+              <th scope="col" title="In the cloud"><Icon name="cloud" /><span className="sr-only">In the cloud</span></th>
             </tr>
           </thead>
           <tbody>
@@ -137,8 +138,8 @@ function MeterPanel({ id, meter, calls, speechEngine, onClose }: HybridMeterProp
             <li key={key}>
               <span className="mono muted">{mmss(entry.t)}</span>
               {entry.where === 'cloud'
-                ? <span className="badge cloud">☁ cloud</span>
-                : <span className="badge local">⚡ on device</span>}
+                ? <span className="badge cloud"><Icon name="cloud" />cloud</span>
+                : <span className="badge local"><Icon name="device" />on device</span>}
               <span className="what">{count > 1 ? `${entry.what} ×${count}` : entry.what}</span>
             </li>
           ))}

@@ -12,7 +12,8 @@ inference; the speech engine chosen in Setup (Whisper on the user's GPU or Gemin
   options). They win over every older brief in `docs/briefs/iter2/`.
 - `docs/ARCHITECTURE.md`: stack, Firebase AI Logic gotchas, the interview path, measured facts.
 - `docs/SPEC.md`: requirements (in Chinese). Section 4 is the interviewer's behaviour.
-- `docs/walkthrough.html`: the approved visual target.
+- `src/ui/theme.css`: the visual target, a bright Swiss workbench (its header comment has the rules).
+  `docs/walkthrough.html` is the older layout reference; its indigo, rounded look is retired.
 - `docs/interview-research.md`: what real interviewers do (the source of the interviewer's prompt).
 - `src/contracts/`: every cross-module type. Start here before writing any code.
 
@@ -68,8 +69,10 @@ python3 scripts/verify_problems.py [id ...]   # problem bank check (reference so
    start with `// @vitest-environment happy-dom`. Deterministic: inject clocks and timers, no real
    network, no sleeping. Test behaviour, not implementation details.
 7. **UI.** All visible text is English. Use the tokens and classes in `src/ui/theme.css` and put new
-   rules in a CSS file next to your components. Light and dark both work through the tokens. Real
-   buttons, labels, `aria-live` for captions. Never render `problem.hidden` unless
+   rules in a CSS file next to your components. Light and dark both work through the tokens. Square
+   corners, 1px hairlines between sections, JetBrains Mono for chrome and IBM Plex Sans for reading;
+   no emoji: icons come from `src/ui/components/Icon.tsx` (aria-hidden, the words carry the meaning).
+   Real buttons, labels, `aria-live` for captions. Never render `problem.hidden` unless
    `view.debug.enabled` is true.
 8. **One path, no fallbacks** (wave 13, the owner's decision). Every AI task runs in exactly one
    place on exactly one model (`CLOUD_TASKS` / `DEVICE_TASKS` in `src/contracts/config.ts`;

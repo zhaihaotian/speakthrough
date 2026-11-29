@@ -169,7 +169,7 @@ describe('RoomDemo', () => {
 
     // v1: the brute force is right but too slow; that still counts as passing.
     fireEvent.change(screen.getByLabelText('Scene'), { target: { value: String(FIXTURES.findIndex((f) => f.id === 'hint')) } });
-    expect(container.querySelector('.hiddentests')?.textContent).toContain('too slow ⏱ 4.12 s');
+    expect(container.querySelector('.hiddentests')?.textContent).toContain('too slow 4.12 s');
     expect(row()?.classList.contains('on')).toBe(true);
   });
 
@@ -209,7 +209,7 @@ describe('RoomDemo', () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(800);
       });
-      expect(screen.getByRole('button', { name: /Run/ }).textContent).toBe('▶ Run');
+      expect(screen.getByRole('button', { name: /Run/ }).textContent).toBe('Run');
 
       fireEvent.click(screen.getByRole('button', { name: /Run/ }));
       unmount();

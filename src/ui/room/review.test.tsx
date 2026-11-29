@@ -81,7 +81,7 @@ describe('hidden tests, demo mode', () => {
 
   it('shows a correct but slow large input as too slow, not as wrong', () => {
     const row = largeRow(withLarge({ ok: true, tooSlow: true, ms: 2310, refMs: 30 }));
-    expect(row).toContain('too slow ⏱ 2.31 s (reference 0.03 s)');
+    expect(row).toContain('too slow 2.31 s (reference 0.03 s)');
     expect(row).not.toContain('wrong answer');
   });
 });

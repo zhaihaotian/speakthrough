@@ -133,7 +133,7 @@ describe('A24: one growing bubble per turn', () => {
     const { container } = renderRoom(fixture('v03Growing'));
     const ivw = [...container.querySelectorAll('.line.ivw .who')].map((el) => el.textContent ?? '');
     expect(container.querySelectorAll('.line.ivw')[0]?.querySelector('.badge')).toBeNull();
-    expect(ivw.slice(1).every((t) => t.includes('☁ cloud'))).toBe(true);
+    expect(ivw.slice(1).every((t) => t.includes('cloud'))).toBe(true);
     expect(ivw.filter((t) => t.includes('on-device'))).toHaveLength(0);
   });
 
@@ -164,7 +164,7 @@ describe('the meter panel', () => {
     const hear = view.meter.byTask.hearTurn;
     const act = view.meter.byTask.interviewerAct;
     if (!hear || !act) throw new Error('scene meter lacks the turn tasks');
-    expect(rows[0]).toBe('Task⚡☁');
+    expect(rows[0]).toBe('TaskOn this deviceIn the cloud');
     expect(rows[1]).toBe(`Hearing what you said${hear.onDevice}${hear.cloud}`);
     expect(rows[2]).toBe(`Interviewer${act.onDevice}${act.cloud}`);
     expect(within(panel).getByText('Speech recognition: Whisper large-v3-turbo on your GPU')).toBeTruthy();
@@ -177,7 +177,7 @@ describe('the meter panel', () => {
     const panel = screen.getByRole('dialog', { name: 'Where the AI ran' });
     expect(within(panel).getByRole('heading', { name: 'Calls this session' })).toBeTruthy();
     const badges = [...panel.querySelectorAll('.aipanel-log .badge')].map((b) => b.textContent);
-    expect(badges).toEqual(['☁ cloud', '⚡ on device', '☁ cloud', '⚡ on device']);
+    expect(badges).toEqual(['cloud', 'on device', 'cloud', 'on device']);
     expect(within(panel).getByText('Speech recognition: Gemini Nano in Chrome')).toBeTruthy();
   });
 });

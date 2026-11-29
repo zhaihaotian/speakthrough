@@ -2,10 +2,11 @@
 
 > 2026-11-27, wave 13 (`docs/briefs/iter2/wave13.md`): one path. The interviewer is the model-led
 > lead policy; one speech engine per interview, chosen in Setup, hears everything; the voice is
-> Gemini TTS only; every AI task runs in one place on one model; no fallbacks and no needless
-> options. This document describes that build. Older designs (the rule interviewer, the cloud
-> "brain" with its guards, Chrome's speech recogniser, Private mode, cloud mode, model chains, the
-> on-device report) are in git history and in the briefs of waves 4 to 12b.
+> the browser's own speech synthesis only (since 2026-11-28; it replaced Gemini TTS, whose model
+> allows 100 requests a day on our tier); every AI task runs in one place on one model; no
+> fallbacks and no needless options. This document describes that build. Older designs (the rule
+> interviewer, the cloud "brain" with its guards, Chrome's speech recogniser, Private mode, cloud
+> mode, model chains, the on-device report) are in git history and in the briefs of waves 4 to 12b.
 
 The code wins where it and this document differ. Types live in `src/contracts/` (start there).
 Agent rules and the ownership table are in the root `CLAUDE.md`. Decisions: `docs/iter2/decisions.md`;
@@ -27,13 +28,15 @@ measurements: `docs/iter2/device-measurements.md`; open items: `docs/iter2/backl
   Check needs.
 - Speech in: one `getUserMedia` track, an AudioWorklet ring buffer and an energy VAD
   (`src/speech/capture/`); words come only from the speech engine chosen in Setup (section 7.2).
-- Speech out: Gemini TTS streamed through Firebase AI Logic and played with Web Audio.
+- Speech out: the browser's speech synthesis (`window.speechSynthesis`, `src/speech/browserVoice.ts`),
+  Chrome's "Google US English" voice when it is listed. No model, no quota, no download; it is not
+  an AI task (section 7.5).
 - Tests: Vitest (unit, node and happy-dom), Playwright (one full interview with scripted models).
 
 ### Firebase AI Logic gotchas (verified in the `@firebase/ai` source)
 
-1. Which backend answered: read `response.inferenceSource` (`'on_device' | 'in_cloud'`). The ⚡/☁
-   badges and the meter come **only** from this field.
+1. Which backend answered: read `response.inferenceSource` (`'on_device' | 'in_cloud'`). The
+   on-device and cloud badges and the meter come **only** from this field.
 2. When `mode` is set, top-level `model`, `systemInstruction` and `generationConfig` are ignored. Put
    cloud settings in `inCloudParams` and on-device settings in `onDeviceParams`
    (`createOptions.initialPrompts` holds the system prompt; `promptOptions.responseConstraint` the
@@ -86,8 +89,8 @@ src/shared/      cutOff.ts (the cut-off rule of the turn end), format, emitter
 src/ai/          client.ts (one entry point), router.ts (fixed table), cloudRun.ts (same-model
                  retries), deviceQueue.ts, direct.ts + directHear.ts (Prompt API, hearTurn),
                  speechServer.ts (Whisper client), readiness.ts, tasks/ (prompts, schemas, parsers)
-src/speech/      micInput.ts + capture/ (microphone, ring buffer, VAD), tts.ts + voiceStore.ts +
-                 cloudPlayer.ts (the Gemini voice), micCheck.ts (Setup's test)
+src/speech/      micInput.ts + capture/ (microphone, ring buffer, VAD), browserVoice.ts (the
+                 interviewer's voice: speechSynthesis), micCheck.ts (Setup's test)
 src/runner/      Pyodide worker: Run, hidden tests, syntax check
 src/ui/          setup/, room/, report/, history/, components/, theme.css
 src/firebase/    App Check, Remote Config (routing.ts validates it), Auth, Firestore
@@ -112,19 +115,20 @@ Each task runs in exactly one place:
 | `coachTurns`, `finalReport` | `ONLY_IN_CLOUD` | `gemini-3.8-flash` | the report, in parallel |
 | `reviewCode` | `ONLY_IN_CLOUD` | `gemini-3.8-flash` | once every hidden test passes |
 | `generateProblem` | `ONLY_IN_CLOUD` | `gemini-3.8-flash` | Setup's "Generate" |
-| `speak` | `ONLY_IN_CLOUD` | `gemini-3.8-flash-tts`, voice Kore | the interviewer's voice |
+
+The interviewer's voice is not here: it is the browser's speech synthesis, not an AI task (7.5).
 
 `CLOUD_TASKS` and `DEVICE_TASKS` hold the two lists; `router.ts` is a fixed table built from them.
-`RoutingPolicy` holds the one model of each cloud task (`models`), the voice name, the timeouts
-(`onDeviceTimeoutMs` 8 s, `cloudTimeoutMs` 12 s, `strongTimeoutMs` 30 s), the English coach's
-interval, the interviewer's clock (`stuckAfterSec` 90, `warnAtSecLeft` [900, 600], `maxHintLevel`
-5), hearing (`deadlineMs` 2.5 s, `maxClipMs` 30 s, `padMs` 300) and the floor (below, 7.3).
+`RoutingPolicy` holds the one model of each cloud task (`models`), the timeouts (`onDeviceTimeoutMs`
+8 s, `cloudTimeoutMs` 12 s, `strongTimeoutMs` 30 s), the English coach's interval, the interviewer's
+clock (`stuckAfterSec` 90, `warnAtSecLeft` [900, 600], `maxHintLevel` 5), hearing (`deadlineMs`
+2.5 s, `maxClipMs` 30 s, `padMs` 300) and the floor (below, 7.3).
 
 Remote Config parameter `routing_policy` (JSON) may set `models.<task>` to a name in
-`ALLOWED_MODELS` (text and voice lists) and the timing fields within `ROUTING_LIMITS` /
-`ROUTING_GROUP_LIMITS` (`src/firebase/routing.ts`). Anything else is ignored, so an old published
-value cannot bring back a chain or a mode. `remoteconfig.template.json` is generated from the
-defaults.
+`ALLOWED_MODELS` and the timing fields within `ROUTING_LIMITS` / `ROUTING_GROUP_LIMITS`
+(`src/firebase/routing.ts`). Anything else is ignored, so an old published value cannot bring back
+a chain, a mode or the cloud voice (`ttsVoice`, `models.speak`). `remoteconfig.template.json` is
+generated from the defaults.
 
 Retries (`src/ai/cloudRun.ts`) only ever repeat the same request on the same model: the long tasks
 (report, coaching, problem) get rounds with backoff, an interactive task one quick retry of a
@@ -161,11 +165,11 @@ load. The format is fixed: one problem, 45 minutes, Run allowed (`DEFAULT_STYLE`
 ## 5. Start
 
 App's Start handler runs inside the click: `services.createSession(problem, engine)` and then
-`actions.start()`, whose first statements are `voice.unlock()` (creates or resumes the speaker's
-`AudioContext`) and `deps.speech.start()` (the one `getUserMedia` of the interview). Python preload,
-the Nano warm-up and the hearing base session (`ai.prepareInterview`, with the problem's
-`HearingNotes`) start in the same click. The room shows once start resolves; a failed start leaves
-Setup with the error.
+`actions.start()`, whose first statements are `voice.unlock()` (asks the browser for its voices,
+which Chrome lists only once asked, so they are there for the first line) and `deps.speech.start()`
+(the one `getUserMedia` of the interview). Python preload, the Nano warm-up and the hearing base
+session (`ai.prepareInterview`, with the problem's `HearingNotes`) start in the same click. The
+room shows once start resolves; a failed start leaves Setup with the error.
 
 ## 6. Contracts in one paragraph
 
@@ -280,11 +284,17 @@ quiet (and yields to the candidate going on) follows the model's own `addressed`
 - `voice.ts`: the microphone always pauses while a line plays (no barge-in). The speaker gets a
   spoken form of code (`spokenCode.ts`: `dp[i - 1]` → "dp of i minus 1"); the transcript keeps the
   code. A line that fails adds the note "The interviewer's voice could not play that line. Press ↻
-  Replay to hear it." and the interview goes on.
-- `src/speech/tts.ts`, `voiceStore.ts`: Gemini TTS only. A request that fails before any audio is
-  made once more after 500 ms; a second failure, a stream that breaks off, or audio still suspended
-  after 1.5 s fails the line. The opening's audio is fetched ahead (`prefetch`). Replay plays a line
-  again, "Slower" at 0.8x at the voice's own pitch (`stretch.ts`).
+  Replay to hear it." and the interview goes on. A line is capped at 25 s plus 120 ms a character
+  (more when slower), so a voice that never ends cannot hold the queue.
+- `src/speech/browserVoice.ts`: the browser's speech synthesis (`window.speechSynthesis`) only, in
+  `en-US`: Chrome's "Google US English" voice when `getVoices()` lists it, else the browser's own
+  en-US default. A line is cut at sentence ends and spoken one utterance per sentence (Chrome's
+  network voices stop about 15 s into an utterance). A sentence that has not started 6 s after its
+  turn came, a synthesis error, or a browser without speech synthesis fails the line: what is still
+  queued is cancelled and the session adds the note above. An `interrupted` or `canceled` error is a
+  stop, not a failure. Replay speaks a line again, "Slower" at rate 0.8. It is not an AI task: no
+  row in the routing table, no meter count, no call-log row. "Google US English" is a network
+  voice, so the interviewer's lines go to Google's speech service.
 
 ### 7.6 Chinese help and the English coach
 
@@ -309,8 +319,8 @@ Firestore when signed in.
 
 The report shows five scores, the checklist with a one-line explanation per item, the code
 versions, per-turn English coaching ("You said", "You meant", "Better", why), the Chinese help
-requests, a model explanation of the solution, and the call counts (⚡ on device / ☁ cloud, per
-task).
+requests, a model explanation of the solution, and the AI call counts (on device / cloud, per
+task; the voice is not an AI call and is not counted).
 
 ### 7.8 What fails, and what the candidate sees
 
@@ -321,7 +331,7 @@ task).
 | A caption call fails | The next caption tries again |
 | A turn's final hearing fails twice | A system line; the turn is dropped |
 | `interviewerAct` fails twice or has no usable reply | Nothing spoken; "The interviewer could not answer. Say it again or press Ask." |
-| A voice line fails twice | The caption stands with a note; Replay tries again |
+| The voice cannot play a line (no speech synthesis, an error, a sentence not started in 6 s) | The caption stands with a note; Replay tries again |
 | `refineTurn` / `polishEnglish` fail or are too late | The line keeps the heard text / no tip |
 | `reviewCode` does not answer | The version keeps the model's approach label; the report says the check may not have arrived |
 | The report fails | An error with Retry (the same request) |
@@ -378,8 +388,9 @@ the hosted site through Chrome's local-network prompt; cloud reliability over a 
 - `?lab=voice` (dev only): the voice lab compares Whisper and Nano on the owner's recordings.
 - `?e2e` (dev only): the Playwright hook (`e2e/app/hook.ts`) replaces the AI client with the test's
   scripted models (`window.__e2eModel`), makes every readiness probe ready, gives Setup's test a fixed
-  sentence and keeps Firebase off. The session, the lead policy, the runner, the voice (fed silence)
-  and the report are the real ones.
+  sentence, swaps the speaker for a timed one (Playwright's Chromium has no speech voices, so each
+  line "speaks" 40 ms a word and ends) and keeps Firebase off. The session, the lead policy, the
+  runner, the microphone (Chrome's fake device, fed silence) and the report are the real ones.
 - **Dev trace** (`src/app/devTrace.ts`): in a dev build every model call leaves a short record
   (task, engine, model, what went in and came out, or the error), the last 400, in this tab's
   `sessionStorage`; read it with `window.__speakthroughTrace.entries()`.

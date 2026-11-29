@@ -1,6 +1,7 @@
 import { memo, useId } from 'react';
 import type { TranscriptLine } from '@/contracts';
 import { mmss } from '@/shared/format';
+import { Icon } from '@/ui/components/Icon';
 import { SourceBadge } from '@/ui/components/SourceBadge';
 import { SAID_IN_CHINESE_TITLE } from './format';
 import { useStickToBottom } from './useStickToBottom';
@@ -87,10 +88,10 @@ const Line = memo(function Line({ line, maxHints, live, debug, onReplay }: LineP
       {line.text}
       <div className="acts">
         <button type="button" disabled={!live} onClick={() => onReplay(line.id)} aria-label="Replay this line">
-          ↻ Replay
+          <Icon name="replay" />Replay
         </button>
         <button type="button" disabled={!live} onClick={() => onReplay(line.id, 0.8)} aria-label="Slower: replay this line at 0.8× speed">
-          🐢 Slower
+          <Icon name="slower" />Slower
         </button>
       </div>
     </div>

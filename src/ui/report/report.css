@@ -1,128 +1,220 @@
 /* Report screen and ReportView. Layout classes (.view, .rhead, .scores, .score, .rgrid, .sayrow,
    .solrow, .checks, .hyb) come from theme.css; these rules add what the walkthrough did not have.
-   Everything is prefixed rp- so it cannot collide with another screen's stylesheet. */
+   Everything is prefixed rp- so it cannot collide with another screen's stylesheet.
 
+   The look: white cards with 1px hairlines laid on a 28 px dot grid; square corners; mono for the
+   chrome (headings, stamps, counts, buttons), Plex Sans for what is read. Tones show only as a 3px
+   rule or a word, never as a pastel box. History reuses the banner, note, dialog and button rows. */
+
+/* the page: a dot grid behind the report column */
+.rp-screen > main.view { background: var(--dotgrid), var(--bg); padding: 20px 24px 40px; }
 .rp-screen > main:focus { outline: none; }
 .rp-report { max-width: 1180px; margin: 0 auto; }
-.rp-report .card h3 { margin-bottom: 8px; }
+.rp-report .card { padding: 14px 16px; }
+.rp-report .card h3 { margin-bottom: 10px; }
 .rp-report .card p { margin: 0 0 6px; }
 .rp-report .card p:last-child { margin-bottom: 0; }
 
 /* header */
-.rp-report .rhead { align-items: center; margin-bottom: 4px; }
+.rp-report .rhead { align-items: center; margin-bottom: 6px; }
+.rp-report .rhead h2 { font: 700 22px/1.25 var(--font-mono); letter-spacing: -.02em; }
 .rp-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.rp-sub { margin: 0 0 12px; font-size: 13px; display: flex; flex-wrap: wrap; gap: 2px 18px; }
-.rp-note, .rp-banner, .rp-manual {
-  border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; margin: 0 0 12px; font-size: 13px;
-}
-.rp-note { background: var(--panel2); color: var(--muted); }
-.rp-banner { background: var(--warn-soft); color: var(--warn); display: flex; gap: 12px; align-items: center; flex-wrap: wrap; font-weight: 600; }
-.rp-banner p { margin: 0; flex: 1; min-width: 220px; }
-.rp-manual { background: var(--panel2); display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
-.rp-manual p { margin: 0; }
-.rp-manual textarea { width: 100%; font-size: 12px; resize: vertical; }
+.rp-sub { margin: 0 0 14px; font: 12px/1.5 var(--font-mono); display: flex; flex-wrap: wrap; gap: 2px 18px; }
+/* The report's meta line is two spans (title · time · pass mark, then the date): the same " · " goes
+   between them. Every span is inset 3ch with the separator in that inset, and the line is pulled 3ch
+   to the left and clipped there, so whichever span opens a line (the first, or the date once it
+   wraps) shows none, and a span that wraps inside itself keeps its text clear of the clip. */
+.rp-report .rp-sub { gap: 2px 0; margin-left: -3ch; clip-path: inset(0 0 0 3ch); }
+.rp-report .rp-sub > span { position: relative; padding-left: 3ch; }
+.rp-report .rp-sub > span::before { content: "·"; position: absolute; left: 0; width: 3ch; text-align: center; }
 
-/* time links: real buttons that read as the walkthrough's "▶ 07:40" links */
-.rp-tlink {
-  border: 0; background: transparent; padding: 0 2px; border-radius: 4px;
-  color: var(--accent); font-weight: 600; font-size: 12px; white-space: nowrap;
+/* banners and notes: a 3px rule in the tone colour on a white strip, not a pastel box */
+.rp-note, .rp-banner, .rp-manual {
+  border: 1px solid var(--border); border-left: 3px solid var(--muted); border-radius: 0; background: var(--panel);
+  color: var(--text); padding: 9px 12px; margin: 0 0 12px; font-size: 13px;
 }
-.rp-tlink:hover { text-decoration: underline; }
-.rp-stamp { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.rp-note { color: var(--muted); }
+.rp-banner { border-left-color: var(--warn); display: flex; gap: 12px; align-items: center; flex-wrap: wrap; font-weight: 500; }
+.rp-banner p { margin: 0; flex: 1; min-width: 220px; }
+.rp-manual { border-left-color: var(--warn); display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.rp-manual p { margin: 0; }
+.rp-manual textarea { width: 100%; font: 12px/1.5 var(--font-mono); resize: vertical; background: var(--code-bg); }
+
+/* time links: real buttons, a play icon and the time in mono. Ink in both themes: in dark the yellow
+   is kept for the hover fill, the jumped-to line and the one call to action. */
+.rp-tlink {
+  border: 0; border-radius: 0; background: transparent; padding: 0 3px; margin: 0 -1px;
+  color: var(--text); font: 600 12px/1.4 var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.rp-tlink .icon { margin-inline-end: .25em; }
+.rp-tlink:hover { background: var(--signal); color: var(--on-signal); }
+.rp-stamp { color: var(--muted); font: 500 12px/1.4 var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* scores and the overall line */
-.rp-below { color: var(--bad); font-size: 12px; font-weight: 600; margin-bottom: 4px; }
-.rp-overall { margin-bottom: 12px; font-size: 13.5px; }
+.rp-below {
+  color: var(--bad); font: 600 10.5px/1.4 var(--font-mono); text-transform: uppercase; letter-spacing: .06em; margin-bottom: 4px;
+}
+/* The score strip's text starts on the same left edge as the cards below it (16px in). */
+.rp-report .score { padding: 10px 16px; }
+.rp-report .score .val { margin-top: 2px; }
+/* Pips are data, not a selection: ink in both themes, so dark mode does not fill the strip with yellow. */
+.rp-report .score .pips i.on { background: var(--text); }
+.rp-report .score .ev { line-height: 1.5; }
+.rp-overall { margin-bottom: 12px; font-size: 14px; }
 .rp-overall p:first-of-type { font-weight: 600; }
 
-/* disclosure buttons (code, payload, per-task counts, transcript) */
+/* disclosure buttons (code, payload, per-task counts, transcript, show all) */
 .rp-toggle {
-  border: 1px solid var(--border); background: var(--panel); border-radius: 6px;
-  padding: 1px 8px; font-size: 12px; color: var(--muted); margin-top: 4px;
+  border: 1px solid var(--border-strong); background: var(--panel); border-radius: 0;
+  padding: 2px 9px; font: 500 11.5px/1.5 var(--font-mono); color: var(--muted); margin-top: 6px;
 }
-.rp-toggle:hover { color: var(--text); }
-.rp-disclosed { margin-top: 8px; }
+.rp-toggle:hover { color: var(--text); border-color: var(--text); }
+/* The marker is drawn as the room's hidden-notes chevron: the aria-hidden ▸/▾ glyph takes no room
+   and a small rotated corner stands in for it (pointing right when closed, down when open). */
+.rp-toggle > span[aria-hidden="true"] { font-size: 0; }
+.rp-toggle > span[aria-hidden="true"]::before {
+  content: ""; display: inline-block; width: 5px; height: 5px; margin: 0 8px 0 1px; vertical-align: 2px;
+  border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg);
+}
+.rp-toggle[aria-expanded="true"] > span[aria-hidden="true"]::before { transform: rotate(45deg); vertical-align: 3px; }
+.rp-disclosed { margin-top: 10px; }
 
 /* solutions */
 .rp-solmain { min-width: 0; }
+.rp-report .solrow { padding: 9px 0; }
 .solrow .meta.rp-pass { color: var(--local); }
 .solrow .meta.rp-fail { color: var(--warn); }
-.rp-code { flex: none; max-height: 340px; border: 1px solid var(--border); border-radius: 8px; font-size: 12.5px; }
+.rp-code { flex: none; max-height: 340px; border: 1px solid var(--border); border-radius: 0; font-size: 12.5px; }
 .rp-empty { color: var(--muted); font-size: 13px; }
 
 /* coaching */
-.rp-why { display: block; font-size: 11.5px; font-weight: 400; color: var(--muted); }
-.rp-fluent { font-size: 13.5px; line-height: 1.6; }
-.rp-listen { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; font-size: 12.5px; }
-.rp-listen .btn { padding: 3px 12px; }
-.rp-text { color: var(--muted); font-size: 13px; }
-/* wave 12: per-turn coaching (U1) */
+.rp-why { display: block; font-size: 12px; font-weight: 400; color: var(--muted); margin-top: 2px; }
+.rp-fluent { font-size: 14px; line-height: 1.65; }
+.rp-listen {
+  display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; padding-top: 12px;
+  border-top: 1px solid var(--border); font-size: 12.5px;
+}
+.rp-listen .btn { padding: 4px 12px; font-size: 12.5px; }
+.rp-listen .btn.ghost { background: var(--panel); }
+.rp-text { color: var(--text); font-size: 13.5px; }
+.rp-report .sayrow { gap: 16px; padding: 10px 0; }
+/* wave 12: per-turn coaching (U1): rows split by hairlines, mono labels over the words */
 .rp-coachrow .said, .rp-coachrow .better { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.rp-coachrow .rp-lab { font-size: 11px; font-weight: 600; color: var(--muted); margin-top: 3px; }
+.rp-coachrow .rp-lab {
+  font: 600 10.5px/1.5 var(--font-mono); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-top: 6px;
+}
 .rp-coachrow .said .rp-lab:first-of-type, .rp-coachrow .better .rp-lab:first-child { margin-top: 0; }
+.rp-coachrow .said small { margin-bottom: 4px; }
 .rp-coachrow .rp-meant { color: var(--text); }
-.rp-quote { margin: 0; padding-left: 10px; border-left: 3px solid var(--border); color: var(--muted); font-size: 13px; }
+.rp-quote { margin: 0; padding: 2px 0 2px 12px; border-left: 3px solid var(--text); color: var(--text); font-size: 13.5px; }
 
 /* checklist */
+.rp-report .checks { gap: 0; }
+.rp-report .checks li { padding: 7px 0; border-top: 1px solid var(--border); }
+.rp-report .checks li:first-child { border-top: 0; padding-top: 0; }
 .rp-report .checks small, .rp-sentchecks small { display: flex; gap: 6px; flex-wrap: wrap; align-items: baseline; }
 .rp-report .checks small.rp-help { display: block; }
-.rp-who { font-weight: 600; }
+.rp-who { font: 600 10.5px/1.5 var(--font-mono); text-transform: uppercase; letter-spacing: .06em; }
 .rp-who.own { color: var(--local); }
 .rp-who.asked { color: var(--warn); }
-.rp-foot { color: var(--muted); font-size: 12px; margin-top: 8px !important; }
+.rp-foot {
+  color: var(--muted); font: 11.5px/1.5 var(--font-mono); margin-top: 8px !important; padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
 
 /* where the AI ran */
 .rp-tasks table { border-collapse: collapse; font-size: 12.5px; width: 100%; }
-.rp-tasks th, .rp-tasks td { text-align: right; padding: 2px 6px; border-top: 1px solid var(--border); font-weight: 400; }
-.rp-tasks thead th { color: var(--muted); border-top: 0; font-size: 11.5px; }
+.rp-tasks th, .rp-tasks td { text-align: right; padding: 4px 6px; border-top: 1px solid var(--border); font-weight: 400; }
+.rp-tasks thead th {
+  color: var(--muted); border-top: 0; font: 600 10.5px/1.5 var(--font-mono); text-transform: uppercase; letter-spacing: .06em;
+  white-space: nowrap;
+}
 .rp-tasks th:first-child { text-align: left; padding-left: 0; }
-.rp-tasks td { font-variant-numeric: tabular-nums; }
+.rp-tasks th:last-child, .rp-tasks td:last-child { padding-right: 0; }
+.rp-tasks td { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 
-/* transcript */
+/* transcript: the theme's .line rows, split by hairlines with no gap. The rows and their hairlines
+   run the card's width; what is said is held to a reading measure (about 75 characters), so a long
+   line is not 170 characters wide on a wide screen. */
 .rp-transcript { margin-top: 12px; }
-.rp-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.rp-lines .line { scroll-margin: 80px; }
+.rp-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0; border-top: 1px solid var(--border); }
+/* rem, not em: the system lines are set smaller, and they keep the same measure. */
+.rp-lines .line { scroll-margin: 80px; padding-right: max(12px, calc(100% - 30rem)); }
+.rp-lines .line:last-child { border-bottom: 0; }
 .rp-lines .line:focus { outline: none; }
-.rp-lines .line.rp-hit { box-shadow: 0 0 0 2px var(--ring); }
+/* As in the room: the speaker first, the time at the right end of the row. */
+.rp-lines .line .who .rp-stamp { order: 9; margin-left: auto; font-size: 11px; }
+/* The line a time link opened (it is also the focused element): a ring drawn inside, so the rows
+   around it cannot cover it. Ink on the faint yellow ground in light, yellow in dark (--accent). */
+.rp-lines .line.rp-hit {
+  box-shadow: inset 0 0 0 2px var(--accent); background: color-mix(in srgb, var(--signal) 10%, var(--panel));
+}
 
 /* stages that are not the report: waiting, failure */
-.rp-panel { max-width: 560px; margin: 8vh auto 0; text-align: center; }
-.rp-panel h2 { margin: 0 0 10px; font-size: 20px; }
+.rp-panel {
+  max-width: 560px; margin: 8vh auto 0; text-align: center; background: var(--panel); border: 1px solid var(--border);
+  padding: 28px 28px 24px;
+}
+/* A failure (the report could not be made, is missing or cannot be shown) carries a red rule on top. */
+.rp-panel[role="alert"] { border-top: 3px solid var(--bad); }
+.rp-panel h2 { margin: 0 0 12px; font: 700 18px/1.35 var(--font-mono); letter-spacing: -.01em; }
 .rp-panel p { margin: 0 0 8px; }
 .rp-errtext { overflow-wrap: anywhere; }
 .rp-gennote { font-weight: 600; overflow-wrap: anywhere; }
-.rp-progress { height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; margin: 14px auto; max-width: 320px; }
-.rp-progress i { display: block; width: 40%; height: 100%; border-radius: 2px; background: var(--accent); animation: rp-slide 1.4s ease-in-out infinite; }
+.rp-progress {
+  height: 8px; border: 1px solid var(--text); border-radius: 0; background: var(--panel); overflow: hidden;
+  margin: 16px auto; max-width: 320px;
+}
+.rp-progress i { display: block; width: 40%; height: 100%; border-radius: 0; background: var(--signal); animation: rp-slide 1.4s ease-in-out infinite; }
 @keyframes rp-slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(250%); } }
 /* Without motion a part-filled bar would read as "40% done": show a full, quiet bar instead. */
 @media (prefers-reduced-motion: reduce) { .rp-progress i { width: 100%; opacity: .5; } }
 .rp-warn { color: var(--warn); font-weight: 600; font-size: 13px; }
-.rp-choices { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 12px; }
+.rp-choices { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 14px; }
 .btn[aria-disabled="true"] { opacity: .45; cursor: default; }
 
 /* dialogs (delete confirm) */
 .rp-backdrop {
   position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 16px;
-  background: color-mix(in srgb, var(--cap-bg) 55%, transparent);
+  /* Black in both themes: in dark a grey scrim would lighten the page instead of dimming it. */
+  background: rgb(0 0 0 / .5);
 }
 .rp-dialog {
-  background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 12px;
+  background: var(--panel); color: var(--text); border: 1px solid var(--text); border-radius: 0;
   padding: 18px 20px; width: min(640px, 100%); max-height: calc(100vh - 32px); overflow-y: auto;
-  box-shadow: 0 12px 40px rgb(0 0 0 / 25%);
+  box-shadow: var(--shadow-pop);
 }
 .rp-dialog:focus { outline: none; }
-.rp-dialog h2 { margin: 0 0 8px; font-size: 18px; }
+.rp-dialog h2 { margin: 0 0 10px; font: 700 16px/1.35 var(--font-mono); letter-spacing: -.01em; }
 .rp-dialog p { margin: 0 0 10px; }
 .rp-dialog .rp-choices { justify-content: flex-start; }
+
+@media (max-width: 980px) {
+  /* Two scores a row: the fifth takes the whole last row instead of leaving a hole beside it. */
+  .rp-report .score:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
 @media (max-width: 640px) {
+  .rp-screen > main.view { padding: 14px 16px 32px; }
   .rp-actions { width: 100%; }
-  .rp-panel { margin-top: 24px; }
+  .rp-panel { margin-top: 24px; padding: 22px 16px 18px; }
+  /* One column per coaching row: said above, better below. */
+  .rp-report .sayrow { grid-template-columns: 1fr; gap: 6px; }
 }
 
 /* ReportDemo only: the scene picker in the corner */
-.rp-demobar { position: fixed; right: 10px; bottom: 10px; z-index: 60; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; font-size: 12px; }
-.rp-demobar button { border: 0; border-radius: 999px; padding: 3px 10px; background: transparent; color: var(--cap-muted); text-align: left; }
-.rp-demobar .rp-demotoggle { background: var(--cap-bg); color: var(--cap-text); }
-.rp-demobar button.on { background: var(--accent); color: #fff; }
-.rp-demomenu { display: flex; flex-direction: column; gap: 2px; background: var(--cap-bg); color: var(--cap-text); border-radius: 12px; padding: 8px; }
-.rp-demomenu label { display: inline-flex; gap: 6px; align-items: center; padding: 4px 10px 0; }
+.rp-demobar {
+  position: fixed; right: 10px; bottom: 10px; z-index: 60; display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
+  font: 11.5px/1.4 var(--font-mono);
+}
+.rp-demobar button {
+  border: 0; border-radius: 0; padding: 3px 10px; background: transparent; color: var(--cap-muted); text-align: left;
+  font: 500 11.5px/1.5 var(--font-mono);
+}
+.rp-demobar button:hover { color: var(--cap-text); }
+.rp-demobar .rp-demotoggle { background: var(--cap-bg); color: var(--cap-text); padding: 4px 10px; border: 1px solid var(--cap-bg); }
+.rp-demobar button.on { background: var(--signal); color: var(--on-signal); font-weight: 700; }
+.rp-demomenu {
+  display: flex; flex-direction: column; gap: 1px; background: var(--cap-bg); color: var(--cap-text); border-radius: 0; padding: 6px;
+  box-shadow: var(--shadow-pop);
+}
+.rp-demomenu label { display: inline-flex; gap: 6px; align-items: center; padding: 6px 10px 2px; border-top: 1px solid color-mix(in srgb, var(--cap-text) 18%, transparent); margin-top: 4px; }

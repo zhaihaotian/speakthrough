@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { BackendUser, Dimension, HistoryScreenProps } from '@/contracts';
 import { DIMENSIONS, DIMENSION_LABELS } from '@/contracts';
 import { mmss } from '@/shared/format';
+import { Icon } from '@/ui/components/Icon';
 import { Boundary } from '@/ui/report/Boundary';
 import { Dialog } from '@/ui/report/Dialog';
 import { MAX_SCORE, formatDateTime, onDeviceShare, percent, plural } from '@/ui/report/format';
@@ -41,8 +42,8 @@ function Share({ entry }: { entry: HistoryEntry }) {
   const share = entry.hybrid ? onDeviceShare(entry.hybrid.onDevice, entry.hybrid.cloud) : null;
   if (share === null) return <span className="badge plain">no AI calls</span>;
   return share > 0
-    ? <span className="badge local">⚡ {percent(share)} on-device</span>
-    : <span className="badge cloud">☁ 0% on-device</span>;
+    ? <span className="badge local"><Icon name="device" />{percent(share)} on-device</span>
+    : <span className="badge cloud"><Icon name="cloud" />0% on-device</span>;
 }
 
 function syncNote(user: BackendUser | null): string {
@@ -169,7 +170,7 @@ export function HistoryScreen({ onBack }: HistoryScreenProps) {
               Finish an interview and its report shows up here, with your scores over time.
               {!syncedLoaded && ' Still checking for synced scores…'}
             </p>
-            <button type="button" className="btn primary" onClick={onBack}>Start practicing</button>
+            <button type="button" className="btn primary signal" onClick={onBack}>Start practicing</button>
           </div>
         )}
 
@@ -227,7 +228,7 @@ export function HistoryScreen({ onBack }: HistoryScreenProps) {
         <div className="logo">Speak<span>through</span></div>
         <div className="ptitle">History</div>
         <div className="spacer" />
-        <button type="button" className="btn" onClick={onBack}>← Back</button>
+        <button type="button" className="btn small" onClick={onBack}>← Back</button>
       </header>
       <main className="view show" ref={main} tabIndex={-1} inert={toDelete !== null}>
         {body}

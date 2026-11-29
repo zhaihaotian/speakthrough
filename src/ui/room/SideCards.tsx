@@ -1,6 +1,7 @@
 import { CHECK_HELP, CHECK_ITEMS, CHECK_LABELS } from '@/contracts';
 import type { CheckState, Checklist, InterviewerMove, SessionView } from '@/contracts';
 import { mmss } from '@/shared/format';
+import { Icon } from '@/ui/components/Icon';
 
 /** Hint dots (used / max) and the last hint, so a hint that was hard to hear can be re-read. */
 export function HintsCard({ hints }: { hints: SessionView['hints'] }) {
@@ -44,7 +45,7 @@ function recorded(state: CheckState | null | undefined): state is CheckState {
 export function ChecklistCard({ checklist, lastMove, elapsedSec }: ChecklistCardProps) {
   return (
     <section className="card checkcard show" aria-label="Interviewer's checklist, demo only">
-      <div className="lock">🔒 Interviewer's checklist · demo only</div>
+      <div className="lock"><Icon name="lock" />Interviewer's checklist · demo only</div>
       <ul className="checks">
         {CHECK_ITEMS.map((item) => {
           const state = checklist[item];

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import type { JudgeResult, RunCaseResult, RunResult, SessionView } from '@/contracts';
+import { Icon } from '@/ui/components/Icon';
 import { caseStatus, runSeconds, runnerNote } from './format';
 
 export interface OutputPanelProps {
@@ -35,7 +36,7 @@ function RunOutput({ view, runError }: Pick<OutputPanelProps, 'view' | 'runError
       <div aria-live="polite">
         {result === null ? (
           <div className="empty">
-            ▶ Run tests your code on the examples and on your own inputs. Output and errors show here.
+            <Icon name="play" />Run tests your code on the examples and on your own inputs. Output and errors show here.
           </div>
         ) : (
           <RunResultView result={result} stale={view.running} />
@@ -131,7 +132,7 @@ function HiddenTests({ judge, version }: { judge: JudgeResult; version: number }
   const failing = judge.tests.filter((t) => !t.ok && t !== large);
   return (
     <div className="hiddentests">
-      <div className="head">🔒 Hidden tests{version > 0 ? ` · v${version}` : ''} · demo only</div>
+      <div className="head"><Icon name="lock" />Hidden tests{version > 0 ? ` · v${version}` : ''} · demo only</div>
       {judge.fatal !== null && <pre className="trace">{judge.fatal}</pre>}
       <div className="row">
         <span className="in">{judge.total} tests</span>
@@ -152,7 +153,7 @@ function HiddenTests({ judge, version }: { judge: JudgeResult; version: number }
           <span className="in">large input: {large.label}</span>
           <span className={`st ${!large.ok ? 'bad' : large.tooSlow ? 'slow' : 'ok'}`}>
             {/* Its values are too long to print; a failure still has to read as one. */}
-            {!large.ok ? (large.error !== null ? 'error ✗ ' : 'wrong answer ✗ ') : large.tooSlow ? 'too slow ⏱ ' : ''}
+            {!large.ok ? (large.error !== null ? 'error ✗ ' : 'wrong answer ✗ ') : large.tooSlow ? <>too slow <Icon name="timer" /></> : ''}
             {runSeconds(large.ms)}
             {large.refMs !== null ? ` (reference ${runSeconds(large.refMs)})` : ''}
           </span>

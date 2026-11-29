@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { CoachedTurn, HowToSayEntry, Report, SayItBetter } from '@/contracts';
 import { useServices } from '@/app/context';
+import { Icon } from '@/ui/components/Icon';
 import { COACHING_OPEN_ROWS, FLUENT_TITLE, SAY_IT_BETTER_TITLE, coachingEmptyText } from '../format';
 import type { Jump } from '../format';
 import { TimeLink } from '../TimeLink';
@@ -135,11 +136,11 @@ function ListenButtons({ text }: { text: string }) {
     <div className="rp-listen">
       {playing === null ? (
         <>
-          <button type="button" className="btn" onClick={() => void play('normal')}><span aria-hidden="true">▶ </span>Listen</button>
-          <button type="button" className="btn ghost" onClick={() => void play('slow')}><span aria-hidden="true">🐢 </span>Slower</button>
+          <button type="button" className="btn" onClick={() => void play('normal')}><Icon name="play" />Listen</button>
+          <button type="button" className="btn ghost" onClick={() => void play('slow')}><Icon name="slower" />Slower</button>
         </>
       ) : (
-        <button type="button" className="btn" onClick={() => speaker.stop()}><span aria-hidden="true">■ </span>Stop</button>
+        <button type="button" className="btn" onClick={() => speaker.stop()}><Icon name="stop" />Stop</button>
       )}
       <span className="muted" role="status" aria-live="polite">
         {playing !== null && (voice === 'loading' ? 'Getting the voice ready…' : playing === 'slow' ? 'Playing at 0.8× speed' : 'Playing')}

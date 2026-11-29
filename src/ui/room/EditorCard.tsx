@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { SessionActions, SessionView } from '@/contracts';
+import { Icon } from '@/ui/components/Icon';
 import { CodeEditor } from './CodeEditor';
 import { errorText } from './format';
 import { OutputPanel } from './OutputPanel';
@@ -38,11 +39,11 @@ export function EditorCard({ view, actions, onAsk }: EditorCardProps) {
   return (
     <section className="card editor" aria-label="Code">
       <div className="tabs">
-        <span className="mono">solution.py</span>
+        <span className="mono file">solution.py</span>
         <span className="ver" title="Saved each time you say you're done">{view.version > 0 ? `v${view.version}` : ''}</span>
         <span className="spacer" />
-        <button type="button" disabled={!live || busy || view.runner === 'loading'} onClick={run}>
-          {view.running ? 'Running…' : '▶ Run'}
+        <button type="button" className="run" disabled={!live || busy || view.runner === 'loading'} onClick={run}>
+          {view.running ? 'Running…' : <><Icon name="play" />Run</>}
         </button>
         <button type="button" className="submit" disabled={!live || busy} onClick={() => actions.done()}>
           I'm done

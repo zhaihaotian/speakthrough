@@ -124,8 +124,8 @@ describe('app bar', () => {
     // Reading a line aloud is the browser's voice, not an AI call: the panel never mentions it.
     expect(panel.textContent).not.toMatch(/voice/i);
     const log = Array.from(panel.querySelectorAll('.aipanel-log li')).map((li) => li.textContent);
-    expect(log[0]).toBe('17:30☁ cloudComplexity check');
-    expect(log[log.length - 1]).toBe('00:00⚡ on deviceHearing');
+    expect(log[0]).toBe('17:30cloudComplexity check');
+    expect(log[log.length - 1]).toBe('00:00on deviceHearing');
   });
 
   it('closes the panel on Escape and on a click elsewhere', () => {

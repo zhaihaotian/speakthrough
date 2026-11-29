@@ -33,10 +33,13 @@ export const EDITOR_SETUP: BasicSetupOptions = {
   tabSize: 4,
 };
 
-const MONO = 'ui-monospace, "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace';
+// The theme's mono stack (JetBrains Mono first), so the pad matches the rest of the chrome.
+const MONO = 'var(--font-mono)';
 
 const roomTheme = EditorView.theme({
   '&': { color: 'var(--text)', backgroundColor: 'var(--code-bg)', fontSize: '13px' },
+  // No outline here: the gutter (sticky, above the content) would paint over its left edge.
+  // room.css draws the focus ring over the whole pane instead (.codewrap:focus-within::after).
   '&.cm-focused': { outline: 'none' },
   '.cm-scroller': { fontFamily: MONO, lineHeight: '1.65' },
   '.cm-content': { caretColor: 'var(--accent)', padding: '10px 0' },

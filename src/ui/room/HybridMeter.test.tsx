@@ -27,19 +27,19 @@ describe('Hybrid meter: calls this session', () => {
       { t: 12, where: 'cloud', what: 'Interviewer turn' },
     ] satisfies PrivacyEntry[];
     expect(rows(calls)).toEqual([
-      '00:12☁ cloudInterviewer turn',
-      '00:11☁ cloudInterviewer turn (no answer)',
-      '00:10⚡ on deviceHearing ×2',
-      '00:07☁ cloudInterviewer turn',
-      '00:06⚡ on deviceClean up your words',
-      '00:05⚡ on deviceHearing ×3',
+      '00:12cloudInterviewer turn',
+      '00:11cloudInterviewer turn (no answer)',
+      '00:10on deviceHearing ×2',
+      '00:07cloudInterviewer turn',
+      '00:06on deviceClean up your words',
+      '00:05on deviceHearing ×3',
     ]);
   });
 
   it('keeps calls that ran in different places apart', () => {
     expect(rows([hearing(1), { t: 2, where: 'cloud', what: 'Hearing' }])).toEqual([
-      '00:02☁ cloudHearing',
-      '00:01⚡ on deviceHearing',
+      '00:02cloudHearing',
+      '00:01on deviceHearing',
     ]);
   });
 });

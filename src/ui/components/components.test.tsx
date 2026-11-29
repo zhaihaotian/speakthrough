@@ -122,9 +122,9 @@ describe('ProgressBar, StatusIcon, Notice, SourceBadge', () => {
 
   it('SourceBadge marks where a line came from, and shows nothing for a scripted line or without a source', () => {
     const { container, rerender } = render(<SourceBadge source="on_device" latencyMs={840} label />);
-    expect(container.textContent).toBe('⚡ on-device · 0.8s');
+    expect(container.textContent).toBe('on-device · 0.8s');
     rerender(<SourceBadge source="cloud" />);
-    expect(container.textContent).toBe('☁');
+    expect(container.textContent).toBe('cloud');
     rerender(<SourceBadge source="bank" />);
     expect(container.textContent).toBe('');
     rerender(<SourceBadge source={null} />);

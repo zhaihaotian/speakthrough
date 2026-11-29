@@ -120,8 +120,8 @@ describe('ReportView: cloud report', () => {
   it('shows where the AI ran from the recorded numbers only', () => {
     show(CLOUD_REPORT_B, LINES_B);
     const hybrid = card('Where the AI ran');
-    expect(within(hybrid).getByText('⚡ 22 on-device · avg 0.6s')).toBeTruthy();
-    expect(within(hybrid).getByText('☁ 16 cloud · avg 1.4s')).toBeTruthy();
+    expect(within(hybrid).getByText('22 on-device · avg 0.6s')).toBeTruthy();
+    expect(within(hybrid).getByText('16 cloud · avg 1.4s')).toBeTruthy();
     expect(hybrid.textContent).not.toMatch(/rule/i);
     expect(hybrid.textContent).toContain('58% of the AI model calls ran on this device.');
     // Counts only: no sentence about what data went where.
@@ -151,8 +151,8 @@ describe('ReportView: cloud report', () => {
     } as unknown as MeterSnapshot;
     show({ ...CLOUD_REPORT_B, hybrid: saved }, LINES_B);
     const hybrid = card('Where the AI ran');
-    expect(within(hybrid).getByText('⚡ 22 on-device · avg 0.6s')).toBeTruthy();
-    expect(within(hybrid).getByText('☁ 16 cloud · avg 1.4s')).toBeTruthy();
+    expect(within(hybrid).getByText('22 on-device · avg 0.6s')).toBeTruthy();
+    expect(within(hybrid).getByText('16 cloud · avg 1.4s')).toBeTruthy();
     expect(hybrid.textContent).toContain('58% of the AI model calls ran on this device.');
     fireEvent.click(within(hybrid).getByRole('button', { name: /Show the count per task/ }));
     expect(hybrid.textContent).not.toMatch(/🔊|voice|undefined|NaN/i);
@@ -162,8 +162,8 @@ describe('ReportView: cloud report', () => {
     const report: Report = { ...CLOUD_REPORT_A, hybrid: EMPTY_METER };
     show(report, LINES_A);
     const hybrid = card('Where the AI ran');
-    expect(within(hybrid).getByText('⚡ 0 on-device')).toBeTruthy();
-    expect(within(hybrid).getByText('☁ 0 cloud')).toBeTruthy();
+    expect(within(hybrid).getByText('0 on-device')).toBeTruthy();
+    expect(within(hybrid).getByText('0 cloud')).toBeTruthy();
     expect(hybrid.textContent).toContain('No AI model calls were recorded for this session.');
     expect(within(hybrid).queryByRole('button')).toBeNull();
   });
@@ -210,7 +210,7 @@ describe('ReportView: a report saved by an earlier version without the cloud', (
     expect(document.querySelector('[data-source]')).toBeNull();
     expect(screen.queryByText('On-device report · fixed rules')).toBeNull();
     expect(screen.queryByText(/Scored on this device by fixed rules, not by an AI model/)).toBeNull();
-    expect(within(card('Where the AI ran')).getByText('☁ 1 cloud · avg 3.0s')).toBeTruthy();
+    expect(within(card('Where the AI ran')).getByText('1 cloud · avg 3.0s')).toBeTruthy();
   });
 
   it('says so in the coaching card when no tip was collected', () => {
@@ -248,7 +248,7 @@ describe('ReportView: time links and transcript', () => {
     expect(lines).toHaveLength(LINES_B.length);
     expect(lines[2]!.textContent).toContain('01:05');
     expect(within(lines[2]!).getByText('question')).toBeTruthy();
-    expect(lines[3]!.textContent).toContain('☁ cloud · 1.4s');
+    expect(lines[3]!.textContent).toContain('cloud · 1.4s');
     const hint = lines.find((l) => l.textContent?.includes('Think about it this way'))!;
     expect(within(hint).getByText('Hint 1')).toBeTruthy();
     const system = lines.find((l) => l.textContent?.includes("I'm done · hidden tests ran silently in your browser"))!;

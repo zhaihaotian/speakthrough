@@ -74,7 +74,8 @@ the problem, the time warnings, time's up, and the wrap-up question when you pre
 Remote Config (`routing_policy`) may change the model name of a cloud task and the timings; it
 never adds a second model or a second mode. What reaches the cloud is text: what you said, your
 code, your test results and the text of a Chinese help request. Chrome's "Google US English" voice is
-spoken by Google's speech service, so the interviewer's lines go there too. The ⚡ and ☁ badges and the meter show only what telemetry recorded
+spoken by Google's speech service, so the interviewer's lines go there too. The on-device and cloud
+badges and the meter show only what telemetry recorded
 (`response.inferenceSource`). Firestore stores scores and metadata only; transcripts and code stay
 in IndexedDB in your browser.
 
@@ -167,7 +168,8 @@ src/session/     the interview: turn assembler, live captions, the lead intervie
 src/shared/      helpers shared by the session (cutOff.ts: the cut-off rule for turn ends)
 src/ai/          model calls: Firebase AI Logic (client.ts, cloudRun.ts), the Prompt API (direct.ts,
                  directHear.ts), the speech server client (speechServer.ts), prompts in tasks/
-src/speech/      microphone capture and voice detector (micInput.ts, capture/), the Gemini voice (tts.ts), Setup's test
+src/speech/      microphone capture and voice detector (micInput.ts, capture/), the interviewer's
+                 voice (browserVoice.ts: speechSynthesis), Setup's test (micCheck.ts)
 src/runner/      Pyodide worker: Run, hidden tests, syntax check
 src/ui/          Setup, interview room, report, history
 src/firebase/    App Check, Remote Config, Auth, Firestore

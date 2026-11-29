@@ -31,7 +31,7 @@ describe('room fixtures render their key content', () => {
     expect(container.querySelector('.pill')?.textContent).toBe('Listening');
     expect(screen.getByRole('timer').textContent).toBe('00:40 / 45:00');
     const badges = Array.from(container.querySelectorAll('.meter .badge')).map((b) => b.textContent);
-    expect(badges).toEqual(['⚡ 2 on-device · avg 0.6s', '☁ 0 cloud']);
+    expect(badges).toEqual(['2 on-device · avg 0.6s', '0 cloud']);
   });
 
   it('the problem card shows the statement with code spans and the examples', () => {
@@ -49,7 +49,7 @@ describe('room fixtures render their key content', () => {
     const { container } = renderRoom(fixture('clarifying'));
     const answer = container.querySelectorAll('.line.ivw')[1];
     expect(answer?.textContent).toContain('Yes, it can be empty. Return 0 in that case.');
-    expect(answer?.querySelector('.badge.cloud')?.textContent).toBe('☁ cloud · 1.4s');
+    expect(answer?.querySelector('.badge.cloud')?.textContent).toBe('cloud · 1.4s');
     expect(within(answer as HTMLElement).getByRole('button', { name: /^Replay/ })).toBeTruthy();
     expect(within(answer as HTMLElement).getByRole('button', { name: /^Slower/ })).toBeTruthy();
     expect(container.querySelector('.pill')?.textContent).toBe('Interviewer speaking');
@@ -202,7 +202,7 @@ describe('Run button', () => {
   it('is always there, with no badge: running code is not an AI call', () => {
     const { container } = renderRoom(fixture('thinkingAloud'));
     const run = screen.getByRole('button', { name: /Run/ });
-    expect(run.textContent).toBe('▶ Run');
+    expect(run.textContent).toBe('Run');
     expect(container.querySelector('.editor .tabs .badge')).toBeNull();
   });
 });

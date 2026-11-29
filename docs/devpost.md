@@ -93,8 +93,8 @@ passes, the final report with its per-turn coaching, problem generation.
 
 **In the browser, not AI:** the interviewer's voice (`window.speechSynthesis`).
 
-Every task runs in exactly one place with exactly one model. Each model reply shows ⚡ (on device)
-or ☁ (cloud) from `response.inferenceSource`, and a live meter counts the real calls.
+Every task runs in exactly one place with exactly one model. Each model reply shows an on-device
+or a cloud badge from `response.inferenceSource`, and a live meter counts the real calls.
 
 ### Measured
 

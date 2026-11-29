@@ -1,128 +1,290 @@
 /* Interview room: rules that theme.css (the walkthrough's classes) does not already have.
-   Everything is scoped under .room and uses the theme tokens, so light and dark both work. */
+   Everything is scoped under .room and uses the theme tokens, so light and dark both work.
+
+   The room is one flat grid: the three columns are split by hairlines, and inside a column the
+   sections (problem, conversation, coach, hints, the demo-only cards) butt edge to edge, told
+   apart by a 1px hairline each, not by a bordered box inside the column. Lists (the transcript,
+   the coach tips) run the full width of their column as rows; prose keeps a 14px inset. */
 
 .room .roombody { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
-.room button:disabled { opacity: .5; cursor: default; }
+.room button:disabled { opacity: .45; cursor: default; }
 
 /* ---------- app bar ---------- */
 .room .appbar { position: relative; z-index: 3; }
 .room .appbar > * { flex: none; }
 .room .appbar .ptitle { flex: 0 1 auto; min-width: 0; margin: 0; font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .room .appbar .spacer { flex: 1 1 0; }
-.room .timer.low { color: var(--warn); font-weight: 600; }
-.room .timer.over { color: var(--bad); font-weight: 600; }
+.room .timer { font-size: 13px; letter-spacing: .02em; }
+.room .timer.low { color: var(--warn); font-weight: 700; }
+.room .timer.over { color: var(--bad); font-weight: 700; }
 .room .meterwrap { position: relative; }
 .room .meter { border: 1px solid transparent; background: transparent; }
-.room .meter:hover, .room .meter[aria-expanded="true"] { border-color: var(--border); background: var(--panel); }
-.room .leavebtn { border: 1px solid var(--border); background: var(--panel); border-radius: 8px; padding: 2px 10px; font-size: 12.5px; color: var(--muted); }
-.room .leavebtn.danger { border-color: var(--bad); color: var(--bad); font-weight: 600; }
-.room .leaveask { display: inline-flex; gap: 6px; align-items: center; font-size: 12.5px; white-space: nowrap; }
+.room .meter:hover { border-color: var(--border-strong); background: var(--panel); }
+.room .meter[aria-expanded="true"] { border-color: var(--text); background: var(--panel); }
+/* Leave: a secondary button. Its confirm's Leave is the one red thing in the room. */
+.room .leavebtn {
+  border: 1px solid var(--border-strong); background: var(--panel); color: var(--text); border-radius: 0;
+  padding: 4px 12px; font: 500 12px/1.4 var(--font-mono); white-space: nowrap;
+}
+.room .leavebtn:hover:not(:disabled) { border-color: var(--text); }
+.room .leavebtn.danger { background: var(--bad); border-color: var(--bad); color: var(--panel); font-weight: 700; }
+.room .leavebtn.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--bad) 86%, var(--text)); border-color: var(--bad); }
+.room .leaveask { display: inline-flex; gap: 6px; align-items: center; font: 500 12px/1.4 var(--font-mono); white-space: nowrap; }
 
-.room .aipanel { position: absolute; right: 0; top: calc(100% + 8px); width: min(440px, calc(100vw - 24px)); max-height: min(70vh, 520px); overflow-y: auto; z-index: 20; box-shadow: 0 12px 32px rgb(0 0 0 / .2); font-size: 12.5px; }
-.room .aipanel h3 { margin-top: 10px; }
-.room .aipanel-head { display: flex; align-items: center; justify-content: space-between; }
-.room .aipanel-head h3 { margin: 0; }
-.room .aipanel-close { border: 0; background: transparent; color: var(--muted); font-size: 18px; line-height: 1; padding: 0 4px; }
-.room .aipanel-sum { margin: 4px 0 8px; color: var(--muted); }
-.room .aipanel-engine { margin: 0 0 8px; }
+/* "Where the AI ran": a popover, so a hard offset shadow and an ink border; hairlines inside. */
+.room .aipanel {
+  position: absolute; right: 0; top: calc(100% + 8px); width: min(440px, calc(100vw - 24px)); max-height: min(70vh, 520px);
+  overflow-y: auto; z-index: 20; border: 1px solid var(--text); box-shadow: var(--shadow-pop); padding: 0 14px 12px;
+  font: 12.5px/1.5 var(--font-sans);
+}
+.room .aipanel h3 { margin: 12px -14px 8px; padding: 10px 14px 0; border-top: 1px solid var(--border); }
+.room .aipanel-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin: 0 -14px 10px; padding: 6px 8px 6px 14px; border-bottom: 1px solid var(--border); background: var(--panel2);
+}
+.room .aipanel .aipanel-head h3 { margin: 0; padding: 0; border: 0; color: var(--text); }
+.room .aipanel-close {
+  border: 1px solid transparent; background: transparent; color: var(--muted); border-radius: 0;
+  width: 24px; height: 24px; padding: 0; font: 400 16px/1 var(--font-mono);
+}
+.room .aipanel-close:hover { border-color: var(--text); color: var(--text); }
+.room .aipanel-sum { margin: 0 0 6px; color: var(--muted); }
+.room .aipanel-engine { margin: 0 0 10px; }
 .room .aipanel p { margin: 4px 0; }
 .room .aipanel-table { width: 100%; border-collapse: collapse; }
-.room .aipanel-table th, .room .aipanel-table td { padding: 2px 6px; text-align: right; border-top: 1px solid var(--border); font-weight: 400; }
-.room .aipanel-table thead th { border-top: 0; color: var(--muted); font-size: 11.5px; }
+.room .aipanel-table th, .room .aipanel-table td { padding: 4px 8px; text-align: right; border-top: 1px solid var(--border); font-weight: 400; }
+.room .aipanel-table td { font-family: var(--font-mono); font-variant-numeric: tabular-nums; width: 3.5em; }
+.room .aipanel-table thead th { border-top: 0; color: var(--muted); font: 600 11px/1.4 var(--font-mono); text-transform: uppercase; letter-spacing: .08em; }
+.room .aipanel-table thead th .icon { margin: 0; vertical-align: -2px; }
 .room .aipanel-table th:first-child { text-align: left; padding-left: 0; }
-.room .aipanel-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-.room .aipanel-log li { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.room .aipanel-table td:last-child { padding-right: 0; }
+.room .aipanel-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.room .aipanel-log li { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; padding: 4px 0; border-bottom: 1px solid var(--border); }
+.room .aipanel-log li:first-child { border-top: 1px solid var(--border); }
+.room .aipanel-log .mono { font-size: 11.5px; }
+.room .aipanel-log .badge { align-self: center; }
 .room .aipanel-log .what { font-weight: 600; }
+
+/* ---------- the flat grid ---------- */
+.room .col { padding: 0; gap: 0; }
+.room .col > .card { border: 0; border-radius: 0; background: var(--panel); padding: 12px 14px 14px; }
+.room .col > .card + .card { border-top: 1px solid var(--border); }
+.room .col > .card.editor { padding: 0; }
+/* The focusable scrollers (the transcript, the coach tips) run to the column's edges, and the
+   column clips what overflows it: their focus ring is drawn inside them, or it would be cut off. */
+.room .col [tabindex]:focus-visible { outline-offset: -2px; }
+/* Demo-only sections: a grey ground between dashed hairlines, and a lock. */
+.room .col > .card.notes, .room .col > .card.checkcard { background: var(--panel2); border-top: 1px dashed var(--border-strong); }
+.room .col > .card.notes + .card { border-top-style: dashed; border-top-color: var(--border-strong); }
+.room .lock { display: block; }
+.room .lock .icon { vertical-align: -1px; }
+/* A label that wraps continues under its words, not under the lock (or the chevron before it). */
+.room .checkcard .lock { padding-left: calc(13px + .35em); text-indent: calc(-13px - .35em); }
 
 /* ---------- left column ---------- */
 .room .problem { flex: none; max-height: 34%; overflow-y: auto; }
-.room .problem code { background: var(--panel2); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; font-size: 12.5px; }
-.room .problem .ex { list-style: none; margin: 0; padding: 0; }
-.room .problem .ex .explain { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+.room .problem p { font-size: 14px; line-height: 1.6; }
+.room .problem code {
+  background: var(--panel2); border: 1px solid var(--border); border-radius: 0; padding: 0 4px; font-size: 12.5px; color: var(--text);
+}
+.room .problem .ex { list-style: none; margin: 8px 0 0; padding: 0; border-top: 1px solid var(--border); }
+.room .problem .ex li { padding: 5px 0 0; }
+.room .problem .ex li + li { margin-top: 5px; border-top: 1px solid var(--border); }
+.room .problem .ex .mono { color: var(--text); }
+.room .problem .ex .explain { font-family: var(--font-sans); }
 .room .notes { flex: none; max-height: 26%; overflow-y: auto; }
-.room .notes summary { cursor: pointer; }
-.room .notes[open] summary { margin-bottom: 4px; }
-.room .notes li { margin: 2px 0; }
+/* The disclosure marker, drawn as a small chevron (an empty box: no text for a screen reader). */
+/* Hung: a wrapped second line starts under the words. The indent is the chevron (1 + 5 + 1.5 border
+   + 9 px) and the lock (13 px and its .35em). */
+.room .notes summary { cursor: pointer; list-style: none; padding-left: calc(29.5px + .35em); text-indent: calc(-29.5px - .35em); }
+.room .notes summary::-webkit-details-marker { display: none; }
+.room .notes summary::before {
+  content: ""; display: inline-block; width: 5px; height: 5px; margin: 0 9px 0 1px; vertical-align: 2px;
+  border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg);
+}
+.room .notes[open] summary::before { transform: rotate(45deg); vertical-align: 3px; }
+.room .notes[open] summary { margin-bottom: 6px; }
+.room .notes li { margin: 3px 0; }
+.room .notes b { font-weight: 600; }
 
+/* The transcript: rows across the whole column, under a hairline. */
 .room .convo { position: relative; }
-.room .lines .empty { margin: 0; color: var(--muted); font-size: 12.5px; }
-.room .line { overflow-wrap: anywhere; flex: none; }
-.room .line .time { margin-left: auto; font-size: 11px; }
+.room .col > .card.convo, .room .col > .card.tips { padding: 12px 0 0; }
+.room .convo h3 { padding: 0 14px; }
+.room .lines { padding-right: 0; border-top: 1px solid var(--border); margin-bottom: -1px; }
+.room .lines .empty { margin: 0; padding: 10px 14px; color: var(--muted); font-size: 12.5px; }
+.room .line { overflow-wrap: anywhere; flex: none; padding: 9px 14px 10px; }
+/* The rules on the left are drawn inside the row (an inset shadow, a gradient), not as a left
+   border, so every row's hairline runs cleanly to the column's edge. */
+.room .line, .room .line.ivw { border-left: 0; }
+.room .line.ivw { box-shadow: inset 3px 0 0 var(--ivw-rule); }
+.room .line .who { margin-bottom: 4px; }
+.room .line .time { margin-left: auto; font-size: 11px; font-weight: 500; }
 .room .line .tag.hint { border-color: var(--warn); color: var(--warn); }
-.room .newlines { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); border: 1px solid var(--accent); background: var(--panel); color: var(--accent); border-radius: 999px; padding: 2px 12px; font-size: 12px; font-weight: 600; box-shadow: 0 4px 14px rgb(0 0 0 / .18); }
+.room .line .acts { margin-top: 8px; }
+.room .line .acts button { display: inline-flex; align-items: center; padding: 2px 9px; }
+.room .line.sys { padding: 7px 14px; }
+.room .newlines {
+  position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 1;
+  border: 1px solid var(--primary); background: var(--primary); color: var(--on-primary); border-radius: 0;
+  padding: 3px 12px; font: 600 11.5px/1.5 var(--font-mono); white-space: nowrap;
+}
+.room .newlines:hover { background: color-mix(in srgb, var(--primary) 84%, var(--panel)); }
 
-/* v0.3: one growing bubble per turn. The draft recogniser's text is lighter until hearing settles
-   it; nothing animates while it grows (the line is mounted once, so .enter runs once). */
+/* v0.3: one growing row per turn. The open turn has a dashed rule and a caret; the draft
+   recogniser's text is lighter until hearing settles it. Nothing animates while it grows (the line
+   is mounted once, so .enter runs once). */
 .room .line.you.draft .said { color: var(--muted); }
-.room .line.you { border: 1px solid transparent; }
-.room .line.you.open { border: 1px dashed var(--border); }
-
-.room .line .heardas { display: block; margin-top: 2px; font-size: 11.5px; color: var(--muted); }
+.room .line.you.open {
+  background: repeating-linear-gradient(to bottom, var(--border-strong) 0 6px, transparent 6px 10px) 0 0 / 3px 100% no-repeat, var(--panel);
+}
+.room .line.you.open .said::after {
+  content: ""; display: inline-block; width: 2px; height: 1.05em; margin-left: 2px; vertical-align: -.15em;
+  background: var(--text); animation: room-caret 1.1s steps(1) infinite;
+}
+.room .line .heardas { display: block; margin-top: 3px; font-size: 11.5px; color: var(--muted); }
 .room .line .tag.zh { border-color: var(--accent); color: var(--accent); }
-.room .line.thinkingrow { align-self: flex-start; color: var(--muted); font-size: 12.5px; font-style: italic; padding: 2px 10px; }
+/* "Interviewer is thinking…": a quiet mono row in the interviewer's place, with a block cursor. */
+.room .line.thinkingrow {
+  align-self: stretch; color: var(--muted); background: var(--ivw-bg); box-shadow: inset 3px 0 0 var(--border-strong);
+  font: 500 12px/1.5 var(--font-mono); padding: 8px 14px;
+}
+.room .line.thinkingrow::after {
+  content: ""; display: inline-block; width: 7px; height: 12px; margin-left: 6px; vertical-align: -1px;
+  background: var(--muted); animation: room-caret 1s steps(1) infinite;
+}
+@keyframes room-caret { 50% { opacity: 0; } }
 
 /* ---------- editor and output ---------- */
-.room .codewrap { flex: 1; min-height: 0; overflow: hidden; background: var(--code-bg); }
+.room .editor .tabs { min-height: 41px; padding: 0 10px 0 0; gap: 8px; }
+/* solution.py reads as the open tab: ink on the editor's ground, a 2px rule along its top. */
+.room .editor .tabs .file {
+  align-self: stretch; display: inline-flex; align-items: center; padding: 0 14px; margin-bottom: -1px;
+  background: var(--code-bg); color: var(--text); font-weight: 600; border-right: 1px solid var(--border);
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.room .editor .tabs button { display: inline-flex; align-items: center; padding: 4px 14px; }
+/* Run and I'm done are both primary: solid ink, bold. */
+.room .editor .tabs button.run { background: var(--primary); border-color: var(--primary); color: var(--on-primary); font-weight: 700; }
+.room .editor .tabs button.run:hover:not(:disabled) { background: color-mix(in srgb, var(--primary) 84%, var(--panel)); }
+.room .codewrap { flex: 1; min-height: 0; overflow: hidden; background: var(--code-bg); position: relative; isolation: isolate; }
+/* The editor's focus ring, drawn over the pane (above CodeMirror's sticky gutter, which covers an
+   outline on the editor itself) and inside it, so the column that clips its overflow cannot cut it. */
+.room .codewrap:focus-within::after {
+  content: ""; position: absolute; inset: 0; z-index: 1000; pointer-events: none; border: 2px solid var(--focus);
+}
 .room .codewrap .cm-editor { height: 100%; }
-.room .out { max-height: 46%; }
+.room .out { max-height: 46%; padding: 10px 14px 12px; }
 .room .out pre { margin: 2px 0 4px; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
-.room .out .trace { color: var(--bad); }
-.room .out .stdout { color: var(--muted); border-left: 2px solid var(--border); padding-left: 8px; }
-.room .out .lbl { display: block; font: 10.5px system-ui, sans-serif; text-transform: uppercase; letter-spacing: .5px; }
-.room .out .runnote { color: var(--muted); font-family: system-ui, sans-serif; }
+.room .out .trace { color: var(--bad); border-left: 2px solid var(--bad); padding-left: 8px; }
+.room .out .stdout { color: var(--muted); border-left: 2px solid var(--border-strong); padding-left: 8px; }
+.room .out .lbl { display: block; font: 600 10px/1.5 var(--font-mono); text-transform: uppercase; letter-spacing: .08em; }
+.room .out .runnote { color: var(--muted); font-family: var(--font-sans); }
 .room .out .runnote.bad { color: var(--bad); }
 .room .out .runnote:empty { display: none; }
+.room .out .empty { margin-top: 0; }
 .room .out .stale { opacity: .55; }
 /* Problems that return lists give long values on both sides. The theme keeps the result on one
    line, which pushed the panel sideways: let the result drop under the input and wrap instead. */
-.room .out .row { flex-wrap: wrap; column-gap: 10px; row-gap: 0; }
+.room .out .row { flex-wrap: wrap; column-gap: 10px; row-gap: 0; padding: 2px 0; }
 .room .out .row .in { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .room .out .row .st { white-space: normal; overflow-wrap: anywhere; min-width: 0; margin-left: auto; text-align: right; }
-.room .out .inputs { margin-top: 8px; padding-top: 6px; border-top: 1px dashed var(--border); }
-.room .inputlist { list-style: none; margin: 0 0 4px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
-.room .inputlist li { display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); padding-left: 8px; }
-.room .inputlist button { border: 0; background: transparent; color: var(--muted); padding: 0 6px; font-family: system-ui, sans-serif; }
+.room .out .row .st .icon { vertical-align: -2px; }
+.room .out .case + .case { border-top: 1px solid var(--border); }
+.room .out .inputs { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); }
+.room .inputlist { list-style: none; margin: 0 0 6px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.room .inputlist li {
+  display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--border-strong); border-radius: 0;
+  background: var(--panel); padding-left: 8px; font-size: 12px;
+}
+.room .inputlist button {
+  border: 0; border-left: 1px solid var(--border); background: transparent; color: var(--muted); border-radius: 0;
+  padding: 0 7px; margin-left: 4px; font: 400 13px/1.5 var(--font-mono);
+}
+.room .inputlist button:hover:not(:disabled) { color: var(--text); background: var(--panel2); }
 .room .inputform { display: flex; gap: 6px; }
-.room .inputform input { flex: 1; min-width: 0; padding: 2px 8px; font-size: 12.5px; border-radius: 7px; }
-.room .inputform button { border: 1px solid var(--border); background: var(--panel); border-radius: 7px; padding: 2px 10px; font: 12.5px system-ui, sans-serif; }
-.room .hiddentests { margin-top: 8px; border: 1px dashed var(--border); border-radius: 8px; padding: 6px 8px; background: var(--panel); }
+.room .inputform input { flex: 1; min-width: 0; padding: 3px 8px; font: 12.5px/1.5 var(--font-mono); border-radius: 0; }
+.room .inputform button {
+  border: 1px solid var(--border-strong); background: var(--panel); color: var(--text); border-radius: 0;
+  padding: 3px 12px; font: 600 12px/1.5 var(--font-mono);
+}
+.room .inputform button:hover:not(:disabled) { border-color: var(--text); }
+/* Demo only: what the silent judge saw, under a dashed hairline with a lock. */
+.room .hiddentests { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--border-strong); }
 .room .hiddentests .head { color: var(--warn); }
+.room .hiddentests .head .icon { vertical-align: -2px; }
 
 /* ---------- right column ---------- */
 .room .tips { min-height: 170px; }
-.room .tip { overflow-wrap: anywhere; flex: none; }
-.room .tip .lbl .badge { float: right; font-size: 10px; padding: 0 5px; text-transform: none; letter-spacing: 0; }
+.room .tips h3 { padding: 0 14px; }
+.room .tiplist { border-top: 1px solid var(--border); }
+.room .tiplist > .empty { padding: 10px 14px; line-height: 1.5; }
+.room .tip { overflow-wrap: anywhere; flex: none; padding: 9px 14px 10px; line-height: 1.5; }
+.room .tip.howto { padding-left: 14px; border-left: 0; box-shadow: inset 3px 0 0 var(--signal); }
+.room .tip .lbl { margin-top: 2px; }
+.room .tip .lbl:first-child { margin-top: 0; }
+.room .tip .lbl .badge { float: right; font-size: 10px; padding: 0 4px; text-transform: none; letter-spacing: 0; }
+.room .tip .said, .room .tip .better, .room .tip .zh { margin-bottom: 2px; }
 .room .hintcard { flex: none; }
-.room .lasthint { margin-top: 6px; font-size: 12.5px; border-left: 2px solid var(--warn); padding-left: 8px; }
-.room .lasthint .lbl { display: block; font-size: 10.5px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); }
-/* Demo mode adds a third card to this column: the checklist gives way first, the coach keeps its room. */
+.room .hintcard .empty { line-height: 1.5; }
+.room .hintdots { margin: 0 0 8px; }
+.room .lasthint { margin-top: 10px; font-size: 12.5px; line-height: 1.5; border-left: 3px solid var(--warn); padding: 1px 0 1px 10px; }
+.room .lasthint .lbl {
+  display: block; margin-bottom: 2px; font: 600 10.5px/1.5 var(--font-mono); text-transform: uppercase; letter-spacing: .08em; color: var(--muted);
+}
+/* Demo mode adds a third section to this column: the checklist gives way first, the coach keeps its room. */
 .room .checkcard { flex: 0 1 auto; min-height: 90px; max-height: 40%; overflow-y: auto; }
-.room .checkfoot { margin-top: 6px; font-size: 11.5px; color: var(--muted); }
+.room .checkcard .lock { margin-bottom: 8px; }
+.room .checks { gap: 5px; }
+.room .checkfoot { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--border); font: 11px/1.5 var(--font-mono); color: var(--muted); }
 
 /* ---------- mic bar ---------- */
-.room .micbar { gap: 10px; }
+.room .micbar { gap: 10px; min-height: 48px; }
 .room .micbar > * { flex: none; }
 /* A caption too long for its slot loses its beginning, not its end: the newest words stay in view.
-   (With room to spare the auto margin keeps it on the left; when it overflows, flex-end wins.) */
-.room .micbar .live { flex: 1 1 0; min-width: 0; display: flex; justify-content: flex-end; }
+   (With room to spare the auto margin keeps it on the left; when it overflows, flex-end wins.)
+   Upright, not the theme's italic: Plex Sans has no italic loaded and Chinese should never slant. */
+.room .micbar .live { flex: 1 1 0; min-width: 0; display: flex; justify-content: flex-end; font-style: normal; font-size: 13.5px; }
 .room .micbar .livetext { flex: none; margin-right: auto; }
 /* What to do about a microphone that is not running: next to the pill, at most two short lines,
    in the slot the (then absent) live caption would have. */
-.room .micbar .michint { flex: 1 1 300px; min-width: 0; font-size: 12px; line-height: 1.25; font-weight: 600; color: var(--warn); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.room .micbar .michint {
+  flex: 1 1 300px; min-width: 0; font-size: 12px; line-height: 1.25; font-weight: 600; color: var(--warn);
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
 .room .micbar .michint:empty { display: none; }
 .room .micbar .michint:not(:empty) + .live:empty { display: none; }
 .room .micbar .zhbtn { touch-action: none; user-select: none; -webkit-user-select: none; }
-.room .micbar .zhbtn[aria-pressed="true"] { background: var(--warn-soft); border-style: solid; }
+/* Held: a warm ground, an ink border and a bar along the bottom in the pill's "listening for
+   Chinese" colour. The ground alone is too close to white to read; the bar does not depend on it. */
+.room .micbar .zhbtn[aria-pressed="true"] {
+  background: var(--warn-soft); border: 1px solid var(--text); font-weight: 600; box-shadow: inset 0 -3px 0 var(--warn);
+}
 .room .pill.thinking .d { background: var(--accent); animation: room-think .8s infinite alternate ease-in-out; }
 @keyframes room-think { from { opacity: .3; } to { opacity: 1; } }
 
 /* ---------- demo stepper (RoomDemo) ---------- */
 .roomdemo { display: flex; flex-direction: column; height: 100vh; min-height: 0; }
 .roomdemo .app { height: auto; flex: 1; min-height: 0; }
-.roomdemo-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 12px; background: var(--cap-bg); color: var(--cap-text); font-size: 12.5px; }
-.roomdemo-bar button, .roomdemo-bar select { border: 1px solid var(--cap-muted); background: transparent; color: inherit; border-radius: 7px; padding: 2px 10px; font: inherit; }
-.roomdemo-bar select option { color: #1c2128; }
-.roomdemo-bar .note { color: var(--cap-muted); flex: 1 1 200px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.roomdemo-bar {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 12px; background: var(--cap-bg);
+  color: var(--cap-text); font: 12px/1.4 var(--font-mono); border-bottom: 1px solid #000;
+}
+.roomdemo-bar strong { font-weight: 700; text-transform: uppercase; letter-spacing: .08em; margin-right: 4px; }
+.roomdemo-bar strong::after {
+  content: ""; display: inline-block; width: .6em; height: .18em; margin-left: .2em; background: var(--signal); vertical-align: baseline;
+}
+.roomdemo-bar button, .roomdemo-bar select {
+  border: 1px solid color-mix(in srgb, var(--cap-text) 34%, transparent); background: transparent; color: inherit;
+  border-radius: 0; padding: 3px 10px; font: inherit;
+}
+.roomdemo-bar button:hover:not(:disabled), .roomdemo-bar select:hover { border-color: var(--cap-text); }
+.roomdemo-bar button:disabled { opacity: .4; cursor: default; }
+.roomdemo-bar :focus-visible { outline-color: var(--signal); }
+.roomdemo-bar select option { color: #0a0a0a; background: #ffffff; }
+.roomdemo-bar label { display: inline-flex; align-items: center; gap: 6px; }
+.roomdemo-bar input[type="checkbox"] { accent-color: var(--signal); margin: 0; }
+.roomdemo-bar .note { color: var(--cap-muted); flex: 1 1 200px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-sans); }
 .roomdemo-bar .last { color: var(--cap-muted); max-width: 34ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* The hold-key hint needs room; the shortcut is also in the button's tooltip and the coach panel. */
@@ -143,6 +305,11 @@
 @media (max-width: 1240px) {
   .room .micbar:has(.michint:not(:empty)) { flex-wrap: wrap; row-gap: 6px; }
   .room .micbar .michint { flex: 1 1 100%; order: 8; display: block; }
+  /* The buttons stay at the bar's right edge, where they are in every other state. */
+  .room .micbar:has(.michint:not(:empty)) .zhbtn { margin-left: auto; }
+  /* "Leave without a report? [Leave] [Stay]" takes the title's room: the title steps out of view
+     (still the page's heading for a screen reader) rather than shrink to a stub. */
+  .room .appbar:has(.leaveask) .ptitle { position: absolute; width: 1px; height: 1px; clip: rect(0 0 0 0); }
 }
 
 @media (max-width: 980px) {
@@ -157,4 +324,28 @@
   .room .out { max-height: 260px; }
   .room .tips { min-height: 0; }
   .room .micbar .askbtn kbd { display: none; }
+}
+
+/* Phone: the bar wraps into two rows (logo, timer and Leave; then the meter), the AI panel spans
+   the bar instead of hanging off the meter's right edge (which would push it off the left of the
+   screen), and the mic bar is a fixed grid: the pill on the first row, [Hold] [Ask] on the second,
+   End interview on the third, then the hint or the caption. The pill's label changes many times a
+   minute; the buttons under the thumb do not move when it does. */
+@media (max-width: 600px) {
+  .room .appbar { gap: 8px 10px; padding: 8px 12px; }
+  .room .appbar .spacer { display: none; }
+  .room .appbar .timer { order: 1; }
+  .room .appbar > .leavebtn, .room .appbar > .leaveask { order: 2; margin-left: auto; }
+  .room .appbar .meterwrap { order: 3; position: static; margin-left: -5px; }
+  .room .aipanel { left: 12px; right: 12px; top: calc(100% + 4px); width: auto; }
+  .room .micbar { display: grid; grid-template-columns: auto 1fr; gap: 8px 10px; padding: 8px 12px; }
+  .room .micbar:has(.michint:not(:empty)) { row-gap: 8px; }
+  .room .micbar .pill, .room .micbar .endbtn, .room .micbar .live, .room .micbar .michint { grid-column: 1 / -1; }
+  .room .micbar .pill { justify-self: start; }
+  .room .micbar .live { order: 9; }
+  .room .micbar .live:empty { display: none; }
+  .room .micbar .zhbtn, .room .micbar .askbtn, .room .micbar .endbtn { padding-inline: 8px; }
+  /* On a very narrow phone the Chinese button's label wraps instead of pushing Ask off the screen. */
+  .room .micbar .zhbtn { white-space: normal; }
+  .room .micbar:has(.michint:not(:empty)) .zhbtn { margin-left: 0; }
 }

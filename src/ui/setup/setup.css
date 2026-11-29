@@ -1,19 +1,25 @@
-/* Setup screen. Tokens and base classes (.card, .badge, .btn, .appbar) come from ../theme.css. */
+/* Setup screen. Tokens and base classes (.card, .badge, .btn, .appbar) come from ../theme.css.
+   The look: three white cards on the 28 px dot grid, square, split inside by 1px hairlines. One
+   selected-state language for every pick on this screen (an engine, a problem, a ChoiceGroup card):
+   a 1px var(--text) outline with a 3px var(--signal) rule on its left, on var(--panel). */
 
 /* Exactly as tall as the viewport, inside the app frame or on its own: the header and the Start
    bar stay put and only the middle scrolls. */
 .setup-screen {
   flex: 1 1 auto; height: 100dvh; min-height: 0; max-height: 100dvh; display: flex; flex-direction: column;
-  overflow: hidden; background: var(--bg);
+  overflow: hidden; background: var(--dotgrid), var(--bg);
 }
 
 .setup-header { flex: none; flex-wrap: wrap; row-gap: 6px; }
-.setup-header h1 { margin: 0; font-size: 16px; }
-.setup-tagline { margin: 0; flex: 1 1 280px; min-width: 0; font-size: 13px; }
+.setup-header h1 { margin: 0; }
+/* The tagline is a sentence to read, not chrome. */
+.setup-tagline { margin: 0; flex: 1 1 280px; min-width: 0; font: 13px/1.45 var(--font-sans); }
 .setup-header .spacer { flex: 0 1 0; }
 .setup-account { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
-.setup-account-state { font-size: 12.5px; white-space: nowrap; }
-.setup-account .notice { flex-basis: 100%; }
+.setup-account-state { font-size: 12px; white-space: nowrap; }
+.setup-account .notice { flex-basis: 100%; font-family: var(--font-sans); }
+/* Account and History are secondary actions: white, a grey hairline that turns to ink on hover. */
+.setup-header .btn.ghost { background: var(--panel); }
 
 /* One row as tall as the space between the header and the Start bar (taller when a card needs
    more, and then this area scrolls). Its height never depends on what is inside (the screen has
@@ -21,7 +27,7 @@
    lets it be a size container: 100cqh below is the height that is visible without scrolling. */
 .setup-main {
   flex: 1 1 auto; min-height: 0; overflow-y: auto; width: 100%; max-width: 1440px; margin: 0 auto;
-  display: grid; gap: 12px; padding: 12px 16px; align-items: start;
+  display: grid; gap: 14px; padding: 14px 16px; align-items: start;
   grid-template-columns: minmax(300px, 1fr) minmax(300px, 1fr) minmax(360px, 1.25fr);
   grid-template-rows: 1fr;
   container-type: size;
@@ -29,7 +35,7 @@
      here they hang off the page itself, and every one below the fold makes the whole page scroll. */
   position: relative;
 }
-.setup-card { padding: 12px 14px; min-width: 0; }
+.setup-card { padding: 0 14px 14px; min-width: 0; }
 /* The other cards keep their own height. The problem card takes the height its column has, but
    never more than what is visible, so the whole list is on screen even when a taller neighbour
    makes this area scroll. The list inside takes whatever the card has left. */
@@ -39,111 +45,169 @@
 .setup-problem-card > .tabs-root,
 .setup-problem-card .tabs-panel:not([hidden]),
 .setup-problem-card .problem-browser { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-.setup-card > h2 { margin: 0 0 10px; font-size: 15px; font-weight: 650; display: flex; align-items: center; gap: 8px; }
+/* The card title is a header strip: step tile, mono capitals, a hairline under it. */
+.setup-card > h2 {
+  margin: 0 -14px 14px; padding: 10px 14px; border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; gap: 10px;
+  font: 700 12.5px/1.4 var(--font-mono); text-transform: uppercase; letter-spacing: .08em; color: var(--text);
+}
 .setup-step {
-  width: 22px; height: 22px; border-radius: 50%; flex: none; display: inline-flex; align-items: center;
-  justify-content: center; background: var(--accent); color: #fff; font-size: 12px; font-weight: 700;
+  width: 20px; height: 20px; flex: none; display: inline-flex; align-items: center; justify-content: center;
+  background: var(--primary); color: var(--on-primary); font: 700 11.5px/1 var(--font-mono); letter-spacing: 0;
 }
 
 /* ---------- 1 · Requirements ---------- */
 .ready-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.ready-row { display: flex; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); }
+.ready-row { display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--border); }
 .ready-row:first-child { border-top: 0; padding-top: 0; }
 .ready-row:last-child { padding-bottom: 0; }
-.ready-row > .status-icon { margin-top: 3px; }
+.ready-row > .status-icon { margin-top: 4px; }
 .ready-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
 /* Fixed head and text heights: a row keeps its size while "Checking…" turns into its real state. */
 .ready-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 28px; }
-.ready-title { font-weight: 650; }
+/* A row's one action sits at the right edge, also when it is too wide for the title line and wraps. */
+.ready-head > .btn { margin-left: auto; }
+.ready-title { font-weight: 600; }
 .ready-text { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.45; min-height: 2.9em; }
+
 /* ---------- 2 · Speech engine ---------- */
-.engine-card { display: flex; flex-direction: column; gap: 10px; }
+.engine-card { display: flex; flex-direction: column; gap: 12px; }
 .engine-intro { margin: 0; font-size: 13px; line-height: 1.45; }
-.engine-choices { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+/* The choices are one ruled list, drawn like the problem rows: hairlines between them and no box
+   around them; the picked one is outlined in ink with the signal rule. The side borders are there
+   but transparent, so the outline appears without shifting anything. */
+.engine-choices { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; }
 .engine-choice {
-  display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--border);
-  border-radius: 8px; background: var(--panel);
+  position: relative; display: flex; flex-direction: column; gap: 10px; padding: 11px 12px 11px 14px;
+  border: 1px solid var(--border); border-inline-color: transparent; background: var(--panel);
 }
-.engine-choice.on { border-color: var(--accent); background: var(--accent-soft); }
-.engine-choice.disabled { opacity: .7; }
-.engine-choice:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
-.engine-pick { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: baseline; cursor: pointer; }
+.engine-choice + .engine-choice { margin-top: -1px; }
+.engine-choice:not(.on):not(.disabled):hover { background: var(--panel2); }
+.engine-choice.on { z-index: 1; border-color: var(--text); box-shadow: inset 3px 0 0 var(--signal); }
+.engine-choice.disabled { opacity: .6; }
+.engine-choice:has(input:focus-visible) { z-index: 2; outline: 2px solid var(--focus); outline-offset: 2px; }
+.engine-pick { display: flex; flex-direction: column; cursor: pointer; }
 .engine-choice.disabled .engine-pick { cursor: not-allowed; }
-.engine-pick input { margin: 0; accent-color: var(--accent); grid-row: span 2; align-self: center; }
-.engine-title { font-weight: 650; }
+/* The native radio stays in the DOM (arrow keys, forms) but is not drawn, as in ChoiceGroup and the
+   problem list: the outline and the signal rule show the pick. */
+.engine-pick input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
+.engine-title { font-weight: 600; }
 .engine-sub { font-size: 12.5px; color: var(--muted); }
 .engine-body { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .engine-body:empty { display: none; }
-.engine-command { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; max-width: 100%; }
-.engine-command code {
-  padding: 4px 8px; border-radius: 6px; background: var(--panel2); border: 1px solid var(--border);
-  font-size: 12.5px; user-select: all; overflow-wrap: anywhere;
+/* The command never breaks: a break at the hyphen ("speech-" / "server") reads like a hyphenated
+   word in a command someone may type by hand. Where the body has room for the whole unit (command,
+   Copy and the "Copied" note), the command and Copy are one bordered unit; where it has not, Copy
+   goes under the command. */
+.engine-body { container-type: inline-size; }
+.engine-command {
+  display: grid; grid-template-columns: auto auto auto; align-items: stretch; justify-content: start;
+  max-width: 100%;
 }
-.engine-command code.picked { border-color: var(--accent); }
+.engine-command code {
+  display: flex; align-items: center; padding: 5px 9px; background: var(--panel2); border: 1px solid var(--border-strong);
+  font-size: 12px; user-select: all; white-space: nowrap; overflow-x: auto; min-width: 0;
+}
+.engine-command .btn { margin-left: -1px; padding: 4px 11px; font-size: 12px; }
+.engine-command .copied-note { align-self: center; margin-left: 10px; white-space: nowrap; }
+.engine-command code.picked { position: relative; z-index: 1; border-color: var(--text); }
+@container (max-width: 379px) {
+  .engine-command { grid-template-columns: auto minmax(0, 1fr); row-gap: 6px; justify-items: start; }
+  .engine-command code { grid-column: 1 / -1; max-width: 100%; }
+  .engine-command .btn { margin-left: 0; }
+}
 .engine-status { margin: 0; display: flex; gap: 8px; align-items: flex-start; font-size: 13px; line-height: 1.45; }
-.engine-status .status-icon { margin-top: 1px; }
-.engine-test { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
+.engine-status .status-icon { margin-top: 0; }
+/* No rule of its own: the choices' closing hairline right above already sets it apart. */
+.engine-test { display: flex; flex-direction: column; gap: 8px; padding-top: 2px; }
 .engine-test-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; }
 
 /* ---------- 3 · Pick a problem ---------- */
-.problem-browser { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; }
+.problem-browser { display: flex; flex-direction: column; gap: 10px; padding-top: 12px; }
 .problem-filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .field {
-  font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--border);
-  border-radius: 8px; padding: 6px 10px; min-width: 120px;
+  font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--border-strong);
+  padding: 6px 10px; min-width: 120px;
 }
-.problem-count { font-size: 12.5px; }
-.problem-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 20px; }
+.field:hover { border-color: var(--muted); }
+.problem-count { font: 11.5px/1.4 var(--font-mono); letter-spacing: .02em; }
+.problem-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 18px; }
+/* A flat ruled list between two hairlines: no box inside the card, no cards inside the list. */
 .problem-list {
   position: relative; flex: 1 1 0; min-height: 200px; overflow-y: auto;
-  border: 1px solid var(--border); border-radius: 8px; background: var(--panel2); padding: 4px;
+  border-top: 1px solid var(--border-strong); border-bottom: 1px solid var(--border-strong); background: var(--panel);
 }
 .problem-group {
-  padding: 6px 8px 2px; font-size: 11px; font-weight: 650; text-transform: uppercase;
-  letter-spacing: .6px; color: var(--muted);
+  padding: 12px 10px 5px; border-top: 1px solid var(--border);
+  font: 600 10.5px/1.4 var(--font-mono); text-transform: uppercase; letter-spacing: .08em; color: var(--muted);
 }
+.problem-list > :first-child { border-top: 0; }
 .problem-row {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin: 2px 0; padding-right: 8px;
-  border: 1px solid transparent; border-radius: 7px; background: var(--panel);
+  position: relative; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; padding-right: 10px;
+  border-top: 1px solid var(--border); background: var(--panel);
 }
-.problem-row.on { border-color: var(--accent); background: var(--accent-soft); }
-.problem-row:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
-.problem-pick { position: relative; flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: 1px; padding: 6px 10px; cursor: pointer; }
+.problem-row:hover { background: var(--panel2); }
+/* Selected: the ink outline and the signal rule, drawn inside the row so nothing shifts. */
+.problem-row.on {
+  background: var(--panel); box-shadow: inset 0 0 0 1px var(--text), inset 4px 0 0 var(--signal);
+}
+.problem-row:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: -2px; }
+.problem-pick {
+  position: relative; flex: 1 1 200px; min-width: 0; display: flex; align-items: baseline; gap: 2px 12px;
+  flex-wrap: wrap; padding: 8px 10px 8px 14px; cursor: pointer;
+}
 .problem-pick input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
 /* Pasted and generated titles can hold one very long word: wrap it rather than scroll the list sideways. */
-.problem-title { font-weight: 600; overflow-wrap: anywhere; }
-.problem-row.on .problem-title { color: var(--accent); }
-.problem-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); }
-.difficulty { font-weight: 650; }
+.problem-title { flex: 1 1 auto; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
+.problem-row.on .problem-title { font-weight: 700; color: var(--text); }
+.problem-meta {
+  flex: none; margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  font: 11px/1.4 var(--font-mono); color: var(--muted);
+}
+.difficulty { font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
 .difficulty.easy { color: var(--local); }
 .difficulty.medium { color: var(--warn); }
 .difficulty.hard { color: var(--bad); }
-.problem-remove { font-size: 12.5px; font-weight: 500; color: var(--muted); }
-.problem-confirm { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12.5px; padding: 0 0 6px 10px; }
-.problem-empty { padding: 18px 10px; text-align: center; }
-.problem-added { margin-top: 10px; border-radius: 8px; }
-.problem-added:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.problem-remove { font: 500 11.5px/1.4 var(--font-mono); color: var(--muted); }
+.problem-confirm {
+  display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12.5px; padding: 0 0 8px 14px;
+}
+.problem-empty { padding: 22px 10px; text-align: center; }
+.problem-added { margin-bottom: 2px; }
+.problem-added:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.problem-added + .problem-browser { padding-top: 10px; }
+.setup-problem-card .tabs-panel > .problem-added { margin-top: 12px; }
 
-.create-form { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; }
-.create-form textarea { width: 100%; min-height: 130px; resize: vertical; }
+.create-form { display: flex; flex-direction: column; gap: 10px; padding-top: 14px; }
+.create-form textarea { width: 100%; min-height: 150px; resize: vertical; line-height: 1.5; }
 .create-form input[type="text"] { width: 100%; }
-.create-label { font-weight: 650; }
-.create-progress { display: flex; flex-direction: column; gap: 6px; }
+.create-form textarea:hover:not(:focus-visible), .create-form input[type="text"]:hover:not(:focus-visible) { border-color: var(--muted); }
+.create-label { font: 600 11px/1.4 var(--font-mono); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.create-label .muted { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.create-form .choice-group > legend {
+  font: 600 11px/1.4 var(--font-mono); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin-bottom: 6px;
+}
+.create-progress { display: flex; flex-direction: column; gap: 8px; }
 .create-why { flex: 1 1 160px; font-size: 12.5px; }
 .fineprint { margin: 0; font-size: 12.5px; line-height: 1.45; }
 
 /* ---------- Start ---------- */
 .setup-start {
-  flex: none; display: flex; align-items: center; gap: 16px; padding: 10px 16px; min-height: 72px;
+  flex: none; display: flex; align-items: center; gap: 16px; padding: 12px 16px; min-height: 72px;
   border-top: 1px solid var(--border); background: var(--panel);
 }
 /* The status may wrap inside its own box; the button never drops to a second row. */
+/* Its content lines up with the card grid: at most as wide as .setup-main's cards (1440 less its
+   2 × 16 px padding), centred the same way. */
 .setup-go {
-  flex: 1 1 auto; min-width: 0; display: grid; grid-template-columns: minmax(0, auto) auto;
-  align-items: center; justify-content: end; gap: 6px 12px;
+  flex: 1 1 auto; min-width: 0; max-width: 1408px; margin-inline: auto; display: grid; grid-template-columns: minmax(0, auto) auto;
+  align-items: center; justify-content: end; gap: 6px 14px;
 }
 .setup-go-status { margin: 0; min-width: 0; font-size: 13px; text-align: right; overflow-wrap: anywhere; }
-.setup-go-btn { padding: 9px 22px; font-size: 15px; white-space: nowrap; }
+.setup-go-btn { padding: 11px 26px; font-size: 14px; letter-spacing: .02em; white-space: nowrap; }
+/* Disabled, it is the grey hatched slab every disabled primary button is (components.css). While it
+   is starting it stays yellow and shows its spinner. */
+.setup-go-btn.signal.busy:disabled { opacity: 1; }
 .setup-go .notice { grid-column: 1 / -1; }
 
 /* Two columns: the problem list keeps the right side, the two shorter cards stack on the left. */
@@ -156,19 +220,24 @@
 @media (max-width: 759px) {
   .setup-screen { overflow-y: auto; }
   .setup-main {
-    flex: none; overflow: visible; grid-template-columns: minmax(0, 1fr); grid-template-rows: none; padding: 10px;
-    container-type: normal;
+    flex: none; overflow: visible; grid-template-columns: minmax(0, 1fr); grid-template-rows: none; padding: 12px;
+    gap: 12px; container-type: normal;
   }
   .setup-main > .setup-problem-card { grid-column: auto; grid-row: auto; }
   .setup-problem-card { max-height: none; }
   .setup-tagline { flex-basis: 100%; order: 5; }
+  /* The three tab labels stay on one row down to a 382 px wide screen. */
+  .setup-problem-card .tabs-list { column-gap: 12px; }
+  .setup-problem-card .tabs-tab { font-size: 11.5px; }
   .setup-account { justify-content: flex-start; }
-  .problem-list { flex: none; height: 300px; }
+  .problem-list { flex: none; height: 320px; }
   .setup-start { flex-direction: column; align-items: stretch; }
   .setup-go { max-width: none; grid-template-columns: minmax(0, 1fr) auto; justify-items: stretch; }
   .setup-go-status { text-align: left; }
 }
 
 /* Engine test result */
-.mic-result { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.mic-result { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 .mic-result p { margin: 0; overflow-wrap: anywhere; }
+/* "nothing": IBM Plex Sans is loaded upright only, so no faked italic; muted says it is not a transcript. */
+.mic-result em { font-style: normal; color: var(--muted); }

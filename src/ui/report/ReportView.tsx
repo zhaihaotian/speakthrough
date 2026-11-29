@@ -54,7 +54,7 @@ export function ReportBody({ report, lines, onAgain, actions }: ReportBodyProps)
         <div className="rp-actions">
           <CopyButton label="Copy as Markdown" getText={() => reportToMarkdown(report, lines)} onBlocked={setManualCopy} />
           {actions}
-          {onAgain && <button type="button" className="btn primary" onClick={onAgain}>Practice again</button>}
+          {onAgain && <button type="button" className="btn primary signal" onClick={onAgain}>Practice again</button>}
         </div>
       </div>
       <p className="rp-sub muted">

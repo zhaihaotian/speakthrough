@@ -1,4 +1,5 @@
 import type { MeterSnapshot } from '@/contracts';
+import { Icon } from '@/ui/components/Icon';
 import { Disclosure } from '../Disclosure';
 import { avgSuffix, hybridCounts, hybridSentence, taskRows } from '../format';
 
@@ -15,10 +16,10 @@ export function HybridCard({ hybrid }: { hybrid: MeterSnapshot }) {
       <h3 id="rp-hybrid">Where the AI ran</h3>
       <div className="hyb">
         <span className="badge local" title="AI model calls that ran on this device">
-          ⚡ {counts.onDevice} on-device{avgSuffix(counts.avgOnDeviceMs)}
+          <Icon name="device" />{counts.onDevice} on-device{avgSuffix(counts.avgOnDeviceMs)}
         </span>
         <span className="badge cloud" title="AI model calls that ran in the cloud">
-          ☁ {counts.cloud} cloud{avgSuffix(counts.avgCloudMs)}
+          <Icon name="cloud" />{counts.cloud} cloud{avgSuffix(counts.avgCloudMs)}
         </span>
       </div>
       <p>{hybridSentence(counts)}</p>
@@ -28,8 +29,8 @@ export function HybridCard({ hybrid }: { hybrid: MeterSnapshot }) {
             <thead>
               <tr>
                 <th scope="col">Task</th>
-                <th scope="col">⚡ On-device</th>
-                <th scope="col">☁ Cloud</th>
+                <th scope="col"><Icon name="device" />On-device</th>
+                <th scope="col"><Icon name="cloud" />Cloud</th>
               </tr>
             </thead>
             <tbody>

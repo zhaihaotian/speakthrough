@@ -1,54 +1,111 @@
-/* History screen. Shares the report's rp- rules (banner, dialog, notes); its own rules are hs-. */
+/* History screen. Shares the report's rp- rules (banner, dialog, notes); its own rules are hs-.
+   The page lies on the 28px dot grid; what sits on it (the trend, the session table, the empty
+   state) is white panel cut by 1px hairlines, square, no shadows. Mono for headings, labels and
+   numbers; Plex Sans for problem titles (as on Setup and in the report) and sentences. The score
+   pips and the trend are data, drawn in ink (var(--text)), so in dark mode the yellow stays on the
+   one dot the readout describes. */
 
 .hs-screen > main:focus { outline: none; }
+/* the report's page padding and heading box, so the heading sits where the report's does */
+.hs-screen > .view { background: var(--dotgrid), var(--bg); padding: 20px 24px 40px; }
 .hs-page { max-width: 1180px; margin: 0 auto; }
-.hs-page .rhead { margin-bottom: 4px; }
-.hs-bar { display: flex; gap: 8px; align-items: center; max-width: 1180px; margin: 0 auto 12px; }
+/* as tall as the report's heading row (its buttons are 32px), so the two headings line up */
+.hs-page .rhead { margin-bottom: 6px; align-items: center; min-height: 32px; }
+.hs-page .rhead h2 { font: 700 22px/1.25 var(--font-mono); letter-spacing: -.02em; }
+/* "7 sessions": a counter tag next to the title */
+.hs-page .rhead .muted {
+  font: 600 11px/1.5 var(--font-mono); text-transform: uppercase; letter-spacing: .08em; font-variant-numeric: tabular-nums;
+  border: 1px solid var(--border-strong); background: var(--panel); padding: 1px 7px;
+}
+/* The report's .rp-sub is a mono meta line; here it holds a sentence, so it reads in sans. */
+.hs-page .rp-sub { margin-bottom: 16px; font: 13px/1.55 var(--font-sans); }
+/* a session without a report: the date beside its title, mono like the table's */
+.hs-screen .rp-report > .rhead > .muted { font: 12px/1.5 var(--font-mono); font-variant-numeric: tabular-nums; }
+.hs-bar { display: flex; gap: 8px; align-items: center; max-width: 1180px; margin: 0 auto 16px; }
 .hs-danger { color: var(--bad); }
+.hs-screen .btn.hs-danger:hover:not(:disabled):not([aria-disabled="true"]) { border-color: var(--bad); }
 .hs-facts { margin: 0 0 12px; font-size: 13px; }
 
-.hs-empty { text-align: center; margin: 10vh auto 0; max-width: 460px; }
-.hs-empty h3 { margin: 0 0 6px; font-size: 18px; }
-.hs-empty p { margin: 0 0 14px; }
+/* empty state: one panel with an ink rule on top, read left to right */
+.hs-empty {
+  margin: 9vh auto 0; max-width: 480px; background: var(--panel); border: 1px solid var(--border);
+  border-top: 3px solid var(--text); padding: 22px 26px 26px;
+}
+.hs-empty h3 { margin: 0 0 8px; font: 700 18px/1.3 var(--font-mono); letter-spacing: -.01em; }
+.hs-empty p { margin: 0 0 20px; font-size: 14px; line-height: 1.6; }
 
-/* trend: one 2px line, 8px dots with a surface ring, hairline grid, text in text colours */
-.hs-trend { margin-bottom: 12px; }
+/* trend: one 2px ink line with square joins, hairline grid, a dashed pass line, mono labels.
+   The yellow dot is the session the readout below describes: the newest, or the one pointed at. */
+.hs-trend { margin-bottom: 16px; padding: 12px 16px 0; }
 .hs-trend svg { display: block; max-width: 100%; overflow: visible; }
-.hs-grid { stroke: var(--border); stroke-width: 1; }
-.hs-grid.pass { stroke: var(--muted); stroke-opacity: .55; }
-.hs-axis { fill: var(--muted); font-size: 10.5px; }
-.hs-end { fill: var(--text); font-size: 12px; font-weight: 700; }
-.hs-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-.hs-dot { fill: var(--accent); stroke: var(--panel); stroke-width: 2; }
+.hs-grid { stroke: var(--border); stroke-width: 1; shape-rendering: crispEdges; }
+.hs-grid.pass { stroke: var(--muted); stroke-dasharray: 3 3; }
+.hs-axis { fill: var(--muted); font: 500 10.5px var(--font-mono); font-variant-numeric: tabular-nums; }
+.hs-end { fill: var(--text); font: 700 12.5px var(--font-mono); font-variant-numeric: tabular-nums; }
+.hs-line { fill: none; stroke: var(--text); stroke-width: 2; stroke-linejoin: miter; stroke-linecap: square; }
+.hs-dot { fill: var(--text); stroke: var(--panel); stroke-width: 2; }
+.hs-trend svg:not(:has(.hs-dot.on)) > g:last-of-type > .hs-dot, .hs-dot.on { fill: var(--signal); stroke: var(--text); stroke-width: 1.5; }
 .hs-hit { fill: transparent; cursor: pointer; }
-.hs-readout { margin: 6px 0 0; font-size: 12.5px; }
+/* the readout under the chart: a status strip across the card's foot */
+.hs-readout {
+  margin: 10px -16px 0; padding: 7px 16px; border-top: 1px solid var(--border); background: var(--panel2);
+  font: 12px/1.5 var(--font-mono); font-variant-numeric: tabular-nums;
+}
+.hs-readout b { font-size: 13px; }
 
-/* session rows */
-.hs-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+/* session table: one square panel, rows split by hairlines */
+.hs-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); background: var(--panel); }
 .hs-row {
-  display: grid; grid-template-columns: minmax(180px, 1fr) auto 64px 64px 132px 96px 76px;
-  gap: 12px; align-items: center; padding: 8px 12px; font-size: 13px;
+  display: grid; grid-template-columns: minmax(180px, 1fr) auto 70px 64px 136px 92px 76px;
+  gap: 14px; align-items: center; padding: 10px 14px; font-size: 13px;
 }
 .hs-row + .hs-row { border-top: 1px solid var(--border); }
-.hs-row:hover { background: var(--panel2); }
-.hs-open { border: 0; background: transparent; padding: 2px 4px; margin: -2px -4px; text-align: left; border-radius: 6px; display: flex; flex-direction: column; min-width: 0; }
-.hs-title { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
-.hs-open:hover .hs-title { color: var(--accent); }
-.hs-date { color: var(--muted); font-size: 12px; }
-.hs-scores { display: flex; gap: 8px; }
-.hs-dim { display: flex; flex-direction: column; gap: 2px; width: 42px; }
+/* the row under the pointer or the keyboard: grey ground and an ink rule on the left */
+.hs-row:hover, .hs-row:focus-within { background: var(--panel2); box-shadow: inset 3px 0 0 var(--accent); }
+.hs-open {
+  border: 0; background: transparent; color: inherit; padding: 2px 4px; margin: -2px -4px; text-align: left;
+  display: flex; flex-direction: column; gap: 2px; min-width: 0;
+}
+.hs-title { font: 600 14px/1.35 var(--font-sans); letter-spacing: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.hs-open:hover .hs-title { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+/* date and length stay on one line: the table gives way to stacked rows before they would wrap */
+.hs-date { color: var(--muted); font: 11.5px/1.4 var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hs-scores { display: flex; gap: 6px; }
+.hs-scores.muted { font: 11.5px/1.4 var(--font-mono); }
+.hs-dim { display: flex; flex-direction: column; gap: 3px; width: 48px; }
 .hs-pips { display: flex; gap: 2px; }
-.hs-pips i { flex: 1; height: 5px; border-radius: 3px; background: var(--border); }
-.hs-pips i.on { background: var(--accent); }
-.hs-dimname { font-size: 10.5px; color: var(--muted); line-height: 1.2; }
-.hs-avg, .hs-hints { color: var(--muted); white-space: nowrap; }
-.hs-avg b { color: var(--text); }
+/* an earned pip is solid ink; an open one is hollow, its outline dark enough (3:1 and up) to count */
+.hs-pips i { flex: 1; height: 6px; border-radius: 0; background: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--muted) 75%, var(--panel)); }
+.hs-pips i.on { background: var(--text); box-shadow: none; }
+.hs-dimname { font: 500 10.5px/1.2 var(--font-mono); text-transform: uppercase; letter-spacing: .04em; color: var(--muted); white-space: nowrap; }
+.hs-avg, .hs-hints { color: var(--muted); white-space: nowrap; font: 12px/1.4 var(--font-mono); font-variant-numeric: tabular-nums; }
+.hs-avg b { color: var(--text); font-size: 15px; font-weight: 700; }
+.hs-row > .badge { justify-self: start; }
 .hs-tags { display: flex; }
 .hs-acts { display: flex; justify-content: flex-end; }
-.hs-acts .btn { padding: 2px 10px; font-size: 12.5px; }
+/* Delete is quiet in the table (muted, no frame) and turns red when its row is pointed at or focused. */
+.hs-acts .btn { padding: 2px 10px; font-size: 12px; }
+.hs-acts .btn.hs-danger { color: var(--muted); border-color: transparent; }
+.hs-row:hover .hs-acts .btn.hs-danger, .hs-row:focus-within .hs-acts .btn.hs-danger { color: var(--bad); border-color: var(--border-strong); }
 
-@media (max-width: 980px) {
+/* the delete dialog is the report's .rp-dialog; its confirm is solid red, so the destructive
+   choice is the obvious one */
+.hs-screen .rp-dialog .btn.hs-danger { background: var(--bad); border-color: var(--bad); color: var(--panel); font-weight: 700; }
+.hs-screen .rp-dialog .btn.hs-danger:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: color-mix(in srgb, var(--bad) 85%, #000); border-color: var(--bad);
+}
+
+/* below this the title column would drop under the width of the date: stack each row */
+@media (max-width: 1100px) {
   .hs-row { display: flex; flex-wrap: wrap; gap: 8px 14px; }
   .hs-open { flex: 1 1 100%; }
+  .hs-tags:empty { display: none; }
   .hs-acts { margin-left: auto; }
+}
+@media (max-width: 640px) {
+  .hs-screen > .view { padding: 14px 16px 32px; }
+  .hs-title { white-space: normal; }
+  .hs-empty { margin-top: 24px; padding: 18px 18px 20px; }
+  .hs-trend { padding: 10px 12px 0; }
+  .hs-readout { margin: 8px -12px 0; padding: 7px 12px; }
 }

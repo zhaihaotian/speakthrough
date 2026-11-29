@@ -1,4 +1,5 @@
-/* Shared UI primitives. Colours come from the tokens in ../theme.css, so light and dark both work. */
+/* Shared UI primitives. Colours come from the tokens in ../theme.css, so light and dark both work.
+   Square everywhere: the spinner is the one round thing. */
 
 .spinner {
   width: 14px; height: 14px; border-radius: 50%; flex: none; display: inline-block;
@@ -6,59 +7,90 @@
   animation: ui-spin .8s linear infinite;
 }
 @keyframes ui-spin { to { transform: rotate(360deg); } }
+/* On a filled button the spinner is drawn in the button's own text colour. */
+.btn.primary .spinner { border-color: color-mix(in srgb, var(--on-primary) 30%, transparent); border-top-color: var(--on-primary); }
+.btn.signal .spinner { border-color: color-mix(in srgb, var(--on-signal) 25%, transparent); border-top-color: var(--on-signal); }
 
-/* Positioned so the screen-reader-only word inside stays with the icon (see .choice-group). */
+/* A square tile in the tone's colour. Positioned so the screen-reader-only word inside stays with
+   the icon (see .choice-group). */
 .status-icon {
-  position: relative; width: 22px; height: 22px; border-radius: 50%; flex: none; display: inline-flex;
-  align-items: center; justify-content: center; font-size: 12px; font-weight: 700; line-height: 1;
+  position: relative; width: 20px; height: 20px; flex: none; display: inline-flex;
+  align-items: center; justify-content: center; border: 1px solid transparent;
+  font: 700 11.5px/1 var(--font-mono);
 }
-.status-icon.tone-ok { background: var(--local-soft); color: var(--local); }
-.status-icon.tone-todo { background: var(--accent-soft); color: var(--accent); }
-.status-icon.tone-warn { background: var(--warn-soft); color: var(--warn); }
-.status-icon.tone-error { background: var(--warn-soft); color: var(--bad); }
-.status-icon.tone-info { background: var(--panel2); color: var(--muted); box-shadow: inset 0 0 0 1px var(--border); }
+.status-icon.tone-ok { background: var(--local-soft); color: var(--local); border-color: color-mix(in srgb, var(--local) 35%, transparent); }
+.status-icon.tone-todo { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+.status-icon.tone-warn { background: var(--warn-soft); color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
+.status-icon.tone-error { background: var(--warn-soft); color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, transparent); }
+.status-icon.tone-info { background: var(--panel2); color: var(--muted); border-color: var(--border); }
+/* The mono multiplication sign sits small at x-height: draw it a size up so it reads like the others. */
+.status-icon.tone-error > [aria-hidden="true"] { font: 600 17px/1 var(--font-sans); }
 
-.progress {
-  height: 6px; border-radius: 999px; background: var(--panel2); overflow: hidden;
-  box-shadow: inset 0 0 0 1px var(--border);
-}
-.progress > i { display: block; height: 100%; border-radius: 999px; background: var(--accent); transition: width .2s; }
+.progress { height: 6px; background: var(--panel2); overflow: hidden; box-shadow: inset 0 0 0 1px var(--border); }
+.progress > i { display: block; height: 100%; background: var(--accent); transition: width .2s; }
 .progress.indeterminate > i { width: 35%; animation: ui-slide 1.3s ease-in-out infinite; }
 @keyframes ui-slide { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+/* Without the slide, a still 35 % fill would read as "35 % done": show a faint full bar instead. */
+@media (prefers-reduced-motion: reduce) { .progress.indeterminate > i { width: 100%; opacity: .5; } }
 
 .btn.busy { display: inline-flex; align-items: center; gap: 8px; }
-.btn.small { padding: 3px 10px; font-size: 12.5px; }
-.btn.link {
-  border: 0; background: transparent; padding: 0; color: var(--accent); font-weight: 600;
-  text-decoration: underline; text-underline-offset: 2px; border-radius: 4px;
+/* Disabled, a filled button (primary ink or signal yellow) turns into a grey hatched slab with grey
+   text, so it cannot be mistaken for a live button of another colour. While busy it keeps its fill
+   and shows its spinner. */
+.btn.primary:disabled:not(.busy), .btn.signal:disabled:not(.busy) {
+  opacity: 1; color: var(--muted); border-color: var(--border-strong);
+  background: repeating-linear-gradient(-45deg, var(--panel2) 0 5px, var(--panel) 5px 10px);
 }
+.btn.small { padding: 4px 10px; font-size: 12px; }
+.btn.link {
+  border: 0; background: transparent; padding: 0; color: var(--text); font-weight: 600;
+  text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px;
+}
+.btn.link:hover:not(:disabled) { text-decoration-thickness: 2px; }
 
-.notice { border-radius: 8px; padding: 7px 10px; font-size: 13px; background: var(--panel2); color: var(--text); }
-.notice.tone-warn { background: var(--warn-soft); color: var(--warn); }
-.notice.tone-error { background: var(--warn-soft); color: var(--bad); }
-.notice.tone-ok { background: var(--local-soft); color: var(--local); }
-.notice.tone-cloud { background: var(--cloud-soft); color: var(--text); }
+/* A note set off by a 3px rule in its tone's colour on a neutral ground, not a pastel box. */
+.notice {
+  padding: 7px 10px 7px 11px; font-size: 13px; line-height: 1.45; background: var(--panel2); color: var(--text);
+  border-left: 3px solid var(--border-strong);
+}
+.notice.tone-warn { border-left-color: var(--warn); }
+.notice.tone-error { border-left-color: var(--bad); }
+.notice.tone-ok { border-left-color: var(--local); }
+.notice.tone-cloud { border-left-color: var(--cloud); }
 
 /* Radio group drawn as cards. The native input stays in the DOM so arrow keys and forms work. */
 /* Positioned: a hidden legend is absolutely positioned, and with no positioned ancestor it would
    hang off the page and make the page scroll whenever the group sits below the fold. */
 .choice-group { position: relative; border: 0; margin: 0; padding: 0; min-width: 0; }
-.choice-group > legend { padding: 0; margin-bottom: 4px; font-weight: 650; font-size: 13px; }
+.choice-group > legend { padding: 0; margin-bottom: 4px; font-weight: 600; font-size: 13px; }
 /* One row of equal-width cards, however many options there are. */
 .choice-options { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
-.choice-group.segmented .choice-options { display: flex; flex-wrap: wrap; }
 .choice {
   position: relative; display: flex; flex-direction: column; gap: 1px; min-width: 0; cursor: pointer;
-  border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; background: var(--panel);
+  border: 1px solid var(--border); padding: 7px 10px 7px 12px; background: var(--panel);
 }
-.choice-group.segmented .choice { padding: 3px 12px; border-radius: 999px; }
+.choice:not(.on):not(.disabled):hover { background: var(--panel2); }
 .choice input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
-.choice.on { border-color: var(--accent); background: var(--accent-soft); }
-.choice.on .choice-label { color: var(--accent); }
-.choice:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Selected card: the screen's one selected-state language, an ink outline and a signal rule. */
+.choice.on { border-color: var(--text); box-shadow: inset 3px 0 0 var(--signal); }
+.choice:has(input:focus-visible) { z-index: 2; outline: 2px solid var(--focus); outline-offset: 2px; }
 .choice.disabled { opacity: .5; cursor: default; }
 .choice-label { font-weight: 600; }
 .choice-hint { color: var(--muted); font-size: 12.5px; line-height: 1.35; }
+
+/* Segmented: one strip of square mono keys whose borders collapse into single hairlines; the
+   chosen key is filled with ink (signal yellow in dark mode). */
+.choice-group.segmented .choice-options { display: inline-flex; flex-wrap: wrap; gap: 0; }
+.choice-group.segmented .choice {
+  padding: 4px 12px; border-color: var(--border-strong); font: 12px/1.4 var(--font-mono); letter-spacing: .02em;
+}
+.choice-group.segmented .choice + .choice { margin-left: -1px; }
+.choice-group.segmented .choice:not(.on):not(.disabled):hover { z-index: 1; border-color: var(--text); background: var(--panel); }
+.choice-group.segmented .choice.on {
+  z-index: 1; border-color: var(--accent); background: var(--accent); box-shadow: none;
+}
+.choice-group.segmented .choice.on .choice-label { color: var(--on-accent); }
+.choice-group.segmented .choice-label { font-weight: 600; }
 
 .check-field { display: flex; gap: 9px; align-items: flex-start; cursor: pointer; }
 .check-field input { accent-color: var(--accent); width: 16px; height: 16px; margin: 2px 0 0; flex: none; }
@@ -67,13 +99,17 @@
 .check-label { font-weight: 600; }
 .check-hint { color: var(--muted); font-size: 12.5px; line-height: 1.35; }
 
-.tabs-list { display: flex; gap: 2px; flex-wrap: wrap; border-bottom: 1px solid var(--border); }
+/* Tabs: mono labels on a hairline; the selected one gets a 2px ink underline. Spaced tightly enough
+   that the three Setup tabs stay one row in a 356 px strip (the two-column Setup at 768). */
+.tabs-list { display: flex; gap: 0 14px; flex-wrap: wrap; border-bottom: 1px solid var(--border); }
 .tabs-tab {
-  border: 0; background: transparent; padding: 6px 8px; color: var(--muted); font-weight: 600; font-size: 13px;
-  border-bottom: 2px solid transparent; margin-bottom: -1px; border-radius: 6px 6px 0 0;
+  border: 0; background: transparent; padding: 7px 0 6px; color: var(--muted); white-space: nowrap;
+  font: 600 12px/1.4 var(--font-mono); letter-spacing: 0;
+  border-bottom: 2px solid transparent; margin-bottom: -1px;
 }
-.tabs-tab[aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); }
+.tabs-tab:hover { color: var(--text); }
+.tabs-tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--text); }
 .tabs-panel[hidden] { display: none; }
 
 /* CopyButton */
-.copied-note { color: var(--local); font-weight: 600; font-size: 12.5px; }
+.copied-note { color: var(--local); font: 600 11.5px/1.4 var(--font-mono); }

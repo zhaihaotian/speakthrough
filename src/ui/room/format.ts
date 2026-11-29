@@ -26,7 +26,7 @@ export function timeLevel(elapsedSec: number, totalSec: number | null): TimeLeve
 }
 
 export interface MeterText {
-  /** "⚡ 21 on-device": the count without the latency. */
+  /** "21 on-device": the count without the latency (HybridMeter draws the icon). */
   local: string;
   cloud: string;
   /** Mean latency of each side as "0.6s", or null when that side has no timed call yet. */
@@ -41,8 +41,8 @@ export function meterText(meter: MeterSnapshot): MeterText {
   const localAvg = meter.avgOnDeviceMs === null ? null : secs(meter.avgOnDeviceMs);
   const cloudAvg = meter.avgCloudMs === null ? null : secs(meter.avgCloudMs);
   return {
-    local: `⚡ ${meter.onDevice} on-device`,
-    cloud: `☁ ${meter.cloud} cloud`,
+    local: `${meter.onDevice} on-device`,
+    cloud: `${meter.cloud} cloud`,
     localAvg,
     cloudAvg,
     label:

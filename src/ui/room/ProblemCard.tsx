@@ -1,5 +1,6 @@
 import { Fragment, memo } from 'react';
 import type { ProblemNotes, PublicProblem } from '@/contracts';
+import { Icon } from '@/ui/components/Icon';
 import { splitInlineCode } from './format';
 
 function Prose({ text }: { text: string }) {
@@ -64,7 +65,7 @@ export const HiddenNotes = memo(function HiddenNotes({ notes }: { notes: Problem
   const testSummary = Array.from(kinds, ([kind, n]) => `${n} ${kind}`).join(', ');
   return (
     <details className="card notes show" open>
-      <summary className="lock">🔒 Interviewer's hidden notes · the candidate can't see this · demo only</summary>
+      <summary className="lock"><Icon name="lock" />Interviewer's hidden notes · the candidate can't see this · demo only</summary>
       <ul>
         {notes.constraints.length > 0 && (
           <li><b>Reveals only when asked:</b> {notes.constraints.map((c) => c.fact).join(' · ')}</li>

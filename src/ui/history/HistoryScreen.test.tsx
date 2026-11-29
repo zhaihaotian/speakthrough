@@ -81,13 +81,13 @@ describe('HistoryScreen: the list', () => {
     expect(b.textContent).toContain('Communicate 3 of 4.');
     expect(within(b).getByText('1 hint')).toBeTruthy();
     expect(b.querySelector('.hs-avg')!.textContent).toBe('3.2 avg');
-    expect(within(b).getByText('⚡ 58% on-device')).toBeTruthy();
+    expect(within(b).getByText('58% on-device')).toBeTruthy();
     expect(within(b).queryByText('Scores only')).toBeNull();
 
     const elsewhere = row('session-elsewhere');
     expect(within(elsewhere).getByText('Two Sum')).toBeTruthy();
     expect(within(elsewhere).getByText('2 hints')).toBeTruthy();
-    expect(within(elsewhere).getByText('☁ 0% on-device')).toBeTruthy();
+    expect(within(elsewhere).getByText('0% on-device')).toBeTruthy();
     expect(within(elsewhere).getByText('Scores only')).toBeTruthy();
     // Its synced scores can be deleted; the button says that this is all there is to delete here.
     expect(within(elsewhere).getByRole('button', { name: /^Delete the synced scores of Two Sum/ })).toBeTruthy();
@@ -95,7 +95,7 @@ describe('HistoryScreen: the list', () => {
 
     // A report an earlier version made without the cloud opens as a plain one.
     expect(within(row('session-a-local')).queryByText('Short report')).toBeNull();
-    expect(within(row('session-a-local')).getByText('⚡ 94% on-device')).toBeTruthy();
+    expect(within(row('session-a-local')).getByText('94% on-device')).toBeTruthy();
   });
 
   it('draws the trend of the average score, oldest to newest', async () => {
@@ -162,7 +162,7 @@ describe('HistoryScreen: opening a session', () => {
     const cards = within(screen.getByRole('list', { name: 'Scores' })).getAllByRole('listitem');
     expect(cards.map((c) => c.querySelector('.val')?.textContent)).toEqual(['2 / 4', '3 / 4', '3 / 4', '2 / 4', '2 / 4']);
     expect(screen.getByText(/Only the scores of this session were synced\. Its transcript, code and report are not saved in this\s+browser: they stay on the device where you practiced/)).toBeTruthy();
-    expect(screen.getByText(/2 hints used/).textContent).toContain('⚡ 0 on-device and ☁ 31 cloud AI calls (0% on this device)');
+    expect(screen.getByText(/2 hints used/).textContent).toContain('0 on-device and 31 cloud AI calls (0% on this device)');
     expect(screen.queryByText(/Full transcript/)).toBeNull();
     expect(screen.getByRole('button', { name: 'Delete these scores' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Delete this session' })).toBeNull();
