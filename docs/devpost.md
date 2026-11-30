@@ -1,7 +1,7 @@
 # Devpost submission text (draft)
 
 > Draft updated 2026-11-28 for the final build (wave 13): the model-led interviewer, one speech
-> engine chosen in Setup (Whisper on your GPU or Gemini Nano), Gemini's voice, and no fallback paths.
+> engine chosen in Setup (Whisper on your GPU or Gemini Nano), the browser's own voice, and no fallback paths.
 > Numbers come from replays of the author's own spoken interviews (typed back into the app with the
 > real cloud), a hearing test on 130 real recordings from a public accent corpus, `docs/ARCHITECTURE.md`
 > and the test suite. Nothing here may claim more than the submitted build does.
