@@ -1,4 +1,4 @@
-// Wave 12, session decisions S3 to S5 (docs/briefs/iter2/wave12.md). Generic phrases only.
+// Session decisions S3 to S5. Generic phrases only.
 
 import { describe, expect, it } from 'vitest';
 import type { CoachLine } from './coaching';

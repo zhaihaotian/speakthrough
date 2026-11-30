@@ -1,6 +1,6 @@
 // hearTurn: Gemini Nano hears one turn's audio (Prompt API audio input, device only). The wording
-// below is the one measured to transcribe, not invent (device-measurements.md, addendum
-// 11:15): a literal "transcribe word for word" instruction, a system prompt with the words likely
+// below is the one measured to transcribe, not invent (docs/ARCHITECTURE.md section 8):
+// a literal "transcribe word for word" instruction, a system prompt with the words likely
 // to come up, plain-text output and NO mention of Mandarin. Mandarin comes back as it was said;
 // its language is read from the Han characters.
 //

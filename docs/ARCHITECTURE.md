@@ -1,16 +1,10 @@
 # Speakthrough — Architecture
 
-> 2026-11-27, wave 13 (`docs/briefs/iter2/wave13.md`): one path. The interviewer is the model-led
-> lead policy; one speech engine per interview, chosen in Setup, hears everything; the voice is
-> the browser's own speech synthesis only (since 2026-11-28; it replaced Gemini TTS, whose model
-> allows 100 requests a day on our tier); every AI task runs in one place on one model; no
-> fallbacks and no needless options. This document describes that build. Older designs (the rule
-> interviewer, the cloud "brain" with its guards, Chrome's speech recogniser, Private mode, cloud
-> mode, model chains, the on-device report) are in git history and in the briefs of waves 4 to 12b.
+> One path through the app. The interviewer is the model-led lead policy; one speech engine per
+> interview, chosen in Setup, hears everything; the interviewer's voice is the browser's own speech
+> synthesis; every AI task runs in one place on one model; no fallbacks and no needless options.
 
 The code wins where it and this document differ. Types live in `src/contracts/` (start there).
-Agent rules and the ownership table are in the root `CLAUDE.md`. Decisions: `docs/iter2/decisions.md`;
-measurements: `docs/iter2/device-measurements.md`; open items: `docs/iter2/backlog.md`.
 
 ## 1. Stack
 
@@ -339,7 +333,6 @@ task; the voice is not an AI call and is not counted).
 ## 8. Measured
 
 Chrome 158 on the owner's Linux laptop, Gemini Nano on the GPU, unless a line says otherwise.
-Details in `docs/iter2/device-measurements.md`.
 
 - **Hearing on real accented speech**: 130 utterances from the Edinburgh International Accents of
   English Corpus (70 from speakers whose first language is Mandarin). Word error rate ignoring
@@ -368,9 +361,6 @@ Details in `docs/iter2/device-measurements.md`.
 - Without `additionalProperties: false` Nano adds keys to JSON and doubles its latency; the cloud's
   `responseSchema` rejects that key, so the app strips it for the cloud.
 
-Not measured yet: a spoken session on the wave-13 build with each engine; the Whisper engine from
-the hosted site through Chrome's local-network prompt; cloud reliability over a whole day.
-
 ## 9. Storage
 
 - **IndexedDB** (`src/storage/`): every finished session (`SessionRecord`: transcript, coaching
@@ -394,6 +384,3 @@ the hosted site through Chrome's local-network prompt; cloud reliability over a 
 - **Dev trace** (`src/app/devTrace.ts`): in a dev build every model call leaves a short record
   (task, engine, model, what went in and came out, or the error), the last 400, in this tab's
   `sessionStorage`; read it with `window.__speakthroughTrace.entries()`.
-- **Device tests** run from a git worktree of a fixed commit (detached HEAD, `node_modules` linked),
-  served on `127.0.0.1:5173` with hot reload off, so agents editing the main tree cannot restart a
-  running interview.

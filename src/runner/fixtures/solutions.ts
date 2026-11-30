@@ -1,4 +1,4 @@
-// The four editor states of the approved walkthrough (docs/walkthrough.html), copied verbatim,
+// The four editor states of the design walkthrough, copied verbatim,
 // plus small broken programs. Test fixtures only: nothing in the app imports this file.
 
 import type { Problem } from '@/contracts';

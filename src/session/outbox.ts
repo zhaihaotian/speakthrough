@@ -1,6 +1,6 @@
 // v0.3: the interviewer's lines on their way out. A line plays only when the floor allows it, and
 // every line ends in exactly one 'spoken' event: 'played', 'interrupted' (cut off while playing) or
-// 'dropped' (never started). Rules (docs/briefs/iter2/session.md, Ordering 4):
+// 'dropped' (never started). Rules:
 // - an unprompted line (Decision.unprompted) needs no open turn and routing.floor.unpromptedQuietMs
 //   of quiet; a turn with words opening first, or unpromptedGiveUpMs passing, drops it;
 // - any other line waits while a candidate turn is open or a closed one is still in the pipeline;

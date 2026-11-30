@@ -1,4 +1,4 @@
-// The turn pipeline, one state machine (docs/briefs/iter2/session.md, "Ordering"):
+// The turn pipeline, one state machine:
 //   close → the turn's final text → the interviewer model → 'turn' dispatch,
 // one turn at a time, first in first out. Around it:
 // - floor {open:true} when a turn opens; floor {open:false} only when no turn is open AND no closed

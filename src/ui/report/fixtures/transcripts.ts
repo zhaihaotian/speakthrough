@@ -1,4 +1,4 @@
-// The two scripted sessions of docs/walkthrough.html (STEPS_A, STEPS_B) as transcript lines.
+// The two scripted sessions of the design walkthrough (STEPS_A, STEPS_B) as transcript lines.
 // Used by tests and demos only; nothing here is shown in a real session. They show only what the
 // product does: every interviewer reply comes from cloud Gemini (interviewerAct), the opening is a
 // scripted line, and the only system note is the one "I'm done" adds.

@@ -234,7 +234,7 @@ export function turnLang(lastSeg: number): TurnLang {
 
 // ---- scripted interviewer replies --------------------------------------------------------------
 // What the interviewer model said to some turns, for room fixtures and turn tests. Keyed by the
-// turn's last segment index. Built from the measured cloud replies (device-measurements.md).
+// turn's last segment index. Built from the measured cloud replies.
 
 export const SCRIPTED_REPLIES: Readonly<Record<number, string>> = {
   2: 'There are at most twelve coin values.',

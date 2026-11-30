@@ -132,7 +132,7 @@ export function createDeviceSessions(model: DeviceModel | null): DeviceSessions 
    * The base for a call. The key holds the vocabulary, which the session refreshes while the
    * candidate codes: the current base keeps answering (stale-while-revalidate) while at most one
    * replacement is created in the background, so no hearing call pays for a cold create inside its
-   * deadline (device-measurements: keep the base made at Start).
+   * deadline (measured: keep the base made at Start).
    */
   function baseFor(key: string, options: () => LanguageModelCreateOptions): Base {
     if (!model) throw new ModelError('unavailable', 'this browser has no on-device model');

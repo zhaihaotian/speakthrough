@@ -9,7 +9,8 @@ ends the interview. A side panel coaches your English while you talk. At the end
 report, with English coaching for every turn: what you meant, and a more natural way to say it.
 
 Built for the Google Firebase **#BuildHybridAI 2026** hackathon (Web / Chrome track).
-Version: v0.3 (branch `feat/v0.3-conversation`).
+
+**Try it:** https://speakthrough-ce8dc.web.app (desktop Chrome with Gemini Nano).
 
 ## Why
 
@@ -82,11 +83,11 @@ in IndexedDB in your browser.
 Why Gemini Nano does not write the replies: measured with the real prompt, it wrote about 110
 characters a second, so a reply took 3.1 s on average (up to 5.1 s), and it was right in about 10 of
 14 moments. It does the jobs it measured well on: hearing, cleaning each turn's text and short
-English tips. Details: `docs/ARCHITECTURE.md` section 7.
+English tips. Details: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) section 8.
 
 ## The interviewer follows a checklist, not a script
 
-We studied 20 recorded interviews ([research notes](docs/interview-research.md), in Chinese). Real
+We studied 20 recorded mock coding interviews. Real
 interviewers follow a checklist, and candidates cover it in any order. The model is told:
 
 - go straight to the best approach and you may code; it never asks you to code a brute force;
@@ -151,7 +152,7 @@ the database rules with `npx firebase deploy --only firestore:rules,firestore:in
 
 ## Tests
 
-- `npm test`: about 1,950 unit tests (Vitest) with fake clocks, fake models, a fake microphone and a
+- `npm test`: about 1,870 unit tests (Vitest) with fake clocks, fake models, a fake microphone and a
   fake speech server, and no network. They include the turn path on a real spoken session's turns
   (`src/session/fixtures/evidenceCoinChange.ts`) with scripted interviewer replies.
 - `npm run e2e`: a whole interview in Chrome through the real session, lead policy, Python runner
@@ -177,28 +178,13 @@ src/content/problems/  the problem bank (JSON)
 src/lab/         the development-only voice lab
 tools/speech-server/  the Whisper engine (Python, faster-whisper)
 e2e/             Playwright test and its hook
-docs/            spec, architecture, decisions, measurements, briefs
+docs/            architecture (with the measurements) and the flow diagram
 ```
-
-## State of the project (2026-11-27, wave 13)
-
-Wave 13 removed every second path: the rule interviewer, the old brain and its rule-era tasks,
-Chrome's speech recogniser, the browser and device voices, model chains, cloud mode, the local
-fixed-rule report, the report consent dialog, and the options that only chose between them
-(format, strictness, voice, headphones, mute, typed answers, demo mode). The unit tests, the build
-and the end-to-end test pass.
-
-Not verified yet: a spoken session on the wave-13 build in Chrome, with each engine; the new Setup
-screen by eye; the Whisper engine from the hosted site (Chrome's local-network prompt).
-
-Open items: [`docs/iter2/backlog.md`](docs/iter2/backlog.md).
 
 ## Docs
 
-- [Architecture](docs/ARCHITECTURE.md)
-- [Decisions of iteration 2](docs/iter2/decisions.md) and [device measurements](docs/iter2/device-measurements.md)
-- [Product spec](docs/SPEC.md) (in Chinese)
-- [How real coding interviews flow](docs/interview-research.md) (in Chinese)
+- [Architecture](docs/ARCHITECTURE.md): how each part works and the measurements behind each choice
+- [Flow diagram](docs/flow.png)
 
 ## License
 

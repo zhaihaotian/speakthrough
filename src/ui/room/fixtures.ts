@@ -1,4 +1,4 @@
-// SessionView snapshots for the room, taken from the scenes of docs/walkthrough.html (COMMON,
+// SessionView snapshots for the room, taken from the scenes of the design walkthrough (COMMON,
 // STEPS_A, STEPS_B) plus the states the walkthrough has no step for (offline, a blocked
 // microphone). Used by the tests and by RoomDemo.
 
